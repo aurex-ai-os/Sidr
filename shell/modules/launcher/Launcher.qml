@@ -116,6 +116,7 @@ PanelWindow {
 
             let keys = keyPartMatch[1].trim();
             keys = keys.replace(/mainMod\s*\.\.\s*"/g, mainMod).replace(/"/g, "");
+            keys = keys.replace(/\bcomma\b/g, ",").replace(/\bslash\b/g, "/").replace(/\bbackslash\b/g, "\\").replace(/SUPER \+ Super_L/g, "SUPER (tap)");
             const desc = descMatch ? descMatch[1] : "Hyprland action";
             parsed.push({ keys: keys, desc: desc });
         }

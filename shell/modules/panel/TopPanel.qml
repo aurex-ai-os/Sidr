@@ -256,20 +256,19 @@ PanelWindow {
                     }
                 }
 
-                // Compact Active App Badge (max 180px elided)
+                // Compact Active App Badge (renders full name cleanly up to 240px)
                 StyledRect {
                     visible: Hyprland.activeToplevel !== null && Hyprland.activeToplevel.title !== ""
                     variant: "internal"
                     implicitHeight: 26
-                    implicitWidth: Math.min(180, appBadgeText.implicitWidth + Tokens.spaceMd)
+                    implicitWidth: Math.min(240, appBadgeText.implicitWidth + Tokens.spaceMd * 2)
 
                     Text {
                         id: appBadgeText
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.leftMargin: Tokens.spaceSm
-                        anchors.rightMargin: Tokens.spaceSm
+                        anchors.fill: parent
+                        anchors.leftMargin: Tokens.spaceMd
+                        anchors.rightMargin: Tokens.spaceMd
+                        verticalAlignment: Text.AlignVCenter
                         elide: Text.ElideRight
                         maximumLineCount: 1
                         text: (Hyprland.activeToplevel && Hyprland.activeToplevel.title !== "")

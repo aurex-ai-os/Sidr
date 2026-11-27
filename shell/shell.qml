@@ -68,7 +68,9 @@ ShellRoot {
         }
     }
 
-    Dock {}
+    Dock {
+        configStore: cfgStore
+    }
 
     Launcher {
         id: launcher
@@ -104,6 +106,10 @@ ShellRoot {
             launcher.show();
         }
 
+        function openLauncherWith(prefix: string): void {
+            launcher.showWithQuery(prefix || "");
+        }
+
         function closeLauncher(): void {
             launcher.hide();
         }
@@ -120,6 +126,16 @@ ShellRoot {
         function toggleQuickSettings(): void {
             notifCenter.hide();
             quickSettings.toggle();
+        }
+
+        function toggleAiOverlay(): void {
+            quickSettings.hide();
+            notifCenter.hide();
+            if (launcher.open && launcher.activeMode === "ai") {
+                launcher.hide();
+            } else {
+                launcher.showWithQuery("ai: ");
+            }
         }
     }
 }

@@ -11,12 +11,43 @@ import "../../components"
 PanelWindow {
     id: dock
 
-    readonly property var pinnedIds: ["kitty", "org.kde.dolphin", "zen"]
+    property var configStore: null
+    property var hoveredItem: null
+    property real hoveredSlotX: 0
+    property bool menuOpen: false
+    property var menuTargetAppId: ""
+    property real menuAnchorX: 0
+
+    readonly property var pinnedList: dock.configStore ? dock.configStore.pinnedApps : ["kitty", "zen", "org.kde.dolphin", "btop"]
     readonly property var liveToplevels: Hyprland.toplevels ? Hyprland.toplevels.values : []
 
-    function focusWindow(toplevel) {
-        if (!toplevel) return;
-        let addr = toplevel.address || "";
+    function normalizeAppId(raw) {
+        if (!raw) return "";
+        return String(raw).trim().toLowerCase().replace(/\.desktop$/, "");
+    }
+
+    function toplevelAppId(tl) {
+        if (!tl) return "";
+        if (tl.wayland && tl.wayland.appId) {
+            return dock.normalizeAppId(tl.wayland.appId);
+        }
+        if (tl.lastIpcObject) {
+            const cls = tl.lastIpcObject["initialClass"] || tl.lastIpcObject["class"] || "";
+            if (cls !== "") return dock.normalizeAppId(cls);
+        }
+        return dock.normalizeAppId(tl.title || "window");
+    }
+
+    function lookupDesktopEntry(appId) {
+        if (!appId || appId === "") return null;
+        return DesktopEntries.byId(appId)
+               || DesktopEntries.byId(appId + ".desktop")
+               || DesktopEntries.heuristicLookup(appId);
+    }
+
+    function focusWindow(tl) {
+        if (!tl) return;
+        let addr = tl.address || "";
         if (addr !== "") {
             if (!addr.startsWith("0x")) {
                 addr = "0x" + addr;
@@ -26,20 +57,161 @@ PanelWindow {
             } else {
                 Hyprland.dispatch("focuswindow address:" + addr);
             }
-        } else if (toplevel.wayland) {
-            toplevel.wayland.activate();
+        } else if (tl.wayland) {
+            tl.wayland.activate();
         }
     }
 
-    function lookupDesktopEntry(nameOrClass) {
-        if (!nameOrClass || nameOrClass === "") return null;
-        return DesktopEntries.byId(nameOrClass) || DesktopEntries.heuristicLookup(nameOrClass);
+    function launchApp(appId, entry) {
+        if (entry) {
+            entry.execute();
+        } else if (appId === "btop") {
+            Quickshell.execDetached(["kitty", "-e", "btop"]);
+        } else if (appId !== "") {
+            Quickshell.execDetached([appId]);
+        }
+    }
+
+    function closeWindow(tl) {
+        if (!tl) return;
+        if (tl.wayland) {
+            tl.wayland.close();
+        } else {
+            dock.focusWindow(tl);
+            Hyprland.dispatch(Hyprland.usingLua ? "hl.dsp.window.close()" : "killactive");
+        }
+    }
+
+    function toggleFloatingForApp(itemData) {
+        if (!itemData || !itemData.windows || itemData.windows.length === 0) return;
+        const activeAddr = Hyprland.activeToplevel ? Hyprland.activeToplevel.address : "";
+        let target = itemData.windows[0];
+        for (let i = 0; i < itemData.windows.length; i++) {
+            if (itemData.windows[i].address === activeAddr) {
+                target = itemData.windows[i];
+                break;
+            }
+        }
+        dock.focusWindow(target);
+        Hyprland.dispatch(Hyprland.usingLua ? "hl.dsp.window.float({ action = \"toggle\" })" : "togglefloating");
+    }
+
+    function togglePin(appId) {
+        if (!dock.configStore || !appId) return;
+        const norm = dock.normalizeAppId(appId);
+        const current = dock.pinnedList.slice();
+        const idx = current.indexOf(norm);
+        if (idx >= 0) {
+            current.splice(idx, 1);
+        } else {
+            current.push(norm);
+        }
+        dock.configStore.setPinnedApps(current);
+    }
+
+    function handleLeftClick(itemData) {
+        if (!itemData) return;
+        const wins = itemData.windows || [];
+        if (wins.length === 0) {
+            dock.launchApp(itemData.appId, itemData.entry);
+            return;
+        }
+        if (wins.length === 1) {
+            dock.focusWindow(wins[0]);
+            return;
+        }
+        // Multiple windows open: cycle through this app's windows
+        const activeAddr = Hyprland.activeToplevel ? Hyprland.activeToplevel.address : "";
+        let curIdx = -1;
+        for (let i = 0; i < wins.length; i++) {
+            if (wins[i].address === activeAddr) {
+                curIdx = i;
+                break;
+            }
+        }
+        const nextIdx = (curIdx + 1) % wins.length;
+        dock.focusWindow(wins[nextIdx]);
+    }
+
+    function workspaceIdFor(tl) {
+        if (!tl) return 0;
+        if (tl.workspace && tl.workspace.id) return tl.workspace.id;
+        if (tl.lastIpcObject && tl.lastIpcObject.workspace && tl.lastIpcObject.workspace.id) {
+            return tl.lastIpcObject.workspace.id;
+        }
+        return 0;
+    }
+
+    // Unified grouped dock items: pinned apps first, then remaining running apps
+    readonly property var dockItems: {
+        const grouped = {};
+        const order = [];
+        const pins = dock.pinnedList || [];
+        const pinSet = {};
+
+        for (let i = 0; i < pins.length; i++) {
+            const pid = dock.normalizeAppId(pins[i]);
+            if (pid === "" || grouped[pid]) continue;
+            pinSet[pid] = true;
+            const entry = dock.lookupDesktopEntry(pid);
+            grouped[pid] = {
+                appId: pid,
+                isPinned: true,
+                entry: entry,
+                displayName: (entry && entry.name) ? entry.name : pid,
+                windows: [],
+                hasActive: false
+            };
+            order.push(pid);
+        }
+
+        const activeAddr = Hyprland.activeToplevel ? Hyprland.activeToplevel.address : "";
+        const tls = dock.liveToplevels || [];
+        for (let j = 0; j < tls.length; j++) {
+            const tl = tls[j];
+            if (!tl) continue;
+            const aid = dock.toplevelAppId(tl);
+            if (!aid) continue;
+
+            if (!grouped[aid]) {
+                const entry = dock.lookupDesktopEntry(aid);
+                grouped[aid] = {
+                    appId: aid,
+                    isPinned: !!pinSet[aid],
+                    entry: entry,
+                    displayName: (entry && entry.name) ? entry.name : aid,
+                    windows: [],
+                    hasActive: false
+                };
+                order.push(aid);
+            }
+            grouped[aid].windows.push(tl);
+            if (tl.activated || (activeAddr !== "" && tl.address === activeAddr)) {
+                grouped[aid].hasActive = true;
+            }
+        }
+
+        const result = [];
+        for (let k = 0; k < order.length; k++) {
+            result.push(grouped[order[k]]);
+        }
+        return result;
+    }
+
+    readonly property var menuItem: {
+        if (!dock.menuOpen || dock.menuTargetAppId === "") return null;
+        for (let i = 0; i < dock.dockItems.length; i++) {
+            if (dock.dockItems[i].appId === dock.menuTargetAppId) {
+                return dock.dockItems[i];
+            }
+        }
+        return null;
     }
 
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
-    implicitWidth: Math.max(120, dockCard.implicitWidth)
-    implicitHeight: 58
+    implicitWidth: Math.max(140, dockCard.implicitWidth)
+    implicitHeight: 62
 
     anchors {
         bottom: true
@@ -57,7 +229,7 @@ PanelWindow {
         id: dockCard
         anchors.centerIn: parent
         variant: "bar"
-        implicitHeight: 52
+        implicitHeight: 56
         implicitWidth: dockRow.implicitWidth + Tokens.spaceMd * 2
 
         RowLayout {
@@ -65,145 +237,547 @@ PanelWindow {
             anchors.centerIn: parent
             spacing: Tokens.spaceSm
 
-            // Pinned quick-launch apps
             Repeater {
-                model: dock.pinnedIds
+                model: dock.dockItems
 
                 delegate: Item {
-                    id: pinSlot
-                    required property string modelData
-                    readonly property var entry: dock.lookupDesktopEntry(pinSlot.modelData)
-
-                    implicitWidth: 38
-                    implicitHeight: 42
-
-                    StyledRect {
-                        anchors.centerIn: parent
-                        anchors.verticalCenterOffset: pinMouse.containsMouse ? -3 : 0
-                        width: 36
-                        height: 36
-                        variant: "pill"
-                        hovered: pinMouse.containsMouse
-
-                        Behavior on anchors.verticalCenterOffset {
-                            NumberAnimation { duration: Tokens.animFast }
-                        }
-
-                        IconImage {
-                            id: pinIcon
-                            anchors.centerIn: parent
-                            implicitSize: 24
-                            asynchronous: false
-                            source: (pinSlot.entry && pinSlot.entry.icon)
-                                    ? Quickshell.iconPath(pinSlot.entry.icon, "application-x-executable")
-                                    : Quickshell.iconPath(pinSlot.modelData, "application-x-executable")
-                        }
-
-                        Text {
-                            anchors.centerIn: parent
-                            visible: pinIcon.status !== Image.Ready
-                            text: "󰣆"
-                            font.family: Tokens.fontMono
-                            font.pixelSize: 18
-                            color: Tokens.accentMauve
-                        }
-                    }
-
-                    MouseArea {
-                        id: pinMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (pinSlot.entry) {
-                                pinSlot.entry.execute();
-                            } else {
-                                Quickshell.execDetached([pinSlot.modelData]);
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Separator before live running windows
-            Rectangle {
-                visible: dock.liveToplevels.length > 0
-                Layout.preferredWidth: 1
-                Layout.preferredHeight: 26
-                color: Tokens.rimSubtle
-            }
-
-            // Live Hyprland toplevel windows
-            Repeater {
-                model: dock.liveToplevels
-
-                delegate: Item {
-                    id: winSlot
+                    id: appSlot
                     required property var modelData
-                    readonly property bool isFocused: winSlot.modelData && winSlot.modelData.activated
-                    readonly property string winClass: {
-                        if (!winSlot.modelData || !winSlot.modelData.lastIpcObject) return "";
-                        return winSlot.modelData.lastIpcObject["class"] || "";
-                    }
-                    readonly property var entry: dock.lookupDesktopEntry(winSlot.winClass || (winSlot.modelData ? winSlot.modelData.title : ""))
+                    readonly property int winCount: appSlot.modelData.windows.length
+                    readonly property bool isRunning: winCount > 0
+                    readonly property bool isActive: appSlot.modelData.hasActive
 
-                    implicitWidth: 38
-                    implicitHeight: 42
+                    implicitWidth: 42
+                    implicitHeight: 46
 
                     StyledRect {
+                        id: iconTile
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.top: parent.top
-                        anchors.topMargin: winMouse.containsMouse ? 0 : 3
-                        width: 36
-                        height: 34
-                        variant: winSlot.isFocused ? "focus" : "internal"
-                        active: winSlot.isFocused
-                        hovered: winMouse.containsMouse
+                        anchors.topMargin: appMouse.containsMouse ? 0 : 3
+                        width: 38
+                        height: 38
+                        variant: appSlot.isActive ? "focus" : (appSlot.isRunning ? "internal" : "pill")
+                        active: appSlot.isActive
+                        hovered: appMouse.containsMouse
 
                         Behavior on anchors.topMargin {
                             NumberAnimation { duration: Tokens.animFast }
                         }
 
                         IconImage {
-                            id: winIcon
+                            id: appIcon
                             anchors.centerIn: parent
-                            implicitSize: 22
+                            implicitSize: 24
                             asynchronous: false
-                            source: (winSlot.entry && winSlot.entry.icon)
-                                    ? Quickshell.iconPath(winSlot.entry.icon, "application-x-executable")
-                                    : Quickshell.iconPath("application-x-executable", true)
+                            source: (appSlot.modelData.entry && appSlot.modelData.entry.icon)
+                                    ? Quickshell.iconPath(appSlot.modelData.entry.icon, "application-x-executable")
+                                    : Quickshell.iconPath(appSlot.modelData.appId, "application-x-executable")
                         }
 
                         Text {
                             anchors.centerIn: parent
-                            visible: winIcon.status !== Image.Ready
-                            text: "󰖯"
+                            visible: appIcon.status !== Image.Ready
+                            text: "󰣆"
                             font.family: Tokens.fontMono
-                            font.pixelSize: 16
-                            color: winSlot.isFocused ? Tokens.accentText : Tokens.text
+                            font.pixelSize: 18
+                            color: appSlot.isActive ? Tokens.accentText : Tokens.accentMauve
+                        }
+
+                        // Subtle pin indicator in top-right corner
+                        Rectangle {
+                            visible: appSlot.modelData.isPinned
+                            width: 5
+                            height: 5
+                            radius: 2.5
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.topMargin: 3
+                            anchors.rightMargin: 3
+                            color: appSlot.isActive ? Tokens.accentText : Tokens.accentLavender
+                            opacity: 0.75
                         }
                     }
 
-                    // Non-color state cue: wide bar when focused, dot when running unfocused
-                    Rectangle {
+                    // Non-color state cues underneath icon: active bar OR up to 3 running dots
+                    Row {
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom
-                        width: winSlot.isFocused ? 16 : 5
-                        height: 3
-                        radius: 1.5
-                        color: winSlot.isFocused ? Tokens.accentMauve : Tokens.subtext0
+                        spacing: 3
+                        visible: appSlot.isRunning
 
-                        Behavior on width {
-                            NumberAnimation { duration: Tokens.animFast }
+                        Rectangle {
+                            visible: appSlot.isActive && appSlot.winCount === 1
+                            width: 16
+                            height: 3
+                            radius: 1.5
+                            color: Tokens.accentMauve
+                        }
+
+                        Repeater {
+                            model: (appSlot.isActive && appSlot.winCount === 1) ? 0 : Math.min(3, appSlot.winCount)
+                            delegate: Rectangle {
+                                width: appSlot.isActive ? 6 : 4
+                                height: 3
+                                radius: 1.5
+                                color: appSlot.isActive ? Tokens.accentMauve : Tokens.subtext0
+                            }
                         }
                     }
 
                     MouseArea {
-                        id: winMouse
+                        id: appMouse
                         anchors.fill: parent
                         hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: dock.focusWindow(winSlot.modelData)
+
+                        onEntered: {
+                            dock.hoveredItem = appSlot.modelData;
+                            const mapped = appSlot.mapToItem(dockCard, appSlot.width / 2, 0);
+                            dock.hoveredSlotX = mapped.x;
+                        }
+                        onExited: {
+                            if (dock.hoveredItem && dock.hoveredItem.appId === appSlot.modelData.appId) {
+                                dock.hoveredItem = null;
+                            }
+                        }
+                        onClicked: function(mouse) {
+                            if (mouse.button === Qt.RightButton) {
+                                dock.hoveredItem = null;
+                                dock.menuTargetAppId = appSlot.modelData.appId;
+                                const mapped = appSlot.mapToItem(dockCard, appSlot.width / 2, 0);
+                                dock.menuAnchorX = mapped.x;
+                                dock.menuOpen = true;
+                            } else {
+                                dock.menuOpen = false;
+                                dock.handleLeftClick(appSlot.modelData);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Hover Tooltip Window above the Dock
+    PanelWindow {
+        id: tooltipWin
+
+        visible: dock.hoveredItem !== null && !dock.menuOpen
+        exclusionMode: ExclusionMode.Ignore
+        color: "transparent"
+        implicitHeight: tooltipCard.implicitHeight
+
+        anchors {
+            bottom: true
+            left: true
+            right: true
+        }
+
+        margins {
+            bottom: 72
+        }
+
+        mask: Region {}
+
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "ai-native-shell-dock-tooltip"
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+        StyledRect {
+            id: tooltipCard
+            variant: "popup"
+            implicitHeight: tipCol.implicitHeight + Tokens.spaceSm * 2
+            implicitWidth: Math.min(320, tipCol.implicitWidth + Tokens.spaceMd * 2)
+            x: {
+                const dockLeft = (tooltipWin.width - dockCard.width) / 2;
+                const desired = dockLeft + dock.hoveredSlotX - tooltipCard.width / 2;
+                return Math.max(Tokens.spaceLg, Math.min(tooltipWin.width - tooltipCard.width - Tokens.spaceLg, desired));
+            }
+            opacity: (dock.hoveredItem !== null && !dock.menuOpen) ? 1.0 : 0.0
+            scale: (dock.hoveredItem !== null && !dock.menuOpen) ? 1.0 : 0.95
+
+            Behavior on opacity { NumberAnimation { duration: Tokens.animFast } }
+            Behavior on scale { NumberAnimation { duration: Tokens.animFast } }
+
+            ColumnLayout {
+                id: tipCol
+                anchors.centerIn: parent
+                spacing: 2
+
+                RowLayout {
+                    spacing: Tokens.spaceSm
+
+                    Text {
+                        text: dock.hoveredItem ? dock.hoveredItem.displayName : ""
+                        font.family: Tokens.fontSans
+                        font.pixelSize: Tokens.fontSizeSm
+                        font.weight: Font.Bold
+                        color: Tokens.text
+                    }
+
+                    StyledRect {
+                        readonly property int wsId: (dock.hoveredItem && dock.hoveredItem.windows.length > 0)
+                                                    ? dock.workspaceIdFor(dock.hoveredItem.windows[0])
+                                                    : 0
+                        visible: wsId > 0
+                        variant: "pill"
+                        implicitHeight: 18
+                        implicitWidth: wsBadgeText.implicitWidth + Tokens.spaceSm
+
+                        Text {
+                            id: wsBadgeText
+                            anchors.centerIn: parent
+                            text: "WS " + parent.wsId
+                            font.family: Tokens.fontMono
+                            font.pixelSize: 9
+                            font.weight: Font.Bold
+                            color: Tokens.accentMauve
+                        }
+                    }
+                }
+
+                Text {
+                    Layout.maximumWidth: 280
+                    elide: Text.ElideRight
+                    text: {
+                        if (!dock.hoveredItem) return "";
+                        if (dock.hoveredItem.windows.length === 0) return "Click to launch";
+                        const w = dock.hoveredItem.windows[0];
+                        const extra = dock.hoveredItem.windows.length > 1
+                                      ? (" (+" + (dock.hoveredItem.windows.length - 1) + " more)")
+                                      : "";
+                        return (w.title || dock.hoveredItem.displayName) + extra;
+                    }
+                    font.family: Tokens.fontSans
+                    font.pixelSize: Tokens.fontSizeXs
+                    color: Tokens.subtext0
+                }
+            }
+        }
+    }
+
+    // Right-Click App Options Menu Overlay
+    PanelWindow {
+        id: menuWin
+
+        visible: dock.menuOpen && dock.menuItem !== null
+        exclusionMode: ExclusionMode.Ignore
+        color: "transparent"
+
+        anchors {
+            top: true
+            bottom: true
+            left: true
+            right: true
+        }
+
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "ai-native-shell-dock-menu"
+        WlrLayershell.keyboardFocus: dock.menuOpen ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+        onVisibleChanged: {
+            if (visible) {
+                Qt.callLater(function() { menuRoot.forceActiveFocus(); });
+            }
+        }
+
+        Item {
+            id: menuRoot
+            anchors.fill: parent
+            focus: true
+
+            Keys.onEscapePressed: function(event) {
+                event.accepted = true;
+                dock.menuOpen = false;
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: dock.menuOpen = false
+            }
+
+            StyledRect {
+                id: menuCard
+                variant: "popup"
+                width: 268
+                implicitHeight: menuCol.implicitHeight + Tokens.spaceMd * 2
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 74
+                x: {
+                    const dockLeft = (parent.width - dockCard.width) / 2;
+                    const desired = dockLeft + dock.menuAnchorX - width / 2;
+                    return Math.max(Tokens.spaceLg, Math.min(parent.width - width - Tokens.spaceLg, desired));
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: function(mouse) { mouse.accepted = true; }
+                }
+
+                ColumnLayout {
+                    id: menuCol
+                    anchors.fill: parent
+                    anchors.margins: Tokens.spaceMd
+                    spacing: Tokens.spaceXs
+
+                    // Header
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Tokens.spaceSm
+
+                        Text {
+                            text: dock.menuItem ? dock.menuItem.displayName : ""
+                            font.family: Tokens.fontSans
+                            font.pixelSize: Tokens.fontSizeSm
+                            font.weight: Font.Bold
+                            color: Tokens.accentMauve
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Text {
+                            text: dock.menuItem ? (dock.menuItem.windows.length + " open") : ""
+                            font.family: Tokens.fontMono
+                            font.pixelSize: 10
+                            color: Tokens.subtext0
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 1
+                        color: Tokens.surface1
+                    }
+
+                    // New Window / Launch
+                    StyledRect {
+                        Layout.fillWidth: true
+                        implicitHeight: 32
+                        variant: "internal"
+                        hovered: launchOptMouse.containsMouse
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: Tokens.spaceSm
+                            anchors.rightMargin: Tokens.spaceSm
+                            spacing: Tokens.spaceSm
+
+                            Text {
+                                text: "󰐕"
+                                font.family: Tokens.fontMono
+                                font.pixelSize: Tokens.fontSizeSm
+                                color: Tokens.green
+                            }
+                            Text {
+                                text: (dock.menuItem && dock.menuItem.windows.length > 0) ? "New Window" : "Launch"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeXs
+                                font.weight: Font.DemiBold
+                                color: Tokens.text
+                            }
+                            Item { Layout.fillWidth: true }
+                        }
+
+                        MouseArea {
+                            id: launchOptMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (dock.menuItem) {
+                                    dock.launchApp(dock.menuItem.appId, dock.menuItem.entry);
+                                }
+                                dock.menuOpen = false;
+                            }
+                        }
+                    }
+
+                    // Open Windows List (jump to specific window + workspace)
+                    Repeater {
+                        model: dock.menuItem ? dock.menuItem.windows : []
+
+                        delegate: StyledRect {
+                            id: winMenuRow
+                            required property var modelData
+                            readonly property int wsId: dock.workspaceIdFor(winMenuRow.modelData)
+
+                            Layout.fillWidth: true
+                            implicitHeight: 30
+                            variant: "pill"
+                            hovered: winJumpMouse.containsMouse
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: Tokens.spaceSm
+                                anchors.rightMargin: Tokens.spaceSm
+                                spacing: Tokens.spaceSm
+
+                                Text {
+                                    visible: winMenuRow.wsId > 0
+                                    text: "WS" + winMenuRow.wsId
+                                    font.family: Tokens.fontMono
+                                    font.pixelSize: 9
+                                    font.weight: Font.Bold
+                                    color: Tokens.accentBlue
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                    text: winMenuRow.modelData ? (winMenuRow.modelData.title || "Window") : ""
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: Tokens.fontSizeXs
+                                    color: Tokens.text
+                                }
+                            }
+
+                            MouseArea {
+                                id: winJumpMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    dock.focusWindow(winMenuRow.modelData);
+                                    dock.menuOpen = false;
+                                }
+                            }
+                        }
+                    }
+
+                    // Toggle Floating
+                    StyledRect {
+                        visible: dock.menuItem && dock.menuItem.windows.length > 0
+                        Layout.fillWidth: true
+                        implicitHeight: 32
+                        variant: "internal"
+                        hovered: floatOptMouse.containsMouse
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: Tokens.spaceSm
+                            anchors.rightMargin: Tokens.spaceSm
+                            spacing: Tokens.spaceSm
+
+                            Text {
+                                text: "󰒄"
+                                font.family: Tokens.fontMono
+                                font.pixelSize: Tokens.fontSizeSm
+                                color: Tokens.accentLavender
+                            }
+                            Text {
+                                text: "Toggle Floating"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeXs
+                                font.weight: Font.DemiBold
+                                color: Tokens.text
+                            }
+                            Item { Layout.fillWidth: true }
+                        }
+
+                        MouseArea {
+                            id: floatOptMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                dock.toggleFloatingForApp(dock.menuItem);
+                                dock.menuOpen = false;
+                            }
+                        }
+                    }
+
+                    // Pin / Unpin
+                    StyledRect {
+                        Layout.fillWidth: true
+                        implicitHeight: 32
+                        variant: "internal"
+                        hovered: pinOptMouse.containsMouse
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: Tokens.spaceSm
+                            anchors.rightMargin: Tokens.spaceSm
+                            spacing: Tokens.spaceSm
+
+                            Text {
+                                text: (dock.menuItem && dock.menuItem.isPinned) ? "󰐄" : "󰐃"
+                                font.family: Tokens.fontMono
+                                font.pixelSize: Tokens.fontSizeSm
+                                color: Tokens.accentMauve
+                            }
+                            Text {
+                                text: (dock.menuItem && dock.menuItem.isPinned) ? "Unpin from Dock" : "Pin to Dock"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeXs
+                                font.weight: Font.DemiBold
+                                color: Tokens.text
+                            }
+                            Item { Layout.fillWidth: true }
+                        }
+
+                        MouseArea {
+                            id: pinOptMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (dock.menuItem) {
+                                    dock.togglePin(dock.menuItem.appId);
+                                }
+                                dock.menuOpen = false;
+                            }
+                        }
+                    }
+
+                    // Close Window / Close All
+                    StyledRect {
+                        visible: dock.menuItem && dock.menuItem.windows.length > 0
+                        Layout.fillWidth: true
+                        implicitHeight: 32
+                        variant: "internal"
+                        hovered: closeOptMouse.containsMouse
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: Tokens.spaceSm
+                            anchors.rightMargin: Tokens.spaceSm
+                            spacing: Tokens.spaceSm
+
+                            Text {
+                                text: "󰅖"
+                                font.family: Tokens.fontMono
+                                font.pixelSize: Tokens.fontSizeSm
+                                color: Tokens.red
+                            }
+                            Text {
+                                text: (dock.menuItem && dock.menuItem.windows.length > 1)
+                                      ? ("Close All (" + dock.menuItem.windows.length + ")")
+                                      : "Close Window"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeXs
+                                font.weight: Font.DemiBold
+                                color: Tokens.red
+                            }
+                            Item { Layout.fillWidth: true }
+                        }
+
+                        MouseArea {
+                            id: closeOptMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (dock.menuItem) {
+                                    const wins = dock.menuItem.windows.slice();
+                                    for (let i = 0; i < wins.length; i++) {
+                                        dock.closeWindow(wins[i]);
+                                    }
+                                }
+                                dock.menuOpen = false;
+                            }
+                        }
                     }
                 }
             }

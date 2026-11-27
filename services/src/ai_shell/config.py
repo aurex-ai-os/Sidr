@@ -66,7 +66,7 @@ class ThemeConfig:
 
 @dataclass(slots=True)
 class PanelConfig:
-    """Top bar and ambient widget layout settings."""
+    """Top bar, dock, and ambient widget layout settings."""
 
     height: int = 38
     workspace_count: int = 10
@@ -74,6 +74,9 @@ class PanelConfig:
     bar_style: str = "minimal-pills"
     show_ai_placeholder: bool = True
     show_desktop_widgets: bool = True
+    pinned_apps: list[str] = field(
+        default_factory=lambda: ["kitty", "zen", "org.kde.dolphin", "btop"]
+    )
 
     def validate(self) -> None:
         if isinstance(self.height, bool) or not 24 <= self.height <= 96:
@@ -93,6 +96,13 @@ class PanelConfig:
             raise ConfigValidationError("panel.show_ai_placeholder must be a boolean")
         if not isinstance(self.show_desktop_widgets, bool):
             raise ConfigValidationError("panel.show_desktop_widgets must be a boolean")
+        if not isinstance(self.pinned_apps, list) or any(
+            not isinstance(app, str) or not app.strip() for app in self.pinned_apps
+        ):
+            raise ConfigValidationError("panel.pinned_apps must be a list of non-empty strings")
+        self.pinned_apps = [
+            app.strip().lower().removesuffix(".desktop") for app in self.pinned_apps
+        ]
 
 
 @dataclass(slots=True)

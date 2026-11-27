@@ -1,0 +1,108 @@
+-- Hyprland 0.57.2 Lua Keybindings — end4-pC (Illogical Impulse) + Quickshell IPC
+-- Synced reference: ~/projects/ai-native-shell/integrations/hyprland/keybinds.lua
+
+local home        = os.getenv("HOME") or ""
+local mainMod     = "SUPER"
+local terminal    = "kitty"
+local fileManager = "dolphin"
+local browser     = "zen-browser" -- Default browser (Zen Browser)
+local scriptsDir  = home .. "/.config/hypr/scripts"
+local qsShell     = home .. "/projects/ai-native-shell/shell/shell.qml"
+local qsIpc       = "quickshell ipc -p " .. qsShell .. " call shell "
+
+-- Quickshell Shell Surfaces (end4-pC conventions)
+hl.bind(mainMod .. " + Super_L", hl.dsp.exec_cmd(qsIpc .. "toggleLauncher"),            { release = true, desc = "Toggle application launcher (Super tap)" })
+hl.bind(mainMod .. " + Space",   hl.dsp.exec_cmd(qsIpc .. "toggleLauncher"),            { desc = "Toggle application launcher" })
+hl.bind(mainMod .. " + comma",   hl.dsp.exec_cmd(qsIpc .. "toggleQuickSettings"),       { desc = "Toggle Quick Settings" })
+hl.bind(mainMod .. " + I",       hl.dsp.exec_cmd(qsIpc .. "toggleQuickSettings"),       { desc = "Toggle Quick Settings" })
+hl.bind(mainMod .. " + N",       hl.dsp.exec_cmd(qsIpc .. "toggleNotifications"),       { desc = "Toggle Notification Center" })
+hl.bind(mainMod .. " + slash",   hl.dsp.exec_cmd(qsIpc .. "openLauncherWith '<'"),      { desc = "Keybinds cheat sheet" })
+hl.bind(mainMod .. " + V",       hl.dsp.exec_cmd(qsIpc .. "openLauncherWith ':'"),      { desc = "Clipboard history" })
+hl.bind(mainMod .. " + A",       hl.dsp.exec_cmd(qsIpc .. "toggleAiOverlay"),           { desc = "Toggle AI Command Center" })
+hl.bind(mainMod .. " + Tab",     hl.dsp.exec_cmd(qsIpc .. "toggleAiOverlay"),           { desc = "Toggle AI Command Center" })
+
+-- Core Applications
+hl.bind(mainMod .. " + Return", hl.dsp.exec_cmd(terminal),               { desc = "Open terminal (Kitty)" })
+hl.bind(mainMod .. " + E",      hl.dsp.exec_cmd(fileManager),            { desc = "Open file manager (Dolphin)" })
+hl.bind(mainMod .. " + B",      hl.dsp.exec_cmd(browser),                { desc = "Open default browser (Zen)" })
+hl.bind(mainMod .. " + T",      hl.dsp.exec_cmd(terminal .. " -e btop"), { desc = "System monitor (btop)" })
+
+-- Window Management
+hl.bind(mainMod .. " + Q",           hl.dsp.window.close(),                      { desc = "Close active window" })
+hl.bind(mainMod .. " + ALT + Space", hl.dsp.window.float({ action = "toggle" }), { desc = "Toggle floating" })
+hl.bind(mainMod .. " + F",           hl.dsp.window.fullscreen({ mode = 0 }),     { desc = "Toggle fullscreen" })
+hl.bind(mainMod .. " + D",           hl.dsp.window.fullscreen({ mode = 1 }),     { desc = "Toggle maximize" })
+hl.bind(mainMod .. " + P",           hl.dsp.window.pseudo(),                     { desc = "Toggle pseudo-tile" })
+hl.bind(mainMod .. " + backslash",   hl.dsp.layout("togglesplit"),               { desc = "Toggle split direction" })
+
+-- Focus Navigation (Vim H/J/K/L + Arrows)
+hl.bind(mainMod .. " + H",     hl.dsp.focus({ direction = "left" }),  { desc = "Focus left" })
+hl.bind(mainMod .. " + J",     hl.dsp.focus({ direction = "down" }),  { desc = "Focus down" })
+hl.bind(mainMod .. " + K",     hl.dsp.focus({ direction = "up" }),    { desc = "Focus up" })
+hl.bind(mainMod .. " + L",     hl.dsp.focus({ direction = "right" }), { desc = "Focus right" })
+hl.bind(mainMod .. " + left",  hl.dsp.focus({ direction = "left" }),  { desc = "Focus left" })
+hl.bind(mainMod .. " + down",  hl.dsp.focus({ direction = "down" }),  { desc = "Focus down" })
+hl.bind(mainMod .. " + up",    hl.dsp.focus({ direction = "up" }),    { desc = "Focus up" })
+hl.bind(mainMod .. " + right", hl.dsp.focus({ direction = "right" }), { desc = "Focus right" })
+
+-- Swap Windows (Shift + H/J/K/L + Arrows)
+hl.bind(mainMod .. " + SHIFT + H",     hl.dsp.window.swap({ direction = "left" }),  { desc = "Swap window left" })
+hl.bind(mainMod .. " + SHIFT + J",     hl.dsp.window.swap({ direction = "down" }),  { desc = "Swap window down" })
+hl.bind(mainMod .. " + SHIFT + K",     hl.dsp.window.swap({ direction = "up" }),    { desc = "Swap window up" })
+hl.bind(mainMod .. " + SHIFT + L",     hl.dsp.window.swap({ direction = "right" }), { desc = "Swap window right" })
+hl.bind(mainMod .. " + SHIFT + left",  hl.dsp.window.swap({ direction = "left" }),  { desc = "Swap window left" })
+hl.bind(mainMod .. " + SHIFT + down",  hl.dsp.window.swap({ direction = "down" }),  { desc = "Swap window down" })
+hl.bind(mainMod .. " + SHIFT + up",    hl.dsp.window.swap({ direction = "up" }),    { desc = "Swap window up" })
+hl.bind(mainMod .. " + SHIFT + right", hl.dsp.window.swap({ direction = "right" }), { desc = "Swap window right" })
+
+-- Resize Active Window (Ctrl + H/J/K/L + Arrows)
+hl.bind(mainMod .. " + CTRL + H",     hl.dsp.window.resize({ x = -40, y = 0 }),  { repeating = true, desc = "Shrink width" })
+hl.bind(mainMod .. " + CTRL + J",     hl.dsp.window.resize({ x = 0,   y = 40 }), { repeating = true, desc = "Grow height" })
+hl.bind(mainMod .. " + CTRL + K",     hl.dsp.window.resize({ x = 0,   y = -40 }),{ repeating = true, desc = "Shrink height" })
+hl.bind(mainMod .. " + CTRL + L",     hl.dsp.window.resize({ x = 40,  y = 0 }),  { repeating = true, desc = "Grow width" })
+hl.bind(mainMod .. " + CTRL + left",  hl.dsp.window.resize({ x = -40, y = 0 }),  { repeating = true, desc = "Shrink width" })
+hl.bind(mainMod .. " + CTRL + down",  hl.dsp.window.resize({ x = 0,   y = 40 }), { repeating = true, desc = "Grow height" })
+hl.bind(mainMod .. " + CTRL + up",    hl.dsp.window.resize({ x = 0,   y = -40 }),{ repeating = true, desc = "Shrink height" })
+hl.bind(mainMod .. " + CTRL + right", hl.dsp.window.resize({ x = 40,  y = 0 }),  { repeating = true, desc = "Grow width" })
+
+-- Workspaces [1..9, 0->10]
+for i = 1, 10 do
+    local key = i % 10
+    hl.bind(mainMod .. " + " .. key,         hl.dsp.focus({ workspace = i }),       { desc = "Switch to workspace " .. i })
+    hl.bind(mainMod .. " + SHIFT + " .. key, hl.dsp.window.move({ workspace = i }), { desc = "Move window to workspace " .. i })
+end
+
+-- Scratchpad (Special Workspace)
+hl.bind(mainMod .. " + S",         hl.dsp.workspace.toggle_special("scratch"),        { desc = "Toggle scratchpad" })
+hl.bind(mainMod .. " + SHIFT + Z", hl.dsp.window.move({ workspace = "special:scratch" }), { desc = "Move window to scratchpad" })
+
+-- Mouse Workspace Scroll & Window Drag/Resize
+hl.bind(mainMod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
+hl.bind(mainMod .. " + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
+hl.bind(mainMod .. " + mouse:272",  hl.dsp.window.drag(),   { mouse = true })
+hl.bind(mainMod .. " + mouse:273",  hl.dsp.window.resize(), { mouse = true })
+
+-- Screenshots, Recording, Lock, Power & Session Safety
+hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd(scriptsDir .. "/screenshot.sh region"), { desc = "Region screenshot" })
+hl.bind("Print",                   hl.dsp.exec_cmd(scriptsDir .. "/screenshot.sh region"), { desc = "Region screenshot" })
+hl.bind("SHIFT + Print",           hl.dsp.exec_cmd(scriptsDir .. "/screenshot.sh window"), { desc = "Active window screenshot" })
+hl.bind("CTRL + Print",            hl.dsp.exec_cmd(scriptsDir .. "/screenshot.sh screen"), { desc = "Full screen screenshot" })
+hl.bind(mainMod .. " + SHIFT + V", hl.dsp.exec_cmd(scriptsDir .. "/record.sh region"),     { desc = "Toggle region recording" })
+hl.bind(mainMod .. " + CTRL + V",  hl.dsp.exec_cmd(scriptsDir .. "/record.sh screen"),     { desc = "Toggle screen recording" })
+hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd("hyprpicker -a"),                       { desc = "Color picker (copy hex)" })
+hl.bind(mainMod .. " + ALT + L",   hl.dsp.exec_cmd("pidof hyprlock || hyprlock"),          { desc = "Lock screen" })
+hl.bind("CTRL + ALT + Delete",     hl.dsp.exec_cmd(scriptsDir .. "/powermenu.sh"),         { desc = "Power menu" })
+hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd(scriptsDir .. "/reload-shell.sh"),      { desc = "Reload Hyprland & shell" })
+hl.bind(mainMod .. " + SHIFT + M", hl.dsp.exit(),                                          { desc = "Exit Hyprland session" })
+
+-- Media, Volume & Brightness Keys
+hl.bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true })
+hl.bind("XF86AudioLowerVolume",  hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),      { locked = true, repeating = true })
+hl.bind("XF86AudioMute",         hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),     { locked = true, repeating = true })
+hl.bind("XF86AudioMicMute",      hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),   { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd("brightnessctl -e4 -n2 set 5%+"),                  { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl -e4 -n2 set 5%-"),                  { locked = true, repeating = true })
+hl.bind("XF86AudioNext",         hl.dsp.exec_cmd("playerctl next"),                                 { locked = true })
+hl.bind("XF86AudioPause",        hl.dsp.exec_cmd("playerctl play-pause"),                           { locked = true })
+hl.bind("XF86AudioPlay",         hl.dsp.exec_cmd("playerctl play-pause"),                           { locked = true })
+hl.bind("XF86AudioPrev",         hl.dsp.exec_cmd("playerctl previous"),                             { locked = true })

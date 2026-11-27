@@ -27,6 +27,7 @@ def test_default_config_validates(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert cfg.panel.bar_style == "minimal-pills"
     assert cfg.panel.workspace_count == 10
     assert cfg.panel.show_desktop_widgets is True
+    assert cfg.panel.pinned_apps == ["kitty", "zen", "org.kde.dolphin", "btop"]
     assert cfg.safety.local_only is True
     assert cfg.safety.max_autonomous_tier == ActionTier.REVERSIBLE
     assert cfg.safety.require_confirmation_from_tier == ActionTier.IMPACTFUL
@@ -144,3 +145,11 @@ def test_rejects_invalid_theme_preset() -> None:
 def test_rejects_invalid_bar_style() -> None:
     with pytest.raises(ConfigValidationError, match="panel.bar_style"):
         ShellConfig.from_dict({"panel": {"bar_style": "floating-giant"}})
+
+
+def test_normalizes_and_rejects_invalid_pinned_apps() -> None:
+    cfg = ShellConfig.from_dict({"panel": {"pinned_apps": ["Kitty.desktop", "ZEN"]}})
+    assert cfg.panel.pinned_apps == ["kitty", "zen"]
+
+    with pytest.raises(ConfigValidationError, match="pinned_apps"):
+        ShellConfig.from_dict({"panel": {"pinned_apps": [""]}})
