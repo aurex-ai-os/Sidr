@@ -1,0 +1,334 @@
+import QtQuick
+import QtQuick.Layouts
+import Quickshell
+import Quickshell.Io
+import Quickshell.Hyprland
+import Quickshell.Services.Pipewire
+import "../../themes"
+
+PanelWindow {
+    id: panel
+
+    anchors {
+        top: true
+        left: true
+        right: true
+    }
+
+    margins {
+        top: Tokens.panelMarginTop
+        left: Tokens.panelMarginSide
+        right: Tokens.panelMarginSide
+    }
+
+    implicitHeight: Tokens.panelHeight
+    color: "transparent"
+
+    // Track PipeWire default sink reactively
+    PwObjectTracker {
+        objects: Pipewire.defaultAudioSink ? [Pipewire.defaultAudioSink] : []
+    }
+
+    readonly property var audioSink: Pipewire.defaultAudioSink
+    readonly property bool audioReady: audioSink !== null && audioSink.ready && audioSink.audio !== null
+    readonly property bool audioMuted: audioReady ? audioSink.audio.muted : false
+    readonly property int audioPercent: audioReady ? Math.round((audioSink.audio.volume || 0) * 100) : 0
+
+    // NetworkManager status via nmcli polling (Tier 0 read-only)
+    property string networkLabel: "Checking..."
+    property string networkIcon: "󰖪"
+    property bool networkOnline: false
+
+    Process {
+        id: nmProcess
+        command: ["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "device", "status"]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = text.trim().split("\n");
+                let activeLabel = "Offline";
+                let activeIcon = "󰖪";
+                let online = false;
+
+                for (let i = 0; i < lines.length; i++) {
+                    const parts = lines[i].split(":");
+                    if (parts.length < 3) continue;
+                    const devType = parts[0];
+                    const devState = parts[1];
+                    const connName = parts.slice(2).join(":");
+
+                    if (devState === "connected") {
+                        online = true;
+                        if (devType === "ethernet") {
+                            activeIcon = "󰈀";
+                            activeLabel = connName !== "" ? connName : "Ethernet";
+                            break;
+                        } else if (devType === "wifi") {
+                            activeIcon = "󰖩";
+                            activeLabel = connName !== "" ? connName : "Wi-Fi";
+                        }
+                    }
+                }
+
+                panel.networkOnline = online;
+                panel.networkIcon = activeIcon;
+                panel.networkLabel = activeLabel;
+            }
+        }
+    }
+
+    Timer {
+        interval: 5000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            if (!nmProcess.running) {
+                nmProcess.running = true;
+            }
+        }
+    }
+
+    SystemClock {
+        id: clock
+        precision: SystemClock.Minutes
+    }
+
+    function isWorkspaceOccupied(wsId) {
+        const list = Hyprland.workspaces ? Hyprland.workspaces.values : [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === wsId) return true;
+        }
+        return false;
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        color: Tokens.panelBg
+        radius: Tokens.radiusLg
+        border.color: Tokens.borderSubtle
+        border.width: 1
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: Tokens.spaceSm
+            anchors.rightMargin: Tokens.spaceSm
+            spacing: Tokens.spaceSm
+
+            // LEFT: Workspaces (1-10) + Active Window Title
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                spacing: Tokens.spaceSm
+
+                Rectangle {
+                    color: Tokens.pillBg
+                    radius: Tokens.radiusMd
+                    implicitHeight: 28
+                    implicitWidth: wsRow.implicitWidth + Tokens.spaceSm
+
+                    Row {
+                        id: wsRow
+                        anchors.centerIn: parent
+                        spacing: Tokens.spaceXxs
+
+                        Repeater {
+                            model: 10
+
+                            delegate: Rectangle {
+                                id: wsBtn
+                                required property int index
+                                readonly property int wsId: index + 1
+                                readonly property bool isActive: Hyprland.focusedWorkspace !== null
+                                                                 && Hyprland.focusedWorkspace.id === wsId
+                                readonly property bool isOccupied: panel.isWorkspaceOccupied(wsId)
+
+                                implicitWidth: wsBtn.isActive ? 32 : 24
+                                implicitHeight: 22
+                                radius: Tokens.radiusSm
+                                color: wsBtn.isActive
+                                       ? Tokens.accent
+                                       : (wsMouse.containsMouse ? Tokens.pillHover : "transparent")
+                                border.width: (!wsBtn.isActive && wsBtn.isOccupied) ? 1 : 0
+                                border.color: Tokens.surface2
+
+                                Behavior on implicitWidth {
+                                    NumberAnimation { duration: Tokens.animFast }
+                                }
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    anchors.verticalCenterOffset: wsBtn.isActive ? -1 : 0
+                                    text: wsBtn.wsId
+                                    font.family: Tokens.fontMono
+                                    font.pixelSize: Tokens.fontSizeSm
+                                    font.weight: wsBtn.isActive ? Font.Bold : (wsBtn.isOccupied ? Font.DemiBold : Font.Normal)
+                                    color: wsBtn.isActive
+                                           ? Tokens.accentText
+                                           : (wsBtn.isOccupied ? Tokens.text : Tokens.overlay0)
+                                }
+
+                                // Non-color indicator: underline bar for active, dot for occupied
+                                Rectangle {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    anchors.bottom: parent.bottom
+                                    anchors.bottomMargin: 2
+                                    width: wsBtn.isActive ? 14 : 4
+                                    height: wsBtn.isActive ? 2 : 3
+                                    radius: 1
+                                    visible: wsBtn.isActive || wsBtn.isOccupied
+                                    color: wsBtn.isActive ? Tokens.accentText : Tokens.subtext0
+                                }
+
+                                MouseArea {
+                                    id: wsMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Hyprland.dispatch("workspace " + wsBtn.wsId)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Active window title
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: 420
+                    implicitHeight: 28
+                    color: "transparent"
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
+                        text: (Hyprland.activeToplevel && Hyprland.activeToplevel.title !== "")
+                              ? Hyprland.activeToplevel.title
+                              : "Desktop"
+                        font.family: Tokens.fontSans
+                        font.pixelSize: Tokens.fontSizeMd
+                        font.weight: Font.Medium
+                        color: Tokens.subtext1
+                    }
+                }
+            }
+
+            // CENTER: Live Clock & Date
+            Rectangle {
+                color: Tokens.pillBg
+                radius: Tokens.radiusMd
+                implicitHeight: 28
+                implicitWidth: clockText.implicitWidth + Tokens.spaceLg
+
+                Text {
+                    id: clockText
+                    anchors.centerIn: parent
+                    text: "󰥔  " + Qt.formatDateTime(clock.date, "ddd dd MMM  HH:mm")
+                    font.family: Tokens.fontSans
+                    font.pixelSize: Tokens.fontSizeMd
+                    font.weight: Font.DemiBold
+                    color: Tokens.rosewater
+                }
+            }
+
+            // RIGHT: Audio, NetworkManager, AI Placeholder Pill
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                spacing: Tokens.spaceXs
+
+                Item { Layout.fillWidth: true }
+
+                // PipeWire Volume / Mute
+                Rectangle {
+                    color: audioMouse.containsMouse ? Tokens.pillHover : Tokens.pillBg
+                    radius: Tokens.radiusMd
+                    implicitHeight: 28
+                    implicitWidth: audioLabel.implicitWidth + Tokens.spaceMd
+
+                    Text {
+                        id: audioLabel
+                        anchors.centerIn: parent
+                        readonly property string icon: {
+                            if (panel.audioMuted) return "󰖁";
+                            if (panel.audioPercent >= 60) return "󰕾";
+                            if (panel.audioPercent >= 25) return "󰖀";
+                            return "󰕿";
+                        }
+                        text: panel.audioReady
+                              ? (panel.audioMuted
+                                 ? (icon + "  Muted")
+                                 : (icon + "  " + panel.audioPercent + "%"))
+                              : "󰕿  --"
+                        font.family: Tokens.fontSans
+                        font.pixelSize: Tokens.fontSizeSm
+                        font.weight: Font.DemiBold
+                        color: panel.audioMuted ? Tokens.subtext0 : Tokens.blue
+                    }
+
+                    MouseArea {
+                        id: audioMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (panel.audioReady) {
+                                panel.audioSink.audio.muted = !panel.audioSink.audio.muted;
+                            }
+                        }
+                    }
+                }
+
+                // NetworkManager Status
+                Rectangle {
+                    color: Tokens.pillBg
+                    radius: Tokens.radiusMd
+                    implicitHeight: 28
+                    implicitWidth: netLabel.implicitWidth + Tokens.spaceMd
+
+                    Text {
+                        id: netLabel
+                        anchors.centerIn: parent
+                        text: panel.networkIcon + "  " + panel.networkLabel
+                        font.family: Tokens.fontSans
+                        font.pixelSize: Tokens.fontSizeSm
+                        font.weight: Font.DemiBold
+                        color: panel.networkOnline ? Tokens.green : Tokens.red
+                    }
+                }
+
+                // AI Status Placeholder Pill (Phase 5)
+                Rectangle {
+                    color: aiMouse.containsMouse ? Tokens.pillHover : Tokens.pillBg
+                    radius: Tokens.radiusMd
+                    border.width: 1
+                    border.color: Tokens.surface2
+                    implicitHeight: 28
+                    implicitWidth: aiLabel.implicitWidth + Tokens.spaceMd
+
+                    Text {
+                        id: aiLabel
+                        anchors.centerIn: parent
+                        text: "󰚩  AI: Off (Phase 5)"
+                        font.family: Tokens.fontSans
+                        font.pixelSize: Tokens.fontSizeSm
+                        font.weight: Font.DemiBold
+                        color: Tokens.mauve
+                    }
+
+                    MouseArea {
+                        id: aiMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: console.log("[ai-native-shell] AI runtime placeholder (planned for Phase 5)")
+                    }
+                }
+            }
+        }
+    }
+}

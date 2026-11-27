@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+SHELL_ENTRY="$REPO_ROOT/shell/shell.qml"
+
+if ! command -v quickshell >/dev/null 2>&1; then
+    echo "Error: quickshell is not installed or not in PATH." >&2
+    exit 1
+fi
+
+if [ ! -f "$SHELL_ENTRY" ]; then
+    echo "Error: shell entry point not found at $SHELL_ENTRY" >&2
+    exit 1
+fi
+
+if [ "${1:-}" = "--replace" ]; then
+    pkill -f "quickshell -p $SHELL_ENTRY" 2>/dev/null || true
+    sleep 0.2
+fi
+
+echo "Launching ai-native-shell prototype (Waybar config remains untouched)..."
+exec quickshell -p "$SHELL_ENTRY"
