@@ -32,9 +32,9 @@ if hyprbars_path and hl.plugin and hl.plugin.load then
                 bar_part_of_window         = true,
                 bar_buttons_alignment      = "left",
                 ["hyprbars-button"]        = {
-                    "rgb(FF5F56), 13, , hyprctl dispatch killactive",
-                    "rgb(FFBD2E), 13, , hyprctl dispatch movetoworkspacesilent special:minimized",
-                    "rgb(27C93F), 13, , hyprctl dispatch fullscreen 1",
+                    "rgb(FF5F56), 13, , hyprctl dispatch 'hl.dsp.window.close()'",
+                    "rgb(FFBD2E), 13, , hyprctl dispatch 'hl.dsp.window.move({ workspace = \"special:minimized\", silent = true })'",
+                    "rgb(27C93F), 13, , hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = 1 })'",
                 },
             },
         },

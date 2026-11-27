@@ -174,6 +174,19 @@ PanelWindow {
             if (!addr.startsWith("0x")) {
                 addr = "0x" + addr;
             }
+            const wsName = (tl.workspace && tl.workspace.name)
+                           ? tl.workspace.name
+                           : ((tl.lastIpcObject && tl.lastIpcObject.workspace && tl.lastIpcObject.workspace.name)
+                              ? tl.lastIpcObject.workspace.name
+                              : "");
+            if (wsName === "special:minimized") {
+                const targetWs = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1;
+                if (Hyprland.usingLua) {
+                    Hyprland.dispatch("hl.dsp.window.move({ workspace = " + targetWs + ", window = \"address:" + addr + "\" })");
+                } else {
+                    Hyprland.dispatch("movetoworkspace " + targetWs + ",address:" + addr);
+                }
+            }
             if (Hyprland.usingLua) {
                 Hyprland.dispatch("hl.dsp.focus({ window = \"address:" + addr + "\" })");
             } else {

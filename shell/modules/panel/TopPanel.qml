@@ -41,15 +41,17 @@ PanelWindow {
     }
 
     margins {
-        top: panel.isBottom ? 0 : Tokens.panelMarginTop
-        bottom: panel.isBottom ? Tokens.panelMarginTop : 0
-        left: Tokens.panelMarginSide
-        right: Tokens.panelMarginSide
+        top: (panel.isBottom || panel.isWindowMaximized) ? 0 : Tokens.panelMarginTop
+        bottom: panel.isBottom ? (panel.isWindowMaximized ? 0 : Tokens.panelMarginTop) : 0
+        left: panel.isWindowMaximized ? 0 : Tokens.panelMarginSide
+        right: panel.isWindowMaximized ? 0 : Tokens.panelMarginSide
     }
 
-    implicitHeight: (panel.configStore && panel.configStore.panelHeight)
-                    ? panel.configStore.panelHeight
-                    : Tokens.panelHeight
+    implicitHeight: panel.isWindowMaximized
+                    ? 34
+                    : ((panel.configStore && panel.configStore.panelHeight)
+                       ? panel.configStore.panelHeight
+                       : Tokens.panelHeight)
     color: "transparent"
     WlrLayershell.namespace: "ai-native-shell-panel"
 
@@ -226,7 +228,28 @@ PanelWindow {
         anchors.fill: parent
         visible: panel.isMergedBar
         variant: "bar"
-        radius: panel.isWindowMaximized ? 13 : 16
+        shadowEnabled: !panel.isWindowMaximized
+        radius: panel.isWindowMaximized ? 0 : 16
+        border.width: panel.isWindowMaximized ? 0 : 1
+        color: panel.isWindowMaximized ? Tokens.glassElevated : Tokens.glassBase
+
+        Rectangle {
+            visible: panel.isWindowMaximized && !panel.isBottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 1
+            color: Tokens.rimHighlight
+        }
+
+        Rectangle {
+            visible: panel.isWindowMaximized && panel.isBottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            height: 1
+            color: Tokens.rimHighlight
+        }
     }
 
     // Ambxst-style tight floating pills (merging seamlessly into unified bar when maximized)

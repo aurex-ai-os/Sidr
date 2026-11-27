@@ -102,3 +102,17 @@ hl.layer_rule({
     xray         = false,
     no_anim      = true,
 })
+
+-- Edge-to-edge seamless fill when a window is maximized (fullscreen 1): zero gaps, zero rounding
+hl.workspace_rule({
+    workspace = "f[1]",
+    gaps_out  = 0,
+    gaps_in   = 0,
+})
+
+hl.window_rule({
+    name        = "no-gaps-maximized",
+    match       = { workspace = "f[1]" },
+    border_size = 0,
+    rounding    = 0,
+})

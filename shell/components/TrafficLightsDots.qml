@@ -75,7 +75,9 @@ Item {
                 anchors.fill: parent
                 anchors.margins: -3
                 cursorShape: Qt.PointingHandCursor
-                onClicked: Quickshell.execDetached(["hyprctl", "dispatch", "movetoworkspacesilent", "special:minimized"])
+                onClicked: Hyprland.dispatch(Hyprland.usingLua
+                                             ? "hl.dsp.window.move({ workspace = \"special:minimized\", silent = true })"
+                                             : "movetoworkspacesilent special:minimized")
             }
         }
 

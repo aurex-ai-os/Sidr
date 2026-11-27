@@ -78,7 +78,7 @@ end
 hl.bind(mainMod .. " + S",         hl.dsp.workspace.toggle_special("scratch"),                 { desc = "Toggle scratchpad" })
 hl.bind(mainMod .. " + SHIFT + Z", hl.dsp.window.move({ workspace = "special:scratch" }),      { desc = "Move window to scratchpad" })
 hl.bind(mainMod .. " + M",         hl.dsp.workspace.toggle_special("minimized"),               { desc = "Restore / toggle minimized windows" })
-hl.bind(mainMod .. " + CTRL + M",  hl.dsp.exec_cmd("hyprctl dispatch movetoworkspacesilent special:minimized"), { desc = "Minimize active window" })
+hl.bind(mainMod .. " + CTRL + M",  hl.dsp.window.move({ workspace = "special:minimized", silent = true }), { desc = "Minimize active window" })
 
 -- Mouse Workspace Scroll & Window Drag/Resize
 hl.bind(mainMod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
