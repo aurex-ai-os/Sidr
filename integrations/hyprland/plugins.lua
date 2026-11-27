@@ -57,7 +57,7 @@ if hyprbars_path and hl.plugin and hl.plugin.load then
             fg_color = "rgb(523300)",
             size     = 13,
             icon     = "−",
-            action   = "hyprctl dispatch 'hl.dsp.window.move({ workspace = \"special:minimized\", silent = true })'",
+            action   = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = \"maximized\", action = \"unset\" })'; hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = \"fullscreen\", action = \"unset\" })'; hyprctl dispatch 'hl.dsp.window.move({ workspace = \"special:minimized\", silent = true })'",
         })
         hl.plugin.hyprbars.add_button({
             bg_color = "rgb(27C93F)",

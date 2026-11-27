@@ -75,9 +75,16 @@ Item {
                 anchors.fill: parent
                 anchors.margins: -3
                 cursorShape: Qt.PointingHandCursor
-                onClicked: Hyprland.dispatch(Hyprland.usingLua
-                                             ? "hl.dsp.window.move({ workspace = \"special:minimized\", silent = true })"
-                                             : "movetoworkspacesilent special:minimized")
+                onClicked: {
+                    if (Hyprland.usingLua) {
+                        Hyprland.dispatch("hl.dsp.window.fullscreen({ mode = \"maximized\", action = \"unset\" })");
+                        Hyprland.dispatch("hl.dsp.window.fullscreen({ mode = \"fullscreen\", action = \"unset\" })");
+                        Hyprland.dispatch("hl.dsp.window.move({ workspace = \"special:minimized\", silent = true })");
+                    } else {
+                        Hyprland.dispatch("fullscreen 0");
+                        Hyprland.dispatch("movetoworkspacesilent special:minimized");
+                    }
+                }
             }
         }
 

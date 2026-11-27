@@ -182,12 +182,34 @@ PanelWindow {
             if (!addr.startsWith("0x")) {
                 addr = "0x" + addr;
             }
+            const targetWs = rec.minimized
+                             ? (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1)
+                             : (rec.wsId || (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1));
             if (rec.minimized) {
-                const targetWs = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1;
                 if (Hyprland.usingLua) {
                     Hyprland.dispatch("hl.dsp.window.move({ workspace = " + targetWs + ", window = \"address:" + addr + "\" })");
                 } else {
                     Hyprland.dispatch("movetoworkspace " + targetWs + ",address:" + addr);
+                }
+            }
+            // Unset fullscreen/maximized lock on any other window on targetWs so switched window appears on top
+            const tls = Hyprland.toplevels ? Hyprland.toplevels.values : [];
+            for (let i = 0; i < tls.length; i++) {
+                const other = tls[i];
+                if (!other || other === tl || !other.lastIpcObject) continue;
+                const otherWs = switcher.workspaceIdFor(other);
+                const otherFs = other.lastIpcObject.fullscreen || 0;
+                if (otherWs === targetWs && otherFs > 0) {
+                    let oAddr = other.address || "";
+                    if (oAddr !== "") {
+                        if (!oAddr.startsWith("0x")) oAddr = "0x" + oAddr;
+                        if (Hyprland.usingLua) {
+                            const modeStr = (otherFs === 2) ? "fullscreen" : "maximized";
+                            Hyprland.dispatch("hl.dsp.window.fullscreen({ mode = \"" + modeStr + "\", action = \"unset\", window = \"address:" + oAddr + "\" })");
+                        } else {
+                            Hyprland.dispatch("fullscreen 0");
+                        }
+                    }
                 }
             }
             if (Hyprland.usingLua) {

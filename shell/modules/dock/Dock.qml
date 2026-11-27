@@ -128,18 +128,31 @@ PanelWindow {
                 || n === "fullscreen" || n === "openwindow" || n === "closewindow"
                 || n === "workspace" || n === "workspacev2"
                 || n === "activewindow" || n === "activewindowv2"
-                || n === "activespecial" || n === "activespecialv2") {
+                || n === "activespecial" || n === "activespecialv2"
+                || n === "createworkspace" || n === "createworkspacev2"
+                || n === "destroyworkspace" || n === "destroyworkspacev2") {
                 dockRefreshTimer.restart();
+                dockPostRefreshTimer.restart();
             }
         }
     }
 
     Timer {
         id: dockRefreshTimer
-        interval: 40
+        interval: 45
         repeat: false
         onTriggered: {
             Hyprland.refreshToplevels();
+            dock._geomTick++;
+        }
+    }
+
+    // Secondary tick after async j/clients IPC completes so minimizedWindows & dodgeActive always update
+    Timer {
+        id: dockPostRefreshTimer
+        interval: 160
+        repeat: false
+        onTriggered: {
             dock._geomTick++;
         }
     }
@@ -170,7 +183,7 @@ PanelWindow {
 
     Timer {
         id: minimizePeekTimer
-        interval: 2200
+        interval: 3500
         running: false
         repeat: false
         onTriggered: dock.minimizePeek = false
@@ -221,12 +234,34 @@ PanelWindow {
             if (!addr.startsWith("0x")) {
                 addr = "0x" + addr;
             }
+            const targetWs = dock.isWindowMinimized(tl)
+                             ? (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1)
+                             : (dock.workspaceIdFor(tl) || (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1));
             if (dock.isWindowMinimized(tl)) {
-                const targetWs = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1;
                 if (Hyprland.usingLua) {
                     Hyprland.dispatch("hl.dsp.window.move({ workspace = " + targetWs + ", window = \"address:" + addr + "\" })");
                 } else {
                     Hyprland.dispatch("movetoworkspace " + targetWs + ",address:" + addr);
+                }
+            }
+            // Exit fullscreen/maximized lock on any other window blocking this workspace so target overlaps on top
+            const tls = dock.liveToplevels || [];
+            for (let i = 0; i < tls.length; i++) {
+                const other = tls[i];
+                if (!other || other === tl || !other.lastIpcObject) continue;
+                const otherWs = dock.workspaceIdFor(other);
+                const otherFs = other.lastIpcObject.fullscreen || 0;
+                if (otherWs === targetWs && otherFs > 0) {
+                    let oAddr = other.address || "";
+                    if (oAddr !== "") {
+                        if (!oAddr.startsWith("0x")) oAddr = "0x" + oAddr;
+                        if (Hyprland.usingLua) {
+                            const modeStr = (otherFs === 2) ? "fullscreen" : "maximized";
+                            Hyprland.dispatch("hl.dsp.window.fullscreen({ mode = \"" + modeStr + "\", action = \"unset\", window = \"address:" + oAddr + "\" })");
+                        } else {
+                            Hyprland.dispatch("fullscreen 0");
+                        }
+                    }
                 }
             }
             if (Hyprland.usingLua) {
@@ -237,6 +272,7 @@ PanelWindow {
                 Hyprland.dispatch("alterzorder top,address:" + addr);
             }
             dockRefreshTimer.restart();
+            dockPostRefreshTimer.restart();
         } else if (tl.wayland) {
             tl.wayland.activate();
         }
@@ -436,18 +472,32 @@ PanelWindow {
             id: edgeHover
         }
 
-        Rectangle {
+        Row {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 2
             anchors.horizontalCenter: parent.horizontalCenter
-            width: 48
-            height: 3
-            radius: 1.5
-            color: Tokens.overlay0
-            opacity: (dock.autoHide && dock.dodgeActive && !dock.revealed) ? 0.55 : 0.0
+            spacing: 5
+            opacity: (dock.autoHide && dock.dodgeActive && !dock.revealed) ? 0.85 : 0.0
 
             Behavior on opacity {
                 NumberAnimation { duration: Tokens.animFast }
+            }
+
+            Rectangle {
+                width: 48
+                height: 3
+                radius: 1.5
+                color: Tokens.overlay0
+                opacity: 0.65
+            }
+
+            Rectangle {
+                visible: dock.minimizedCount > 0
+                width: 6
+                height: 6
+                radius: 3
+                color: Tokens.yellow
+                anchors.verticalCenter: parent.verticalCenter
             }
         }
     }
