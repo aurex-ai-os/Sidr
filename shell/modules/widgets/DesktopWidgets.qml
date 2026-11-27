@@ -11,6 +11,9 @@ PanelWindow {
 
     property var configStore: null
 
+    readonly property string pos: widgets.configStore ? widgets.configStore.desktopClockPosition : "top-left"
+    readonly property string timeFmt: widgets.configStore ? widgets.configStore.clockFormat : "HH:mm"
+
     visible: widgets.configStore ? widgets.configStore.showDesktopWidgets : true
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
@@ -19,12 +22,14 @@ PanelWindow {
 
     anchors {
         top: true
-        left: true
+        left: widgets.pos === "top-left"
+        right: widgets.pos === "top-right"
     }
 
     margins {
         top: 66
-        left: 32
+        left: widgets.pos === "top-left" ? 32 : 0
+        right: widgets.pos === "top-right" ? 32 : 0
     }
 
     mask: Region {}
@@ -64,7 +69,10 @@ PanelWindow {
             visible: Tokens.reducedMotion
 
             Text {
-                text: Qt.formatDateTime(wallClock.date, "HH:mm")
+                Layout.alignment: widgets.pos === "top-right"
+                                  ? Qt.AlignRight
+                                  : (widgets.pos === "top-center" ? Qt.AlignHCenter : Qt.AlignLeft)
+                text: Qt.formatDateTime(wallClock.date, widgets.timeFmt)
                 font.family: Tokens.fontSans
                 font.pixelSize: 56
                 font.weight: Font.Light
@@ -75,6 +83,9 @@ PanelWindow {
             }
 
             Text {
+                Layout.alignment: widgets.pos === "top-right"
+                                  ? Qt.AlignRight
+                                  : (widgets.pos === "top-center" ? Qt.AlignHCenter : Qt.AlignLeft)
                 text: Qt.formatDateTime(wallClock.date, "dddd, d MMMM")
                 font.family: Tokens.fontSans
                 font.pixelSize: Tokens.fontSizeMd

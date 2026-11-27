@@ -11,6 +11,7 @@ PanelWindow {
     id: popups
 
     required property NotificationService service
+    property var configStore: null
 
     readonly property var items: popups.service ? popups.service.activePopups : []
 
@@ -54,7 +55,9 @@ PanelWindow {
                 border.color: card.isCritical ? Tokens.red : Tokens.rimHighlight
 
                 Timer {
-                    interval: card.modelData.timeoutMs || 5500
+                    interval: (popups.configStore && popups.configStore.notificationTimeoutMs)
+                              ? popups.configStore.notificationTimeoutMs
+                              : (card.modelData.timeoutMs || 5500)
                     running: true
                     repeat: false
                     onTriggered: popups.service.dismissPopup(card.modelData.notifId)

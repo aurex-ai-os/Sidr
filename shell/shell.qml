@@ -12,6 +12,8 @@ import "./modules/dock"
 import "./modules/quicksettings"
 import "./modules/widgets"
 import "./modules/capture"
+import "./modules/settings"
+import "./modules/window-controls"
 
 ShellRoot {
     id: root
@@ -30,6 +32,12 @@ ShellRoot {
         target: Tokens
         property: "themePreset"
         value: cfgStore.themePreset
+    }
+
+    Binding {
+        target: Tokens
+        property: "glassOpacity"
+        value: cfgStore.glassOpacity
     }
 
     NotificationService {
@@ -51,19 +59,28 @@ ShellRoot {
             onLauncherRequested: launcher.toggle()
             onNotificationsRequested: {
                 quickSettings.hide();
+                settingsWin.hide();
                 notifCenter.toggle();
             }
             onQuickSettingsRequested: {
                 notifCenter.hide();
+                settingsWin.hide();
                 quickSettings.toggle();
+            }
+            onSettingsRequested: {
+                quickSettings.hide();
+                notifCenter.hide();
+                settingsWin.toggle();
             }
             onWifiRequested: {
                 notifCenter.hide();
+                settingsWin.hide();
                 quickSettings.showWifi();
             }
             onAskAiRequested: {
                 quickSettings.hide();
                 notifCenter.hide();
+                settingsWin.hide();
                 launcher.showWithQuery("ai: ");
             }
         }
@@ -80,10 +97,12 @@ ShellRoot {
 
     VolumeOsd {
         id: volumeOsd
+        configStore: cfgStore
     }
 
     NotificationPopups {
         service: notifService
+        configStore: cfgStore
     }
 
     NotificationCenter {
@@ -99,6 +118,22 @@ ShellRoot {
             quickSettings.hide();
             capturePanel.show();
         }
+        onSettingsRequested: {
+            quickSettings.hide();
+            settingsWin.show();
+        }
+    }
+
+    SettingsWindow {
+        id: settingsWin
+        configStore: cfgStore
+        onWifiRequested: quickSettings.showWifi()
+    }
+
+    TrafficLightsOverlay {
+        id: trafficLights
+        configStore: cfgStore
+        suppressed: settingsWin.open || quickSettings.open || notifCenter.open || launcher.open || capturePanel.open
     }
 
     CapturePanel {
@@ -130,12 +165,30 @@ ShellRoot {
 
         function toggleNotifications(): void {
             quickSettings.hide();
+            settingsWin.hide();
             notifCenter.toggle();
         }
 
         function toggleQuickSettings(): void {
             notifCenter.hide();
+            settingsWin.hide();
             quickSettings.toggle();
+        }
+
+        function toggleSettings(): void {
+            quickSettings.hide();
+            notifCenter.hide();
+            settingsWin.toggle();
+        }
+
+        function openSettings(): void {
+            quickSettings.hide();
+            notifCenter.hide();
+            settingsWin.show();
+        }
+
+        function closeSettings(): void {
+            settingsWin.hide();
         }
 
         function toggleDockAutoHide(): void {

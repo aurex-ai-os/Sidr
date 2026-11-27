@@ -46,9 +46,8 @@ quickshell ipc -p shell/shell.qml call shell toggleNotifications
 
 Both `services/src/ai_shell/config.py` and `shell/config/ConfigStore.qml` share the same validated schema (`schema_version = 1`):
 - `ai_enabled` (`bool`, default `false`)
-- `theme.preset` (`"mokka"` | `"ryoku-noir"` | `"nord-slate"`, default `"mokka"`) — wired dynamically to `Tokens.themePreset`
-- `theme.reduced_motion` (`bool`, default `false`) — wired dynamically to `Tokens.reducedMotion`
-- `panel.height` (`24..96`, default `38`), `panel.workspace_count` (`1..10`, default `10`), `panel.clock_format` (default `"HH:mm"`), `panel.bar_style` (`"minimal-pills"` | `"liquid"`, default `"minimal-pills"`), `panel.pinned_apps` (default `["kitty", "zen", "org.kde.dolphin", "btop"]`), `panel.show_ai_placeholder`, `panel.show_desktop_widgets` (`bool`, default `true`), `panel.dock_auto_hide` (`bool`, default `true`)
+- `theme.preset` (`"mokka"` | `"ryoku-noir"` | `"nord-slate"`, default `"mokka"`), `theme.reduced_motion`, `theme.glass_opacity` (`0.30..0.95`), `theme.window_rounding` (`0..24`), `theme.blur_size` (`1..20`), and `theme.wallpaper_path`
+- `panel.height` (`24..96`, default `38`), `panel.workspace_count` (`1..10`, default `10`), `panel.show_empty_workspaces`, `panel.bar_position` (`"top"` | `"bottom"`), `panel.show_active_title`, `panel.show_dynamic_notch`, `panel.clock_24h`, `panel.clock_format`, `panel.bar_style` (`"minimal-pills"` | `"liquid"`), `panel.pinned_apps`, `panel.show_ai_placeholder`, `panel.show_desktop_widgets`, `panel.desktop_clock_position`, `panel.dock_enabled`, `panel.dock_dodge_windows` / `dock_auto_hide`, `panel.dock_icon_size` (`24..48`), `panel.notification_timeout_ms` (`1500..15000`), `panel.osd_enabled`, `panel.traffic_lights_overlay_enabled`, `panel.audio_max_percent`, `panel.confirm_session_actions`
 - `safety` (`local_only`, `max_autonomous_tier <= 1`, `require_confirmation_from_tier >= 2`, `audit_log_enabled`)
 
 If `~/.config/ai-native-shell/config.json` is missing, malformed, or fails validation, both Python (`fallback_on_error=True` / default path) and `ConfigStore.qml` safely revert to validated defaults.

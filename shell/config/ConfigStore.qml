@@ -6,23 +6,46 @@ Item {
     id: store
     visible: false
 
-    readonly property string configPath: (Quickshell.env("HOME") || "") + "/.config/ai-native-shell/config.json"
+    readonly property string homeDir: Quickshell.env("HOME") || ""
+    readonly property string configPath: store.homeDir + "/.config/ai-native-shell/config.json"
+    readonly property string defaultWallpaper: "/usr/share/wallpapers/Mokka-tree/contents/images/3840x2160.jpg"
     readonly property var defaultPinnedApps: ["kitty", "zen", "org.kde.dolphin", "btop"]
 
     // Validated defaults (synchronized with services/src/ai_shell/config.py)
     property bool aiEnabled: false
-    property string themePreset: "mokka"       // "mokka" | "ryoku-noir" | "nord-slate"
+    property string themePreset: "mokka"             // "mokka" | "ryoku-noir" | "nord-slate"
     property bool reducedMotion: false
+    property real glassOpacity: 0.62
+    property int windowRounding: 13
+    property int blurSize: 9
+    property string wallpaperPath: store.defaultWallpaper
+
     property int panelHeight: 38
     property int workspaceCount: 10
+    property bool showEmptyWorkspaces: false
+    property string barPosition: "top"               // "top" | "bottom"
+    property bool showActiveTitle: true
+    property bool showDynamicNotch: true
+    property bool clock24h: true
     property string clockFormat: "HH:mm"
-    property string barStyle: "minimal-pills"  // "minimal-pills" | "liquid"
+    property string barStyle: "minimal-pills"        // "minimal-pills" | "liquid"
     property bool showAiPlaceholder: true
     property bool showDesktopWidgets: true
+    property string desktopClockPosition: "top-left" // "top-left" | "top-center" | "top-right"
+    property bool dockEnabled: true
+    property bool dockDodgeWindows: true
     property bool dockAutoHide: true
+    property int dockIconSize: 32
+    property int notificationTimeoutMs: 5500
+    property bool osdEnabled: true
+    property bool trafficLightsOverlayEnabled: true
+    property int audioMaxPercent: 100
+    property bool confirmSessionActions: true
     property var pinnedApps: ["kitty", "zen", "org.kde.dolphin", "btop"]
+
     property bool loadedFromFile: false
     property var _lastParsedRaw: ({})
+    property double _lastSelfWriteMs: 0
 
     function normalizeAppId(appId) {
         if (!appId) return "";
@@ -37,20 +60,54 @@ Item {
         return style === "minimal-pills" || style === "liquid";
     }
 
+    function isValidBarPosition(pos) {
+        return pos === "top" || pos === "bottom";
+    }
+
+    function isValidClockPosition(pos) {
+        return pos === "top-left" || pos === "top-center" || pos === "top-right";
+    }
+
     function resetDefaults() {
         store.aiEnabled = false;
         store.themePreset = "mokka";
         store.reducedMotion = false;
+        store.glassOpacity = 0.62;
+        store.windowRounding = 13;
+        store.blurSize = 9;
+        store.wallpaperPath = store.defaultWallpaper;
+
         store.panelHeight = 38;
         store.workspaceCount = 10;
+        store.showEmptyWorkspaces = false;
+        store.barPosition = "top";
+        store.showActiveTitle = true;
+        store.showDynamicNotch = true;
+        store.clock24h = true;
         store.clockFormat = "HH:mm";
         store.barStyle = "minimal-pills";
         store.showAiPlaceholder = true;
         store.showDesktopWidgets = true;
+        store.desktopClockPosition = "top-left";
+        store.dockEnabled = true;
+        store.dockDodgeWindows = true;
         store.dockAutoHide = true;
+        store.dockIconSize = 32;
+        store.notificationTimeoutMs = 5500;
+        store.osdEnabled = true;
+        store.trafficLightsOverlayEnabled = true;
+        store.audioMaxPercent = 100;
+        store.confirmSessionActions = true;
         store.pinnedApps = store.defaultPinnedApps.slice();
         store.loadedFromFile = false;
         store._lastParsedRaw = {};
+    }
+
+    function resetAllToDefaults() {
+        store.resetDefaults();
+        store.saveConfig();
+        store.applyHyprDecoration();
+        store.applyWallpaper(store.wallpaperPath);
     }
 
     function applyJsonText(rawText) {
@@ -78,6 +135,14 @@ Item {
             const theme = (typeof parsed.theme === "object" && parsed.theme !== null) ? parsed.theme : {};
             store.themePreset = store.isValidTheme(theme.preset) ? theme.preset : "mokka";
             store.reducedMotion = (typeof theme.reduced_motion === "boolean") ? theme.reduced_motion : false;
+            const gOp = theme.glass_opacity;
+            store.glassOpacity = (typeof gOp === "number" && gOp >= 0.30 && gOp <= 0.95) ? gOp : 0.62;
+            const wRnd = theme.window_rounding;
+            store.windowRounding = (typeof wRnd === "number" && Number.isInteger(wRnd) && wRnd >= 0 && wRnd <= 24) ? wRnd : 13;
+            const bSize = theme.blur_size;
+            store.blurSize = (typeof bSize === "number" && Number.isInteger(bSize) && bSize >= 1 && bSize <= 20) ? bSize : 9;
+            const wp = theme.wallpaper_path;
+            store.wallpaperPath = (typeof wp === "string" && wp.trim() !== "") ? wp : store.defaultWallpaper;
 
             const panel = (typeof parsed.panel === "object" && parsed.panel !== null) ? parsed.panel : {};
             const h = panel.height;
@@ -87,17 +152,46 @@ Item {
             store.workspaceCount = (typeof wsCount === "number" && Number.isInteger(wsCount) && wsCount >= 1 && wsCount <= 10)
                                    ? wsCount : 10;
 
+            store.showEmptyWorkspaces = (typeof panel.show_empty_workspaces === "boolean") ? panel.show_empty_workspaces : false;
+            store.barPosition = store.isValidBarPosition(panel.bar_position) ? panel.bar_position : "top";
+            store.showActiveTitle = (typeof panel.show_active_title === "boolean") ? panel.show_active_title : true;
+            store.showDynamicNotch = (typeof panel.show_dynamic_notch === "boolean") ? panel.show_dynamic_notch : true;
+
+            const c24 = (typeof panel.clock_24h === "boolean") ? panel.clock_24h : true;
+            store.clock24h = c24;
             const fmt = panel.clock_format;
-            store.clockFormat = (typeof fmt === "string" && fmt.trim() !== "") ? fmt : "HH:mm";
+            store.clockFormat = (typeof fmt === "string" && fmt.trim() !== "") ? fmt : (c24 ? "HH:mm" : "hh:mm AP");
 
             store.barStyle = store.isValidBarStyle(panel.bar_style) ? panel.bar_style : "minimal-pills";
+            store.showAiPlaceholder = (typeof panel.show_ai_placeholder === "boolean") ? panel.show_ai_placeholder : true;
+            store.showDesktopWidgets = (typeof panel.show_desktop_widgets === "boolean") ? panel.show_desktop_widgets : true;
+            store.desktopClockPosition = store.isValidClockPosition(panel.desktop_clock_position)
+                                         ? panel.desktop_clock_position : "top-left";
 
-            store.showAiPlaceholder = (typeof panel.show_ai_placeholder === "boolean")
-                                      ? panel.show_ai_placeholder : true;
-            store.showDesktopWidgets = (typeof panel.show_desktop_widgets === "boolean")
-                                       ? panel.show_desktop_widgets : true;
-            store.dockAutoHide = (typeof panel.dock_auto_hide === "boolean")
-                                 ? panel.dock_auto_hide : true;
+            store.dockEnabled = (typeof panel.dock_enabled === "boolean") ? panel.dock_enabled : true;
+            const dodge = (typeof panel.dock_dodge_windows === "boolean")
+                          ? panel.dock_dodge_windows
+                          : ((typeof panel.dock_auto_hide === "boolean") ? panel.dock_auto_hide : true);
+            store.dockDodgeWindows = dodge;
+            store.dockAutoHide = dodge;
+
+            const iconSz = panel.dock_icon_size;
+            store.dockIconSize = (typeof iconSz === "number" && Number.isInteger(iconSz) && iconSz >= 24 && iconSz <= 48)
+                                 ? iconSz : 32;
+
+            const notifMs = panel.notification_timeout_ms;
+            store.notificationTimeoutMs = (typeof notifMs === "number" && Number.isInteger(notifMs) && notifMs >= 1500 && notifMs <= 15000)
+                                          ? notifMs : 5500;
+
+            store.osdEnabled = (typeof panel.osd_enabled === "boolean") ? panel.osd_enabled : true;
+            store.trafficLightsOverlayEnabled = (typeof panel.traffic_lights_overlay_enabled === "boolean")
+                                                ? panel.traffic_lights_overlay_enabled : true;
+
+            const maxAud = panel.audio_max_percent;
+            store.audioMaxPercent = (typeof maxAud === "number" && Number.isInteger(maxAud) && maxAud >= 50 && maxAud <= 150)
+                                    ? maxAud : 100;
+            store.confirmSessionActions = (typeof panel.confirm_session_actions === "boolean")
+                                          ? panel.confirm_session_actions : true;
 
             if (Array.isArray(panel.pinned_apps)) {
                 const cleaned = [];
@@ -129,15 +223,33 @@ Item {
         baseObj.theme = (typeof baseObj.theme === "object" && baseObj.theme !== null) ? baseObj.theme : {};
         baseObj.theme.preset = store.themePreset;
         baseObj.theme.reduced_motion = store.reducedMotion;
+        baseObj.theme.glass_opacity = Math.round(store.glassOpacity * 100) / 100;
+        baseObj.theme.window_rounding = store.windowRounding;
+        baseObj.theme.blur_size = store.blurSize;
+        baseObj.theme.wallpaper_path = store.wallpaperPath;
 
         baseObj.panel = (typeof baseObj.panel === "object" && baseObj.panel !== null) ? baseObj.panel : {};
         baseObj.panel.height = store.panelHeight;
         baseObj.panel.workspace_count = store.workspaceCount;
-        baseObj.panel.clock_format = store.clockFormat;
+        baseObj.panel.show_empty_workspaces = store.showEmptyWorkspaces;
+        baseObj.panel.bar_position = store.barPosition;
+        baseObj.panel.show_active_title = store.showActiveTitle;
+        baseObj.panel.show_dynamic_notch = store.showDynamicNotch;
+        baseObj.panel.clock_24h = store.clock24h;
+        baseObj.panel.clock_format = store.clock24h ? "HH:mm" : "hh:mm AP";
         baseObj.panel.bar_style = store.barStyle;
         baseObj.panel.show_ai_placeholder = store.showAiPlaceholder;
         baseObj.panel.show_desktop_widgets = store.showDesktopWidgets;
-        baseObj.panel.dock_auto_hide = store.dockAutoHide;
+        baseObj.panel.desktop_clock_position = store.desktopClockPosition;
+        baseObj.panel.dock_enabled = store.dockEnabled;
+        baseObj.panel.dock_dodge_windows = store.dockDodgeWindows;
+        baseObj.panel.dock_auto_hide = store.dockDodgeWindows;
+        baseObj.panel.dock_icon_size = store.dockIconSize;
+        baseObj.panel.notification_timeout_ms = store.notificationTimeoutMs;
+        baseObj.panel.osd_enabled = store.osdEnabled;
+        baseObj.panel.traffic_lights_overlay_enabled = store.trafficLightsOverlayEnabled;
+        baseObj.panel.audio_max_percent = store.audioMaxPercent;
+        baseObj.panel.confirm_session_actions = store.confirmSessionActions;
         baseObj.panel.pinned_apps = store.pinnedApps.slice();
 
         baseObj.safety = (typeof baseObj.safety === "object" && baseObj.safety !== null) ? baseObj.safety : {
@@ -147,16 +259,22 @@ Item {
             audit_log_enabled: true
         };
 
+        store._lastParsedRaw = baseObj;
+        store._lastSelfWriteMs = Date.now();
         const payload = JSON.stringify(baseObj, null, 2) + "\n";
         saveProc.command = [
             "sh",
             "-c",
-            "mkdir -p \"$(dirname \"$1\")\" && printf '%s' \"$2\" > \"$1\"",
+            "mkdir -p \"$(dirname \"$1\")\" && if [ -f \"$1\" ]; then cp \"$1\" \"$1.bak\"; fi && printf '%s' \"$2\" > \"$1\"",
             "save-config",
             store.configPath,
             payload
         ];
         saveProc.running = true;
+    }
+
+    function scheduleSave() {
+        saveDebounceTimer.restart();
     }
 
     function setPinnedApps(nextApps) {
@@ -172,12 +290,66 @@ Item {
     }
 
     function setDockAutoHide(enabled) {
-        store.dockAutoHide = !!enabled;
+        const val = !!enabled;
+        store.dockAutoHide = val;
+        store.dockDodgeWindows = val;
         store.saveConfig();
+    }
+
+    function setClock24h(enabled) {
+        store.clock24h = !!enabled;
+        store.clockFormat = store.clock24h ? "HH:mm" : "hh:mm AP";
+        store.scheduleSave();
+    }
+
+    function applyHyprDecoration() {
+        hyprKeywordProc.command = [
+            "hyprctl",
+            "--batch",
+            "keyword decoration:rounding " + store.windowRounding + "; keyword decoration:blur:size " + store.blurSize
+        ];
+        hyprKeywordProc.running = true;
+    }
+
+    function applyWallpaper(path) {
+        if (!path || path.trim() === "") return;
+        store.wallpaperPath = path;
+        store.saveConfig();
+        const confPath = store.homeDir + "/.config/hypr/hyprpaper.conf";
+        const confBody = "splash = false\n\nwallpaper {\n    monitor =\n    path = " + path + "\n    fit_mode = cover\n}\n";
+        wallpaperProc.command = [
+            "sh",
+            "-c",
+            "printf '%s' \"$2\" > \"$1\" && hyprctl hyprpaper wallpaper \",$3,cover\" >/dev/null 2>&1 || true",
+            "set-wallpaper",
+            confPath,
+            confBody,
+            path
+        ];
+        wallpaperProc.running = true;
+    }
+
+    Timer {
+        id: saveDebounceTimer
+        interval: 120
+        repeat: false
+        onTriggered: store.saveConfig()
     }
 
     Process {
         id: saveProc
+        command: ["true"]
+        running: false
+    }
+
+    Process {
+        id: hyprKeywordProc
+        command: ["true"]
+        running: false
+    }
+
+    Process {
+        id: wallpaperProc
         command: ["true"]
         running: false
     }
@@ -190,7 +362,11 @@ Item {
         printErrors: false
 
         onLoaded: store.applyJsonText(configFile.text())
-        onFileChanged: configFile.reload()
+        onFileChanged: {
+            if (Date.now() - store._lastSelfWriteMs > 500) {
+                configFile.reload();
+            }
+        }
         onLoadFailed: function(error) {
             store.resetDefaults();
         }

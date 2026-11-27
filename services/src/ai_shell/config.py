@@ -16,6 +16,9 @@ logger = logging.getLogger(__name__)
 _HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 _VALID_THEME_PRESETS = frozenset({"mokka", "ryoku-noir", "nord-slate"})
 _VALID_BAR_STYLES = frozenset({"minimal-pills", "liquid"})
+_VALID_BAR_POSITIONS = frozenset({"top", "bottom"})
+_VALID_CLOCK_POSITIONS = frozenset({"top-left", "top-center", "top-right"})
+_DEFAULT_WALLPAPER = "/usr/share/wallpapers/Mokka-tree/contents/images/3840x2160.jpg"
 
 
 def default_config_path() -> Path:
@@ -46,6 +49,10 @@ class ThemeConfig:
     font_sans: str = "Inter"
     font_mono: str = "JetBrainsMono Nerd Font"
     reduced_motion: bool = False
+    glass_opacity: float = 0.62
+    window_rounding: int = 13
+    blur_size: int = 9
+    wallpaper_path: str = _DEFAULT_WALLPAPER
 
     def validate(self) -> None:
         if not self.name.strip():
@@ -62,6 +69,20 @@ class ThemeConfig:
             raise ConfigValidationError("theme fonts must not be empty")
         if not isinstance(self.reduced_motion, bool):
             raise ConfigValidationError("theme.reduced_motion must be a boolean")
+        if isinstance(self.glass_opacity, bool) or not 0.30 <= float(self.glass_opacity) <= 0.95:
+            raise ConfigValidationError(
+                f"theme.glass_opacity must be in 0.30..0.95, got {self.glass_opacity}"
+            )
+        if isinstance(self.window_rounding, bool) or not 0 <= self.window_rounding <= 24:
+            raise ConfigValidationError(
+                f"theme.window_rounding must be in 0..24, got {self.window_rounding}"
+            )
+        if isinstance(self.blur_size, bool) or not 1 <= self.blur_size <= 20:
+            raise ConfigValidationError(
+                f"theme.blur_size must be in 1..20, got {self.blur_size}"
+            )
+        if not isinstance(self.wallpaper_path, str) or not self.wallpaper_path.strip():
+            raise ConfigValidationError("theme.wallpaper_path must not be empty")
 
 
 @dataclass(slots=True)
@@ -70,11 +91,25 @@ class PanelConfig:
 
     height: int = 38
     workspace_count: int = 10
+    show_empty_workspaces: bool = False
+    bar_position: str = "top"
+    show_active_title: bool = True
+    show_dynamic_notch: bool = True
+    clock_24h: bool = True
     clock_format: str = "HH:mm"
     bar_style: str = "minimal-pills"
     show_ai_placeholder: bool = True
     show_desktop_widgets: bool = True
+    desktop_clock_position: str = "top-left"
+    dock_enabled: bool = True
+    dock_dodge_windows: bool = True
     dock_auto_hide: bool = True
+    dock_icon_size: int = 32
+    notification_timeout_ms: int = 5500
+    osd_enabled: bool = True
+    traffic_lights_overlay_enabled: bool = True
+    audio_max_percent: int = 100
+    confirm_session_actions: bool = True
     pinned_apps: list[str] = field(
         default_factory=lambda: ["kitty", "zen", "org.kde.dolphin", "btop"]
     )
@@ -86,6 +121,19 @@ class PanelConfig:
             raise ConfigValidationError(
                 f"panel.workspace_count must be in 1..10, got {self.workspace_count}"
             )
+        if not isinstance(self.show_empty_workspaces, bool):
+            raise ConfigValidationError("panel.show_empty_workspaces must be a boolean")
+        if self.bar_position not in _VALID_BAR_POSITIONS:
+            valid_pos = sorted(_VALID_BAR_POSITIONS)
+            raise ConfigValidationError(
+                f"panel.bar_position must be one of {valid_pos}, got {self.bar_position!r}"
+            )
+        if not isinstance(self.show_active_title, bool):
+            raise ConfigValidationError("panel.show_active_title must be a boolean")
+        if not isinstance(self.show_dynamic_notch, bool):
+            raise ConfigValidationError("panel.show_dynamic_notch must be a boolean")
+        if not isinstance(self.clock_24h, bool):
+            raise ConfigValidationError("panel.clock_24h must be a boolean")
         if not self.clock_format.strip():
             raise ConfigValidationError("panel.clock_format must not be empty")
         if self.bar_style not in _VALID_BAR_STYLES:
@@ -97,8 +145,40 @@ class PanelConfig:
             raise ConfigValidationError("panel.show_ai_placeholder must be a boolean")
         if not isinstance(self.show_desktop_widgets, bool):
             raise ConfigValidationError("panel.show_desktop_widgets must be a boolean")
+        if self.desktop_clock_position not in _VALID_CLOCK_POSITIONS:
+            valid_clk = sorted(_VALID_CLOCK_POSITIONS)
+            raise ConfigValidationError(
+                f"panel.desktop_clock_position must be one of {valid_clk}, "
+                f"got {self.desktop_clock_position!r}"
+            )
+        if not isinstance(self.dock_enabled, bool):
+            raise ConfigValidationError("panel.dock_enabled must be a boolean")
+        if not isinstance(self.dock_dodge_windows, bool):
+            raise ConfigValidationError("panel.dock_dodge_windows must be a boolean")
         if not isinstance(self.dock_auto_hide, bool):
             raise ConfigValidationError("panel.dock_auto_hide must be a boolean")
+        if isinstance(self.dock_icon_size, bool) or not 24 <= self.dock_icon_size <= 48:
+            raise ConfigValidationError(
+                f"panel.dock_icon_size must be in 24..48, got {self.dock_icon_size}"
+            )
+        if (
+            isinstance(self.notification_timeout_ms, bool)
+            or not 1500 <= self.notification_timeout_ms <= 15000
+        ):
+            raise ConfigValidationError(
+                "panel.notification_timeout_ms must be in 1500..15000, "
+                f"got {self.notification_timeout_ms}"
+            )
+        if not isinstance(self.osd_enabled, bool):
+            raise ConfigValidationError("panel.osd_enabled must be a boolean")
+        if not isinstance(self.traffic_lights_overlay_enabled, bool):
+            raise ConfigValidationError("panel.traffic_lights_overlay_enabled must be a boolean")
+        if isinstance(self.audio_max_percent, bool) or not 50 <= self.audio_max_percent <= 150:
+            raise ConfigValidationError(
+                f"panel.audio_max_percent must be in 50..150, got {self.audio_max_percent}"
+            )
+        if not isinstance(self.confirm_session_actions, bool):
+            raise ConfigValidationError("panel.confirm_session_actions must be a boolean")
         if not isinstance(self.pinned_apps, list) or any(
             not isinstance(app, str) or not app.strip() for app in self.pinned_apps
         ):

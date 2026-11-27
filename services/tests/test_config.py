@@ -162,3 +162,33 @@ def test_rejects_invalid_dock_auto_hide() -> None:
 
     with pytest.raises(ConfigValidationError, match="dock_auto_hide"):
         ShellConfig.from_dict({"panel": {"dock_auto_hide": "yes"}})
+
+
+def test_extended_settings_schema_validation() -> None:
+    cfg = ShellConfig.from_dict(
+        {
+            "theme": {"glass_opacity": 0.72, "window_rounding": 16, "blur_size": 10},
+            "panel": {
+                "bar_position": "bottom",
+                "show_empty_workspaces": True,
+                "desktop_clock_position": "top-center",
+                "dock_icon_size": 36,
+                "notification_timeout_ms": 4000,
+                "traffic_lights_overlay_enabled": False,
+            },
+        }
+    )
+    assert cfg.theme.glass_opacity == 0.72
+    assert cfg.theme.window_rounding == 16
+    assert cfg.panel.bar_position == "bottom"
+    assert cfg.panel.show_empty_workspaces is True
+    assert cfg.panel.desktop_clock_position == "top-center"
+    assert cfg.panel.dock_icon_size == 36
+    assert cfg.panel.notification_timeout_ms == 4000
+    assert cfg.panel.traffic_lights_overlay_enabled is False
+
+    with pytest.raises(ConfigValidationError, match="glass_opacity"):
+        ShellConfig.from_dict({"theme": {"glass_opacity": 0.1}})
+
+    with pytest.raises(ConfigValidationError, match="desktop_clock_position"):
+        ShellConfig.from_dict({"panel": {"desktop_clock_position": "bottom-right"}})

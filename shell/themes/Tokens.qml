@@ -7,6 +7,7 @@ QtObject {
     // Live theme & accessibility state
     property string themePreset: "mokka" // "mokka" | "ryoku-noir" | "nord-slate"
     property bool reducedMotion: false
+    property real glassOpacity: 0.62
 
     readonly property string themeDisplayName: {
         if (tokens.themePreset === "ryoku-noir") return "Ryoku Noir";
@@ -38,8 +39,10 @@ QtObject {
     readonly property color rosewater:  tokens.themePreset === "ryoku-noir" ? "#ffd8cc" : (tokens.themePreset === "nord-slate" ? "#e5e9f0" : "#f5e0dc")
 
     // Frosted-glass surface & specular rim tokens (tuned for Hyprland layer blur)
-    readonly property color glassBase:       tokens.themePreset === "ryoku-noir" ? "#99121215" : (tokens.themePreset === "nord-slate" ? "#991d232e" : "#9c1b1b29")
-    readonly property color glassElevated:   tokens.themePreset === "ryoku-noir" ? "#ad101013" : (tokens.themePreset === "nord-slate" ? "#ab181d27" : "#ad171724")
+    readonly property color _glassTintBase:  tokens.themePreset === "ryoku-noir" ? "#121215" : (tokens.themePreset === "nord-slate" ? "#1d232e" : "#1b1b29")
+    readonly property color _glassTintElev:  tokens.themePreset === "ryoku-noir" ? "#101013" : (tokens.themePreset === "nord-slate" ? "#181d27" : "#171724")
+    readonly property color glassBase:       Qt.rgba(_glassTintBase.r, _glassTintBase.g, _glassTintBase.b, Math.max(0.25, Math.min(0.95, tokens.glassOpacity)))
+    readonly property color glassElevated:   Qt.rgba(_glassTintElev.r, _glassTintElev.g, _glassTintElev.b, Math.max(0.32, Math.min(0.97, tokens.glassOpacity + 0.08)))
     readonly property color glassRecessed:   tokens.themePreset === "ryoku-noir" ? "#3d242428" : (tokens.themePreset === "nord-slate" ? "#3d2e3440" : "#3d313244")
     readonly property color rimSubtle:       "#14ffffff"
     readonly property color rimHighlight:    "#14ffffff"

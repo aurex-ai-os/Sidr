@@ -9,6 +9,7 @@ import "../../components"
 PanelWindow {
     id: osd
 
+    property var configStore: null
     property bool showing: false
     property bool _initialized: false
     property real _lastVolume: -1
@@ -25,6 +26,7 @@ PanelWindow {
     readonly property int volumePercent: Math.round(Math.max(0, Math.min(1.5, currentVolume)) * 100)
 
     function trigger() {
+        if (osd.configStore && !osd.configStore.osdEnabled) return;
         osd.showing = true;
         hideTimer.restart();
     }

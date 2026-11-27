@@ -14,7 +14,7 @@ local qsIpc       = "quickshell ipc -p " .. qsShell .. " call shell "
 hl.bind(mainMod .. " + Super_L", hl.dsp.exec_cmd(qsIpc .. "toggleLauncher"),            { release = true, desc = "Toggle application launcher (Super tap)" })
 hl.bind(mainMod .. " + Space",   hl.dsp.exec_cmd(qsIpc .. "toggleLauncher"),            { desc = "Toggle application launcher" })
 hl.bind(mainMod .. " + comma",   hl.dsp.exec_cmd(qsIpc .. "toggleQuickSettings"),       { desc = "Toggle Quick Settings" })
-hl.bind(mainMod .. " + I",       hl.dsp.exec_cmd(qsIpc .. "toggleQuickSettings"),       { desc = "Toggle Quick Settings" })
+hl.bind(mainMod .. " + I",       hl.dsp.exec_cmd(qsIpc .. "toggleSettings"),            { desc = "Open Settings window" })
 hl.bind(mainMod .. " + N",       hl.dsp.exec_cmd(qsIpc .. "toggleNotifications"),       { desc = "Toggle Notification Center" })
 hl.bind(mainMod .. " + slash",   hl.dsp.exec_cmd(qsIpc .. "openLauncherWith '<'"),      { desc = "Keybinds cheat sheet" })
 hl.bind(mainMod .. " + V",       hl.dsp.exec_cmd(qsIpc .. "openLauncherWith ':'"),      { desc = "Clipboard history" })

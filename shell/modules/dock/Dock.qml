@@ -21,7 +21,24 @@ PanelWindow {
     property bool revealed: true
     property int _geomTick: 0
 
-    readonly property bool autoHide: dock.configStore ? dock.configStore.dockAutoHide : true
+    readonly property int iconPx: dock.configStore ? dock.configStore.dockIconSize : 32
+    readonly property int minimizedCount: {
+        const tls = dock.liveToplevels || [];
+        let count = 0;
+        for (let i = 0; i < tls.length; i++) {
+            const tl = tls[i];
+            if (!tl) continue;
+            const wsName = (tl.workspace && tl.workspace.name)
+                           ? tl.workspace.name
+                           : ((tl.lastIpcObject && tl.lastIpcObject.workspace && tl.lastIpcObject.workspace.name)
+                              ? tl.lastIpcObject.workspace.name
+                              : "");
+            if (wsName === "special:minimized") count++;
+        }
+        return count;
+    }
+
+    readonly property bool autoHide: dock.configStore ? dock.configStore.dockDodgeWindows : true
     readonly property bool dodgeActive: {
         // Re-evaluate whenever toplevels, active workspace, or move/float events fire
         const _tick = dock._geomTick;
@@ -313,10 +330,11 @@ PanelWindow {
         return null;
     }
 
+    visible: dock.configStore ? dock.configStore.dockEnabled : true
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
     implicitWidth: Math.max(260, dockCard.implicitWidth + 40)
-    implicitHeight: 76
+    implicitHeight: dock.iconPx + 44
 
     anchors {
         bottom: true
@@ -380,12 +398,12 @@ PanelWindow {
             anchors.bottomMargin: 8
             variant: "bar"
             radius: 17
-            implicitHeight: 56
+            implicitHeight: dock.iconPx + 24
             implicitWidth: dockRow.implicitWidth + 20
             opacity: dock.revealed ? 1.0 : 0.0
 
             transform: Translate {
-                y: dock.revealed ? 0 : 76
+                y: dock.revealed ? 0 : (dock.iconPx + 44)
 
                 Behavior on y {
                     NumberAnimation {
@@ -414,16 +432,16 @@ PanelWindow {
                     readonly property bool isRunning: winCount > 0
                     readonly property bool isActive: appSlot.modelData.hasActive
 
-                    implicitWidth: 44
-                    implicitHeight: 48
+                    implicitWidth: dock.iconPx + 12
+                    implicitHeight: dock.iconPx + 16
 
                     Rectangle {
                         id: iconTile
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.top: parent.top
                         anchors.topMargin: appMouse.containsMouse ? 0 : 2
-                        width: 40
-                        height: 40
+                        width: dock.iconPx + 8
+                        height: dock.iconPx + 8
                         radius: 12
                         color: appMouse.containsMouse
                                ? Tokens.pillHover
@@ -445,7 +463,7 @@ PanelWindow {
                         IconImage {
                             id: appIcon
                             anchors.centerIn: parent
-                            implicitSize: 32
+                            implicitSize: dock.iconPx
                             asynchronous: false
                             source: (appSlot.modelData.entry && appSlot.modelData.entry.icon)
                                     ? Quickshell.iconPath(appSlot.modelData.entry.icon, "application-x-executable")
@@ -518,6 +536,56 @@ PanelWindow {
                             }
                         }
                     }
+                }
+            }
+
+            // Minimized Windows Restore Badge
+            Rectangle {
+                visible: dock.minimizedCount > 0
+                Layout.preferredWidth: 1
+                Layout.preferredHeight: 24
+                color: Tokens.rimHighlight
+            }
+
+            Rectangle {
+                visible: dock.minimizedCount > 0
+                implicitWidth: 36
+                implicitHeight: 36
+                radius: 11
+                color: minDockMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+
+                Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 1
+
+                    MonoIcon {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        name: "minimize"
+                        size: 14
+                        color: Tokens.yellow
+                    }
+
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: String(dock.minimizedCount)
+                        font.family: Tokens.fontSans
+                        font.pixelSize: 9
+                        font.weight: Font.Bold
+                        font.features: ({ "tnum": 1 })
+                        color: Tokens.text
+                    }
+                }
+
+                MouseArea {
+                    id: minDockMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: Hyprland.dispatch(Hyprland.usingLua
+                                                 ? "hl.dsp.workspace.toggle_special(\"minimized\")"
+                                                 : "togglespecialworkspace minimized")
                 }
             }
         }

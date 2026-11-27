@@ -16,19 +16,23 @@ PanelWindow {
     signal launcherRequested()
     signal notificationsRequested()
     signal quickSettingsRequested()
+    signal settingsRequested()
     signal wifiRequested()
     signal askAiRequested()
 
     readonly property bool isLiquid: panel.configStore && panel.configStore.barStyle === "liquid"
+    readonly property bool isBottom: panel.configStore && panel.configStore.barPosition === "bottom"
 
     anchors {
-        top: true
+        top: !panel.isBottom
+        bottom: panel.isBottom
         left: true
         right: true
     }
 
     margins {
-        top: Tokens.panelMarginTop
+        top: panel.isBottom ? 0 : Tokens.panelMarginTop
+        bottom: panel.isBottom ? Tokens.panelMarginTop : 0
         left: Tokens.panelMarginSide
         right: Tokens.panelMarginSide
     }
@@ -57,6 +61,12 @@ PanelWindow {
         const maxWs = (panel.configStore && panel.configStore.workspaceCount)
                       ? panel.configStore.workspaceCount
                       : 10;
+        const showAll = panel.configStore && panel.configStore.showEmptyWorkspaces;
+        if (showAll) {
+            const all = [];
+            for (let id = 1; id <= maxWs; id++) all.push(id);
+            return all;
+        }
         const activeId = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1;
         const list = Hyprland.workspaces ? Hyprland.workspaces.values : [];
         const seen = {};
@@ -73,6 +83,24 @@ PanelWindow {
             if (seen[id]) result.push(id);
         }
         return result.length > 0 ? result : [1];
+    }
+
+    readonly property int minimizedCount: {
+        const tls = Hyprland.toplevels ? Hyprland.toplevels.values : [];
+        let count = 0;
+        for (let i = 0; i < tls.length; i++) {
+            const tl = tls[i];
+            if (!tl) continue;
+            const wsName = (tl.workspace && tl.workspace.name)
+                           ? tl.workspace.name
+                           : ((tl.lastIpcObject && tl.lastIpcObject.workspace && tl.lastIpcObject.workspace.name)
+                              ? tl.lastIpcObject.workspace.name
+                              : "");
+            if (wsName === "special:minimized") {
+                count++;
+            }
+        }
+        return count;
     }
 
     function isWorkspaceOccupied(wsId) {
@@ -281,7 +309,8 @@ PanelWindow {
                                                            - launcherPill.width
                                                            - wsPill.width
                     readonly property real maxBadgeWidth: Math.max(0, Math.min(320, appBadge.availableSpace))
-                    visible: Hyprland.activeToplevel !== null
+                    visible: (!panel.configStore || panel.configStore.showActiveTitle)
+                             && Hyprland.activeToplevel !== null
                              && Hyprland.activeToplevel.title !== ""
                              && appBadge.maxBadgeWidth >= 48
                     implicitHeight: 22
@@ -304,12 +333,57 @@ PanelWindow {
                         color: Tokens.text
                     }
                 }
+
+                // Minimized Windows Restore Badge (shown when special:minimized has windows)
+                Rectangle {
+                    visible: panel.minimizedCount > 0
+                    implicitHeight: 22
+                    implicitWidth: minTopRow.implicitWidth + Tokens.spaceSm * 2
+                    radius: 11
+                    color: minTopMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+
+                    Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+
+                    Row {
+                        id: minTopRow
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        MonoIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "minimize"
+                            size: 12
+                            color: Tokens.yellow
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: String(panel.minimizedCount)
+                            font.family: Tokens.fontSans
+                            font.pixelSize: Tokens.fontSizeXs
+                            font.weight: Font.DemiBold
+                            font.features: ({ "tnum": 1 })
+                            color: Tokens.text
+                        }
+                    }
+
+                    MouseArea {
+                        id: minTopMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: Hyprland.dispatch(Hyprland.usingLua
+                                                     ? "hl.dsp.workspace.toggle_special(\"minimized\")"
+                                                     : "togglespecialworkspace minimized")
+                    }
+                }
             }
         }
 
         // CENTER CAPSULE: Dynamic Notch (locked to horizontal center)
         StyledRect {
             id: centerPill
+            visible: panel.configStore ? panel.configStore.showDynamicNotch : true
             anchors.centerIn: parent
             z: 2
             implicitHeight: 30
@@ -383,8 +457,11 @@ PanelWindow {
                             if (!panel.audioReady) return;
                             const step = wheel.angleDelta.y > 0 ? 0.05 : (wheel.angleDelta.y < 0 ? -0.05 : 0);
                             if (step === 0) return;
+                            const maxVol = (panel.configStore && panel.configStore.audioMaxPercent)
+                                           ? (panel.configStore.audioMaxPercent / 100.0)
+                                           : 1.0;
                             const cur = panel.audioSink.audio.volume || 0;
-                            panel.audioSink.audio.volume = Math.max(0.0, Math.min(1.0, cur + step));
+                            panel.audioSink.audio.volume = Math.max(0.0, Math.min(maxVol, cur + step));
                             wheel.accepted = true;
                         }
                     }
@@ -490,7 +567,7 @@ PanelWindow {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: panel.quickSettingsRequested()
+                        onClicked: panel.settingsRequested()
                     }
                 }
 

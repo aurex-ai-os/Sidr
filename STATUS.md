@@ -1,7 +1,7 @@
 # Project Status
 
 **Last Updated**: 2026-11-27
-**Current Milestone**: Phase 3 Slice 5 (Frosted Glass Visual Craft Upgrade, Hyprland Layer Blur, Smart-Dodge Dock & Center-Locked Capsules)
+**Current Milestone**: Phase 3 Slice 8 (Universal Traffic-Light Window Controls, 9-Tab Settings Window & Extended Config Bridge)
 
 ---
 
@@ -61,6 +61,12 @@
   - Added uniform `1.75px`-stroke monochrome SVG icons (`shell/assets/icons/*.svg` + `shell/components/MonoIcon.qml` using `QtQuick.Effects` `MultiEffect` colorization) across `TopPanel.qml`, `DynamicNotch.qml`, `QuickSettings.qml`, and `CapturePanel.qml`.
   - Standardized UI typography on `Inter` (`font.features: { tnum: 1 }`), converted `TopPanel.qml` right cluster to monochrome icon-first triggers, simplified `DesktopWidgets.qml` to a borderless clock & date over wallpaper, and moved CPU/RAM/GPU telemetry into `QuickSettings.qml`.
   - Created `CapturePanel.qml` (`Super + Shift + S` / `Print` / QuickSettings camera button) with Region/Full Screen, Shot/Record, Save Folder vs Clipboard-Only (`screenshot.sh` & `record.sh`), a circular shutter/stop button, 5s countdown overlay (`no_screen_share = true`), and a hover-expandable bottom-right recording indicator pill with Pause/Resume (`ffmpeg` lossless segment concat) and Terminate controls. Set Kitty `window_padding_width 14`.
+- **Slice 8 (Universal Traffic Lights & 9-Tab Settings Window)**:
+  - Added `TrafficLightsOverlay.qml`: floats a compact frosted `#FF5F56`/`#FFBD2E`/`#27C93F` (Close/Minimize/Maximize) pill at top-left of active floating windows whenever `hyprbars.so` is not loaded, auto-yielding if `hyprbars` or modal overlays open.
+  - Added minimized windows restore badges (`special:minimized` count + click-to-toggle) in both `TopPanel.qml` and `Dock.qml`.
+  - Configured `~/.config/kdeglobals` (`[org.kde.kdecoration2]` `ButtonsOnLeft=XIA`, `ButtonsOnRight=`) and `~/.config/kitty/kitty.conf` (`hide_window_decorations yes`).
+  - Built 9-tab `end4-pC`-style `SettingsWindow.qml` (`Quick`, `General`, `Bar`, `Background`, `Themes`, `Interface`, `Services & AI`, `Advanced`, `About`) + reusable `SettingsCard`, `SettingsToggleRow`, `SettingsSliderRow`, `SettingsSegmentedRow` controls, wallpaper picker (`hyprpaper`), and `.bak`-backed persistent JSON writes in `ConfigStore.qml` synced with `services/src/ai_shell/config.py`.
+  - Split `Super + I` (`toggleSettings`) vs `Super + ,` (`toggleQuickSettings`) in keybinds, `TopPanel.qml` gear button, and `IpcHandler` (`toggleSettings`, `openSettings`, `closeSettings`).
 
 ---
 

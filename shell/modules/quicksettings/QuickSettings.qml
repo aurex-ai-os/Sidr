@@ -28,6 +28,7 @@ PanelWindow {
     property real _prevIdle: 0
 
     signal captureRequested()
+    signal settingsRequested()
 
     property string netStatusText: "Checking..."
     property string activeConnName: ""
@@ -1198,6 +1199,43 @@ PanelWindow {
                                 }
                             }
                         }
+                    }
+                }
+
+                // All Settings Window Launcher
+                StyledRect {
+                    Layout.fillWidth: true
+                    implicitHeight: 34
+                    variant: "pill"
+                    hovered: allSettingsMouse.containsMouse
+
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: Tokens.spaceXs
+
+                        MonoIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "settings"
+                            size: 14
+                            color: allSettingsMouse.containsMouse ? Tokens.accentMauve : Tokens.subtext1
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "All Settings..."
+                            font.family: Tokens.fontSans
+                            font.pixelSize: Tokens.fontSizeXs
+                            font.weight: Font.DemiBold
+                            color: Tokens.text
+                        }
+                    }
+
+                    MouseArea {
+                        id: allSettingsMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: qs.settingsRequested()
                     }
                 }
             }
