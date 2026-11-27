@@ -11,7 +11,7 @@ import "../../components"
 PanelWindow {
     id: dock
 
-    readonly property var pinnedIds: ["kitty", "org.kde.dolphin", "firedragon"]
+    readonly property var pinnedIds: ["kitty", "org.kde.dolphin", "zen"]
     readonly property var liveToplevels: Hyprland.toplevels ? Hyprland.toplevels.values : []
 
     function focusWindow(toplevel) {
