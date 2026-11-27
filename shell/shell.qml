@@ -239,12 +239,20 @@ ShellRoot {
             windowSwitcher.openOrStep(-1);
         }
 
+        function altTabStartPrev(): void {
+            quickSettings.hide();
+            notifCenter.hide();
+            settingsWin.hide();
+            launcher.hide();
+            windowSwitcher.startReverse();
+        }
+
         function altTabConfirm(): void {
-            windowSwitcher.confirm();
+            windowSwitcher.confirm(false);
         }
 
         function altTabCancel(): void {
-            windowSwitcher.cancel();
+            windowSwitcher.cancel(false);
         }
     }
 }

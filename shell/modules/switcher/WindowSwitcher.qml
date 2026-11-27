@@ -15,10 +15,35 @@ PanelWindow {
     property bool open: false
     property var items: []
     property int selectedIndex: 0
+    property bool _cancelled: false
+    property bool _stepped: false
 
     readonly property var selectedItem: (switcher.selectedIndex >= 0 && switcher.selectedIndex < switcher.items.length)
                                         ? switcher.items[switcher.selectedIndex]
                                         : null
+
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            if (!event || event.name !== "submap") return;
+            const mapName = String(event.data || "").trim();
+            if (mapName === "alttab") {
+                switcher._cancelled = false;
+                if (!switcher.open) {
+                    switcher.openOrStep(1);
+                }
+            } else if (mapName === "alttab_cancel") {
+                switcher._cancelled = true;
+                switcher.cancel(true);
+            } else if (mapName === "" || mapName === "reset") {
+                if (switcher._cancelled) {
+                    switcher._cancelled = false;
+                } else if (switcher.open) {
+                    switcher.confirm(true);
+                }
+            }
+        }
+    }
 
     function normalizeAppId(raw) {
         if (!raw) return "";
@@ -122,15 +147,31 @@ PanelWindow {
             } else {
                 switcher.selectedIndex = len - 1;
             }
+            switcher._stepped = false;
             switcher.open = true;
             return;
         }
         const len = switcher.items.length;
         if (len === 0) {
-            switcher.cancel();
+            switcher.cancel(false);
             return;
         }
+        switcher._stepped = true;
         switcher.selectedIndex = ((switcher.selectedIndex + delta) % len + len) % len;
+    }
+
+    function startReverse() {
+        if (!switcher.open) {
+            switcher.openOrStep(-1);
+            return;
+        }
+        const len = switcher.items.length;
+        if (len > 1 && !switcher._stepped) {
+            switcher.selectedIndex = len - 1;
+        } else if (len > 0) {
+            switcher._stepped = true;
+            switcher.selectedIndex = ((switcher.selectedIndex - 1) % len + len) % len;
+        }
     }
 
     function focusRecord(rec) {
@@ -161,18 +202,24 @@ PanelWindow {
         }
     }
 
-    function confirm() {
+    function confirm(fromSubmapEvent) {
         const rec = switcher.selectedItem;
         switcher.open = false;
-        Hyprland.dispatch(Hyprland.usingLua ? "hl.dsp.submap(\"reset\")" : "submap reset");
+        switcher._stepped = false;
+        if (!fromSubmapEvent) {
+            Hyprland.dispatch(Hyprland.usingLua ? "hl.dsp.submap(\"reset\")" : "submap reset");
+        }
         if (rec) {
             switcher.focusRecord(rec);
         }
     }
 
-    function cancel() {
+    function cancel(fromSubmapEvent) {
         switcher.open = false;
-        Hyprland.dispatch(Hyprland.usingLua ? "hl.dsp.submap(\"reset\")" : "submap reset");
+        switcher._stepped = false;
+        if (!fromSubmapEvent) {
+            Hyprland.dispatch(Hyprland.usingLua ? "hl.dsp.submap(\"reset\")" : "submap reset");
+        }
     }
 
     visible: switcher.open

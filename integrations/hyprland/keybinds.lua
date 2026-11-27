@@ -36,52 +36,80 @@ hl.bind(mainMod .. " + P",           hl.dsp.window.pseudo(),                    
 hl.bind(mainMod .. " + backslash",   hl.dsp.layout("togglesplit"),                       { desc = "Toggle split direction" })
 
 -- macOS-style Alt+Tab / Alt+Shift+Tab Application & Window Switcher
-hl.bind("ALT + Tab", function()
+local alttab_active = false
+local alttab_ticks  = 0
+
+local function pollAltTabRelease()
+    if not alttab_active then return end
+    alttab_ticks = alttab_ticks + 1
+    local alt_down = (hl.is_key_down and (hl.is_key_down("Alt_L") or hl.is_key_down("Alt_R"))) or false
+    -- Hold at least ~140ms (4 x 35ms) on quick taps so the HUD is visible & race-free,
+    -- then auto-confirm the instant both Alt keys are physically released.
+    if (not alt_down and alttab_ticks >= 4) or alttab_ticks >= 400 then
+        alttab_active = false
+        hl.dispatch(hl.dsp.submap("reset"))
+        return
+    end
+    if hl.timer then
+        hl.timer(pollAltTabRelease, { timeout = 35, type = "oneshot" })
+    end
+end
+
+local function enterAltTab(reverse)
+    alttab_active = true
+    alttab_ticks  = 0
     hl.dispatch(hl.dsp.submap("alttab"))
-    hl.dispatch(hl.dsp.exec_cmd(qsIpc .. "altTabNext"))
+    if reverse then
+        hl.dispatch(hl.dsp.exec_cmd(qsIpc .. "altTabStartPrev"))
+    end
+    if hl.timer then
+        hl.timer(pollAltTabRelease, { timeout = 35, type = "oneshot" })
+    end
+end
+
+hl.bind("ALT + Tab", function()
+    enterAltTab(false)
 end, { desc = "Switch window forward (macOS HUD)" })
 
 hl.bind("ALT + SHIFT + Tab", function()
-    hl.dispatch(hl.dsp.submap("alttab"))
-    hl.dispatch(hl.dsp.exec_cmd(qsIpc .. "altTabPrev"))
+    enterAltTab(true)
 end, { desc = "Switch window backward (macOS HUD)" })
 
 hl.bind("ALT + SHIFT + ISO_Left_Tab", function()
-    hl.dispatch(hl.dsp.submap("alttab"))
-    hl.dispatch(hl.dsp.exec_cmd(qsIpc .. "altTabPrev"))
+    enterAltTab(true)
 end, { desc = "Switch window backward (macOS HUD)" })
 
 if hl.define_submap then
+    hl.define_submap("alttab_cancel", function() end)
+
     hl.define_submap("alttab", function()
         hl.bind("ALT + Tab",                  hl.dsp.exec_cmd(qsIpc .. "altTabNext"))
         hl.bind("ALT + right",                hl.dsp.exec_cmd(qsIpc .. "altTabNext"))
         hl.bind("ALT + SHIFT + Tab",          hl.dsp.exec_cmd(qsIpc .. "altTabPrev"))
         hl.bind("ALT + SHIFT + ISO_Left_Tab", hl.dsp.exec_cmd(qsIpc .. "altTabPrev"))
         hl.bind("ALT + left",                 hl.dsp.exec_cmd(qsIpc .. "altTabPrev"))
-        hl.bind("Return", function()
+        local function confirmNow()
+            alttab_active = false
             hl.dispatch(hl.dsp.submap("reset"))
-            hl.dispatch(hl.dsp.exec_cmd(qsIpc .. "altTabConfirm"))
-        end)
-        hl.bind("ALT + Return", function()
-            hl.dispatch(hl.dsp.submap("reset"))
-            hl.dispatch(hl.dsp.exec_cmd(qsIpc .. "altTabConfirm"))
-        end)
-        hl.bind("Escape", function()
-            hl.dispatch(hl.dsp.submap("reset"))
-            hl.dispatch(hl.dsp.exec_cmd(qsIpc .. "altTabCancel"))
-        end)
-        hl.bind("ALT + Escape", function()
-            hl.dispatch(hl.dsp.submap("reset"))
-            hl.dispatch(hl.dsp.exec_cmd(qsIpc .. "altTabCancel"))
-        end)
-        local function finishAltTab()
-            hl.dispatch(hl.dsp.submap("reset"))
-            hl.dispatch(hl.dsp.exec_cmd(qsIpc .. "altTabConfirm"))
         end
-        hl.bind("ALT + Alt_L", finishAltTab, { release = true })
-        hl.bind("Alt_L",       finishAltTab, { release = true })
-        hl.bind("ALT + Alt_R", finishAltTab, { release = true })
-        hl.bind("Alt_R",       finishAltTab, { release = true })
+        local function cancelNow()
+            alttab_active = false
+            hl.dispatch(hl.dsp.submap("alttab_cancel"))
+            hl.dispatch(hl.dsp.submap("reset"))
+        end
+        hl.bind("Return",       confirmNow)
+        hl.bind("ALT + Return", confirmNow)
+        hl.bind("Escape",       cancelNow)
+        hl.bind("ALT + Escape", cancelNow)
+        local function releaseFastPath()
+            if alttab_active and alttab_ticks >= 4 then
+                confirmNow()
+            end
+        end
+        hl.bind("ALT + Alt_L", releaseFastPath, { release = true })
+        hl.bind("Alt_L",       releaseFastPath, { release = true })
+        hl.bind("ALT + Alt_R", releaseFastPath, { release = true })
+        hl.bind("Alt_R",       releaseFastPath, { release = true })
     end)
 end
 
