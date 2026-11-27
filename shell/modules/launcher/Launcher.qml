@@ -19,7 +19,7 @@ PanelWindow {
     property var keybindItems: []
 
     readonly property string activeMode: {
-        const q = launcher.query.trimStart();
+        const q = launcher.query.replace(/^\s+/, "");
         const ql = q.toLowerCase();
         if (ql.startsWith("@") || ql.startsWith("ai:") || ql.startsWith("/ai")) return "ai";
         if (q.startsWith(">")) return "shell";
@@ -29,7 +29,7 @@ PanelWindow {
     }
 
     readonly property string modeQuery: {
-        const q = launcher.query.trimStart();
+        const q = launcher.query.replace(/^\s+/, "");
         if (launcher.activeMode === "shell" || launcher.activeMode === "clipboard" || launcher.activeMode === "keybinds") {
             return q.slice(1).trim().toLowerCase();
         }
@@ -172,7 +172,7 @@ PanelWindow {
             return;
         }
         if (launcher.activeMode === "shell") {
-            const cmd = launcher.query.trimStart().slice(1).trim();
+            const cmd = launcher.query.replace(/^\s+/, "").slice(1).trim();
             if (cmd !== "") {
                 Quickshell.execDetached(["sh", "-c", cmd]);
                 launcher.hide();
@@ -496,7 +496,7 @@ PanelWindow {
                             horizontalAlignment: Text.AlignHCenter
                             elide: Text.ElideMiddle
                             text: {
-                                const cmd = launcher.query.trimStart().slice(1).trim();
+                                const cmd = launcher.query.replace(/^\s+/, "").slice(1).trim();
                                 return cmd !== "" ? ("$ " + cmd) : "Type a command after '>' and press Enter";
                             }
                             font.family: Tokens.fontMono
