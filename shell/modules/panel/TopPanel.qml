@@ -10,7 +10,9 @@ PanelWindow {
     id: panel
 
     property var configStore: null
+    property var notificationService: null
     signal launcherRequested()
+    signal notificationsRequested()
 
     anchors {
         top: true
@@ -333,6 +335,66 @@ PanelWindow {
                         font.pixelSize: Tokens.fontSizeSm
                         font.weight: Font.DemiBold
                         color: panel.networkOnline ? Tokens.green : Tokens.red
+                    }
+                }
+
+                // Notification Bell & Unread Badge
+                Rectangle {
+                    id: notifPill
+                    readonly property bool dnd: panel.notificationService ? panel.notificationService.dndEnabled : false
+                    readonly property int unread: panel.notificationService ? panel.notificationService.unreadCount : 0
+
+                    color: notifMouse.containsMouse ? Tokens.pillHover : Tokens.pillBg
+                    radius: Tokens.radiusMd
+                    border.width: notifPill.unread > 0 ? 1 : 0
+                    border.color: Tokens.yellow
+                    implicitHeight: 28
+                    implicitWidth: notifRow.implicitWidth + Tokens.spaceMd
+
+                    Row {
+                        id: notifRow
+                        anchors.centerIn: parent
+                        spacing: Tokens.spaceXs
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: {
+                                if (notifPill.dnd) return "󰂛";
+                                return notifPill.unread > 0 ? "󰂚" : "󰂜";
+                            }
+                            font.family: Tokens.fontMono
+                            font.pixelSize: Tokens.fontSizeMd
+                            color: notifPill.dnd
+                                   ? Tokens.subtext0
+                                   : (notifPill.unread > 0 ? Tokens.yellow : Tokens.text)
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: notifPill.dnd || notifPill.unread > 0
+                            text: notifPill.dnd ? "DND" : String(notifPill.unread)
+                            font.family: Tokens.fontMono
+                            font.pixelSize: Tokens.fontSizeXs
+                            font.weight: Font.Bold
+                            color: notifPill.dnd ? Tokens.subtext0 : Tokens.yellow
+                        }
+                    }
+
+                    MouseArea {
+                        id: notifMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: function(mouse) {
+                            if (mouse.button === Qt.RightButton) {
+                                if (panel.notificationService) {
+                                    panel.notificationService.toggleDnd();
+                                }
+                            } else {
+                                panel.notificationsRequested();
+                            }
+                        }
                     }
                 }
 

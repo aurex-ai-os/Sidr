@@ -8,7 +8,7 @@
    - Manages Wayland surfaces, `wlr-layer-shell` overlays, workspace state, window geometry, and input routing.
    - Exposes IPC sockets (`HYPRLAND_INSTANCE_SIGNATURE`) consumed natively by `Quickshell.Hyprland` and external tools.
 2. **Presentation Layer (`shell/` — Quickshell + Qt 6 / QML)**
-   - Renders panels, native application launcher overlay, and future notification/OSD/AI surfaces.
+   - Renders top panel, application launcher overlay, click-through PipeWire volume OSD, transient notification popups, and notification center drawer.
    - Styled centrally via `shell/themes/Tokens.qml` (Catppuccin Mocha / Garuda Mokka tokens, typography, spacing, radii, and `reducedMotion` accessibility flag).
    - Reads user overrides via `shell/config/ConfigStore.qml` (`Quickshell.Io.FileView`) with automatic fallback to safe defaults.
    - Never runs privileged operations or arbitrary shell execution directly from UI bindings.
@@ -28,12 +28,15 @@
 | `shell` | `toggleLauncher(): void` | Toggles `Launcher.qml` overlay open/closed and focuses search input when opened |
 | `shell` | `openLauncher(): void` | Clears previous query, opens `Launcher.qml`, and focuses search input |
 | `shell` | `closeLauncher(): void` | Closes `Launcher.qml` and releases `WlrKeyboardFocus.Exclusive` |
+| `shell` | `showVolumeOsd(): void` | Reveals `VolumeOsd.qml` and restarts its `1800ms` auto-hide timer |
+| `shell` | `toggleNotifications(): void` | Toggles `NotificationCenter.qml` drawer and marks unread notifications read |
 
 Invocation examples:
 
 ```bash
 quickshell ipc call shell toggleLauncher
-quickshell ipc -p shell/shell.qml call shell toggleLauncher
+quickshell ipc -p shell/shell.qml call shell showVolumeOsd
+quickshell ipc -p shell/shell.qml call shell toggleNotifications
 ```
 
 ## 3. JSON Configuration Bridge (`~/.config/ai-native-shell/config.json`)
@@ -68,6 +71,12 @@ ai-native-shell/
 │   └── modules/
 │       ├── launcher/
 │       │   └── Launcher.qml
+│       ├── notifications/
+│       │   ├── NotificationCenter.qml
+│       │   ├── NotificationPopups.qml
+│       │   └── NotificationService.qml
+│       ├── osd/
+│       │   └── VolumeOsd.qml
 │       └── panel/
 │           └── TopPanel.qml
 └── services/
@@ -81,4 +90,4 @@ ai-native-shell/
 
 ## 5. Coexistence Strategy
 
-During Phase 2 development, `scripts/dev-shell.sh` launches `quickshell -p shell/shell.qml` on demand without altering `~/.config/hypr/lua/autostart.lua` or removing Waybar/Rofi. Waybar and Rofi remain the stable baseline until Quickshell covers panel, launcher, notifications, and lock/OSD parity.
+During development, `scripts/dev-shell.sh` launches `quickshell -p shell/shell.qml` on demand without altering `~/.config/hypr/lua/autostart.lua` or removing Waybar/Rofi/SwayNC. Because only one daemon can own `org.freedesktop.Notifications` on D-Bus at a time, live notification popups in Quickshell require stopping `swaync` (or swapping `autostart.lua` once ready).

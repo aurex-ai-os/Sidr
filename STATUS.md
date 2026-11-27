@@ -1,7 +1,7 @@
 # Project Status
 
 **Last Updated**: 2026-11-27
-**Current Milestone**: Phase 2 Slice 2 (Native Quickshell Launcher, IPC Handler & JSON Config Bridge)
+**Current Milestone**: Phase 3 Slice 1 (Native PipeWire Volume OSD & Quickshell Notification Center)
 
 ---
 
@@ -37,36 +37,37 @@
 
 ## Phase 2 — Minimal Quickshell Shell
 - [x] **Slice 1**: Modular entry point (`shell/shell.qml`), `TopPanel.qml` (workspaces 1–10 with non-color-only active indicators, active window title, live clock/date, PipeWire volume/mute, NetworkManager status, AI status pill), and `scripts/dev-shell.sh`
-- [x] **Slice 2**:
-  - Live JSON `ConfigStore` (`shell/config/ConfigStore.qml` using `Quickshell.Io.FileView` with `watchChanges` and safe default fallbacks)
-  - Native Quickshell application launcher (`shell/modules/launcher/Launcher.qml` using `DesktopEntries.applications`, `WlrLayer.Overlay`, `WlrKeyboardFocus.Exclusive`, `IconImage`, keyboard/mouse navigation, and `ai:` / `/ai` Phase 5 prefix view)
-  - Shell `IpcHandler` (`target: "shell"` exposing `toggleLauncher()`, `openLauncher()`, `closeLauncher()`)
-  - TopPanel `"󰣇 Apps"` trigger button + `scripts/dev-shell.sh --toggle-launcher`
+- [x] **Slice 2**: Live JSON `ConfigStore`, native `Launcher.qml` (`DesktopEntries.applications`, `WlrLayer.Overlay`, `WlrKeyboardFocus.Exclusive`, `ai:`/`/ai` Phase 5 prefix view), and `IpcHandler` (`toggleLauncher`, `openLauncher`, `closeLauncher`)
+
+## Phase 3 — Native OSD & Notification Center
+- [x] **Slice 1**:
+  - `shell/modules/osd/VolumeOsd.qml`: `PwObjectTracker` on `Pipewire.defaultAudioSink`, startup-noise suppression, click-through `mask: Region {}`, `WlrLayer.Overlay`, `MUTED` badge + progress bar, `1800ms` auto-hide timer, and `showVolumeOsd()` IPC
+  - `shell/modules/notifications/NotificationService.qml`: `NotificationServer` (`keepOnReload`, `actionsSupported`, `bodySupported`, `imageSupported`), in-memory history, unread tracking, and DND state
+  - `shell/modules/notifications/NotificationPopups.qml`: top-right transient toast stack with urgency bar, actions, dismiss, and timeout
+  - `shell/modules/notifications/NotificationCenter.qml`: right-side overlay drawer with DND switch, per-item dismiss, and Clear All
+  - `TopPanel.qml` notification bell + unread/DND badge (left-click drawer, right-click DND) and `toggleNotifications()` IPC
 
 ---
 
 ## Verification Evidence
 
 ### 1. QML & Quickshell Checks
-- `qmllint` (`ConfigStore.qml`):
-  - Command: `/usr/lib/qt6/bin/qmllint -I /usr/lib/qt6/qml -I shell shell/config/ConfigStore.qml`
-  - Result: **exit 0** (0 warnings, 0 errors)
-- `qmllint` (`shell.qml`, `Launcher.qml`, `TopPanel.qml`):
-  - Command: `/usr/lib/qt6/bin/qmllint -I /usr/lib/qt6/qml -I shell shell/shell.qml shell/modules/launcher/Launcher.qml shell/modules/panel/TopPanel.qml`
-  - Result: **exit 0** (expected static-tooling metadata warnings only for `Quickshell.Hyprland` plugin import and opaque `PanelWindow`/`Margins` in `.qmltypes`)
+- `qmllint` (`ConfigStore.qml`, `NotificationService.qml`, `shell.qml`):
+  - Exited `0` with **0 warnings, 0 errors**
+- `qmllint` (`VolumeOsd.qml`, `NotificationPopups.qml`, `NotificationCenter.qml`, `Launcher.qml`, `TopPanel.qml`):
+  - Exited `0` (expected static-tooling metadata warnings only for `Quickshell.Hyprland` plugin import and opaque `PanelWindow`/`Margins` in `.qmltypes`)
 - Quickshell runtime load & live IPC check (inside active KDE Wayland session):
   - `quickshell -p shell/shell.qml` -> `INFO: Configuration Loaded`
-  - `quickshell ipc -p shell/shell.qml show` -> exit `0`, lists `target shell` with `openLauncher()`, `closeLauncher()`, `toggleLauncher()`
-  - `quickshell ipc -p shell/shell.qml call shell toggleLauncher` -> exit `0`
-  - `quickshell ipc -p shell/shell.qml call shell closeLauncher` -> exit `0`
-  - Observed upstream notes: `WARN: $HYPRLAND_INSTANCE_SIGNATURE is unset` (expected outside Hyprland) and `WARN: Quickshell was built against Qt 6.12.0 but the system has updated to Qt 6.12.1`
+  - `quickshell ipc -p shell/shell.qml show` -> exit `0`, lists `target shell` with `toggleLauncher()`, `openLauncher()`, `closeLauncher()`, `showVolumeOsd()`, and `toggleNotifications()`
+  - `quickshell ipc -p shell/shell.qml call shell <fn>` -> exit `0` across all 5 IPC functions
+  - Observed runtime notes: `quickshell.service.notifications` logs a non-fatal warning in Plasma/SwayNC sessions when another daemon already owns `org.freedesktop.Notifications` on D-Bus; `$HYPRLAND_INSTANCE_SIGNATURE` warning is expected outside Hyprland; upstream package warning `Quickshell was built against Qt 6.12.0 but the system has updated to Qt 6.12.1`
 - Launch script check:
   - `bash -n scripts/dev-shell.sh` -> **exit 0**
 
 ### 2. Python Service Checks (`services/`)
-- `pytest` -> **`10 passed in 0.02s`** (`tests/test_config.py`, covering TOML/JSON loading, `save_default_config`, malformed JSON fallback, schema validation, and Tier 3 guardrails)
+- `pytest` -> **`10 passed in 0.02s`**
 - `ruff check .` -> **`All checks passed!`**
 - `mypy` -> **`Success: no issues found in 3 source files`**
 
 ### 3. Not Yet Tested
-- Live Hyprland workspace switching, active window title updates, exclusive keyboard focus in `Launcher.qml`, and `entry.execute()` behavior under a running Hyprland session (requires logging out of KDE Plasma into Hyprland).
+- Live `org.freedesktop.Notifications` popup delivery (`notify-send`) inside a session where no competing notification daemon owns the bus name, and live Hyprland workspace/window rendering.

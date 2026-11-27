@@ -6,6 +6,8 @@ import "./config"
 import "./themes"
 import "./modules/panel"
 import "./modules/launcher"
+import "./modules/osd"
+import "./modules/notifications"
 
 ShellRoot {
     id: root
@@ -20,6 +22,10 @@ ShellRoot {
         value: cfgStore.reducedMotion
     }
 
+    NotificationService {
+        id: notifService
+    }
+
     Variants {
         model: Quickshell.screens
 
@@ -27,12 +33,27 @@ ShellRoot {
             required property var modelData
             screen: modelData
             configStore: cfgStore
+            notificationService: notifService
             onLauncherRequested: launcher.toggle()
+            onNotificationsRequested: notifCenter.toggle()
         }
     }
 
     Launcher {
         id: launcher
+    }
+
+    VolumeOsd {
+        id: volumeOsd
+    }
+
+    NotificationPopups {
+        service: notifService
+    }
+
+    NotificationCenter {
+        id: notifCenter
+        service: notifService
     }
 
     IpcHandler {
@@ -48,6 +69,14 @@ ShellRoot {
 
         function closeLauncher(): void {
             launcher.hide();
+        }
+
+        function showVolumeOsd(): void {
+            volumeOsd.trigger();
+        }
+
+        function toggleNotifications(): void {
+            notifCenter.toggle();
         }
     }
 }
