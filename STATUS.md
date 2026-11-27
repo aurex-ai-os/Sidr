@@ -60,7 +60,7 @@
   - Upgraded `~/.config/hypr/lua/appearance.lua` multi-pass vibrancy blur (`size = 9`, `passes = 3`, `vibrancy = 0.28`, `noise = 0.015`, `popups = true`), neutral hairline window borders (`rgba(255,255,255,0.09)` / `0.04`), deep ambient shadows (`range = 28`, `offset = { 0, 8 }`), and set `no_anim = true` + `ignore_alpha = 0.2` on `quickshell` layers in `rules.lua` for single-owner animations.
   - Added uniform `1.75px`-stroke monochrome SVG icons (`shell/assets/icons/*.svg` + `shell/components/MonoIcon.qml` using `QtQuick.Effects` `MultiEffect` colorization) across `TopPanel.qml`, `DynamicNotch.qml`, `QuickSettings.qml`, and `CapturePanel.qml`.
   - Standardized UI typography on `Inter` (`font.features: { tnum: 1 }`), converted `TopPanel.qml` right cluster to monochrome icon-first triggers, simplified `DesktopWidgets.qml` to a borderless clock & date over wallpaper, and moved CPU/RAM/GPU telemetry into `QuickSettings.qml`.
-  - Created `CapturePanel.qml` (`Super + Shift + S` / `Print` / QuickSettings camera button) with Region/Full Screen, Shot/Record, Save Folder vs Clipboard-Only (`screenshot.sh` & `record.sh`), and a circular shutter/stop button. Set Kitty `window_padding_width 14`.
+  - Created `CapturePanel.qml` (`Super + Shift + S` / `Print` / QuickSettings camera button) with Region/Full Screen, Shot/Record, Save Folder vs Clipboard-Only (`screenshot.sh` & `record.sh`), a circular shutter/stop button, 5s countdown overlay (`no_screen_share = true`), and a hover-expandable bottom-right recording indicator pill with Pause/Resume (`ffmpeg` lossless segment concat) and Terminate controls. Set Kitty `window_padding_width 14`.
 
 ---
 

@@ -7,32 +7,38 @@ import Quickshell.Wayland
 import "../../themes"
 import "../../components"
 
-PanelWindow {
-    id: capture
+Item {
+    id: captureRootWrapper
 
     property bool open: false
     property string captureType: "screenshot" // "screenshot" | "record"
     property string areaMode: "region"        // "region" | "screen"
     property string destMode: "save"          // "save" | "clipboard"
+
     property bool isRecording: false
+    property bool isPaused: false
     property int recSeconds: 0
+
+    property bool countdownOpen: false
+    property int countdownValue: 5
+    property string pendingGeom: ""
 
     readonly property string scriptsDir: (Quickshell.env("HOME") || "") + "/.config/hypr/scripts"
 
     function show() {
-        capture.refreshRecordingStatus();
-        capture.open = true;
+        captureRootWrapper.refreshRecordingStatus();
+        captureRootWrapper.open = true;
         Qt.callLater(function() {
-            captureRoot.forceActiveFocus();
+            captureFocusRoot.forceActiveFocus();
         });
     }
 
     function hide() {
-        capture.open = false;
+        captureRootWrapper.open = false;
     }
 
     function toggle() {
-        if (capture.open) capture.hide(); else capture.show();
+        if (captureRootWrapper.open) captureRootWrapper.hide(); else captureRootWrapper.show();
     }
 
     function refreshRecordingStatus() {
@@ -45,393 +51,763 @@ PanelWindow {
         return (m < 10 ? "0" + m : "" + m) + ":" + (s < 10 ? "0" + s : "" + s);
     }
 
+    function cancelCountdown() {
+        countdownTimer.stop();
+        captureRootWrapper.countdownOpen = false;
+        captureRootWrapper.pendingGeom = "";
+    }
+
+    function beginCountdown() {
+        captureRootWrapper.countdownValue = 5;
+        captureRootWrapper.countdownOpen = true;
+        countdownTimer.restart();
+    }
+
+    function pauseRecording() {
+        Quickshell.execDetached(["bash", captureRootWrapper.scriptsDir + "/record.sh", "pause"]);
+        captureRootWrapper.isRecording = false;
+        captureRootWrapper.isPaused = true;
+    }
+
+    function resumeRecording() {
+        Quickshell.execDetached(["bash", captureRootWrapper.scriptsDir + "/record.sh", "resume"]);
+        captureRootWrapper.isRecording = true;
+        captureRootWrapper.isPaused = false;
+    }
+
+    function terminateRecording() {
+        Quickshell.execDetached(["bash", captureRootWrapper.scriptsDir + "/record.sh", "stop"]);
+        captureRootWrapper.isRecording = false;
+        captureRootWrapper.isPaused = false;
+        captureRootWrapper.recSeconds = 0;
+    }
+
     function triggerShutter() {
-        if (capture.isRecording) {
-            Quickshell.execDetached(["bash", capture.scriptsDir + "/record.sh", "stop"]);
-            capture.isRecording = false;
-            capture.recSeconds = 0;
-            capture.hide();
+        if (captureRootWrapper.isRecording || captureRootWrapper.isPaused) {
+            captureRootWrapper.terminateRecording();
+            captureRootWrapper.hide();
             return;
         }
-        capture.hide();
-        launchDelayTimer.restart();
+        captureRootWrapper.hide();
+        if (captureRootWrapper.captureType === "record") {
+            if (captureRootWrapper.areaMode === "region") {
+                regionSelectDelay.restart();
+            } else {
+                captureRootWrapper.pendingGeom = "";
+                captureRootWrapper.beginCountdown();
+            }
+        } else {
+            screenshotDelayTimer.restart();
+        }
     }
 
     Process {
         id: recStatusProc
-        command: ["bash", capture.scriptsDir + "/record.sh", "status"]
+        command: ["bash", captureRootWrapper.scriptsDir + "/record.sh", "status"]
         running: false
 
         stdout: StdioCollector {
             onStreamFinished: {
-                const active = text.trim() === "recording";
-                if (active && !capture.isRecording) {
-                    capture.recSeconds = 0;
-                } else if (!active) {
-                    capture.recSeconds = 0;
+                const st = text.trim();
+                const rec = st === "recording";
+                const paused = st === "paused";
+                if (!rec && !paused) {
+                    captureRootWrapper.recSeconds = 0;
                 }
-                capture.isRecording = active;
+                captureRootWrapper.isRecording = rec;
+                captureRootWrapper.isPaused = paused;
+            }
+        }
+    }
+
+    Process {
+        id: slurpRecProc
+        command: [
+            "slurp", "-d",
+            "-b", "#11111b88",
+            "-c", "#f38ba8ee",
+            "-s", "#00000000",
+            "-B", "#171724e6",
+            "-F", "Inter",
+            "-w", "2"
+        ]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const geom = text.trim();
+                if (geom !== "") {
+                    captureRootWrapper.pendingGeom = geom;
+                    captureRootWrapper.beginCountdown();
+                }
             }
         }
     }
 
     Timer {
         interval: 1000
-        running: capture.isRecording || capture.open
+        running: captureRootWrapper.isRecording || captureRootWrapper.isPaused || captureRootWrapper.open
         repeat: true
         onTriggered: {
-            if (capture.isRecording) capture.recSeconds++;
-            capture.refreshRecordingStatus();
+            if (captureRootWrapper.isRecording) captureRootWrapper.recSeconds++;
+            captureRootWrapper.refreshRecordingStatus();
         }
     }
 
     Timer {
-        id: launchDelayTimer
+        id: regionSelectDelay
         interval: 180
         repeat: false
         onTriggered: {
-            if (capture.captureType === "record") {
-                Quickshell.execDetached([
-                    "bash",
-                    capture.scriptsDir + "/record.sh",
-                    capture.areaMode,
-                    capture.destMode
-                ]);
-                capture.isRecording = true;
-                capture.recSeconds = 0;
-            } else {
-                Quickshell.execDetached([
-                    "bash",
-                    capture.scriptsDir + "/screenshot.sh",
-                    capture.areaMode,
-                    capture.destMode
-                ]);
+            if (!slurpRecProc.running) {
+                slurpRecProc.running = true;
             }
         }
     }
 
-    visible: capture.open
-    exclusionMode: ExclusionMode.Ignore
-    color: "transparent"
-
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
+    Timer {
+        id: countdownTimer
+        interval: 1000
+        repeat: true
+        onTriggered: {
+            if (captureRootWrapper.countdownValue > 1) {
+                captureRootWrapper.countdownValue--;
+            } else {
+                countdownTimer.stop();
+                captureRootWrapper.countdownOpen = false;
+                startRecordDelay.restart();
+            }
+        }
     }
 
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.namespace: "ai-native-shell-capture"
-    WlrLayershell.keyboardFocus: capture.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    Timer {
+        id: startRecordDelay
+        interval: 90
+        repeat: false
+        onTriggered: {
+            const cmd = [
+                "bash",
+                captureRootWrapper.scriptsDir + "/record.sh",
+                "start",
+                captureRootWrapper.areaMode,
+                captureRootWrapper.destMode
+            ];
+            if (captureRootWrapper.areaMode === "region" && captureRootWrapper.pendingGeom !== "") {
+                cmd.push(captureRootWrapper.pendingGeom);
+            }
+            Quickshell.execDetached(cmd);
+            captureRootWrapper.isRecording = true;
+            captureRootWrapper.isPaused = false;
+            captureRootWrapper.recSeconds = 0;
+            captureRootWrapper.pendingGeom = "";
+        }
+    }
 
-    Item {
-        id: captureRoot
-        anchors.fill: parent
-        focus: true
+    Timer {
+        id: screenshotDelayTimer
+        interval: 180
+        repeat: false
+        onTriggered: {
+            Quickshell.execDetached([
+                "bash",
+                captureRootWrapper.scriptsDir + "/screenshot.sh",
+                captureRootWrapper.areaMode,
+                captureRootWrapper.destMode
+            ]);
+        }
+    }
 
-        Keys.onEscapePressed: function(event) {
-            event.accepted = true;
-            capture.hide();
+    // 1. Interactive Screenshot & Recording HUD
+    PanelWindow {
+        id: captureHudWin
+
+        visible: captureRootWrapper.open
+        exclusionMode: ExclusionMode.Ignore
+        color: "transparent"
+
+        anchors {
+            top: true
+            bottom: true
+            left: true
+            right: true
         }
 
-        MouseArea {
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "ai-native-shell-capture"
+        WlrLayershell.keyboardFocus: captureRootWrapper.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+        Item {
+            id: captureFocusRoot
             anchors.fill: parent
-            onClicked: capture.hide()
-        }
+            focus: true
 
-        StyledRect {
-            id: barCard
-            variant: "popup"
-            radius: 20
-            implicitHeight: 68
-            implicitWidth: barRow.implicitWidth + Tokens.spaceLg * 2
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 84
-            opacity: capture.open ? 1.0 : 0.0
-            scale: capture.open ? 1.0 : 0.96
-
-            Behavior on opacity { NumberAnimation { duration: Tokens.animFast } }
-            Behavior on scale { NumberAnimation { duration: Tokens.animFast } }
+            Keys.onEscapePressed: function(event) {
+                event.accepted = true;
+                captureRootWrapper.hide();
+            }
 
             MouseArea {
                 anchors.fill: parent
-                onClicked: function(mouse) { mouse.accepted = true; }
+                onClicked: captureRootWrapper.hide()
             }
 
-            RowLayout {
-                id: barRow
-                anchors.centerIn: parent
-                spacing: Tokens.spaceMd
+            StyledRect {
+                id: barCard
+                variant: "popup"
+                radius: 20
+                implicitHeight: 68
+                implicitWidth: barRow.implicitWidth + Tokens.spaceLg * 2
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 84
+                opacity: captureRootWrapper.open ? 1.0 : 0.0
+                scale: captureRootWrapper.open ? 1.0 : 0.96
 
-                // Capture Type: Screenshot vs Record
-                Row {
-                    spacing: 4
+                Behavior on opacity { NumberAnimation { duration: Tokens.animFast } }
+                Behavior on scale { NumberAnimation { duration: Tokens.animFast } }
 
-                    Repeater {
-                        model: [
-                            { id: "screenshot", label: "Shot", icon: "camera" },
-                            { id: "record",     label: "Record", icon: "video" }
-                        ]
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: function(mouse) { mouse.accepted = true; }
+                }
 
-                        delegate: Rectangle {
-                            id: typeBtn
-                            required property var modelData
-                            readonly property bool selected: capture.captureType === typeBtn.modelData.id
-                            implicitHeight: 34
-                            implicitWidth: typeRow.implicitWidth + Tokens.spaceMd
-                            radius: 12
-                            color: typeBtn.selected
-                                   ? Tokens.pillHover
-                                   : (typeMouse.containsMouse ? Tokens.glassRecessed : "transparent")
-                            opacity: capture.isRecording ? 0.5 : 1.0
+                RowLayout {
+                    id: barRow
+                    anchors.centerIn: parent
+                    spacing: Tokens.spaceMd
 
-                            Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+                    // Capture Type: Screenshot vs Record
+                    Row {
+                        spacing: 4
 
-                            Row {
-                                id: typeRow
+                        Repeater {
+                            model: [
+                                { id: "screenshot", label: "Shot", icon: "camera" },
+                                { id: "record",     label: "Record", icon: "video" }
+                            ]
+
+                            delegate: Rectangle {
+                                id: typeBtn
+                                required property var modelData
+                                readonly property bool selected: captureRootWrapper.captureType === typeBtn.modelData.id
+                                readonly property bool locked: captureRootWrapper.isRecording || captureRootWrapper.isPaused
+                                implicitHeight: 34
+                                implicitWidth: typeRow.implicitWidth + Tokens.spaceMd
+                                radius: 12
+                                color: typeBtn.selected
+                                       ? Tokens.pillHover
+                                       : (typeMouse.containsMouse ? Tokens.glassRecessed : "transparent")
+                                opacity: typeBtn.locked ? 0.5 : 1.0
+
+                                Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+
+                                Row {
+                                    id: typeRow
+                                    anchors.centerIn: parent
+                                    spacing: 6
+
+                                    MonoIcon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: typeBtn.modelData.icon
+                                        size: 14
+                                        color: typeBtn.selected
+                                               ? (typeBtn.modelData.id === "record" ? Tokens.red : Tokens.text)
+                                               : Tokens.subtext1
+                                    }
+
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: typeBtn.modelData.label
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: Tokens.fontSizeXs
+                                        font.weight: typeBtn.selected ? Font.DemiBold : Font.Medium
+                                        color: typeBtn.selected ? Tokens.text : Tokens.subtext1
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: typeMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    enabled: !typeBtn.locked
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: captureRootWrapper.captureType = typeBtn.modelData.id
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.preferredWidth: 1
+                        Layout.preferredHeight: 24
+                        color: Tokens.rimHighlight
+                    }
+
+                    // Area Mode: Region vs Full Screen
+                    Row {
+                        spacing: 4
+
+                        Repeater {
+                            model: [
+                                { id: "region", label: "Region", icon: "region" },
+                                { id: "screen", label: "Full",   icon: "fullscreen" }
+                            ]
+
+                            delegate: Rectangle {
+                                id: areaBtn
+                                required property var modelData
+                                readonly property bool selected: captureRootWrapper.areaMode === areaBtn.modelData.id
+                                readonly property bool locked: captureRootWrapper.isRecording || captureRootWrapper.isPaused
+                                implicitHeight: 34
+                                implicitWidth: areaRow.implicitWidth + Tokens.spaceMd
+                                radius: 12
+                                color: areaBtn.selected
+                                       ? Tokens.pillHover
+                                       : (areaMouse.containsMouse ? Tokens.glassRecessed : "transparent")
+                                opacity: areaBtn.locked ? 0.5 : 1.0
+
+                                Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+
+                                Row {
+                                    id: areaRow
+                                    anchors.centerIn: parent
+                                    spacing: 6
+
+                                    MonoIcon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: areaBtn.modelData.icon
+                                        size: 14
+                                        color: areaBtn.selected ? Tokens.text : Tokens.subtext1
+                                    }
+
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: areaBtn.modelData.label
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: Tokens.fontSizeXs
+                                        font.weight: areaBtn.selected ? Font.DemiBold : Font.Medium
+                                        color: areaBtn.selected ? Tokens.text : Tokens.subtext1
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: areaMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    enabled: !areaBtn.locked
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: captureRootWrapper.areaMode = areaBtn.modelData.id
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.preferredWidth: 1
+                        Layout.preferredHeight: 24
+                        color: Tokens.rimHighlight
+                    }
+
+                    // Destination: Folder vs Clipboard Only
+                    Row {
+                        spacing: 4
+
+                        Repeater {
+                            model: [
+                                { id: "save",      label: "Folder",    icon: "folder" },
+                                { id: "clipboard", label: "Clipboard", icon: "clipboard" }
+                            ]
+
+                            delegate: Rectangle {
+                                id: destBtn
+                                required property var modelData
+                                readonly property bool selected: captureRootWrapper.destMode === destBtn.modelData.id
+                                readonly property bool locked: captureRootWrapper.isRecording || captureRootWrapper.isPaused
+                                implicitHeight: 34
+                                implicitWidth: destRow.implicitWidth + Tokens.spaceMd
+                                radius: 12
+                                color: destBtn.selected
+                                       ? Tokens.pillHover
+                                       : (destMouse.containsMouse ? Tokens.glassRecessed : "transparent")
+                                opacity: destBtn.locked ? 0.5 : 1.0
+
+                                Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+
+                                Row {
+                                    id: destRow
+                                    anchors.centerIn: parent
+                                    spacing: 6
+
+                                    MonoIcon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: destBtn.modelData.icon
+                                        size: 14
+                                        color: destBtn.selected ? Tokens.accentMauve : Tokens.subtext1
+                                    }
+
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: destBtn.modelData.label
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: Tokens.fontSizeXs
+                                        font.weight: destBtn.selected ? Font.DemiBold : Font.Medium
+                                        color: destBtn.selected ? Tokens.text : Tokens.subtext1
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: destMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    enabled: !destBtn.locked
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: captureRootWrapper.destMode = destBtn.modelData.id
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.preferredWidth: 1
+                        Layout.preferredHeight: 24
+                        color: Tokens.rimHighlight
+                    }
+
+                    // Shutter / Record / Stop Button
+                    Row {
+                        spacing: Tokens.spaceSm
+
+                        Text {
+                            visible: captureRootWrapper.isRecording || captureRootWrapper.isPaused
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: captureRootWrapper.formatDuration(captureRootWrapper.recSeconds)
+                            font.family: Tokens.fontSans
+                            font.pixelSize: Tokens.fontSizeSm
+                            font.weight: Font.DemiBold
+                            font.features: ({ "tnum": 1 })
+                            color: captureRootWrapper.isPaused ? Tokens.yellow : Tokens.red
+                        }
+
+                        Rectangle {
+                            id: shutterOuter
+                            readonly property bool recActive: captureRootWrapper.isRecording || captureRootWrapper.isPaused
+                            width: 44
+                            height: 44
+                            radius: 22
+                            color: "transparent"
+                            border.width: 2
+                            border.color: (shutterOuter.recActive || captureRootWrapper.captureType === "record")
+                                          ? Tokens.red
+                                          : Tokens.text
+                            scale: shutterMouse.containsMouse ? 1.06 : 1.0
+
+                            Behavior on scale { NumberAnimation { duration: Tokens.animFast } }
+
+                            Rectangle {
                                 anchors.centerIn: parent
-                                spacing: 6
+                                width: shutterOuter.recActive ? 16 : 32
+                                height: shutterOuter.recActive ? 16 : 32
+                                radius: shutterOuter.recActive ? 4 : 16
+                                color: (shutterOuter.recActive || captureRootWrapper.captureType === "record")
+                                       ? Tokens.red
+                                       : Tokens.text
 
-                                MonoIcon {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    name: typeBtn.modelData.icon
-                                    size: 14
-                                    color: typeBtn.selected
-                                           ? (typeBtn.modelData.id === "record" ? Tokens.red : Tokens.text)
-                                           : Tokens.subtext1
-                                }
-
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: typeBtn.modelData.label
-                                    font.family: Tokens.fontSans
-                                    font.pixelSize: Tokens.fontSizeXs
-                                    font.weight: typeBtn.selected ? Font.DemiBold : Font.Medium
-                                    color: typeBtn.selected ? Tokens.text : Tokens.subtext1
-                                }
+                                Behavior on width { NumberAnimation { duration: Tokens.animFast } }
+                                Behavior on height { NumberAnimation { duration: Tokens.animFast } }
+                                Behavior on radius { NumberAnimation { duration: Tokens.animFast } }
                             }
 
                             MouseArea {
-                                id: typeMouse
+                                id: shutterMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                enabled: !capture.isRecording
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: capture.captureType = typeBtn.modelData.id
+                                onClicked: captureRootWrapper.triggerShutter()
+                            }
+                        }
+
+                        // Close Button
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 28
+                            height: 28
+                            radius: 14
+                            color: closeCapMouse.containsMouse ? Tokens.pillHover : "transparent"
+
+                            MonoIcon {
+                                anchors.centerIn: parent
+                                name: "close"
+                                size: 13
+                                color: Tokens.subtext1
+                            }
+
+                            MouseArea {
+                                id: closeCapMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: captureRootWrapper.hide()
                             }
                         }
                     }
                 }
+            }
+        }
+    }
 
-                Rectangle {
-                    Layout.preferredWidth: 1
-                    Layout.preferredHeight: 24
-                    color: Tokens.rimHighlight
-                }
+    // 2. 5-Second Countdown Overlay (excluded from video via Hyprland no_screen_share)
+    PanelWindow {
+        id: countdownWin
 
-                // Area Mode: Region vs Full Screen
-                Row {
-                    spacing: 4
+        visible: captureRootWrapper.countdownOpen
+        exclusionMode: ExclusionMode.Ignore
+        color: "transparent"
+        implicitWidth: 220
+        implicitHeight: 196
 
-                    Repeater {
-                        model: [
-                            { id: "region", label: "Region", icon: "region" },
-                            { id: "screen", label: "Full",   icon: "fullscreen" }
-                        ]
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "ai-native-shell-capture-countdown"
+        WlrLayershell.keyboardFocus: captureRootWrapper.countdownOpen ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-                        delegate: Rectangle {
-                            id: areaBtn
-                            required property var modelData
-                            readonly property bool selected: capture.areaMode === areaBtn.modelData.id
-                            implicitHeight: 34
-                            implicitWidth: areaRow.implicitWidth + Tokens.spaceMd
-                            radius: 12
-                            color: areaBtn.selected
-                                   ? Tokens.pillHover
-                                   : (areaMouse.containsMouse ? Tokens.glassRecessed : "transparent")
-                            opacity: capture.isRecording ? 0.5 : 1.0
+        Item {
+            anchors.fill: parent
+            focus: true
 
-                            Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+            Keys.onEscapePressed: function(event) {
+                event.accepted = true;
+                captureRootWrapper.cancelCountdown();
+            }
 
-                            Row {
-                                id: areaRow
-                                anchors.centerIn: parent
-                                spacing: 6
+            StyledRect {
+                anchors.fill: parent
+                variant: "popup"
+                radius: 24
 
-                                MonoIcon {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    name: areaBtn.modelData.icon
-                                    size: 14
-                                    color: areaBtn.selected ? Tokens.text : Tokens.subtext1
-                                }
-
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: areaBtn.modelData.label
-                                    font.family: Tokens.fontSans
-                                    font.pixelSize: Tokens.fontSizeXs
-                                    font.weight: areaBtn.selected ? Font.DemiBold : Font.Medium
-                                    color: areaBtn.selected ? Tokens.text : Tokens.subtext1
-                                }
-                            }
-
-                            MouseArea {
-                                id: areaMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                enabled: !capture.isRecording
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: capture.areaMode = areaBtn.modelData.id
-                            }
-                        }
-                    }
-                }
-
-                Rectangle {
-                    Layout.preferredWidth: 1
-                    Layout.preferredHeight: 24
-                    color: Tokens.rimHighlight
-                }
-
-                // Destination: Folder vs Clipboard Only
-                Row {
-                    spacing: 4
-
-                    Repeater {
-                        model: [
-                            { id: "save",      label: "Folder",    icon: "folder" },
-                            { id: "clipboard", label: "Clipboard", icon: "clipboard" }
-                        ]
-
-                        delegate: Rectangle {
-                            id: destBtn
-                            required property var modelData
-                            readonly property bool selected: capture.destMode === destBtn.modelData.id
-                            implicitHeight: 34
-                            implicitWidth: destRow.implicitWidth + Tokens.spaceMd
-                            radius: 12
-                            color: destBtn.selected
-                                   ? Tokens.pillHover
-                                   : (destMouse.containsMouse ? Tokens.glassRecessed : "transparent")
-                            opacity: capture.isRecording ? 0.5 : 1.0
-
-                            Behavior on color { ColorAnimation { duration: Tokens.animFast } }
-
-                            Row {
-                                id: destRow
-                                anchors.centerIn: parent
-                                spacing: 6
-
-                                MonoIcon {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    name: destBtn.modelData.icon
-                                    size: 14
-                                    color: destBtn.selected ? Tokens.accentMauve : Tokens.subtext1
-                                }
-
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: destBtn.modelData.label
-                                    font.family: Tokens.fontSans
-                                    font.pixelSize: Tokens.fontSizeXs
-                                    font.weight: destBtn.selected ? Font.DemiBold : Font.Medium
-                                    color: destBtn.selected ? Tokens.text : Tokens.subtext1
-                                }
-                            }
-
-                            MouseArea {
-                                id: destMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                enabled: !capture.isRecording
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: capture.destMode = destBtn.modelData.id
-                            }
-                        }
-                    }
-                }
-
-                Rectangle {
-                    Layout.preferredWidth: 1
-                    Layout.preferredHeight: 24
-                    color: Tokens.rimHighlight
-                }
-
-                // Shutter / Record / Stop Button
-                Row {
+                ColumnLayout {
+                    anchors.centerIn: parent
                     spacing: Tokens.spaceSm
 
                     Text {
-                        visible: capture.isRecording
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: capture.formatDuration(capture.recSeconds)
+                        Layout.alignment: Qt.AlignHCenter
+                        text: String(captureRootWrapper.countdownValue)
                         font.family: Tokens.fontSans
-                        font.pixelSize: Tokens.fontSizeSm
-                        font.weight: Font.DemiBold
+                        font.pixelSize: 58
+                        font.weight: Font.Light
                         font.features: ({ "tnum": 1 })
-                        color: Tokens.red
+                        color: Tokens.text
+                    }
+
+                    Text {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: captureRootWrapper.destMode === "clipboard"
+                              ? "Recording to clipboard…"
+                              : "Starting recording…"
+                        font.family: Tokens.fontSans
+                        font.pixelSize: Tokens.fontSizeXs
+                        font.weight: Font.Medium
+                        color: Tokens.subtext1
                     }
 
                     Rectangle {
-                        id: shutterOuter
-                        width: 44
-                        height: 44
-                        radius: 22
-                        color: "transparent"
-                        border.width: 2
-                        border.color: (capture.isRecording || capture.captureType === "record")
-                                      ? Tokens.red
-                                      : Tokens.text
-                        scale: shutterMouse.containsMouse ? 1.06 : 1.0
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.topMargin: 4
+                        implicitWidth: cancelLabel.implicitWidth + Tokens.spaceMd * 2
+                        implicitHeight: 26
+                        radius: 13
+                        color: cancelCdMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
 
-                        Behavior on scale { NumberAnimation { duration: Tokens.animFast } }
-
-                        Rectangle {
+                        Text {
+                            id: cancelLabel
                             anchors.centerIn: parent
-                            width: capture.isRecording ? 16 : 32
-                            height: capture.isRecording ? 16 : 32
-                            radius: capture.isRecording ? 4 : 16
-                            color: (capture.isRecording || capture.captureType === "record")
-                                   ? Tokens.red
-                                   : Tokens.text
-
-                            Behavior on width { NumberAnimation { duration: Tokens.animFast } }
-                            Behavior on height { NumberAnimation { duration: Tokens.animFast } }
-                            Behavior on radius { NumberAnimation { duration: Tokens.animFast } }
-                        }
-
-                        MouseArea {
-                            id: shutterMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: capture.triggerShutter()
-                        }
-                    }
-
-                    // Close Button
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 28
-                        height: 28
-                        radius: 14
-                        color: closeCapMouse.containsMouse ? Tokens.pillHover : "transparent"
-
-                        MonoIcon {
-                            anchors.centerIn: parent
-                            name: "close"
-                            size: 13
+                            text: "Cancel"
+                            font.family: Tokens.fontSans
+                            font.pixelSize: Tokens.fontSizeXs
+                            font.weight: Font.Medium
                             color: Tokens.subtext1
                         }
 
                         MouseArea {
-                            id: closeCapMouse
+                            id: cancelCdMouse
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: capture.hide()
+                            onClicked: captureRootWrapper.cancelCountdown()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Bottom-Right Floating Recording Indicator (excluded from recorded video via no_screen_share)
+    PanelWindow {
+        id: recIndicatorWin
+
+        visible: captureRootWrapper.isRecording || captureRootWrapper.isPaused
+        exclusionMode: ExclusionMode.Ignore
+        color: "transparent"
+        implicitWidth: recPill.implicitWidth + 12
+        implicitHeight: 52
+
+        anchors {
+            bottom: true
+            right: true
+        }
+
+        margins {
+            bottom: 14
+            right: 14
+        }
+
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "ai-native-shell-recording-indicator"
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+        StyledRect {
+            id: recPill
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: 6
+            variant: "popup"
+            radius: 18
+            implicitHeight: 38
+            implicitWidth: recRow.implicitWidth + Tokens.spaceMd * 2
+
+            Behavior on implicitWidth {
+                NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
+            }
+
+            HoverHandler {
+                id: recPillHover
+            }
+
+            RowLayout {
+                id: recRow
+                anchors.centerIn: parent
+                spacing: Tokens.spaceSm
+
+                // Pulsing red dot (recording) or amber dot (paused)
+                Rectangle {
+                    id: statusDot
+                    Layout.preferredWidth: 9
+                    Layout.preferredHeight: 9
+                    radius: 4.5
+                    color: captureRootWrapper.isPaused ? Tokens.yellow : Tokens.red
+
+                    SequentialAnimation on opacity {
+                        running: captureRootWrapper.isRecording && !Tokens.reducedMotion
+                        loops: Animation.Infinite
+                        NumberAnimation { to: 0.3; duration: 650; easing.type: Easing.InOutQuad }
+                        NumberAnimation { to: 1.0; duration: 650; easing.type: Easing.InOutQuad }
+                    }
+                }
+
+                Text {
+                    text: captureRootWrapper.isPaused
+                          ? ("Paused · " + captureRootWrapper.formatDuration(captureRootWrapper.recSeconds))
+                          : captureRootWrapper.formatDuration(captureRootWrapper.recSeconds)
+                    font.family: Tokens.fontSans
+                    font.pixelSize: Tokens.fontSizeXs
+                    font.weight: Font.DemiBold
+                    font.features: ({ "tnum": 1 })
+                    color: Tokens.text
+                }
+
+                // Expanded Controls on Hover: Pause/Resume & Terminate
+                Row {
+                    visible: recPillHover.hovered
+                    spacing: 4
+
+                    Rectangle {
+                        width: 1
+                        height: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Tokens.rimHighlight
+                    }
+
+                    // Pause / Resume Button
+                    Rectangle {
+                        implicitHeight: 26
+                        implicitWidth: pauseRow.implicitWidth + Tokens.spaceSm * 2
+                        radius: 13
+                        color: pauseHoverMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+
+                        Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+
+                        Row {
+                            id: pauseRow
+                            anchors.centerIn: parent
+                            spacing: 5
+
+                            MonoIcon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: captureRootWrapper.isPaused ? "play" : "pause"
+                                size: 12
+                                color: captureRootWrapper.isPaused ? Tokens.green : Tokens.yellow
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: captureRootWrapper.isPaused ? "Resume" : "Pause"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeXs
+                                font.weight: Font.Medium
+                                color: Tokens.text
+                            }
+                        }
+
+                        MouseArea {
+                            id: pauseHoverMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (captureRootWrapper.isPaused) {
+                                    captureRootWrapper.resumeRecording();
+                                } else {
+                                    captureRootWrapper.pauseRecording();
+                                }
+                            }
+                        }
+                    }
+
+                    // Terminate Button
+                    Rectangle {
+                        implicitHeight: 26
+                        implicitWidth: stopRow.implicitWidth + Tokens.spaceSm * 2
+                        radius: 13
+                        color: stopHoverMouse.containsMouse ? "#45f38ba8" : "#26f38ba8"
+
+                        Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+
+                        Row {
+                            id: stopRow
+                            anchors.centerIn: parent
+                            spacing: 5
+
+                            MonoIcon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "stop"
+                                size: 12
+                                color: Tokens.red
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Stop"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeXs
+                                font.weight: Font.DemiBold
+                                color: Tokens.red
+                            }
+                        }
+
+                        MouseArea {
+                            id: stopHoverMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: captureRootWrapper.terminateRecording()
                         }
                     }
                 }
