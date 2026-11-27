@@ -13,29 +13,63 @@ PanelWindow {
 
     property var configStore: null
     property var hoveredItem: null
+    property var hoveredMinimized: null
     property real hoveredSlotX: 0
     property bool menuOpen: false
     property var menuTargetAppId: ""
     property real menuAnchorX: 0
     property bool startupPeek: true
+    property bool minimizePeek: false
     property bool revealed: true
     property int _geomTick: 0
+    property int _lastMinimizedCount: 0
 
     readonly property int iconPx: dock.configStore ? dock.configStore.dockIconSize : 32
-    readonly property int minimizedCount: {
+
+    function workspaceNameFor(tl) {
+        if (!tl) return "";
+        if (tl.workspace && tl.workspace.name) return String(tl.workspace.name);
+        if (tl.lastIpcObject && tl.lastIpcObject.workspace && tl.lastIpcObject.workspace.name) {
+            return String(tl.lastIpcObject.workspace.name);
+        }
+        return "";
+    }
+
+    function isWindowMinimized(tl) {
+        return dock.workspaceNameFor(tl) === "special:minimized";
+    }
+
+    readonly property var minimizedWindows: {
+        const _tick = dock._geomTick;
         const tls = dock.liveToplevels || [];
-        let count = 0;
+        const items = [];
         for (let i = 0; i < tls.length; i++) {
             const tl = tls[i];
-            if (!tl) continue;
-            const wsName = (tl.workspace && tl.workspace.name)
-                           ? tl.workspace.name
-                           : ((tl.lastIpcObject && tl.lastIpcObject.workspace && tl.lastIpcObject.workspace.name)
-                              ? tl.lastIpcObject.workspace.name
-                              : "");
-            if (wsName === "special:minimized") count++;
+            if (!tl || !dock.isWindowMinimized(tl)) continue;
+            const aid = dock.toplevelAppId(tl);
+            const entry = dock.lookupDesktopEntry(aid);
+            items.push({
+                tl: tl,
+                appId: aid,
+                entry: entry,
+                displayName: (entry && entry.name) ? entry.name : (aid || "Window"),
+                title: tl.title || ((entry && entry.name) ? entry.name : (aid || "Minimized window"))
+            });
         }
-        return count;
+        return items;
+    }
+
+    readonly property int minimizedCount: dock.minimizedWindows.length
+
+    onMinimizedCountChanged: {
+        if (dock.minimizedCount > dock._lastMinimizedCount) {
+            dock.minimizePeek = true;
+            minimizePeekTimer.restart();
+        }
+        if (dock.minimizedCount === 0) {
+            dock.hoveredMinimized = null;
+        }
+        dock._lastMinimizedCount = dock.minimizedCount;
     }
 
     readonly property bool autoHide: dock.configStore ? dock.configStore.dockDodgeWindows : true
@@ -79,10 +113,12 @@ PanelWindow {
     readonly property bool shouldShow: !dock.autoHide
                                        || !dock.dodgeActive
                                        || dock.startupPeek
+                                       || dock.minimizePeek
                                        || edgeHover.hovered
                                        || dockHover.hovered
                                        || dock.menuOpen
                                        || dock.hoveredItem !== null
+                                       || dock.hoveredMinimized !== null
 
     Connections {
         target: Hyprland
@@ -90,7 +126,9 @@ PanelWindow {
             const n = event ? event.name : "";
             if (n === "movewindow" || n === "movewindowv2" || n === "changefloatingmode"
                 || n === "fullscreen" || n === "openwindow" || n === "closewindow"
-                || n === "workspace" || n === "workspacev2" || n === "activewindow") {
+                || n === "workspace" || n === "workspacev2"
+                || n === "activewindow" || n === "activewindowv2"
+                || n === "activespecial" || n === "activespecialv2") {
                 dockRefreshTimer.restart();
             }
         }
@@ -98,7 +136,7 @@ PanelWindow {
 
     Timer {
         id: dockRefreshTimer
-        interval: 60
+        interval: 40
         repeat: false
         onTriggered: {
             Hyprland.refreshToplevels();
@@ -118,6 +156,7 @@ PanelWindow {
     onRevealedChanged: {
         if (!dock.revealed) {
             dock.hoveredItem = null;
+            dock.hoveredMinimized = null;
         }
     }
 
@@ -127,6 +166,14 @@ PanelWindow {
         running: true
         repeat: false
         onTriggered: dock.startupPeek = false
+    }
+
+    Timer {
+        id: minimizePeekTimer
+        interval: 2200
+        running: false
+        repeat: false
+        onTriggered: dock.minimizePeek = false
     }
 
     Timer {
@@ -174,12 +221,7 @@ PanelWindow {
             if (!addr.startsWith("0x")) {
                 addr = "0x" + addr;
             }
-            const wsName = (tl.workspace && tl.workspace.name)
-                           ? tl.workspace.name
-                           : ((tl.lastIpcObject && tl.lastIpcObject.workspace && tl.lastIpcObject.workspace.name)
-                              ? tl.lastIpcObject.workspace.name
-                              : "");
-            if (wsName === "special:minimized") {
+            if (dock.isWindowMinimized(tl)) {
                 const targetWs = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1;
                 if (Hyprland.usingLua) {
                     Hyprland.dispatch("hl.dsp.window.move({ workspace = " + targetWs + ", window = \"address:" + addr + "\" })");
@@ -192,6 +234,7 @@ PanelWindow {
             } else {
                 Hyprland.dispatch("focuswindow address:" + addr);
             }
+            dockRefreshTimer.restart();
         } else if (tl.wayland) {
             tl.wayland.activate();
         }
@@ -246,26 +289,31 @@ PanelWindow {
 
     function handleLeftClick(itemData) {
         if (!itemData) return;
-        const wins = itemData.windows || [];
-        if (wins.length === 0) {
+        const visWins = itemData.visibleWindows || [];
+        const minWins = itemData.minimizedWindows || [];
+        if (visWins.length === 0 && minWins.length === 0) {
             dock.launchApp(itemData.appId, itemData.entry);
             return;
         }
-        if (wins.length === 1) {
-            dock.focusWindow(wins[0]);
+        if (visWins.length === 0 && minWins.length > 0) {
+            dock.focusWindow(minWins[0]);
             return;
         }
-        // Multiple windows open: cycle through this app's windows
+        if (visWins.length === 1) {
+            dock.focusWindow(visWins[0]);
+            return;
+        }
+        // Multiple visible windows open: cycle through this app's windows
         const activeAddr = Hyprland.activeToplevel ? Hyprland.activeToplevel.address : "";
         let curIdx = -1;
-        for (let i = 0; i < wins.length; i++) {
-            if (wins[i].address === activeAddr) {
+        for (let i = 0; i < visWins.length; i++) {
+            if (visWins[i].address === activeAddr) {
                 curIdx = i;
                 break;
             }
         }
-        const nextIdx = (curIdx + 1) % wins.length;
-        dock.focusWindow(wins[nextIdx]);
+        const nextIdx = (curIdx + 1) % visWins.length;
+        dock.focusWindow(visWins[nextIdx]);
     }
 
     function workspaceIdFor(tl) {
@@ -295,6 +343,8 @@ PanelWindow {
                 entry: entry,
                 displayName: (entry && entry.name) ? entry.name : pid,
                 windows: [],
+                visibleWindows: [],
+                minimizedWindows: [],
                 hasActive: false
             };
             order.push(pid);
@@ -316,13 +366,20 @@ PanelWindow {
                     entry: entry,
                     displayName: (entry && entry.name) ? entry.name : aid,
                     windows: [],
+                    visibleWindows: [],
+                    minimizedWindows: [],
                     hasActive: false
                 };
                 order.push(aid);
             }
             grouped[aid].windows.push(tl);
-            if (tl.activated || (activeAddr !== "" && tl.address === activeAddr)) {
-                grouped[aid].hasActive = true;
+            if (dock.isWindowMinimized(tl)) {
+                grouped[aid].minimizedWindows.push(tl);
+            } else {
+                grouped[aid].visibleWindows.push(tl);
+                if (tl.activated || (activeAddr !== "" && tl.address === activeAddr)) {
+                    grouped[aid].hasActive = true;
+                }
             }
         }
 
@@ -441,8 +498,9 @@ PanelWindow {
                 delegate: Item {
                     id: appSlot
                     required property var modelData
-                    readonly property int winCount: appSlot.modelData.windows.length
-                    readonly property bool isRunning: winCount > 0
+                    readonly property int winCount: appSlot.modelData.visibleWindows.length
+                    readonly property int minWinCount: appSlot.modelData.minimizedWindows.length
+                    readonly property bool isRunning: winCount > 0 || minWinCount > 0
                     readonly property bool isActive: appSlot.modelData.hasActive
 
                     implicitWidth: dock.iconPx + 12
@@ -493,7 +551,7 @@ PanelWindow {
                         }
                     }
 
-                    // Non-color state cues underneath icon: active pill OR up to 3 running dots
+                    // Non-color state cues underneath icon: active pill OR up to 3 running dots (amber if all minimized)
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom
@@ -506,6 +564,14 @@ PanelWindow {
                             height: 3
                             radius: 1.5
                             color: Tokens.accentMauve
+                        }
+
+                        Rectangle {
+                            visible: appSlot.winCount === 0 && appSlot.minWinCount > 0
+                            width: 5
+                            height: 3
+                            radius: 1.5
+                            color: Tokens.yellow
                         }
 
                         Repeater {
@@ -527,6 +593,7 @@ PanelWindow {
                         cursorShape: Qt.PointingHandCursor
 
                         onEntered: {
+                            dock.hoveredMinimized = null;
                             dock.hoveredItem = appSlot.modelData;
                             const mapped = appSlot.mapToItem(dockCard, appSlot.width / 2, 0);
                             dock.hoveredSlotX = mapped.x;
@@ -552,53 +619,118 @@ PanelWindow {
                 }
             }
 
-            // Minimized Windows Restore Badge
+            // Minimized Windows Stack (macOS-style right-side dock tiles with 1-click restore)
             Rectangle {
-                visible: dock.minimizedCount > 0
+                visible: dock.minimizedWindows.length > 0
                 Layout.preferredWidth: 1
-                Layout.preferredHeight: 24
+                Layout.preferredHeight: dock.iconPx * 0.72
                 color: Tokens.rimHighlight
             }
 
-            Rectangle {
-                visible: dock.minimizedCount > 0
-                implicitWidth: 36
-                implicitHeight: 36
-                radius: 11
-                color: minDockMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+            Repeater {
+                model: dock.minimizedWindows
 
-                Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+                delegate: Item {
+                    id: minSlot
+                    required property var modelData
 
-                Column {
-                    anchors.centerIn: parent
-                    spacing: 1
+                    implicitWidth: dock.iconPx + 10
+                    implicitHeight: dock.iconPx + 16
 
-                    MonoIcon {
+                    Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        name: "minimize"
-                        size: 14
+                        anchors.top: parent.top
+                        anchors.topMargin: minTileMouse.containsMouse ? 0 : 2
+                        width: dock.iconPx + 8
+                        height: dock.iconPx + 8
+                        radius: 12
+                        color: minTileMouse.containsMouse ? Tokens.pillHover : "#18ffffff"
+                        border.width: 1
+                        border.color: minTileMouse.containsMouse ? Tokens.yellow : Tokens.rimHighlight
+                        opacity: minTileMouse.containsMouse ? 1.0 : 0.88
+                        scale: (!Tokens.reducedMotion && minTileMouse.containsMouse) ? 1.10 : 1.0
+
+                        Behavior on anchors.topMargin {
+                            NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
+                        }
+
+                        Behavior on scale {
+                            NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
+                        }
+
+                        IconImage {
+                            id: minAppIcon
+                            anchors.centerIn: parent
+                            implicitSize: Math.max(20, Math.round(dock.iconPx * 0.88))
+                            asynchronous: false
+                            source: (minSlot.modelData.entry && minSlot.modelData.entry.icon)
+                                    ? Quickshell.iconPath(minSlot.modelData.entry.icon, "application-x-executable")
+                                    : Quickshell.iconPath(minSlot.modelData.appId, "application-x-executable")
+                        }
+
+                        Text {
+                            anchors.centerIn: parent
+                            visible: minAppIcon.status !== Image.Ready
+                            text: "󰣆"
+                            font.family: Tokens.fontMono
+                            font.pixelSize: 20
+                            color: Tokens.text
+                        }
+
+                        // Amber minimize badge in bottom-right corner
+                        Rectangle {
+                            width: 12
+                            height: 12
+                            radius: 6
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            anchors.margins: 1
+                            color: Tokens.yellow
+                            border.width: 1
+                            border.color: Tokens.base
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "−"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: 9
+                                font.weight: Font.Bold
+                                color: "#3b2400"
+                            }
+                        }
+                    }
+
+                    // Amber dot underneath to indicate minimized state
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        width: 6
+                        height: 3
+                        radius: 1.5
                         color: Tokens.yellow
                     }
 
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: String(dock.minimizedCount)
-                        font.family: Tokens.fontSans
-                        font.pixelSize: 9
-                        font.weight: Font.Bold
-                        font.features: ({ "tnum": 1 })
-                        color: Tokens.text
+                    MouseArea {
+                        id: minTileMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onEntered: {
+                            dock.hoveredItem = null;
+                            dock.hoveredMinimized = minSlot.modelData;
+                            const mapped = minSlot.mapToItem(dockCard, minSlot.width / 2, 0);
+                            dock.hoveredSlotX = mapped.x;
+                        }
+                        onExited: {
+                            if (dock.hoveredMinimized && dock.hoveredMinimized.tl === minSlot.modelData.tl) {
+                                dock.hoveredMinimized = null;
+                            }
+                        }
+                        onClicked: {
+                            dock.hoveredMinimized = null;
+                            dock.focusWindow(minSlot.modelData.tl);
+                        }
                     }
-                }
-
-                MouseArea {
-                    id: minDockMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Hyprland.dispatch(Hyprland.usingLua
-                                                 ? "hl.dsp.workspace.toggle_special(\"minimized\")"
-                                                 : "togglespecialworkspace minimized")
                 }
             }
         }
@@ -609,7 +741,7 @@ PanelWindow {
     PanelWindow {
         id: tooltipWin
 
-        visible: dock.revealed && dock.hoveredItem !== null && !dock.menuOpen
+        visible: dock.revealed && (dock.hoveredItem !== null || dock.hoveredMinimized !== null) && !dock.menuOpen
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
         implicitHeight: tooltipCard.implicitHeight
@@ -640,8 +772,8 @@ PanelWindow {
                 const desired = dockLeft + dock.hoveredSlotX - tooltipCard.width / 2;
                 return Math.max(Tokens.spaceLg, Math.min(tooltipWin.width - tooltipCard.width - Tokens.spaceLg, desired));
             }
-            opacity: (dock.hoveredItem !== null && !dock.menuOpen) ? 1.0 : 0.0
-            scale: (dock.hoveredItem !== null && !dock.menuOpen) ? 1.0 : 0.95
+            opacity: ((dock.hoveredItem !== null || dock.hoveredMinimized !== null) && !dock.menuOpen) ? 1.0 : 0.0
+            scale: ((dock.hoveredItem !== null || dock.hoveredMinimized !== null) && !dock.menuOpen) ? 1.0 : 0.95
 
             Behavior on opacity { NumberAnimation { duration: Tokens.animFast } }
             Behavior on scale { NumberAnimation { duration: Tokens.animFast } }
@@ -655,7 +787,9 @@ PanelWindow {
                     spacing: Tokens.spaceSm
 
                     Text {
-                        text: dock.hoveredItem ? dock.hoveredItem.displayName : ""
+                        text: dock.hoveredMinimized
+                              ? dock.hoveredMinimized.displayName
+                              : (dock.hoveredItem ? dock.hoveredItem.displayName : "")
                         font.family: Tokens.fontSans
                         font.pixelSize: Tokens.fontSizeSm
                         font.weight: Font.Bold
@@ -663,10 +797,10 @@ PanelWindow {
                     }
 
                     StyledRect {
-                        readonly property int wsId: (dock.hoveredItem && dock.hoveredItem.windows.length > 0)
-                                                    ? dock.workspaceIdFor(dock.hoveredItem.windows[0])
+                        readonly property int wsId: (!dock.hoveredMinimized && dock.hoveredItem && dock.hoveredItem.visibleWindows.length > 0)
+                                                    ? dock.workspaceIdFor(dock.hoveredItem.visibleWindows[0])
                                                     : 0
-                        visible: wsId > 0
+                        visible: dock.hoveredMinimized !== null || wsId > 0
                         variant: "pill"
                         implicitHeight: 18
                         implicitWidth: wsBadgeText.implicitWidth + Tokens.spaceSm
@@ -674,11 +808,11 @@ PanelWindow {
                         Text {
                             id: wsBadgeText
                             anchors.centerIn: parent
-                            text: "WS " + parent.wsId
+                            text: dock.hoveredMinimized ? "MIN" : ("WS " + parent.wsId)
                             font.family: Tokens.fontMono
                             font.pixelSize: 9
                             font.weight: Font.Bold
-                            color: Tokens.accentMauve
+                            color: dock.hoveredMinimized ? Tokens.yellow : Tokens.accentMauve
                         }
                     }
                 }
@@ -687,11 +821,17 @@ PanelWindow {
                     Layout.maximumWidth: 280
                     elide: Text.ElideRight
                     text: {
+                        if (dock.hoveredMinimized) {
+                            return dock.hoveredMinimized.title + " · Click to restore";
+                        }
                         if (!dock.hoveredItem) return "";
-                        if (dock.hoveredItem.windows.length === 0) return "Click to launch";
-                        const w = dock.hoveredItem.windows[0];
-                        const extra = dock.hoveredItem.windows.length > 1
-                                      ? (" (+" + (dock.hoveredItem.windows.length - 1) + " more)")
+                        if (dock.hoveredItem.visibleWindows.length === 0 && dock.hoveredItem.minimizedWindows.length > 0) {
+                            return "Minimized · Click to restore";
+                        }
+                        if (dock.hoveredItem.visibleWindows.length === 0) return "Click to launch";
+                        const w = dock.hoveredItem.visibleWindows[0];
+                        const extra = dock.hoveredItem.visibleWindows.length > 1
+                                      ? (" (+" + (dock.hoveredItem.visibleWindows.length - 1) + " more)")
                                       : "";
                         return (w.title || dock.hoveredItem.displayName) + extra;
                     }

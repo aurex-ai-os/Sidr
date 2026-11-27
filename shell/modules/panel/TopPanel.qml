@@ -23,6 +23,7 @@ PanelWindow {
     readonly property bool isLiquid: panel.configStore && panel.configStore.barStyle === "liquid"
     readonly property bool isBottom: panel.configStore && panel.configStore.barPosition === "bottom"
 
+    property bool hyprbarsLoaded: false
     property bool activeWinValid: false
     property bool activeWinFloating: true
     property int activeWinFullscreen: 0
@@ -31,7 +32,7 @@ PanelWindow {
     readonly property bool isMergedBar: panel.isLiquid || panel.isWindowMaximized
     readonly property bool showBarTrafficLights: (!panel.configStore || panel.configStore.trafficLightsOverlayEnabled)
                                                  && panel.activeWinValid
-                                                 && (panel.activeWinFullscreen === 1 || !panel.activeWinFloating)
+                                                 && (panel.activeWinFullscreen === 1 || (!panel.hyprbarsLoaded && !panel.activeWinFloating))
 
     anchors {
         top: !panel.isBottom
@@ -158,6 +159,18 @@ PanelWindow {
                 panel.networkOnline = online;
                 panel.networkIcon = activeIcon;
                 panel.networkLabel = activeLabel;
+            }
+        }
+    }
+
+    Process {
+        id: pluginPoll
+        command: ["hyprctl", "plugins", "list"]
+        running: true
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                panel.hyprbarsLoaded = text.toLowerCase().indexOf("hyprbars") >= 0;
             }
         }
     }
