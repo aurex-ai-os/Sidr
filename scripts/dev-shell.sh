@@ -20,8 +20,12 @@ case "${1:-}" in
         exec quickshell ipc -p "$SHELL_ENTRY" call shell toggleLauncher
         ;;
     --replace)
-        pkill -f "quickshell -p $SHELL_ENTRY" 2>/dev/null || true
-        sleep 0.2
+        echo "Stopping temporary baseline shell processes (waybar/swaync/quickshell)..."
+        pkill -x waybar 2>/dev/null || true
+        pkill -x swaync 2>/dev/null || true
+        pkill -x swaync-client 2>/dev/null || true
+        pkill -x quickshell 2>/dev/null || true
+        sleep 0.4
         ;;
     "")
         ;;
@@ -31,5 +35,5 @@ case "${1:-}" in
         ;;
 esac
 
-echo "Launching ai-native-shell prototype (Waybar/Rofi configs remain untouched)..."
+echo "Launching ai-native-shell (config files in ~/.config/hypr remain untouched)..."
 exec quickshell -p "$SHELL_ENTRY"

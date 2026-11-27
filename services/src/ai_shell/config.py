@@ -59,12 +59,13 @@ class ThemeConfig:
 
 @dataclass(slots=True)
 class PanelConfig:
-    """Top bar layout and widget settings."""
+    """Top bar and ambient widget layout settings."""
 
-    height: int = 38
+    height: int = 40
     workspace_count: int = 10
     clock_format: str = "ddd dd MMM  HH:mm"
     show_ai_placeholder: bool = True
+    show_desktop_widgets: bool = True
 
     def validate(self) -> None:
         if isinstance(self.height, bool) or not 24 <= self.height <= 96:
@@ -77,6 +78,8 @@ class PanelConfig:
             raise ConfigValidationError("panel.clock_format must not be empty")
         if not isinstance(self.show_ai_placeholder, bool):
             raise ConfigValidationError("panel.show_ai_placeholder must be a boolean")
+        if not isinstance(self.show_desktop_widgets, bool):
+            raise ConfigValidationError("panel.show_desktop_widgets must be a boolean")
 
 
 @dataclass(slots=True)

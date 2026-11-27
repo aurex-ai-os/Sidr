@@ -30,13 +30,23 @@ QtObject {
     readonly property color red:        "#f38ba8"
     readonly property color rosewater:  "#f5e0dc"
 
-    // Semantic aliases
-    readonly property color panelBg:       "#e01e1e2e"
-    readonly property color pillBg:        "#99313244"
+    // Glassmorphic surface & rim tokens
+    readonly property color glassBase:     "#d91e1e2e"
+    readonly property color glassElevated: "#eb181825"
+    readonly property color glassRecessed: "#99313244"
+    readonly property color rimSubtle:     "#33cba6f7"
+    readonly property color rimHighlight:  "#26ffffff"
+    readonly property color accentMauve:   mauve
+    readonly property color accentLavender: lavender
+    readonly property color accentBlue:    blue
+
+    // Semantic aliases (preserved for module compatibility)
+    readonly property color panelBg:       glassBase
+    readonly property color pillBg:        glassRecessed
     readonly property color pillHover:     "#cc45475a"
-    readonly property color borderSubtle:  "#40cba6f7"
-    readonly property color borderActive:  "#cba6f7"
-    readonly property color accent:        mauve
+    readonly property color borderSubtle:  rimSubtle
+    readonly property color borderActive:  accentMauve
+    readonly property color accent:        accentMauve
     readonly property color accentText:    crust
 
     // Spacing scale (px)
@@ -50,11 +60,11 @@ QtObject {
     // Radii (px)
     readonly property int radiusSm:   6
     readonly property int radiusMd:   8
-    readonly property int radiusLg:   12
+    readonly property int radiusLg:   14
     readonly property int radiusPill: 999
 
     // Panel geometry
-    readonly property int panelHeight: 38
+    readonly property int panelHeight: 40
     readonly property int panelMarginTop: 6
     readonly property int panelMarginSide: 10
 
@@ -65,8 +75,9 @@ QtObject {
     readonly property int fontSizeSm: 12
     readonly property int fontSizeMd: 13
     readonly property int fontSizeLg: 15
+    readonly property int fontSizeXl: 22
 
     // Animation durations (ms) — collapse to 0 when reducedMotion is enabled
-    readonly property int animFast:   reducedMotion ? 0 : 120
-    readonly property int animNormal: reducedMotion ? 0 : 200
+    readonly property int animFast:   reducedMotion ? 0 : 140
+    readonly property int animNormal: reducedMotion ? 0 : 220
 }

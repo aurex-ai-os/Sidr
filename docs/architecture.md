@@ -30,6 +30,7 @@
 | `shell` | `closeLauncher(): void` | Closes `Launcher.qml` and releases `WlrKeyboardFocus.Exclusive` |
 | `shell` | `showVolumeOsd(): void` | Reveals `VolumeOsd.qml` and restarts its `1800ms` auto-hide timer |
 | `shell` | `toggleNotifications(): void` | Toggles `NotificationCenter.qml` drawer and marks unread notifications read |
+| `shell` | `toggleQuickSettings(): void` | Toggles `QuickSettings.qml` top-right popover |
 
 Invocation examples:
 
@@ -44,7 +45,7 @@ quickshell ipc -p shell/shell.qml call shell toggleNotifications
 Both `services/src/ai_shell/config.py` and `shell/config/ConfigStore.qml` share the same validated schema (`schema_version = 1`):
 - `ai_enabled` (`bool`, default `false`)
 - `theme.reduced_motion` (`bool`, default `false`) — wired dynamically to `Tokens.reducedMotion`
-- `panel.height` (`24..96`, default `38`), `panel.workspace_count` (`1..10`, default `10`), `panel.clock_format`, `panel.show_ai_placeholder`
+- `panel.height` (`24..96`, default `40`), `panel.workspace_count` (`1..10`, default `10`), `panel.clock_format`, `panel.show_ai_placeholder`, `panel.show_desktop_widgets` (`bool`, default `true`)
 - `safety` (`local_only`, `max_autonomous_tier <= 1`, `require_confirmation_from_tier >= 2`, `audit_log_enabled`)
 
 If `~/.config/ai-native-shell/config.json` is missing, malformed, or fails validation, both Python (`fallback_on_error=True` / default path) and `ConfigStore.qml` safely revert to validated defaults.
@@ -63,12 +64,16 @@ ai-native-shell/
 │   └── dev-shell.sh
 ├── shell/
 │   ├── shell.qml
+│   ├── components/
+│   │   └── StyledRect.qml
 │   ├── config/
 │   │   └── ConfigStore.qml
 │   ├── themes/
 │   │   ├── qmldir
 │   │   └── Tokens.qml
 │   └── modules/
+│       ├── dock/
+│       │   └── Dock.qml
 │       ├── launcher/
 │       │   └── Launcher.qml
 │       ├── notifications/
@@ -77,8 +82,13 @@ ai-native-shell/
 │       │   └── NotificationService.qml
 │       ├── osd/
 │       │   └── VolumeOsd.qml
-│       └── panel/
-│           └── TopPanel.qml
+│       ├── panel/
+│       │   ├── DynamicNotch.qml
+│       │   └── TopPanel.qml
+│       ├── quicksettings/
+│       │   └── QuickSettings.qml
+│       └── widgets/
+│           └── DesktopWidgets.qml
 └── services/
     ├── pyproject.toml
     ├── src/ai_shell/

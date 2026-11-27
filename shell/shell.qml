@@ -8,6 +8,9 @@ import "./modules/panel"
 import "./modules/launcher"
 import "./modules/osd"
 import "./modules/notifications"
+import "./modules/dock"
+import "./modules/quicksettings"
+import "./modules/widgets"
 
 ShellRoot {
     id: root
@@ -26,6 +29,10 @@ ShellRoot {
         id: notifService
     }
 
+    DesktopWidgets {
+        configStore: cfgStore
+    }
+
     Variants {
         model: Quickshell.screens
 
@@ -35,9 +42,23 @@ ShellRoot {
             configStore: cfgStore
             notificationService: notifService
             onLauncherRequested: launcher.toggle()
-            onNotificationsRequested: notifCenter.toggle()
+            onNotificationsRequested: {
+                quickSettings.hide();
+                notifCenter.toggle();
+            }
+            onQuickSettingsRequested: {
+                notifCenter.hide();
+                quickSettings.toggle();
+            }
+            onAskAiRequested: {
+                quickSettings.hide();
+                notifCenter.hide();
+                launcher.showWithQuery("ai: ");
+            }
         }
     }
+
+    Dock {}
 
     Launcher {
         id: launcher
@@ -54,6 +75,11 @@ ShellRoot {
     NotificationCenter {
         id: notifCenter
         service: notifService
+    }
+
+    QuickSettings {
+        id: quickSettings
+        notificationService: notifService
     }
 
     IpcHandler {
@@ -76,7 +102,13 @@ ShellRoot {
         }
 
         function toggleNotifications(): void {
+            quickSettings.hide();
             notifCenter.toggle();
+        }
+
+        function toggleQuickSettings(): void {
+            notifCenter.hide();
+            quickSettings.toggle();
         }
     }
 }

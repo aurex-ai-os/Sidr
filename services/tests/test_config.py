@@ -22,7 +22,9 @@ def test_default_config_validates(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert cfg.schema_version == 1
     assert cfg.ai_enabled is False
     assert cfg.theme.accent_color == "#cba6f7"
+    assert cfg.panel.height == 40
     assert cfg.panel.workspace_count == 10
+    assert cfg.panel.show_desktop_widgets is True
     assert cfg.safety.local_only is True
     assert cfg.safety.max_autonomous_tier == ActionTier.REVERSIBLE
     assert cfg.safety.require_confirmation_from_tier == ActionTier.IMPACTFUL

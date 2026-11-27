@@ -1,7 +1,7 @@
 # Project Status
 
 **Last Updated**: 2026-11-27
-**Current Milestone**: Phase 3 Slice 1 (Native PipeWire Volume OSD & Quickshell Notification Center)
+**Current Milestone**: Phase 3 Slice 2 (Glassmorphic Design Upgrade: StyledRect, DynamicNotch, Dock, QuickSettings & DesktopWidgets)
 
 ---
 
@@ -29,48 +29,37 @@
 
 ---
 
-## Phase 1 — Architecture & Repository Setup
-- [x] Repository initialized at `~/projects/ai-native-shell` on `main`
-- [x] Core documentation created (`README.md`, `STATUS.md`, `docs/architecture.md`, `docs/roadmap.md`, `docs/threat-model.md`)
-- [x] Design tokens created (`shell/themes/Tokens.qml` + `shell/themes/qmldir`)
-- [x] Python service skeleton & JSON config bridge (`services/src/ai_shell/config.py` targeting `~/.config/ai-native-shell/config.json`)
+## Completed Milestones
 
-## Phase 2 — Minimal Quickshell Shell
-- [x] **Slice 1**: Modular entry point (`shell/shell.qml`), `TopPanel.qml` (workspaces 1–10 with non-color-only active indicators, active window title, live clock/date, PipeWire volume/mute, NetworkManager status, AI status pill), and `scripts/dev-shell.sh`
-- [x] **Slice 2**: Live JSON `ConfigStore`, native `Launcher.qml` (`DesktopEntries.applications`, `WlrLayer.Overlay`, `WlrKeyboardFocus.Exclusive`, `ai:`/`/ai` Phase 5 prefix view), and `IpcHandler` (`toggleLauncher`, `openLauncher`, `closeLauncher`)
+### Phase 1 — Architecture & Repository Setup
+- Repository at `~/projects/ai-native-shell` on `main` (`README.md`, `STATUS.md`, `docs/architecture.md`, `docs/roadmap.md`, `docs/threat-model.md`).
+- Design system tokens (`shell/themes/Tokens.qml`) and Python service skeleton (`services/src/ai_shell/config.py`).
 
-## Phase 3 — Native OSD & Notification Center
-- [x] **Slice 1**:
-  - `shell/modules/osd/VolumeOsd.qml`: `PwObjectTracker` on `Pipewire.defaultAudioSink`, startup-noise suppression, click-through `mask: Region {}`, `WlrLayer.Overlay`, `MUTED` badge + progress bar, `1800ms` auto-hide timer, and `showVolumeOsd()` IPC
-  - `shell/modules/notifications/NotificationService.qml`: `NotificationServer` (`keepOnReload`, `actionsSupported`, `bodySupported`, `imageSupported`), in-memory history, unread tracking, and DND state
-  - `shell/modules/notifications/NotificationPopups.qml`: top-right transient toast stack with urgency bar, actions, dismiss, and timeout
-  - `shell/modules/notifications/NotificationCenter.qml`: right-side overlay drawer with DND switch, per-item dismiss, and Clear All
-  - `TopPanel.qml` notification bell + unread/DND badge (left-click drawer, right-click DND) and `toggleNotifications()` IPC
+### Phase 2 — Core Quickshell Shell & Launcher
+- `TopPanel.qml` (workspaces 1–10 with Lua-aware `Hyprland.dispatch`, active window title, PipeWire/NetworkManager pills), `ConfigStore.qml`, `Launcher.qml` (`DesktopEntries.applications`, `ai:`/`/ai` prefix), and `IpcHandler`.
+
+### Phase 3 — Native OSD, Notifications & Glassmorphic Desktop Upgrade
+- **Slice 1**: `VolumeOsd.qml` (PipeWire reactive OSD, `mask: Region {}`, `1800ms` timer) and `NotificationService.qml` / `NotificationPopups.qml` / `NotificationCenter.qml`.
+- **Slice 2 (Current)**:
+  - `Tokens.qml` glass tokens + `shell/components/StyledRect.qml` (`"bar"`, `"popup"`, `"pill"`, `"focus"`, `"internal"` variants with 1px inner highlight rim).
+  - `TopPanel.qml` refactored into 3 floating glass islands + `DynamicNotch.qml` (top-center pill with live clock, animated audio visualizer bars, hover/click-expand MPRIS mini-hub, and `"Ask AI (Phase 5)"` trigger).
+  - `Dock.qml` (bottom floating dock with pinned apps + live `Hyprland.toplevels`, non-color-only active bars/dots, hover lift, click-to-focus).
+  - `QuickSettings.qml` (PipeWire slider + mute, NetworkManager status, DND + Reduced Motion toggles, Lock / Shot / Reload quick actions, `toggleQuickSettings()` IPC).
+  - `DesktopWidgets.qml` (`WlrLayer.Bottom` click-through editorial clock + 3s CPU/RAM/RTX 3050 telemetry widget controlled by `ConfigStore.showDesktopWidgets`).
+  - `scripts/dev-shell.sh --replace` cleanly stops temporary `waybar`/`swaync` and launches `quickshell -p shell/shell.qml`.
 
 ---
 
 ## Verification Evidence
 
-### 1. QML & Quickshell Checks
-- `qmllint` (`ConfigStore.qml`, `NotificationService.qml`, `shell.qml`):
-  - Exited `0` with **0 warnings, 0 errors**
-- `qmllint` (`VolumeOsd.qml`, `NotificationPopups.qml`, `NotificationCenter.qml`, `Launcher.qml`, `TopPanel.qml`):
-  - Exited `0` (expected static-tooling metadata warnings only for `Quickshell.Hyprland` plugin import and opaque `PanelWindow`/`Margins` in `.qmltypes`)
-- Quickshell runtime load & live IPC check (inside active KDE Wayland session):
-  - `quickshell -p shell/shell.qml` -> `INFO: Configuration Loaded`
-  - `quickshell ipc -p shell/shell.qml show` -> exit `0`, lists `target shell` with `toggleLauncher()`, `openLauncher()`, `closeLauncher()`, `showVolumeOsd()`, and `toggleNotifications()`
-  - `quickshell ipc -p shell/shell.qml call shell <fn>` -> exit `0` across all 5 IPC functions
-  - Observed runtime notes: `quickshell.service.notifications` logs a non-fatal warning in Plasma/SwayNC sessions when another daemon already owns `org.freedesktop.Notifications` on D-Bus; `$HYPRLAND_INSTANCE_SIGNATURE` warning is expected outside Hyprland; upstream package warning `Quickshell was built against Qt 6.12.0 but the system has updated to Qt 6.12.1`
-- Launch script check:
-  - `bash -n scripts/dev-shell.sh` -> **exit 0**
+### 1. QML, Live Hyprland Layers & IPC
+- `qmllint` on `StyledRect.qml`, `ConfigStore.qml`, `NotificationService.qml`, `shell.qml`: exited `0` with **0 warnings/errors**; remaining `PanelWindow` modules exited `0` (expected static-tooling metadata notices only for `Quickshell.Hyprland` and opaque `PanelWindow`/`Margins` in `.qmltypes`).
+- Live swap via `./scripts/dev-shell.sh --replace` in Hyprland `0.57.2`:
+  - `INFO: Configuration Loaded` with zero QML runtime errors and zero `NotificationServer` bus conflicts.
+  - `hyprctl layers` confirmed active Wayland surfaces: `ai-native-shell-desktop-widgets` (`Layer 1 bottom`), `quickshell` (`Layer 2 top`), and `ai-native-shell-dock` (`Layer 2 top`).
+  - `quickshell ipc -p shell/shell.qml show` lists all 6 IPC methods: `toggleLauncher`, `openLauncher`, `closeLauncher`, `showVolumeOsd`, `toggleNotifications`, `toggleQuickSettings`; `toggleQuickSettings` call exited `0`.
 
 ### 2. Python Service Checks (`services/`)
 - `pytest` -> **`10 passed in 0.02s`**
 - `ruff check .` -> **`All checks passed!`**
 - `mypy` -> **`Success: no issues found in 3 source files`**
-
-### 3. Live Hyprland Session Verification
-- Verified inside active Hyprland `0.57.2` session (`HDMI-A-1` 1920x1080):
-  - `waybar`/`swaync` stopped cleanly without exiting Hyprland; `quickshell -p shell/shell.qml` claimed `org.freedesktop.Notifications` with zero bus conflicts and registered layer `quickshell` at `10,6 1900x38`.
-  - Discovered and fixed Hyprland `0.57.2` Lua-mode workspace dispatch in `TopPanel.qml` (`Hyprland.usingLua ? "hl.dsp.focus({ workspace = N })" : "workspace N"`), verified `hyprctl dispatch 'hl.dsp.focus({ workspace = 1 })'` -> `ok`.
-  - Delivered live desktop notification via `notify-send` cleanly with zero QML runtime errors.

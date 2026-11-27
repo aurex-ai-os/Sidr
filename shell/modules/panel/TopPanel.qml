@@ -5,6 +5,7 @@ import Quickshell.Io
 import Quickshell.Hyprland
 import Quickshell.Services.Pipewire
 import "../../themes"
+import "../../components"
 
 PanelWindow {
     id: panel
@@ -13,6 +14,8 @@ PanelWindow {
     property var notificationService: null
     signal launcherRequested()
     signal notificationsRequested()
+    signal quickSettingsRequested()
+    signal askAiRequested()
 
     anchors {
         top: true
@@ -31,7 +34,6 @@ PanelWindow {
                     : Tokens.panelHeight
     color: "transparent"
 
-    // Track PipeWire default sink reactively
     PwObjectTracker {
         objects: Pipewire.defaultAudioSink ? [Pipewire.defaultAudioSink] : []
     }
@@ -41,7 +43,6 @@ PanelWindow {
     readonly property bool audioMuted: audioReady ? audioSink.audio.muted : false
     readonly property int audioPercent: audioReady ? Math.round((audioSink.audio.volume || 0) * 100) : 0
 
-    // NetworkManager status via nmcli polling (Tier 0 read-only)
     property string networkLabel: "Checking..."
     property string networkIcon: "󰖪"
     property bool networkOnline: false
@@ -97,11 +98,6 @@ PanelWindow {
         }
     }
 
-    SystemClock {
-        id: clock
-        precision: SystemClock.Minutes
-    }
-
     function isWorkspaceOccupied(wsId) {
         const list = Hyprland.workspaces ? Hyprland.workspaces.values : [];
         for (let i = 0; i < list.length; i++) {
@@ -110,28 +106,27 @@ PanelWindow {
         return false;
     }
 
-    Rectangle {
+    // Three floating glassmorphic islands inside transparent PanelWindow
+    RowLayout {
         anchors.fill: parent
-        color: Tokens.panelBg
-        radius: Tokens.radiusLg
-        border.color: Tokens.borderSubtle
-        border.width: 1
+        spacing: Tokens.spaceSm
 
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: Tokens.spaceSm
-            anchors.rightMargin: Tokens.spaceSm
-            spacing: Tokens.spaceSm
+        // LEFT ISLAND: Launcher + Workspaces + Active Window
+        StyledRect {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            Layout.fillHeight: true
+            variant: "bar"
 
-            // LEFT: Launcher Button + Workspaces (1-10) + Active Window Title
             RowLayout {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
+                anchors.fill: parent
+                anchors.leftMargin: Tokens.spaceXs
+                anchors.rightMargin: Tokens.spaceMd
                 spacing: Tokens.spaceSm
 
-                Rectangle {
-                    color: launcherMouse.containsMouse ? Tokens.pillHover : Tokens.pillBg
-                    radius: Tokens.radiusMd
+                StyledRect {
+                    variant: "pill"
+                    hovered: launcherMouse.containsMouse
                     implicitHeight: 28
                     implicitWidth: launcherBtnLabel.implicitWidth + Tokens.spaceMd
 
@@ -142,7 +137,7 @@ PanelWindow {
                         font.family: Tokens.fontSans
                         font.pixelSize: Tokens.fontSizeSm
                         font.weight: Font.Bold
-                        color: Tokens.mauve
+                        color: Tokens.accentMauve
                     }
 
                     MouseArea {
@@ -154,9 +149,8 @@ PanelWindow {
                     }
                 }
 
-                Rectangle {
-                    color: Tokens.pillBg
-                    radius: Tokens.radiusMd
+                StyledRect {
+                    variant: "pill"
                     implicitHeight: 28
                     implicitWidth: wsRow.implicitWidth + Tokens.spaceSm
 
@@ -182,7 +176,7 @@ PanelWindow {
                                 implicitHeight: 22
                                 radius: Tokens.radiusSm
                                 color: wsBtn.isActive
-                                       ? Tokens.accent
+                                       ? Tokens.accentMauve
                                        : (wsMouse.containsMouse ? Tokens.pillHover : "transparent")
                                 border.width: (!wsBtn.isActive && wsBtn.isOccupied) ? 1 : 0
                                 border.color: Tokens.surface2
@@ -203,7 +197,7 @@ PanelWindow {
                                            : (wsBtn.isOccupied ? Tokens.text : Tokens.overlay0)
                                 }
 
-                                // Non-color indicator: underline bar for active, dot for occupied
+                                // Non-color state cue: underline bar (active) or dot (occupied)
                                 Rectangle {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     anchors.bottom: parent.bottom
@@ -233,63 +227,56 @@ PanelWindow {
                     }
                 }
 
-                // Active window title
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: 420
-                    implicitHeight: 28
-                    color: "transparent"
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        elide: Text.ElideRight
-                        maximumLineCount: 1
-                        text: (Hyprland.activeToplevel && Hyprland.activeToplevel.title !== "")
-                              ? Hyprland.activeToplevel.title
-                              : "Desktop"
-                        font.family: Tokens.fontSans
-                        font.pixelSize: Tokens.fontSizeMd
-                        font.weight: Font.Medium
-                        color: Tokens.subtext1
-                    }
-                }
-            }
-
-            // CENTER: Live Clock & Date
-            Rectangle {
-                color: Tokens.pillBg
-                radius: Tokens.radiusMd
-                implicitHeight: 28
-                implicitWidth: clockText.implicitWidth + Tokens.spaceLg
-
                 Text {
-                    id: clockText
-                    anchors.centerIn: parent
-                    readonly property string fmt: (panel.configStore && panel.configStore.clockFormat)
-                                                  ? panel.configStore.clockFormat
-                                                  : "ddd dd MMM  HH:mm"
-                    text: "󰥔  " + Qt.formatDateTime(clock.date, clockText.fmt)
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                    text: (Hyprland.activeToplevel && Hyprland.activeToplevel.title !== "")
+                          ? Hyprland.activeToplevel.title
+                          : "Desktop"
                     font.family: Tokens.fontSans
                     font.pixelSize: Tokens.fontSizeMd
-                    font.weight: Font.DemiBold
-                    color: Tokens.rosewater
+                    font.weight: Font.Medium
+                    color: Tokens.subtext1
                 }
             }
+        }
 
-            // RIGHT: Audio, NetworkManager, AI Placeholder Pill
+        // CENTER ISLAND: Dynamic Notch
+        StyledRect {
+            Layout.fillHeight: true
+            implicitWidth: dynamicNotch.implicitWidth + Tokens.spaceSm
+            variant: "bar"
+
+            DynamicNotch {
+                id: dynamicNotch
+                anchors.centerIn: parent
+                clockFormat: (panel.configStore && panel.configStore.clockFormat)
+                             ? panel.configStore.clockFormat
+                             : "ddd dd MMM  HH:mm"
+                onAskAiRequested: panel.askAiRequested()
+            }
+        }
+
+        // RIGHT ISLAND: Audio, Network, Notifications, QuickSettings, AI Pill
+        StyledRect {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            Layout.fillHeight: true
+            variant: "bar"
+
             RowLayout {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
+                anchors.fill: parent
+                anchors.leftMargin: Tokens.spaceSm
+                anchors.rightMargin: Tokens.spaceXs
                 spacing: Tokens.spaceXs
 
                 Item { Layout.fillWidth: true }
 
                 // PipeWire Volume / Mute
-                Rectangle {
-                    color: audioMouse.containsMouse ? Tokens.pillHover : Tokens.pillBg
-                    radius: Tokens.radiusMd
+                StyledRect {
+                    variant: "pill"
+                    hovered: audioMouse.containsMouse
                     implicitHeight: 28
                     implicitWidth: audioLabel.implicitWidth + Tokens.spaceMd
 
@@ -310,26 +297,29 @@ PanelWindow {
                         font.family: Tokens.fontSans
                         font.pixelSize: Tokens.fontSizeSm
                         font.weight: Font.DemiBold
-                        color: panel.audioMuted ? Tokens.subtext0 : Tokens.blue
+                        color: panel.audioMuted ? Tokens.subtext0 : Tokens.accentBlue
                     }
 
                     MouseArea {
                         id: audioMouse
                         anchors.fill: parent
                         hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (panel.audioReady) {
+                        onClicked: function(mouse) {
+                            if (mouse.button === Qt.RightButton) {
+                                panel.quickSettingsRequested();
+                            } else if (panel.audioReady) {
                                 panel.audioSink.audio.muted = !panel.audioSink.audio.muted;
                             }
                         }
                     }
                 }
 
-                // NetworkManager Status
-                Rectangle {
-                    color: Tokens.pillBg
-                    radius: Tokens.radiusMd
+                // NetworkManager Status (clicking opens QuickSettings)
+                StyledRect {
+                    variant: "pill"
+                    hovered: netMouse.containsMouse
                     implicitHeight: 28
                     implicitWidth: netLabel.implicitWidth + Tokens.spaceMd
 
@@ -342,18 +332,25 @@ PanelWindow {
                         font.weight: Font.DemiBold
                         color: panel.networkOnline ? Tokens.green : Tokens.red
                     }
+
+                    MouseArea {
+                        id: netMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: panel.quickSettingsRequested()
+                    }
                 }
 
                 // Notification Bell & Unread Badge
-                Rectangle {
+                StyledRect {
                     id: notifPill
                     readonly property bool dnd: panel.notificationService ? panel.notificationService.dndEnabled : false
                     readonly property int unread: panel.notificationService ? panel.notificationService.unreadCount : 0
 
-                    color: notifMouse.containsMouse ? Tokens.pillHover : Tokens.pillBg
-                    radius: Tokens.radiusMd
-                    border.width: notifPill.unread > 0 ? 1 : 0
-                    border.color: Tokens.yellow
+                    variant: "pill"
+                    hovered: notifMouse.containsMouse
+                    border.color: notifPill.unread > 0 ? Tokens.yellow : Tokens.rimSubtle
                     implicitHeight: 28
                     implicitWidth: notifRow.implicitWidth + Tokens.spaceMd
 
@@ -404,13 +401,36 @@ PanelWindow {
                     }
                 }
 
+                // Quick Settings Toggle Pill
+                StyledRect {
+                    variant: "pill"
+                    hovered: qsMouse.containsMouse
+                    implicitHeight: 28
+                    implicitWidth: qsLabel.implicitWidth + Tokens.spaceMd
+
+                    Text {
+                        id: qsLabel
+                        anchors.centerIn: parent
+                        text: "󰒓"
+                        font.family: Tokens.fontMono
+                        font.pixelSize: Tokens.fontSizeMd
+                        color: Tokens.accentLavender
+                    }
+
+                    MouseArea {
+                        id: qsMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: panel.quickSettingsRequested()
+                    }
+                }
+
                 // AI Status Placeholder Pill (Phase 5)
-                Rectangle {
+                StyledRect {
                     visible: panel.configStore ? panel.configStore.showAiPlaceholder : true
-                    color: aiMouse.containsMouse ? Tokens.pillHover : Tokens.pillBg
-                    radius: Tokens.radiusMd
-                    border.width: 1
-                    border.color: Tokens.surface2
+                    variant: "pill"
+                    hovered: aiMouse.containsMouse
                     implicitHeight: 28
                     implicitWidth: aiLabel.implicitWidth + Tokens.spaceMd
 
@@ -422,7 +442,7 @@ PanelWindow {
                         font.family: Tokens.fontSans
                         font.pixelSize: Tokens.fontSizeSm
                         font.weight: Font.DemiBold
-                        color: aiLabel.aiOn ? Tokens.green : Tokens.mauve
+                        color: aiLabel.aiOn ? Tokens.green : Tokens.accentMauve
                     }
 
                     MouseArea {
@@ -430,7 +450,7 @@ PanelWindow {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: console.log("[ai-native-shell] AI runtime placeholder (planned for Phase 5)")
+                        onClicked: panel.askAiRequested()
                     }
                 }
             }

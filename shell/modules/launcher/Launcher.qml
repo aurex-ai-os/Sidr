@@ -53,14 +53,20 @@ PanelWindow {
         return matches;
     }
 
-    function show() {
-        launcher.query = "";
-        searchField.text = "";
+    function showWithQuery(initialQuery) {
+        const textVal = initialQuery || "";
+        launcher.query = textVal;
+        searchField.text = textVal;
         launcher.selectedIndex = 0;
         launcher.open = true;
         Qt.callLater(function() {
             searchField.forceActiveFocus();
+            searchField.cursorPosition = searchField.text.length;
         });
+    }
+
+    function show() {
+        launcher.showWithQuery("");
     }
 
     function hide() {

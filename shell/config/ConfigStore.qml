@@ -11,19 +11,21 @@ Item {
     // Validated defaults (synchronized with services/src/ai_shell/config.py)
     property bool aiEnabled: false
     property bool reducedMotion: false
-    property int panelHeight: 38
+    property int panelHeight: 40
     property int workspaceCount: 10
     property string clockFormat: "ddd dd MMM  HH:mm"
     property bool showAiPlaceholder: true
+    property bool showDesktopWidgets: true
     property bool loadedFromFile: false
 
     function resetDefaults() {
         store.aiEnabled = false;
         store.reducedMotion = false;
-        store.panelHeight = 38;
+        store.panelHeight = 40;
         store.workspaceCount = 10;
         store.clockFormat = "ddd dd MMM  HH:mm";
         store.showAiPlaceholder = true;
+        store.showDesktopWidgets = true;
         store.loadedFromFile = false;
     }
 
@@ -53,7 +55,7 @@ Item {
 
             const panel = (typeof parsed.panel === "object" && parsed.panel !== null) ? parsed.panel : {};
             const h = panel.height;
-            store.panelHeight = (typeof h === "number" && Number.isInteger(h) && h >= 24 && h <= 96) ? h : 38;
+            store.panelHeight = (typeof h === "number" && Number.isInteger(h) && h >= 24 && h <= 96) ? h : 40;
 
             const wsCount = panel.workspace_count;
             store.workspaceCount = (typeof wsCount === "number" && Number.isInteger(wsCount) && wsCount >= 1 && wsCount <= 10)
@@ -64,6 +66,8 @@ Item {
 
             store.showAiPlaceholder = (typeof panel.show_ai_placeholder === "boolean")
                                       ? panel.show_ai_placeholder : true;
+            store.showDesktopWidgets = (typeof panel.show_desktop_widgets === "boolean")
+                                       ? panel.show_desktop_widgets : true;
             store.loadedFromFile = true;
         } catch (err) {
             console.warn("[ConfigStore] Malformed config.json (" + err + "); falling back to defaults.");
