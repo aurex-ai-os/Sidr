@@ -74,6 +74,7 @@ class PanelConfig:
     bar_style: str = "minimal-pills"
     show_ai_placeholder: bool = True
     show_desktop_widgets: bool = True
+    dock_auto_hide: bool = True
     pinned_apps: list[str] = field(
         default_factory=lambda: ["kitty", "zen", "org.kde.dolphin", "btop"]
     )
@@ -96,6 +97,8 @@ class PanelConfig:
             raise ConfigValidationError("panel.show_ai_placeholder must be a boolean")
         if not isinstance(self.show_desktop_widgets, bool):
             raise ConfigValidationError("panel.show_desktop_widgets must be a boolean")
+        if not isinstance(self.dock_auto_hide, bool):
+            raise ConfigValidationError("panel.dock_auto_hide must be a boolean")
         if not isinstance(self.pinned_apps, list) or any(
             not isinstance(app, str) or not app.strip() for app in self.pinned_apps
         ):

@@ -17,6 +17,50 @@ PanelWindow {
     property bool menuOpen: false
     property var menuTargetAppId: ""
     property real menuAnchorX: 0
+    property bool startupPeek: true
+    property bool revealed: true
+
+    readonly property bool autoHide: dock.configStore ? dock.configStore.dockAutoHide : true
+    readonly property bool shouldShow: !dock.autoHide
+                                       || dock.startupPeek
+                                       || edgeHover.hovered
+                                       || dockHover.hovered
+                                       || dock.menuOpen
+                                       || dock.hoveredItem !== null
+
+    onShouldShowChanged: {
+        if (dock.shouldShow) {
+            hideTimer.stop();
+            dock.revealed = true;
+        } else {
+            hideTimer.restart();
+        }
+    }
+
+    onRevealedChanged: {
+        if (!dock.revealed) {
+            dock.hoveredItem = null;
+        }
+    }
+
+    Timer {
+        id: startupTimer
+        interval: 1600
+        running: true
+        repeat: false
+        onTriggered: dock.startupPeek = false
+    }
+
+    Timer {
+        id: hideTimer
+        interval: Tokens.reducedMotion ? 0 : 420
+        repeat: false
+        onTriggered: {
+            if (!dock.shouldShow) {
+                dock.revealed = false;
+            }
+        }
+    }
 
     readonly property var pinnedList: dock.configStore ? dock.configStore.pinnedApps : ["kitty", "zen", "org.kde.dolphin", "btop"]
     readonly property var liveToplevels: Hyprland.toplevels ? Hyprland.toplevels.values : []
@@ -210,27 +254,88 @@ PanelWindow {
 
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
-    implicitWidth: Math.max(140, dockCard.implicitWidth)
-    implicitHeight: 62
+    implicitWidth: Math.max(240, dockCard.implicitWidth + 32)
+    implicitHeight: 68
 
     anchors {
         bottom: true
     }
 
     margins {
-        bottom: 8
+        bottom: 0
+    }
+
+    mask: Region {
+        item: dock.revealed ? dockHitArea : edgeHotspot
     }
 
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "ai-native-shell-dock"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-    StyledRect {
-        id: dockCard
-        anchors.centerIn: parent
-        variant: "bar"
-        implicitHeight: 56
-        implicitWidth: dockRow.implicitWidth + Tokens.spaceMd * 2
+    // Thin bottom-edge hover zone active when the dock is auto-hidden
+    Item {
+        id: edgeHotspot
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.max(220, dockCard.width + 24)
+        height: 6
+
+        HoverHandler {
+            id: edgeHover
+        }
+
+        Rectangle {
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 2
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 48
+            height: 3
+            radius: 1.5
+            color: Tokens.overlay0
+            opacity: (dock.autoHide && !dock.revealed) ? 0.55 : 0.0
+
+            Behavior on opacity {
+                NumberAnimation { duration: Tokens.animFast }
+            }
+        }
+    }
+
+    Item {
+        id: dockHitArea
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: dockCard.width + 16
+        height: 68
+
+        HoverHandler {
+            id: dockHover
+        }
+
+        StyledRect {
+            id: dockCard
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 8
+            variant: "bar"
+            implicitHeight: 56
+            implicitWidth: dockRow.implicitWidth + Tokens.spaceMd * 2
+            opacity: dock.revealed ? 1.0 : 0.0
+
+            transform: Translate {
+                y: dock.revealed ? 0 : 68
+
+                Behavior on y {
+                    NumberAnimation {
+                        duration: Tokens.animNormal
+                        easing.type: Easing.OutCubic
+                    }
+                }
+            }
+
+            Behavior on opacity {
+                NumberAnimation { duration: Tokens.animFast }
+            }
 
         RowLayout {
             id: dockRow
@@ -358,13 +463,14 @@ PanelWindow {
                 }
             }
         }
+        }
     }
 
     // Hover Tooltip Window above the Dock
     PanelWindow {
         id: tooltipWin
 
-        visible: dock.hoveredItem !== null && !dock.menuOpen
+        visible: dock.revealed && dock.hoveredItem !== null && !dock.menuOpen
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
         implicitHeight: tooltipCard.implicitHeight

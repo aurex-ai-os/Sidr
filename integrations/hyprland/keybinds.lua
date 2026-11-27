@@ -55,17 +55,19 @@ hl.bind(mainMod .. " + SHIFT + down",  hl.dsp.window.swap({ direction = "down" }
 hl.bind(mainMod .. " + SHIFT + up",    hl.dsp.window.swap({ direction = "up" }),    { desc = "Swap window up" })
 hl.bind(mainMod .. " + SHIFT + right", hl.dsp.window.swap({ direction = "right" }), { desc = "Swap window right" })
 
--- Resize Active Window (Ctrl + H/J/K/L + Arrows)
-hl.bind(mainMod .. " + CTRL + H",     hl.dsp.window.resize({ x = -40, y = 0 }),  { repeating = true, desc = "Shrink width" })
-hl.bind(mainMod .. " + CTRL + J",     hl.dsp.window.resize({ x = 0,   y = 40 }), { repeating = true, desc = "Grow height" })
-hl.bind(mainMod .. " + CTRL + K",     hl.dsp.window.resize({ x = 0,   y = -40 }),{ repeating = true, desc = "Shrink height" })
-hl.bind(mainMod .. " + CTRL + L",     hl.dsp.window.resize({ x = 40,  y = 0 }),  { repeating = true, desc = "Grow width" })
-hl.bind(mainMod .. " + CTRL + left",  hl.dsp.window.resize({ x = -40, y = 0 }),  { repeating = true, desc = "Shrink width" })
-hl.bind(mainMod .. " + CTRL + down",  hl.dsp.window.resize({ x = 0,   y = 40 }), { repeating = true, desc = "Grow height" })
-hl.bind(mainMod .. " + CTRL + up",    hl.dsp.window.resize({ x = 0,   y = -40 }),{ repeating = true, desc = "Shrink height" })
-hl.bind(mainMod .. " + CTRL + right", hl.dsp.window.resize({ x = 40,  y = 0 }),  { repeating = true, desc = "Grow width" })
+-- Resize Active Window (Ctrl + H/J/K/L + Up/Down)
+hl.bind(mainMod .. " + CTRL + H",    hl.dsp.window.resize({ x = -40, y = 0 }),  { repeating = true, desc = "Shrink width" })
+hl.bind(mainMod .. " + CTRL + J",    hl.dsp.window.resize({ x = 0,   y = 40 }), { repeating = true, desc = "Grow height" })
+hl.bind(mainMod .. " + CTRL + K",    hl.dsp.window.resize({ x = 0,   y = -40 }),{ repeating = true, desc = "Shrink height" })
+hl.bind(mainMod .. " + CTRL + L",    hl.dsp.window.resize({ x = 40,  y = 0 }),  { repeating = true, desc = "Grow width" })
+hl.bind(mainMod .. " + CTRL + down", hl.dsp.window.resize({ x = 0,   y = 40 }), { repeating = true, desc = "Grow height" })
+hl.bind(mainMod .. " + CTRL + up",   hl.dsp.window.resize({ x = 0,   y = -40 }),{ repeating = true, desc = "Shrink height" })
 
--- Workspaces [1..9, 0->10]
+-- Workspaces: Relative Prev/Next (Ctrl + Super + Left/Right) & [1..9, 0->10]
+hl.bind(mainMod .. " + CTRL + left",          hl.dsp.focus({ workspace = "r-1" }),       { desc = "Previous workspace" })
+hl.bind(mainMod .. " + CTRL + right",         hl.dsp.focus({ workspace = "r+1" }),       { desc = "Next workspace" })
+hl.bind(mainMod .. " + CTRL + SHIFT + left",  hl.dsp.window.move({ workspace = "r-1" }), { desc = "Move window to previous workspace" })
+hl.bind(mainMod .. " + CTRL + SHIFT + right", hl.dsp.window.move({ workspace = "r+1" }), { desc = "Move window to next workspace" })
 for i = 1, 10 do
     local key = i % 10
     hl.bind(mainMod .. " + " .. key,         hl.dsp.focus({ workspace = i }),       { desc = "Switch to workspace " .. i })

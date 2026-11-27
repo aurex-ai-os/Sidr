@@ -19,6 +19,7 @@ Item {
     property string barStyle: "minimal-pills"  // "minimal-pills" | "liquid"
     property bool showAiPlaceholder: true
     property bool showDesktopWidgets: true
+    property bool dockAutoHide: true
     property var pinnedApps: ["kitty", "zen", "org.kde.dolphin", "btop"]
     property bool loadedFromFile: false
     property var _lastParsedRaw: ({})
@@ -46,6 +47,7 @@ Item {
         store.barStyle = "minimal-pills";
         store.showAiPlaceholder = true;
         store.showDesktopWidgets = true;
+        store.dockAutoHide = true;
         store.pinnedApps = store.defaultPinnedApps.slice();
         store.loadedFromFile = false;
         store._lastParsedRaw = {};
@@ -94,6 +96,8 @@ Item {
                                       ? panel.show_ai_placeholder : true;
             store.showDesktopWidgets = (typeof panel.show_desktop_widgets === "boolean")
                                        ? panel.show_desktop_widgets : true;
+            store.dockAutoHide = (typeof panel.dock_auto_hide === "boolean")
+                                 ? panel.dock_auto_hide : true;
 
             if (Array.isArray(panel.pinned_apps)) {
                 const cleaned = [];
@@ -133,6 +137,7 @@ Item {
         baseObj.panel.bar_style = store.barStyle;
         baseObj.panel.show_ai_placeholder = store.showAiPlaceholder;
         baseObj.panel.show_desktop_widgets = store.showDesktopWidgets;
+        baseObj.panel.dock_auto_hide = store.dockAutoHide;
         baseObj.panel.pinned_apps = store.pinnedApps.slice();
 
         baseObj.safety = (typeof baseObj.safety === "object" && baseObj.safety !== null) ? baseObj.safety : {
@@ -163,6 +168,11 @@ Item {
             }
         }
         store.pinnedApps = cleaned;
+        store.saveConfig();
+    }
+
+    function setDockAutoHide(enabled) {
+        store.dockAutoHide = !!enabled;
         store.saveConfig();
     }
 

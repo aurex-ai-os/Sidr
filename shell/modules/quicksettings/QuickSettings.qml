@@ -836,10 +836,12 @@ PanelWindow {
                     }
                 }
 
-                // TOGGLES: DND + Reduced Motion + Desktop Widgets
-                RowLayout {
+                // TOGGLES: DND + Reduced Motion + Desktop Widgets + Auto-Hide Dock
+                GridLayout {
                     Layout.fillWidth: true
-                    spacing: Tokens.spaceXs
+                    columns: 2
+                    columnSpacing: Tokens.spaceXs
+                    rowSpacing: Tokens.spaceXs
 
                     StyledRect {
                         id: dndTile
@@ -928,6 +930,37 @@ PanelWindow {
                             onClicked: {
                                 if (qs.configStore) {
                                     qs.configStore.showDesktopWidgets = !qs.configStore.showDesktopWidgets;
+                                }
+                            }
+                        }
+                    }
+
+                    StyledRect {
+                        id: dockAutoHideTile
+                        readonly property bool on: qs.configStore ? qs.configStore.dockAutoHide : true
+                        Layout.fillWidth: true
+                        implicitHeight: 34
+                        variant: dockAutoHideTile.on ? "focus" : "internal"
+                        active: dockAutoHideTile.on
+                        hovered: dockAutoHideMouse.containsMouse
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: dockAutoHideTile.on ? "Dock: Auto-Hide" : "Dock: Pinned"
+                            font.family: Tokens.fontSans
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            color: dockAutoHideTile.on ? Tokens.accentText : Tokens.text
+                        }
+
+                        MouseArea {
+                            id: dockAutoHideMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (qs.configStore) {
+                                    qs.configStore.setDockAutoHide(!qs.configStore.dockAutoHide);
                                 }
                             }
                         }

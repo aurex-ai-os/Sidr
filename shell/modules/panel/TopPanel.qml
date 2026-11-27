@@ -139,15 +139,18 @@ PanelWindow {
         variant: "bar"
     }
 
-    // Ambxst-style tight floating pills (or clean sections inside Liquid Bar)
-    RowLayout {
+    // Ambxst-style tight floating pills (center locked strictly to horizontal center)
+    Item {
+        id: barContent
         anchors.fill: parent
         anchors.leftMargin: panel.isLiquid ? Tokens.spaceXs : 0
         anchors.rightMargin: panel.isLiquid ? Tokens.spaceXs : 0
-        spacing: Tokens.spaceSm
 
         // LEFT PILL: Garuda Icon + Active/Occupied Workspaces + Compact Active App Badge
         StyledRect {
+            id: leftPill
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
             implicitWidth: leftRow.implicitWidth + Tokens.spaceSm * 2
             implicitHeight: panel.implicitHeight
             variant: panel.isLiquid ? "pill" : "bar"
@@ -161,6 +164,7 @@ PanelWindow {
 
                 // Garuda Launcher Glyph
                 StyledRect {
+                    id: launcherPill
                     variant: "pill"
                     hovered: launcherMouse.containsMouse
                     implicitHeight: 28
@@ -185,6 +189,7 @@ PanelWindow {
 
                 // Active + Occupied Workspaces
                 StyledRect {
+                    id: wsPill
                     variant: "pill"
                     implicitHeight: 28
                     implicitWidth: wsRow.implicitWidth + Tokens.spaceSm
@@ -256,12 +261,21 @@ PanelWindow {
                     }
                 }
 
-                // Compact Active App Badge (renders full name cleanly up to 240px)
+                // Compact Active App Badge (auto-clamped so center notch stays strictly centered)
                 StyledRect {
-                    visible: Hyprland.activeToplevel !== null && Hyprland.activeToplevel.title !== ""
+                    id: appBadge
+                    readonly property real availableSpace: (barContent.width / 2)
+                                                           - (centerPill.width / 2)
+                                                           - Tokens.spaceSm * 5
+                                                           - launcherPill.width
+                                                           - wsPill.width
+                    readonly property real maxBadgeWidth: Math.max(0, Math.min(320, appBadge.availableSpace))
+                    visible: Hyprland.activeToplevel !== null
+                             && Hyprland.activeToplevel.title !== ""
+                             && appBadge.maxBadgeWidth >= 48
                     variant: "internal"
                     implicitHeight: 26
-                    implicitWidth: Math.min(240, appBadgeText.implicitWidth + Tokens.spaceMd * 2)
+                    implicitWidth: Math.min(appBadge.maxBadgeWidth, appBadgeText.implicitWidth + Tokens.spaceMd * 2)
 
                     Text {
                         id: appBadgeText
@@ -283,11 +297,11 @@ PanelWindow {
             }
         }
 
-        // Equal flexible spacer keeps Center Dynamic Notch centered with zero dead zone inside pills
-        Item { Layout.fillWidth: true }
-
-        // CENTER PILL: Dynamic Notch
+        // CENTER PILL: Dynamic Notch (locked to horizontal center)
         StyledRect {
+            id: centerPill
+            anchors.centerIn: parent
+            z: 2
             implicitHeight: panel.implicitHeight
             implicitWidth: dynamicNotch.implicitWidth + Tokens.spaceSm
             variant: panel.isLiquid ? "pill" : "bar"
@@ -304,11 +318,11 @@ PanelWindow {
             }
         }
 
-        // Equal flexible spacer on the right
-        Item { Layout.fillWidth: true }
-
         // RIGHT PILL: Volume, Interactive Wi-Fi, Notifications, Gear, AI
         StyledRect {
+            id: rightPill
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
             implicitWidth: rightRow.implicitWidth + Tokens.spaceSm * 2
             implicitHeight: panel.implicitHeight
             variant: panel.isLiquid ? "pill" : "bar"

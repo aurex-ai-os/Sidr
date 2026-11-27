@@ -69,6 +69,7 @@ ShellRoot {
     }
 
     Dock {
+        id: dock
         configStore: cfgStore
     }
 
@@ -126,6 +127,10 @@ ShellRoot {
         function toggleQuickSettings(): void {
             notifCenter.hide();
             quickSettings.toggle();
+        }
+
+        function toggleDockAutoHide(): void {
+            cfgStore.setDockAutoHide(!cfgStore.dockAutoHide);
         }
 
         function toggleAiOverlay(): void {

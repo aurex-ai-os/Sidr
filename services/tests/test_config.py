@@ -27,6 +27,7 @@ def test_default_config_validates(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert cfg.panel.bar_style == "minimal-pills"
     assert cfg.panel.workspace_count == 10
     assert cfg.panel.show_desktop_widgets is True
+    assert cfg.panel.dock_auto_hide is True
     assert cfg.panel.pinned_apps == ["kitty", "zen", "org.kde.dolphin", "btop"]
     assert cfg.safety.local_only is True
     assert cfg.safety.max_autonomous_tier == ActionTier.REVERSIBLE
@@ -153,3 +154,11 @@ def test_normalizes_and_rejects_invalid_pinned_apps() -> None:
 
     with pytest.raises(ConfigValidationError, match="pinned_apps"):
         ShellConfig.from_dict({"panel": {"pinned_apps": [""]}})
+
+
+def test_rejects_invalid_dock_auto_hide() -> None:
+    cfg = ShellConfig.from_dict({"panel": {"dock_auto_hide": False}})
+    assert cfg.panel.dock_auto_hide is False
+
+    with pytest.raises(ConfigValidationError, match="dock_auto_hide"):
+        ShellConfig.from_dict({"panel": {"dock_auto_hide": "yes"}})
