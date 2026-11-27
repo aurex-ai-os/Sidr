@@ -101,8 +101,8 @@ Item {
 
         gradient: Gradient {
             GradientStop { position: 0.0; color: Tokens.rimSpecularTop }
-            GradientStop { position: 0.16; color: "#05ffffff" }
-            GradientStop { position: 0.45; color: "transparent" }
+            GradientStop { position: 0.03; color: "#02ffffff" }
+            GradientStop { position: 0.09; color: "transparent" }
         }
     }
 }

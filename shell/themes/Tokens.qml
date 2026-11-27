@@ -41,9 +41,9 @@ QtObject {
     readonly property color glassBase:       tokens.themePreset === "ryoku-noir" ? "#99121215" : (tokens.themePreset === "nord-slate" ? "#991d232e" : "#9c1b1b29")
     readonly property color glassElevated:   tokens.themePreset === "ryoku-noir" ? "#ad101013" : (tokens.themePreset === "nord-slate" ? "#ab181d27" : "#ad171724")
     readonly property color glassRecessed:   tokens.themePreset === "ryoku-noir" ? "#3d242428" : (tokens.themePreset === "nord-slate" ? "#3d2e3440" : "#3d313244")
-    readonly property color rimSubtle:       "#17ffffff"
-    readonly property color rimHighlight:    "#17ffffff"
-    readonly property color rimSpecularTop:  "#24ffffff"
+    readonly property color rimSubtle:       "#14ffffff"
+    readonly property color rimHighlight:    "#14ffffff"
+    readonly property color rimSpecularTop:  "#10ffffff"
     readonly property color shadowColor:     "#8c07070d"
     readonly property color accentMauve:     mauve
     readonly property color accentLavender:  lavender

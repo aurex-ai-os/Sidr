@@ -379,9 +379,9 @@ PanelWindow {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 8
             variant: "bar"
-            radius: 18
-            implicitHeight: 62
-            implicitWidth: dockRow.implicitWidth + Tokens.spaceMd * 2
+            radius: 17
+            implicitHeight: 56
+            implicitWidth: dockRow.implicitWidth + 20
             opacity: dock.revealed ? 1.0 : 0.0
 
             transform: Translate {
@@ -402,7 +402,7 @@ PanelWindow {
         RowLayout {
             id: dockRow
             anchors.centerIn: parent
-            spacing: Tokens.spaceSm
+            spacing: 6
 
             Repeater {
                 model: dock.dockItems
@@ -414,20 +414,20 @@ PanelWindow {
                     readonly property bool isRunning: winCount > 0
                     readonly property bool isActive: appSlot.modelData.hasActive
 
-                    implicitWidth: 46
-                    implicitHeight: 52
+                    implicitWidth: 44
+                    implicitHeight: 48
 
                     Rectangle {
                         id: iconTile
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.top: parent.top
-                        anchors.topMargin: appMouse.containsMouse ? 0 : 4
-                        width: 44
-                        height: 44
+                        anchors.topMargin: appMouse.containsMouse ? 0 : 2
+                        width: 40
+                        height: 40
                         radius: 12
-                        color: appSlot.isActive
-                               ? Tokens.glassRecessed
-                               : (appMouse.containsMouse ? Tokens.pillHover : "transparent")
+                        color: appMouse.containsMouse
+                               ? Tokens.pillHover
+                               : (appSlot.isActive ? "#18ffffff" : "transparent")
                         scale: (!Tokens.reducedMotion && appMouse.containsMouse) ? 1.12 : 1.0
 
                         Behavior on anchors.topMargin {
@@ -445,7 +445,7 @@ PanelWindow {
                         IconImage {
                             id: appIcon
                             anchors.centerIn: parent
-                            implicitSize: 30
+                            implicitSize: 32
                             asynchronous: false
                             source: (appSlot.modelData.entry && appSlot.modelData.entry.icon)
                                     ? Quickshell.iconPath(appSlot.modelData.entry.icon, "application-x-executable")
@@ -457,26 +457,12 @@ PanelWindow {
                             visible: appIcon.status !== Image.Ready
                             text: "󰣆"
                             font.family: Tokens.fontMono
-                            font.pixelSize: 22
+                            font.pixelSize: 24
                             color: appSlot.isActive ? Tokens.accentMauve : Tokens.text
-                        }
-
-                        // Subtle pin indicator in top-right corner
-                        Rectangle {
-                            visible: appSlot.modelData.isPinned
-                            width: 4
-                            height: 4
-                            radius: 2
-                            anchors.top: parent.top
-                            anchors.right: parent.right
-                            anchors.topMargin: 4
-                            anchors.rightMargin: 4
-                            color: appSlot.isActive ? Tokens.accentMauve : Tokens.accentLavender
-                            opacity: 0.7
                         }
                     }
 
-                    // Non-color state cues underneath icon: active bar OR up to 3 running dots
+                    // Non-color state cues underneath icon: active pill OR up to 3 running dots
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom
@@ -485,7 +471,7 @@ PanelWindow {
 
                         Rectangle {
                             visible: appSlot.isActive && appSlot.winCount === 1
-                            width: 16
+                            width: 12
                             height: 3
                             radius: 1.5
                             color: Tokens.accentMauve
