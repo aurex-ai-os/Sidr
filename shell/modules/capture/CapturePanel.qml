@@ -82,6 +82,22 @@ Item {
         captureRootWrapper.recSeconds = 0;
     }
 
+    function startRecordFlow(area, dest) {
+        if (captureRootWrapper.isRecording || captureRootWrapper.isPaused) {
+            captureRootWrapper.terminateRecording();
+            return;
+        }
+        captureRootWrapper.areaMode = area || "region";
+        captureRootWrapper.destMode = dest || "save";
+        captureRootWrapper.hide();
+        if (captureRootWrapper.areaMode === "region") {
+            regionSelectDelay.restart();
+        } else {
+            captureRootWrapper.pendingGeom = "";
+            captureRootWrapper.beginCountdown();
+        }
+    }
+
     function triggerShutter() {
         if (captureRootWrapper.isRecording || captureRootWrapper.isPaused) {
             captureRootWrapper.terminateRecording();
@@ -90,12 +106,7 @@ Item {
         }
         captureRootWrapper.hide();
         if (captureRootWrapper.captureType === "record") {
-            if (captureRootWrapper.areaMode === "region") {
-                regionSelectDelay.restart();
-            } else {
-                captureRootWrapper.pendingGeom = "";
-                captureRootWrapper.beginCountdown();
-            }
+            captureRootWrapper.startRecordFlow(captureRootWrapper.areaMode, captureRootWrapper.destMode);
         } else {
             screenshotDelayTimer.restart();
         }
@@ -123,13 +134,9 @@ Item {
     Process {
         id: slurpRecProc
         command: [
-            "slurp", "-d",
-            "-b", "#11111b88",
-            "-c", "#f38ba8ee",
-            "-s", "#00000000",
-            "-B", "#171724e6",
-            "-F", "Inter",
-            "-w", "2"
+            "sh",
+            "-c",
+            "exec slurp -d -b '#11111b88' -c '#f38ba8ee' -s '#00000000' -B '#171724e6' -F 'Inter' -w 2 </dev/null"
         ]
         running: false
 
@@ -562,14 +569,26 @@ Item {
         visible: captureRootWrapper.countdownOpen
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
-        implicitWidth: 220
-        implicitHeight: 196
+
+        anchors {
+            top: true
+            bottom: true
+            left: true
+            right: true
+        }
 
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "ai-native-shell-capture-countdown"
         WlrLayershell.keyboardFocus: captureRootWrapper.countdownOpen ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
+        onVisibleChanged: {
+            if (visible) {
+                Qt.callLater(function() { countdownFocusRoot.forceActiveFocus(); });
+            }
+        }
+
         Item {
+            id: countdownFocusRoot
             anchors.fill: parent
             focus: true
 
@@ -579,7 +598,9 @@ Item {
             }
 
             StyledRect {
-                anchors.fill: parent
+                width: 224
+                height: 196
+                anchors.centerIn: parent
                 variant: "popup"
                 radius: 24
 

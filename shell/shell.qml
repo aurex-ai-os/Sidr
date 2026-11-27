@@ -148,6 +148,12 @@ ShellRoot {
             capturePanel.toggle();
         }
 
+        function startRecord(area: string): void {
+            quickSettings.hide();
+            notifCenter.hide();
+            capturePanel.startRecordFlow(area || "region", capturePanel.destMode);
+        }
+
         function toggleAiOverlay(): void {
             quickSettings.hide();
             notifCenter.hide();
