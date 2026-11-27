@@ -178,7 +178,7 @@ PanelWindow {
 
     Timer {
         id: hideTimer
-        interval: Tokens.reducedMotion ? 0 : 420
+        interval: Tokens.reducedMotion ? 0 : 480
         repeat: false
         onTriggered: {
             if (!dock.shouldShow) {
@@ -231,8 +231,10 @@ PanelWindow {
             }
             if (Hyprland.usingLua) {
                 Hyprland.dispatch("hl.dsp.focus({ window = \"address:" + addr + "\" })");
+                Hyprland.dispatch("hl.dsp.window.alter_zorder({ mode = \"top\", window = \"address:" + addr + "\" })");
             } else {
                 Hyprland.dispatch("focuswindow address:" + addr);
+                Hyprland.dispatch("alterzorder top,address:" + addr);
             }
             dockRefreshTimer.restart();
         } else if (tl.wayland) {
@@ -404,7 +406,7 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
     implicitWidth: Math.max(260, dockCard.implicitWidth + 40)
-    implicitHeight: dock.iconPx + 44
+    implicitHeight: dock.iconPx + 58
 
     anchors {
         bottom: true
@@ -455,7 +457,7 @@ PanelWindow {
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         width: dockCard.width + 24
-        height: 76
+        height: dock.iconPx + 56
 
         HoverHandler {
             id: dockHover
@@ -471,20 +473,28 @@ PanelWindow {
             implicitHeight: dock.iconPx + 24
             implicitWidth: dockRow.implicitWidth + 20
             opacity: dock.revealed ? 1.0 : 0.0
+            scale: dock.revealed ? 1.0 : 0.94
 
             transform: Translate {
-                y: dock.revealed ? 0 : (dock.iconPx + 44)
+                y: dock.revealed ? 0 : (dock.iconPx + 54)
 
                 Behavior on y {
                     NumberAnimation {
-                        duration: Tokens.animNormal
-                        easing.type: Easing.OutCubic
+                        duration: Tokens.reducedMotion ? 0 : 280
+                        easing.type: dock.revealed ? Easing.OutExpo : Easing.InCubic
                     }
                 }
             }
 
+            Behavior on scale {
+                NumberAnimation {
+                    duration: Tokens.reducedMotion ? 0 : 240
+                    easing.type: Easing.OutCubic
+                }
+            }
+
             Behavior on opacity {
-                NumberAnimation { duration: Tokens.animFast }
+                NumberAnimation { duration: Tokens.reducedMotion ? 0 : 180 }
             }
 
         RowLayout {

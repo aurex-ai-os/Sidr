@@ -1,0 +1,384 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import Quickshell
+import Quickshell.Wayland
+import Quickshell.Widgets
+import Quickshell.Hyprland
+import "../../themes"
+import "../../components"
+
+PanelWindow {
+    id: switcher
+
+    property var configStore: null
+    property bool open: false
+    property var items: []
+    property int selectedIndex: 0
+
+    readonly property var selectedItem: (switcher.selectedIndex >= 0 && switcher.selectedIndex < switcher.items.length)
+                                        ? switcher.items[switcher.selectedIndex]
+                                        : null
+
+    function normalizeAppId(raw) {
+        if (!raw) return "";
+        return String(raw).trim().toLowerCase().replace(/\.desktop$/, "");
+    }
+
+    function toplevelAppId(tl) {
+        if (!tl) return "";
+        if (tl.wayland && tl.wayland.appId) {
+            return switcher.normalizeAppId(tl.wayland.appId);
+        }
+        if (tl.lastIpcObject) {
+            const cls = tl.lastIpcObject["initialClass"] || tl.lastIpcObject["class"] || "";
+            if (cls !== "") return switcher.normalizeAppId(cls);
+        }
+        return switcher.normalizeAppId(tl.title || "window");
+    }
+
+    function lookupDesktopEntry(appId) {
+        if (!appId || appId === "") return null;
+        return DesktopEntries.byId(appId)
+               || DesktopEntries.byId(appId + ".desktop")
+               || DesktopEntries.heuristicLookup(appId);
+    }
+
+    function workspaceNameFor(tl) {
+        if (!tl) return "";
+        if (tl.workspace && tl.workspace.name) return String(tl.workspace.name);
+        if (tl.lastIpcObject && tl.lastIpcObject.workspace && tl.lastIpcObject.workspace.name) {
+            return String(tl.lastIpcObject.workspace.name);
+        }
+        return "";
+    }
+
+    function workspaceIdFor(tl) {
+        if (!tl) return 0;
+        if (tl.workspace && tl.workspace.id) return tl.workspace.id;
+        if (tl.lastIpcObject && tl.lastIpcObject.workspace && tl.lastIpcObject.workspace.id) {
+            return tl.lastIpcObject.workspace.id;
+        }
+        return 0;
+    }
+
+    function rebuildItems() {
+        Hyprland.refreshToplevels();
+        const tls = Hyprland.toplevels ? Hyprland.toplevels.values : [];
+        const visibleList = [];
+        const minimizedList = [];
+
+        for (let i = 0; i < tls.length; i++) {
+            const tl = tls[i];
+            if (!tl) continue;
+            const ipc = tl.lastIpcObject || {};
+            if (ipc.mapped === false) continue;
+
+            const aid = switcher.toplevelAppId(tl);
+            const entry = switcher.lookupDesktopEntry(aid);
+            const wsName = switcher.workspaceNameFor(tl);
+            const isMin = (wsName === "special:minimized");
+            const focusId = (typeof ipc.focusHistoryID === "number") ? ipc.focusHistoryID : (tl.activated ? 0 : 999);
+
+            const rec = {
+                tl: tl,
+                appId: aid,
+                entry: entry,
+                displayName: (entry && entry.name) ? entry.name : (aid || "Window"),
+                title: tl.title || ((entry && entry.name) ? entry.name : (aid || "Window")),
+                wsId: switcher.workspaceIdFor(tl),
+                minimized: isMin,
+                focusHistoryID: focusId
+            };
+            if (isMin) {
+                minimizedList.push(rec);
+            } else {
+                visibleList.push(rec);
+            }
+        }
+
+        visibleList.sort(function(a, b) {
+            return a.focusHistoryID - b.focusHistoryID;
+        });
+        minimizedList.sort(function(a, b) {
+            return a.focusHistoryID - b.focusHistoryID;
+        });
+
+        switcher.items = visibleList.concat(minimizedList);
+    }
+
+    function openOrStep(delta) {
+        if (!switcher.open) {
+            switcher.rebuildItems();
+            const len = switcher.items.length;
+            if (len === 0) {
+                Hyprland.dispatch(Hyprland.usingLua ? "hl.dsp.submap(\"reset\")" : "submap reset");
+                return;
+            }
+            if (len === 1) {
+                switcher.selectedIndex = 0;
+            } else if (delta >= 0) {
+                switcher.selectedIndex = 1;
+            } else {
+                switcher.selectedIndex = len - 1;
+            }
+            switcher.open = true;
+            return;
+        }
+        const len = switcher.items.length;
+        if (len === 0) {
+            switcher.cancel();
+            return;
+        }
+        switcher.selectedIndex = ((switcher.selectedIndex + delta) % len + len) % len;
+    }
+
+    function focusRecord(rec) {
+        if (!rec || !rec.tl) return;
+        const tl = rec.tl;
+        let addr = tl.address || "";
+        if (addr !== "") {
+            if (!addr.startsWith("0x")) {
+                addr = "0x" + addr;
+            }
+            if (rec.minimized) {
+                const targetWs = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1;
+                if (Hyprland.usingLua) {
+                    Hyprland.dispatch("hl.dsp.window.move({ workspace = " + targetWs + ", window = \"address:" + addr + "\" })");
+                } else {
+                    Hyprland.dispatch("movetoworkspace " + targetWs + ",address:" + addr);
+                }
+            }
+            if (Hyprland.usingLua) {
+                Hyprland.dispatch("hl.dsp.focus({ window = \"address:" + addr + "\" })");
+                Hyprland.dispatch("hl.dsp.window.alter_zorder({ mode = \"top\", window = \"address:" + addr + "\" })");
+            } else {
+                Hyprland.dispatch("focuswindow address:" + addr);
+                Hyprland.dispatch("alterzorder top,address:" + addr);
+            }
+        } else if (tl.wayland) {
+            tl.wayland.activate();
+        }
+    }
+
+    function confirm() {
+        const rec = switcher.selectedItem;
+        switcher.open = false;
+        Hyprland.dispatch(Hyprland.usingLua ? "hl.dsp.submap(\"reset\")" : "submap reset");
+        if (rec) {
+            switcher.focusRecord(rec);
+        }
+    }
+
+    function cancel() {
+        switcher.open = false;
+        Hyprland.dispatch(Hyprland.usingLua ? "hl.dsp.submap(\"reset\")" : "submap reset");
+    }
+
+    visible: switcher.open
+    exclusionMode: ExclusionMode.Ignore
+    color: "transparent"
+
+    anchors {
+        top: true
+        bottom: true
+        left: true
+        right: true
+    }
+
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.namespace: "ai-native-shell-switcher"
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+    Item {
+        anchors.fill: parent
+
+        // Click outside cancels switcher and guarantees submap resets
+        MouseArea {
+            anchors.fill: parent
+            onClicked: switcher.cancel()
+        }
+
+        StyledRect {
+            id: hudCard
+            anchors.centerIn: parent
+            variant: "popup"
+            radius: 22
+            implicitWidth: Math.min(Math.max(320, hudCol.implicitWidth + Tokens.spaceLg * 2), switcher.width - 80)
+            implicitHeight: hudCol.implicitHeight + Tokens.spaceLg * 2
+            scale: switcher.open ? 1.0 : 0.94
+            opacity: switcher.open ? 1.0 : 0.0
+
+            Behavior on scale {
+                NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
+            }
+
+            Behavior on opacity {
+                NumberAnimation { duration: Tokens.animFast }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: function(mouse) { mouse.accepted = true; }
+            }
+
+            ColumnLayout {
+                id: hudCol
+                anchors.centerIn: parent
+                spacing: Tokens.spaceMd
+
+                RowLayout {
+                    id: iconRow
+                    Layout.alignment: Qt.AlignHCenter
+                    spacing: 10
+
+                    Repeater {
+                        model: switcher.items
+
+                        delegate: Item {
+                            id: cardSlot
+                            required property var modelData
+                            required property int index
+                            readonly property bool isSelected: cardSlot.index === switcher.selectedIndex
+
+                            implicitWidth: 84
+                            implicitHeight: 92
+
+                            Rectangle {
+                                id: tileBg
+                                anchors.fill: parent
+                                radius: 16
+                                color: cardSlot.isSelected
+                                       ? "#2cffffff"
+                                       : (cardMouse.containsMouse ? Tokens.pillHover : "transparent")
+                                border.width: cardSlot.isSelected ? 2 : 1
+                                border.color: cardSlot.isSelected ? Tokens.accentMauve : "transparent"
+                                opacity: cardSlot.modelData.minimized ? 0.78 : 1.0
+
+                                Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+                                Behavior on border.color { ColorAnimation { duration: Tokens.animFast } }
+
+                                ColumnLayout {
+                                    anchors.centerIn: parent
+                                    spacing: 6
+                                    width: parent.width - 10
+
+                                    Item {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        implicitWidth: 46
+                                        implicitHeight: 46
+
+                                        IconImage {
+                                            id: appIcon
+                                            anchors.centerIn: parent
+                                            implicitSize: 44
+                                            asynchronous: false
+                                            source: (cardSlot.modelData.entry && cardSlot.modelData.entry.icon)
+                                                    ? Quickshell.iconPath(cardSlot.modelData.entry.icon, "application-x-executable")
+                                                    : Quickshell.iconPath(cardSlot.modelData.appId, "application-x-executable")
+                                        }
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            visible: appIcon.status !== Image.Ready
+                                            text: "󰣆"
+                                            font.family: Tokens.fontMono
+                                            font.pixelSize: 28
+                                            color: cardSlot.isSelected ? Tokens.accentMauve : Tokens.text
+                                        }
+
+                                        Rectangle {
+                                            visible: cardSlot.modelData.minimized
+                                            width: 14
+                                            height: 14
+                                            radius: 7
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                            color: Tokens.yellow
+                                            border.width: 1
+                                            border.color: Tokens.base
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: "−"
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: 10
+                                                font.weight: Font.Bold
+                                                color: "#3b2400"
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        horizontalAlignment: Text.AlignHCenter
+                                        elide: Text.ElideRight
+                                        text: cardSlot.modelData.displayName
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: Tokens.fontSizeXs
+                                        font.weight: cardSlot.isSelected ? Font.Bold : Font.Medium
+                                        color: cardSlot.isSelected ? Tokens.text : Tokens.subtext1
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                id: cardMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onEntered: switcher.selectedIndex = cardSlot.index
+                                onClicked: {
+                                    switcher.selectedIndex = cardSlot.index;
+                                    switcher.confirm();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Selected window details + workspace badge footer
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Tokens.spaceSm
+
+                    StyledRect {
+                        visible: switcher.selectedItem !== null
+                        variant: "pill"
+                        implicitHeight: 20
+                        implicitWidth: badgeTxt.implicitWidth + Tokens.spaceSm * 2
+
+                        Text {
+                            id: badgeTxt
+                            anchors.centerIn: parent
+                            text: (switcher.selectedItem && switcher.selectedItem.minimized)
+                                  ? "MIN"
+                                  : ("WS " + (switcher.selectedItem ? switcher.selectedItem.wsId : 1))
+                            font.family: Tokens.fontMono
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                            color: (switcher.selectedItem && switcher.selectedItem.minimized) ? Tokens.yellow : Tokens.accentMauve
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        text: switcher.selectedItem ? switcher.selectedItem.title : ""
+                        font.family: Tokens.fontSans
+                        font.pixelSize: Tokens.fontSizeSm
+                        font.weight: Font.Medium
+                        color: Tokens.text
+                    }
+
+                    Text {
+                        text: "Tab / Shift+Tab"
+                        font.family: Tokens.fontSans
+                        font.pixelSize: 10
+                        color: Tokens.overlay0
+                    }
+                }
+            }
+        }
+    }
+}

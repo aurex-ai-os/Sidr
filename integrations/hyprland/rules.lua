@@ -31,6 +31,15 @@ hl.window_rule({
     center = true,
 })
 
+-- Spacious floating geometry for browsers so they stack cleanly in the floating layer
+hl.window_rule({
+    name   = "browser-spacious-floating",
+    match  = { class = "^(zen|firefox|chromium|google-chrome)$", fullscreen = false },
+    float  = true,
+    size   = "86% 88%",
+    center = true,
+})
+
 -- Float utility and settings dialogs cleanly
 local floating_classes = {
     { name = "float-pavucontrol",   class = "^(org\\.pulseaudio\\.pavucontrol|pavucontrol)$", size = "820 560" },
@@ -116,3 +125,10 @@ hl.window_rule({
     border_size = 0,
     rounding    = 0,
 })
+
+-- Always bring newly activated floating windows to the top of the Z-stack (macOS stacking)
+if hl.on then
+    hl.on("window.active", function()
+        hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top" }))
+    end)
+end

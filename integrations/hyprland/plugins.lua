@@ -40,7 +40,7 @@ if hyprbars_path and hl.plugin and hl.plugin.load then
                     bar_part_of_window         = true,
                     bar_buttons_alignment      = "left",
                     icon_on_hover              = true,
-                    on_double_click            = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = 1 })'",
+                    on_double_click            = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = \"maximized\" })'",
                 },
             },
         })
@@ -64,7 +64,7 @@ if hyprbars_path and hl.plugin and hl.plugin.load then
             fg_color = "rgb(003d0c)",
             size     = 13,
             icon     = "+",
-            action   = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = 1 })'",
+            action   = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = \"maximized\" })'",
         })
 
         -- Hide hyprbars when a window is maximized/fullscreen so TopPanel hosts the merged controls cleanly

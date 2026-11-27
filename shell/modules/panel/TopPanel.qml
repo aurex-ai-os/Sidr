@@ -207,6 +207,9 @@ PanelWindow {
         target: Hyprland
         function onRawEvent(event) {
             const n = event ? event.name : "";
+            if (n === "configreloaded") {
+                if (!pluginPoll.running) pluginPoll.running = true;
+            }
             if (n === "activewindow" || n === "activewindowv2"
                 || n === "fullscreen" || n === "changefloatingmode"
                 || n === "openwindow" || n === "closewindow"

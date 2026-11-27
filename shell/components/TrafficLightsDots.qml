@@ -106,7 +106,7 @@ Item {
                 anchors.margins: -3
                 cursorShape: Qt.PointingHandCursor
                 onClicked: Hyprland.dispatch(Hyprland.usingLua
-                                             ? "hl.dsp.window.fullscreen({ mode = 1 })"
+                                             ? "hl.dsp.window.fullscreen({ mode = \"maximized\" })"
                                              : "fullscreen 1")
             }
         }

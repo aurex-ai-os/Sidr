@@ -14,6 +14,7 @@ import "./modules/widgets"
 import "./modules/capture"
 import "./modules/settings"
 import "./modules/window-controls"
+import "./modules/switcher"
 
 ShellRoot {
     id: root
@@ -140,6 +141,11 @@ ShellRoot {
         id: capturePanel
     }
 
+    WindowSwitcher {
+        id: windowSwitcher
+        configStore: cfgStore
+    }
+
     IpcHandler {
         target: "shell"
 
@@ -215,6 +221,30 @@ ShellRoot {
             } else {
                 launcher.showWithQuery("ai: ");
             }
+        }
+
+        function altTabNext(): void {
+            quickSettings.hide();
+            notifCenter.hide();
+            settingsWin.hide();
+            launcher.hide();
+            windowSwitcher.openOrStep(1);
+        }
+
+        function altTabPrev(): void {
+            quickSettings.hide();
+            notifCenter.hide();
+            settingsWin.hide();
+            launcher.hide();
+            windowSwitcher.openOrStep(-1);
+        }
+
+        function altTabConfirm(): void {
+            windowSwitcher.confirm();
+        }
+
+        function altTabCancel(): void {
+            windowSwitcher.cancel();
         }
     }
 }
