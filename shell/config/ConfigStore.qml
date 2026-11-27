@@ -10,20 +10,32 @@ Item {
 
     // Validated defaults (synchronized with services/src/ai_shell/config.py)
     property bool aiEnabled: false
+    property string themePreset: "mokka"       // "mokka" | "ryoku-noir" | "nord-slate"
     property bool reducedMotion: false
-    property int panelHeight: 40
+    property int panelHeight: 38
     property int workspaceCount: 10
-    property string clockFormat: "ddd dd MMM  HH:mm"
+    property string clockFormat: "HH:mm"
+    property string barStyle: "minimal-pills"  // "minimal-pills" | "liquid"
     property bool showAiPlaceholder: true
     property bool showDesktopWidgets: true
     property bool loadedFromFile: false
 
+    function isValidTheme(preset) {
+        return preset === "mokka" || preset === "ryoku-noir" || preset === "nord-slate";
+    }
+
+    function isValidBarStyle(style) {
+        return style === "minimal-pills" || style === "liquid";
+    }
+
     function resetDefaults() {
         store.aiEnabled = false;
+        store.themePreset = "mokka";
         store.reducedMotion = false;
-        store.panelHeight = 40;
+        store.panelHeight = 38;
         store.workspaceCount = 10;
-        store.clockFormat = "ddd dd MMM  HH:mm";
+        store.clockFormat = "HH:mm";
+        store.barStyle = "minimal-pills";
         store.showAiPlaceholder = true;
         store.showDesktopWidgets = true;
         store.loadedFromFile = false;
@@ -51,18 +63,21 @@ Item {
             store.aiEnabled = (typeof parsed.ai_enabled === "boolean") ? parsed.ai_enabled : false;
 
             const theme = (typeof parsed.theme === "object" && parsed.theme !== null) ? parsed.theme : {};
+            store.themePreset = store.isValidTheme(theme.preset) ? theme.preset : "mokka";
             store.reducedMotion = (typeof theme.reduced_motion === "boolean") ? theme.reduced_motion : false;
 
             const panel = (typeof parsed.panel === "object" && parsed.panel !== null) ? parsed.panel : {};
             const h = panel.height;
-            store.panelHeight = (typeof h === "number" && Number.isInteger(h) && h >= 24 && h <= 96) ? h : 40;
+            store.panelHeight = (typeof h === "number" && Number.isInteger(h) && h >= 24 && h <= 96) ? h : 38;
 
             const wsCount = panel.workspace_count;
             store.workspaceCount = (typeof wsCount === "number" && Number.isInteger(wsCount) && wsCount >= 1 && wsCount <= 10)
                                    ? wsCount : 10;
 
             const fmt = panel.clock_format;
-            store.clockFormat = (typeof fmt === "string" && fmt.trim() !== "") ? fmt : "ddd dd MMM  HH:mm";
+            store.clockFormat = (typeof fmt === "string" && fmt.trim() !== "") ? fmt : "HH:mm";
+
+            store.barStyle = store.isValidBarStyle(panel.bar_style) ? panel.bar_style : "minimal-pills";
 
             store.showAiPlaceholder = (typeof panel.show_ai_placeholder === "boolean")
                                       ? panel.show_ai_placeholder : true;

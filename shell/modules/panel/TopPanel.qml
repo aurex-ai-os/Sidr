@@ -15,7 +15,10 @@ PanelWindow {
     signal launcherRequested()
     signal notificationsRequested()
     signal quickSettingsRequested()
+    signal wifiRequested()
     signal askAiRequested()
+
+    readonly property bool isLiquid: panel.configStore && panel.configStore.barStyle === "liquid"
 
     anchors {
         top: true
@@ -43,9 +46,40 @@ PanelWindow {
     readonly property bool audioMuted: audioReady ? audioSink.audio.muted : false
     readonly property int audioPercent: audioReady ? Math.round((audioSink.audio.volume || 0) * 100) : 0
 
-    property string networkLabel: "Checking..."
+    property string networkLabel: "..."
     property string networkIcon: "󰖪"
     property bool networkOnline: false
+
+    // Compact workspace list: active + occupied workspaces (never 10 dead empty boxes)
+    readonly property var visibleWorkspaces: {
+        const maxWs = (panel.configStore && panel.configStore.workspaceCount)
+                      ? panel.configStore.workspaceCount
+                      : 10;
+        const activeId = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1;
+        const list = Hyprland.workspaces ? Hyprland.workspaces.values : [];
+        const seen = {};
+        const result = [];
+
+        seen[activeId] = true;
+        for (let i = 0; i < list.length; i++) {
+            const ws = list[i];
+            if (ws && ws.id >= 1 && ws.id <= maxWs) {
+                seen[ws.id] = true;
+            }
+        }
+        for (let id = 1; id <= maxWs; id++) {
+            if (seen[id]) result.push(id);
+        }
+        return result.length > 0 ? result : [1];
+    }
+
+    function isWorkspaceOccupied(wsId) {
+        const list = Hyprland.workspaces ? Hyprland.workspaces.values : [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === wsId) return true;
+        }
+        return false;
+    }
 
     Process {
         id: nmProcess
@@ -70,7 +104,7 @@ PanelWindow {
                         online = true;
                         if (devType === "ethernet") {
                             activeIcon = "󰈀";
-                            activeLabel = connName !== "" ? connName : "Ethernet";
+                            activeLabel = connName !== "" ? connName : "Eth";
                             break;
                         } else if (devType === "wifi") {
                             activeIcon = "󰖩";
@@ -98,45 +132,45 @@ PanelWindow {
         }
     }
 
-    function isWorkspaceOccupied(wsId) {
-        const list = Hyprland.workspaces ? Hyprland.workspaces.values : [];
-        for (let i = 0; i < list.length; i++) {
-            if (list[i].id === wsId) return true;
-        }
-        return false;
+    // Optional full-width Liquid Bar backdrop when barStyle === "liquid"
+    StyledRect {
+        anchors.fill: parent
+        visible: panel.isLiquid
+        variant: "bar"
     }
 
-    // Three floating glassmorphic islands inside transparent PanelWindow
+    // Ambxst-style tight floating pills (or clean sections inside Liquid Bar)
     RowLayout {
         anchors.fill: parent
+        anchors.leftMargin: panel.isLiquid ? Tokens.spaceXs : 0
+        anchors.rightMargin: panel.isLiquid ? Tokens.spaceXs : 0
         spacing: Tokens.spaceSm
 
-        // LEFT ISLAND: Launcher + Workspaces + Active Window
+        // LEFT PILL: Garuda Icon + Active/Occupied Workspaces + Compact Active App Badge
         StyledRect {
-            Layout.fillWidth: true
-            Layout.preferredWidth: 1
-            Layout.fillHeight: true
-            variant: "bar"
+            implicitWidth: leftRow.implicitWidth + Tokens.spaceSm * 2
+            implicitHeight: panel.implicitHeight
+            variant: panel.isLiquid ? "pill" : "bar"
+            color: panel.isLiquid ? "transparent" : Tokens.glassBase
+            border.width: panel.isLiquid ? 0 : 1
 
             RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: Tokens.spaceXs
-                anchors.rightMargin: Tokens.spaceMd
+                id: leftRow
+                anchors.centerIn: parent
                 spacing: Tokens.spaceSm
 
+                // Garuda Launcher Glyph
                 StyledRect {
                     variant: "pill"
                     hovered: launcherMouse.containsMouse
                     implicitHeight: 28
-                    implicitWidth: launcherBtnLabel.implicitWidth + Tokens.spaceMd
+                    implicitWidth: 30
 
                     Text {
-                        id: launcherBtnLabel
                         anchors.centerIn: parent
-                        text: "󰣇  Apps"
-                        font.family: Tokens.fontSans
-                        font.pixelSize: Tokens.fontSizeSm
-                        font.weight: Font.Bold
+                        text: "󰣇"
+                        font.family: Tokens.fontMono
+                        font.pixelSize: 16
                         color: Tokens.accentMauve
                     }
 
@@ -149,6 +183,7 @@ PanelWindow {
                     }
                 }
 
+                // Active + Occupied Workspaces
                 StyledRect {
                     variant: "pill"
                     implicitHeight: 28
@@ -160,19 +195,17 @@ PanelWindow {
                         spacing: Tokens.spaceXxs
 
                         Repeater {
-                            model: (panel.configStore && panel.configStore.workspaceCount)
-                                   ? panel.configStore.workspaceCount
-                                   : 10
+                            model: panel.visibleWorkspaces
 
                             delegate: Rectangle {
                                 id: wsBtn
-                                required property int index
-                                readonly property int wsId: index + 1
+                                required property int modelData
+                                readonly property int wsId: wsBtn.modelData
                                 readonly property bool isActive: Hyprland.focusedWorkspace !== null
                                                                  && Hyprland.focusedWorkspace.id === wsId
                                 readonly property bool isOccupied: panel.isWorkspaceOccupied(wsId)
 
-                                implicitWidth: wsBtn.isActive ? 32 : 24
+                                implicitWidth: wsBtn.isActive ? 30 : 22
                                 implicitHeight: 22
                                 radius: Tokens.radiusSm
                                 color: wsBtn.isActive
@@ -191,13 +224,10 @@ PanelWindow {
                                     text: wsBtn.wsId
                                     font.family: Tokens.fontMono
                                     font.pixelSize: Tokens.fontSizeSm
-                                    font.weight: wsBtn.isActive ? Font.Bold : (wsBtn.isOccupied ? Font.DemiBold : Font.Normal)
-                                    color: wsBtn.isActive
-                                           ? Tokens.accentText
-                                           : (wsBtn.isOccupied ? Tokens.text : Tokens.overlay0)
+                                    font.weight: wsBtn.isActive ? Font.Bold : Font.DemiBold
+                                    color: wsBtn.isActive ? Tokens.accentText : Tokens.text
                                 }
 
-                                // Non-color state cue: underline bar (active) or dot (occupied)
                                 Rectangle {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     anchors.bottom: parent.bottom
@@ -205,7 +235,6 @@ PanelWindow {
                                     width: wsBtn.isActive ? 14 : 4
                                     height: wsBtn.isActive ? 2 : 3
                                     radius: 1
-                                    visible: wsBtn.isActive || wsBtn.isOccupied
                                     color: wsBtn.isActive ? Tokens.accentText : Tokens.subtext0
                                 }
 
@@ -227,77 +256,106 @@ PanelWindow {
                     }
                 }
 
-                Text {
-                    Layout.fillWidth: true
-                    elide: Text.ElideRight
-                    maximumLineCount: 1
-                    text: (Hyprland.activeToplevel && Hyprland.activeToplevel.title !== "")
-                          ? Hyprland.activeToplevel.title
-                          : "Desktop"
-                    font.family: Tokens.fontSans
-                    font.pixelSize: Tokens.fontSizeMd
-                    font.weight: Font.Medium
-                    color: Tokens.subtext1
+                // Compact Active App Badge (max 180px elided)
+                StyledRect {
+                    visible: Hyprland.activeToplevel !== null && Hyprland.activeToplevel.title !== ""
+                    variant: "internal"
+                    implicitHeight: 26
+                    implicitWidth: Math.min(180, appBadgeText.implicitWidth + Tokens.spaceMd)
+
+                    Text {
+                        id: appBadgeText
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: Tokens.spaceSm
+                        anchors.rightMargin: Tokens.spaceSm
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
+                        text: (Hyprland.activeToplevel && Hyprland.activeToplevel.title !== "")
+                              ? Hyprland.activeToplevel.title
+                              : ""
+                        font.family: Tokens.fontSans
+                        font.pixelSize: Tokens.fontSizeXs
+                        font.weight: Font.Medium
+                        color: Tokens.subtext1
+                    }
                 }
             }
         }
 
-        // CENTER ISLAND: Dynamic Notch
+        // Equal flexible spacer keeps Center Dynamic Notch centered with zero dead zone inside pills
+        Item { Layout.fillWidth: true }
+
+        // CENTER PILL: Dynamic Notch
         StyledRect {
-            Layout.fillHeight: true
+            implicitHeight: panel.implicitHeight
             implicitWidth: dynamicNotch.implicitWidth + Tokens.spaceSm
-            variant: "bar"
+            variant: panel.isLiquid ? "pill" : "bar"
+            color: panel.isLiquid ? "transparent" : Tokens.glassBase
+            border.width: panel.isLiquid ? 0 : 1
 
             DynamicNotch {
                 id: dynamicNotch
                 anchors.centerIn: parent
                 clockFormat: (panel.configStore && panel.configStore.clockFormat)
                              ? panel.configStore.clockFormat
-                             : "ddd dd MMM  HH:mm"
+                             : "HH:mm"
                 onAskAiRequested: panel.askAiRequested()
             }
         }
 
-        // RIGHT ISLAND: Audio, Network, Notifications, QuickSettings, AI Pill
+        // Equal flexible spacer on the right
+        Item { Layout.fillWidth: true }
+
+        // RIGHT PILL: Volume, Interactive Wi-Fi, Notifications, Gear, AI
         StyledRect {
-            Layout.fillWidth: true
-            Layout.preferredWidth: 1
-            Layout.fillHeight: true
-            variant: "bar"
+            implicitWidth: rightRow.implicitWidth + Tokens.spaceSm * 2
+            implicitHeight: panel.implicitHeight
+            variant: panel.isLiquid ? "pill" : "bar"
+            color: panel.isLiquid ? "transparent" : Tokens.glassBase
+            border.width: panel.isLiquid ? 0 : 1
 
             RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: Tokens.spaceSm
-                anchors.rightMargin: Tokens.spaceXs
+                id: rightRow
+                anchors.centerIn: parent
                 spacing: Tokens.spaceXs
 
-                Item { Layout.fillWidth: true }
-
-                // PipeWire Volume / Mute
+                // Volume Pill
                 StyledRect {
                     variant: "pill"
                     hovered: audioMouse.containsMouse
                     implicitHeight: 28
-                    implicitWidth: audioLabel.implicitWidth + Tokens.spaceMd
+                    implicitWidth: audioRow.implicitWidth + Tokens.spaceMd
 
-                    Text {
-                        id: audioLabel
+                    Row {
+                        id: audioRow
                         anchors.centerIn: parent
-                        readonly property string icon: {
-                            if (panel.audioMuted) return "󰖁";
-                            if (panel.audioPercent >= 60) return "󰕾";
-                            if (panel.audioPercent >= 25) return "󰖀";
-                            return "󰕿";
+                        spacing: Tokens.spaceXs
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: {
+                                if (panel.audioMuted) return "󰖁";
+                                if (panel.audioPercent >= 60) return "󰕾";
+                                if (panel.audioPercent >= 25) return "󰖀";
+                                return "󰕿";
+                            }
+                            font.family: Tokens.fontMono
+                            font.pixelSize: Tokens.fontSizeSm
+                            color: panel.audioMuted ? Tokens.subtext0 : Tokens.accentBlue
                         }
-                        text: panel.audioReady
-                              ? (panel.audioMuted
-                                 ? (icon + "  Muted")
-                                 : (icon + "  " + panel.audioPercent + "%"))
-                              : "󰕿  --"
-                        font.family: Tokens.fontSans
-                        font.pixelSize: Tokens.fontSizeSm
-                        font.weight: Font.DemiBold
-                        color: panel.audioMuted ? Tokens.subtext0 : Tokens.accentBlue
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: panel.audioReady
+                                  ? (panel.audioMuted ? "Muted" : (panel.audioPercent + "%"))
+                                  : "--"
+                            font.family: Tokens.fontMono
+                            font.pixelSize: Tokens.fontSizeXs
+                            font.weight: Font.Bold
+                            color: panel.audioMuted ? Tokens.subtext0 : Tokens.text
+                        }
                     }
 
                     MouseArea {
@@ -316,21 +374,34 @@ PanelWindow {
                     }
                 }
 
-                // NetworkManager Status (clicking opens QuickSettings)
+                // Interactive Wi-Fi Pill (opens QuickSettings directly on Wi-Fi drawer)
                 StyledRect {
                     variant: "pill"
                     hovered: netMouse.containsMouse
                     implicitHeight: 28
-                    implicitWidth: netLabel.implicitWidth + Tokens.spaceMd
+                    implicitWidth: netRow.implicitWidth + Tokens.spaceMd
 
-                    Text {
-                        id: netLabel
+                    Row {
+                        id: netRow
                         anchors.centerIn: parent
-                        text: panel.networkIcon + "  " + panel.networkLabel
-                        font.family: Tokens.fontSans
-                        font.pixelSize: Tokens.fontSizeSm
-                        font.weight: Font.DemiBold
-                        color: panel.networkOnline ? Tokens.green : Tokens.red
+                        spacing: Tokens.spaceXs
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: panel.networkIcon
+                            font.family: Tokens.fontMono
+                            font.pixelSize: Tokens.fontSizeSm
+                            color: panel.networkOnline ? Tokens.green : Tokens.red
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: panel.networkLabel
+                            font.family: Tokens.fontSans
+                            font.pixelSize: Tokens.fontSizeXs
+                            font.weight: Font.DemiBold
+                            color: panel.networkOnline ? Tokens.text : Tokens.red
+                        }
                     }
 
                     MouseArea {
@@ -338,7 +409,7 @@ PanelWindow {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: panel.quickSettingsRequested()
+                        onClicked: panel.wifiRequested()
                     }
                 }
 
@@ -361,12 +432,9 @@ PanelWindow {
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: {
-                                if (notifPill.dnd) return "󰂛";
-                                return notifPill.unread > 0 ? "󰂚" : "󰂜";
-                            }
+                            text: notifPill.dnd ? "󰂛" : (notifPill.unread > 0 ? "󰂚" : "󰂜")
                             font.family: Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeMd
+                            font.pixelSize: Tokens.fontSizeSm
                             color: notifPill.dnd
                                    ? Tokens.subtext0
                                    : (notifPill.unread > 0 ? Tokens.yellow : Tokens.text)
@@ -401,15 +469,14 @@ PanelWindow {
                     }
                 }
 
-                // Quick Settings Toggle Pill
+                // Settings Gear Icon
                 StyledRect {
                     variant: "pill"
                     hovered: qsMouse.containsMouse
                     implicitHeight: 28
-                    implicitWidth: qsLabel.implicitWidth + Tokens.spaceMd
+                    implicitWidth: 28
 
                     Text {
-                        id: qsLabel
                         anchors.centerIn: parent
                         text: "󰒓"
                         font.family: Tokens.fontMono
@@ -426,23 +493,36 @@ PanelWindow {
                     }
                 }
 
-                // AI Status Placeholder Pill (Phase 5)
+                // Compact AI Pill
                 StyledRect {
                     visible: panel.configStore ? panel.configStore.showAiPlaceholder : true
                     variant: "pill"
                     hovered: aiMouse.containsMouse
                     implicitHeight: 28
-                    implicitWidth: aiLabel.implicitWidth + Tokens.spaceMd
+                    implicitWidth: aiRow.implicitWidth + Tokens.spaceMd
 
-                    Text {
-                        id: aiLabel
+                    Row {
+                        id: aiRow
                         anchors.centerIn: parent
-                        readonly property bool aiOn: panel.configStore ? panel.configStore.aiEnabled : false
-                        text: aiLabel.aiOn ? "󰚩  AI: Ready" : "󰚩  AI: Off (Phase 5)"
-                        font.family: Tokens.fontSans
-                        font.pixelSize: Tokens.fontSizeSm
-                        font.weight: Font.DemiBold
-                        color: aiLabel.aiOn ? Tokens.green : Tokens.accentMauve
+                        spacing: Tokens.spaceXs
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "󰚩"
+                            font.family: Tokens.fontMono
+                            font.pixelSize: Tokens.fontSizeSm
+                            color: (panel.configStore && panel.configStore.aiEnabled) ? Tokens.green : Tokens.accentMauve
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            readonly property bool aiOn: panel.configStore ? panel.configStore.aiEnabled : false
+                            text: aiOn ? "AI" : "AI: Off"
+                            font.family: Tokens.fontSans
+                            font.pixelSize: Tokens.fontSizeXs
+                            font.weight: Font.Bold
+                            color: aiOn ? Tokens.green : Tokens.accentMauve
+                        }
                     }
 
                     MouseArea {

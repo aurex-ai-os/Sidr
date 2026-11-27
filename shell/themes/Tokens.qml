@@ -4,46 +4,53 @@ import QtQuick
 QtObject {
     id: tokens
 
-    // Accessibility / Motion preference
+    // Live theme & accessibility state
+    property string themePreset: "mokka" // "mokka" | "ryoku-noir" | "nord-slate"
     property bool reducedMotion: false
 
-    // Catppuccin Mocha / Garuda Mokka color palette
+    readonly property string themeDisplayName: {
+        if (tokens.themePreset === "ryoku-noir") return "Ryoku Noir";
+        if (tokens.themePreset === "nord-slate") return "Nord Slate";
+        return "Mokka Mauve";
+    }
+
+    // Static Catppuccin / semantic status colors
     readonly property color crust:      "#11111b"
-    readonly property color mantle:     "#181825"
-    readonly property color base:       "#1e1e2e"
-    readonly property color surface0:   "#313244"
-    readonly property color surface1:   "#45475a"
-    readonly property color surface2:   "#585b70"
+    readonly property color mantle:     tokens.themePreset === "ryoku-noir" ? "#0e0e10" : (tokens.themePreset === "nord-slate" ? "#1b202a" : "#181825")
+    readonly property color base:       tokens.themePreset === "ryoku-noir" ? "#141416" : (tokens.themePreset === "nord-slate" ? "#222834" : "#1e1e2e")
+    readonly property color surface0:   tokens.themePreset === "ryoku-noir" ? "#242428" : (tokens.themePreset === "nord-slate" ? "#2e3440" : "#313244")
+    readonly property color surface1:   tokens.themePreset === "ryoku-noir" ? "#34343a" : (tokens.themePreset === "nord-slate" ? "#3b4252" : "#45475a")
+    readonly property color surface2:   tokens.themePreset === "ryoku-noir" ? "#45454d" : (tokens.themePreset === "nord-slate" ? "#4c566a" : "#585b70")
 
-    readonly property color text:       "#cdd6f4"
-    readonly property color subtext1:   "#bac2de"
-    readonly property color subtext0:   "#a6adc8"
-    readonly property color overlay0:   "#6c7086"
+    readonly property color text:       tokens.themePreset === "ryoku-noir" ? "#f4f4f5" : (tokens.themePreset === "nord-slate" ? "#eceff4" : "#cdd6f4")
+    readonly property color subtext1:   tokens.themePreset === "ryoku-noir" ? "#d4d4d8" : (tokens.themePreset === "nord-slate" ? "#d8dee9" : "#bac2de")
+    readonly property color subtext0:   tokens.themePreset === "ryoku-noir" ? "#a1a1aa" : (tokens.themePreset === "nord-slate" ? "#a5b1c2" : "#a6adc8")
+    readonly property color overlay0:   tokens.themePreset === "ryoku-noir" ? "#71717a" : (tokens.themePreset === "nord-slate" ? "#6d7a8d" : "#6c7086")
 
-    readonly property color mauve:      "#cba6f7"
-    readonly property color lavender:   "#b4befe"
-    readonly property color blue:       "#89b4fa"
+    readonly property color mauve:      tokens.themePreset === "ryoku-noir" ? "#f25623" : (tokens.themePreset === "nord-slate" ? "#88c0d0" : "#cba6f7")
+    readonly property color lavender:   tokens.themePreset === "ryoku-noir" ? "#ff7849" : (tokens.themePreset === "nord-slate" ? "#81a1c1" : "#b4befe")
+    readonly property color blue:       tokens.themePreset === "nord-slate" ? "#88c0d0" : "#89b4fa"
     readonly property color teal:       "#94e2d5"
     readonly property color green:      "#a6e3a1"
     readonly property color yellow:     "#f9e2af"
     readonly property color peach:      "#fab387"
     readonly property color red:        "#f38ba8"
-    readonly property color rosewater:  "#f5e0dc"
+    readonly property color rosewater:  tokens.themePreset === "ryoku-noir" ? "#ffd8cc" : (tokens.themePreset === "nord-slate" ? "#e5e9f0" : "#f5e0dc")
 
     // Glassmorphic surface & rim tokens
-    readonly property color glassBase:     "#d91e1e2e"
-    readonly property color glassElevated: "#eb181825"
-    readonly property color glassRecessed: "#99313244"
-    readonly property color rimSubtle:     "#33cba6f7"
+    readonly property color glassBase:     tokens.themePreset === "ryoku-noir" ? "#e0141416" : (tokens.themePreset === "nord-slate" ? "#d9222834" : "#d91e1e2e")
+    readonly property color glassElevated: tokens.themePreset === "ryoku-noir" ? "#f20e0e10" : (tokens.themePreset === "nord-slate" ? "#eb1b202a" : "#eb181825")
+    readonly property color glassRecessed: tokens.themePreset === "ryoku-noir" ? "#a6242428" : (tokens.themePreset === "nord-slate" ? "#992e3440" : "#99313244")
+    readonly property color rimSubtle:     tokens.themePreset === "ryoku-noir" ? "#40f25623" : (tokens.themePreset === "nord-slate" ? "#3888c0d0" : "#33cba6f7")
     readonly property color rimHighlight:  "#26ffffff"
-    readonly property color accentMauve:   mauve
+    readonly property color accentMauve:    mauve
     readonly property color accentLavender: lavender
-    readonly property color accentBlue:    blue
+    readonly property color accentBlue:     blue
 
-    // Semantic aliases (preserved for module compatibility)
+    // Semantic aliases
     readonly property color panelBg:       glassBase
     readonly property color pillBg:        glassRecessed
-    readonly property color pillHover:     "#cc45475a"
+    readonly property color pillHover:     tokens.themePreset === "ryoku-noir" ? "#cc34343a" : (tokens.themePreset === "nord-slate" ? "#cc3b4252" : "#cc45475a")
     readonly property color borderSubtle:  rimSubtle
     readonly property color borderActive:  accentMauve
     readonly property color accent:        accentMauve
@@ -64,9 +71,9 @@ QtObject {
     readonly property int radiusPill: 999
 
     // Panel geometry
-    readonly property int panelHeight: 40
-    readonly property int panelMarginTop: 6
-    readonly property int panelMarginSide: 10
+    readonly property int panelHeight: 38
+    readonly property int panelMarginTop: 10
+    readonly property int panelMarginSide: 14
 
     // Typography
     readonly property string fontSans: "Inter"

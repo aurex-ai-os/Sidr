@@ -1,10 +1,13 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Widgets
 import "../../themes"
+import "../../components"
 
 PanelWindow {
     id: launcher
@@ -12,18 +15,31 @@ PanelWindow {
     property bool open: false
     property int selectedIndex: 0
     property string query: ""
+    property var clipboardItems: []
+    property var keybindItems: []
 
-    readonly property bool isAiPrefix: {
-        const q = launcher.query.trim().toLowerCase();
-        return q.startsWith("ai:") || q.startsWith("/ai");
+    readonly property string activeMode: {
+        const q = launcher.query.trimStart();
+        const ql = q.toLowerCase();
+        if (ql.startsWith("@") || ql.startsWith("ai:") || ql.startsWith("/ai")) return "ai";
+        if (q.startsWith(">")) return "shell";
+        if (q.startsWith(":")) return "clipboard";
+        if (q.startsWith("<")) return "keybinds";
+        return "apps";
+    }
+
+    readonly property string modeQuery: {
+        const q = launcher.query.trimStart();
+        if (launcher.activeMode === "shell" || launcher.activeMode === "clipboard" || launcher.activeMode === "keybinds") {
+            return q.slice(1).trim().toLowerCase();
+        }
+        return q.trim().toLowerCase();
     }
 
     readonly property var filteredApps: {
-        if (launcher.isAiPrefix) {
-            return [];
-        }
+        if (launcher.activeMode !== "apps") return [];
         const raw = DesktopEntries.applications ? DesktopEntries.applications.values : [];
-        const q = launcher.query.trim().toLowerCase();
+        const q = launcher.modeQuery;
         const matches = [];
 
         for (let i = 0; i < raw.length; i++) {
@@ -53,12 +69,85 @@ PanelWindow {
         return matches;
     }
 
+    readonly property var filteredClipboard: {
+        if (launcher.activeMode !== "clipboard") return [];
+        const q = launcher.modeQuery;
+        if (q === "") return launcher.clipboardItems;
+        return launcher.clipboardItems.filter(function(item) {
+            return item.preview.toLowerCase().includes(q);
+        });
+    }
+
+    readonly property var filteredKeybinds: {
+        if (launcher.activeMode !== "keybinds") return [];
+        const q = launcher.modeQuery;
+        if (q === "") return launcher.keybindItems;
+        return launcher.keybindItems.filter(function(item) {
+            return item.keys.toLowerCase().includes(q) || item.desc.toLowerCase().includes(q);
+        });
+    }
+
+    readonly property int currentListCount: {
+        if (launcher.activeMode === "apps") return launcher.filteredApps.length;
+        if (launcher.activeMode === "clipboard") return launcher.filteredClipboard.length;
+        if (launcher.activeMode === "keybinds") return launcher.filteredKeybinds.length;
+        return 0;
+    }
+
+    function parseKeybindsLua(rawText) {
+        if (!rawText) return [];
+        const lines = rawText.split("\n");
+        const parsed = [];
+        let mainMod = "SUPER";
+
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i].trim();
+            const modMatch = line.match(/^local\s+mainMod\s*=\s*"([^"]+)"/);
+            if (modMatch) {
+                mainMod = modMatch[1];
+                continue;
+            }
+            if (!line.startsWith("hl.bind(")) continue;
+
+            // Extract key expression before first comma and optional desc = "..."
+            const descMatch = line.match(/desc\s*=\s*"([^"]+)"/);
+            const keyPartMatch = line.match(/^hl\.bind\(([^,]+),/);
+            if (!keyPartMatch) continue;
+
+            let keys = keyPartMatch[1].trim();
+            keys = keys.replace(/mainMod\s*\.\.\s*"/g, mainMod).replace(/"/g, "");
+            const desc = descMatch ? descMatch[1] : "Hyprland action";
+            parsed.push({ keys: keys, desc: desc });
+        }
+        return parsed;
+    }
+
+    function setPrefixMode(prefix) {
+        launcher.query = prefix;
+        searchField.text = prefix;
+        launcher.selectedIndex = 0;
+        if (prefix === ":" && !clipListProc.running) {
+            clipListProc.running = true;
+        } else if (prefix === "<") {
+            keybindsFile.reload();
+        }
+        Qt.callLater(function() {
+            searchField.forceActiveFocus();
+            searchField.cursorPosition = searchField.text.length;
+        });
+    }
+
     function showWithQuery(initialQuery) {
         const textVal = initialQuery || "";
         launcher.query = textVal;
         searchField.text = textVal;
         launcher.selectedIndex = 0;
         launcher.open = true;
+        if (textVal.startsWith(":")) {
+            clipListProc.running = true;
+        } else if (textVal.startsWith("<")) {
+            keybindsFile.reload();
+        }
         Qt.callLater(function() {
             searchField.forceActiveFocus();
             searchField.cursorPosition = searchField.text.length;
@@ -74,18 +163,40 @@ PanelWindow {
     }
 
     function toggle() {
-        if (launcher.open) {
-            launcher.hide();
-        } else {
-            launcher.show();
-        }
+        if (launcher.open) launcher.hide(); else launcher.show();
     }
 
     function activateSelected() {
-        if (launcher.isAiPrefix) {
+        if (launcher.activeMode === "ai") {
             console.log("[ai-native-shell] AI Command Center is planned for Phase 5.");
             return;
         }
+        if (launcher.activeMode === "shell") {
+            const cmd = launcher.query.trimStart().slice(1).trim();
+            if (cmd !== "") {
+                Quickshell.execDetached(["sh", "-c", cmd]);
+                launcher.hide();
+            }
+            return;
+        }
+        if (launcher.activeMode === "clipboard") {
+            const list = launcher.filteredClipboard;
+            if (list.length === 0) return;
+            const idx = Math.max(0, Math.min(launcher.selectedIndex, list.length - 1));
+            const rawLine = list[idx].raw;
+            Quickshell.execDetached([
+                "sh", "-c",
+                "printf '%s\\n' \"$1\" | cliphist decode | wl-copy",
+                "cliphist-copy",
+                rawLine
+            ]);
+            launcher.hide();
+            return;
+        }
+        if (launcher.activeMode === "keybinds") {
+            return;
+        }
+
         const apps = launcher.filteredApps;
         if (apps.length === 0) return;
         const idx = Math.max(0, Math.min(launcher.selectedIndex, apps.length - 1));
@@ -94,6 +205,43 @@ PanelWindow {
             entry.execute();
             launcher.hide();
         }
+    }
+
+    onActiveModeChanged: {
+        if (launcher.activeMode === "clipboard" && !clipListProc.running) {
+            clipListProc.running = true;
+        } else if (launcher.activeMode === "keybinds" && launcher.keybindItems.length === 0) {
+            keybindsFile.reload();
+        }
+    }
+
+    Process {
+        id: clipListProc
+        command: ["cliphist", "list"]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = text.trim().split("\n");
+                const items = [];
+                for (let i = 0; i < lines.length; i++) {
+                    const line = lines[i];
+                    if (!line) continue;
+                    const tabIdx = line.indexOf("\t");
+                    const preview = tabIdx >= 0 ? line.slice(tabIdx + 1).trim() : line;
+                    items.push({ raw: line, preview: preview });
+                }
+                launcher.clipboardItems = items;
+            }
+        }
+    }
+
+    FileView {
+        id: keybindsFile
+        path: (Quickshell.env("HOME") || "") + "/.config/hypr/lua/keybinds.lua"
+        preload: true
+        printErrors: false
+        onLoaded: launcher.keybindItems = launcher.parseKeybindsLua(keybindsFile.text())
     }
 
     visible: launcher.open
@@ -111,7 +259,6 @@ PanelWindow {
     WlrLayershell.namespace: "ai-native-shell-launcher"
     WlrLayershell.keyboardFocus: launcher.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-    // Backdrop dim + click-outside to dismiss
     Rectangle {
         anchors.fill: parent
         color: "#7311111b"
@@ -126,23 +273,18 @@ PanelWindow {
             onClicked: launcher.hide()
         }
 
-        // Centered launcher dialog
-        Rectangle {
+        StyledRect {
             id: card
-            width: Math.min(620, parent.width - Tokens.spaceXl * 2)
-            height: 460
+            width: Math.min(640, parent.width - Tokens.spaceXl * 2)
+            height: 490
             anchors.centerIn: parent
-            radius: Tokens.radiusLg
-            color: "#f21e1e2e"
-            border.width: 2
-            border.color: Tokens.borderActive
+            variant: "popup"
             scale: launcher.open ? 1.0 : 0.97
 
             Behavior on scale {
                 NumberAnimation { duration: Tokens.animFast }
             }
 
-            // Swallow clicks inside the card so backdrop MouseArea doesn't fire
             MouseArea {
                 anchors.fill: parent
                 onClicked: function(mouse) { mouse.accepted = true; }
@@ -151,16 +293,61 @@ PanelWindow {
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: Tokens.spaceLg
-                spacing: Tokens.spaceMd
+                spacing: Tokens.spaceSm
+
+                // Prefix Mode Switcher Pills
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Tokens.spaceXs
+
+                    Repeater {
+                        model: [
+                            { mode: "apps",      prefix: "",    label: "Apps" },
+                            { mode: "shell",     prefix: "> ",  label: "> Shell" },
+                            { mode: "clipboard", prefix: ":",   label: ": Clip" },
+                            { mode: "keybinds",  prefix: "<",   label: "< Binds" },
+                            { mode: "ai",        prefix: "ai: ", label: "@ AI" }
+                        ]
+
+                        delegate: StyledRect {
+                            id: modePill
+                            required property var modelData
+                            readonly property bool selected: launcher.activeMode === modePill.modelData.mode
+                            implicitHeight: 26
+                            implicitWidth: modeLabel.implicitWidth + Tokens.spaceMd
+                            variant: modePill.selected ? "focus" : "internal"
+                            active: modePill.selected
+                            hovered: modeMouse.containsMouse
+
+                            Text {
+                                id: modeLabel
+                                anchors.centerIn: parent
+                                text: modePill.modelData.label
+                                font.family: Tokens.fontMono
+                                font.pixelSize: 11
+                                font.weight: modePill.selected ? Font.Bold : Font.Medium
+                                color: modePill.selected ? Tokens.accentText : Tokens.subtext1
+                            }
+
+                            MouseArea {
+                                id: modeMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: launcher.setPrefixMode(modePill.modelData.prefix)
+                            }
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+                }
 
                 // Search bar
-                Rectangle {
+                StyledRect {
                     Layout.fillWidth: true
                     implicitHeight: 44
-                    radius: Tokens.radiusMd
-                    color: Tokens.surface0
-                    border.width: 1
-                    border.color: searchField.activeFocus ? Tokens.accent : Tokens.surface1
+                    variant: "internal"
+                    border.color: searchField.activeFocus ? Tokens.accentMauve : Tokens.surface1
 
                     RowLayout {
                         anchors.fill: parent
@@ -169,22 +356,28 @@ PanelWindow {
                         spacing: Tokens.spaceSm
 
                         Text {
-                            text: launcher.isAiPrefix ? "󰚩" : "󰍉"
+                            text: {
+                                if (launcher.activeMode === "ai") return "󰚩";
+                                if (launcher.activeMode === "shell") return "󰆍";
+                                if (launcher.activeMode === "clipboard") return "󰅌";
+                                if (launcher.activeMode === "keybinds") return "󰌌";
+                                return "󰍉";
+                            }
                             font.family: Tokens.fontMono
                             font.pixelSize: Tokens.fontSizeLg
-                            color: launcher.isAiPrefix ? Tokens.mauve : Tokens.subtext0
+                            color: Tokens.accentMauve
                         }
 
                         TextField {
                             id: searchField
                             Layout.fillWidth: true
                             color: Tokens.text
-                            placeholderText: "Search applications or type ai: for AI commands..."
+                            placeholderText: "Apps, > shell, : clipboard, < keybinds, @ or ai: AI..."
                             placeholderTextColor: Tokens.overlay0
                             font.family: Tokens.fontSans
                             font.pixelSize: Tokens.fontSizeMd
                             selectedTextColor: Tokens.crust
-                            selectionColor: Tokens.mauve
+                            selectionColor: Tokens.accentMauve
                             background: Item {}
 
                             onTextChanged: {
@@ -194,19 +387,23 @@ PanelWindow {
 
                             Keys.onUpPressed: function(event) {
                                 event.accepted = true;
-                                const count = launcher.filteredApps.length;
+                                const count = launcher.currentListCount;
                                 if (count > 0) {
                                     launcher.selectedIndex = (launcher.selectedIndex - 1 + count) % count;
-                                    appList.positionViewAtIndex(launcher.selectedIndex, ListView.Contain);
+                                    if (launcher.activeMode === "apps") appList.positionViewAtIndex(launcher.selectedIndex, ListView.Contain);
+                                    if (launcher.activeMode === "clipboard") clipList.positionViewAtIndex(launcher.selectedIndex, ListView.Contain);
+                                    if (launcher.activeMode === "keybinds") bindList.positionViewAtIndex(launcher.selectedIndex, ListView.Contain);
                                 }
                             }
 
                             Keys.onDownPressed: function(event) {
                                 event.accepted = true;
-                                const count = launcher.filteredApps.length;
+                                const count = launcher.currentListCount;
                                 if (count > 0) {
                                     launcher.selectedIndex = (launcher.selectedIndex + 1) % count;
-                                    appList.positionViewAtIndex(launcher.selectedIndex, ListView.Contain);
+                                    if (launcher.activeMode === "apps") appList.positionViewAtIndex(launcher.selectedIndex, ListView.Contain);
+                                    if (launcher.activeMode === "clipboard") clipList.positionViewAtIndex(launcher.selectedIndex, ListView.Contain);
+                                    if (launcher.activeMode === "keybinds") bindList.positionViewAtIndex(launcher.selectedIndex, ListView.Contain);
                                 }
                             }
 
@@ -227,9 +424,11 @@ PanelWindow {
                         }
 
                         Text {
-                            text: launcher.isAiPrefix
-                                  ? "Phase 5"
-                                  : (launcher.filteredApps.length + " apps")
+                            text: {
+                                if (launcher.activeMode === "ai") return "Phase 5";
+                                if (launcher.activeMode === "shell") return "Exec";
+                                return launcher.currentListCount + " items";
+                            }
                             font.family: Tokens.fontMono
                             font.pixelSize: Tokens.fontSizeXs
                             color: Tokens.subtext0
@@ -237,15 +436,13 @@ PanelWindow {
                     }
                 }
 
-                // Special prefix view: ai: or /ai
-                Rectangle {
+                // AI Mode Preview
+                StyledRect {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    visible: launcher.isAiPrefix
-                    radius: Tokens.radiusMd
-                    color: Tokens.surface0
-                    border.width: 1
-                    border.color: Tokens.mauve
+                    visible: launcher.activeMode === "ai"
+                    variant: "internal"
+                    border.color: Tokens.accentMauve
 
                     ColumnLayout {
                         anchors.centerIn: parent
@@ -258,14 +455,14 @@ PanelWindow {
                             font.family: Tokens.fontSans
                             font.pixelSize: Tokens.fontSizeLg
                             font.weight: Font.Bold
-                            color: Tokens.mauve
+                            color: Tokens.accentMauve
                         }
 
                         Text {
                             Layout.fillWidth: true
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.WordWrap
-                            text: "Prefix commands like 'ai:' or '/ai' will route through the local-first, 4-tier permission policy engine once Phase 5 is active."
+                            text: "Commands prefixed with '@' or 'ai:' will route through the local-first 4-tier permission policy engine once Phase 5 is enabled."
                             font.family: Tokens.fontSans
                             font.pixelSize: Tokens.fontSizeSm
                             color: Tokens.subtext1
@@ -273,29 +470,48 @@ PanelWindow {
                     }
                 }
 
-                // Empty search state
-                Rectangle {
+                // Shell Command Mode Preview
+                StyledRect {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    visible: !launcher.isAiPrefix && launcher.filteredApps.length === 0
-                    radius: Tokens.radiusMd
-                    color: Tokens.mantle
+                    visible: launcher.activeMode === "shell"
+                    variant: "internal"
 
-                    Text {
+                    ColumnLayout {
                         anchors.centerIn: parent
-                        text: "No matching applications"
-                        font.family: Tokens.fontSans
-                        font.pixelSize: Tokens.fontSizeMd
-                        color: Tokens.subtext0
+                        width: parent.width - Tokens.spaceXl * 2
+                        spacing: Tokens.spaceSm
+
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: "󰆍  Execute Shell Command"
+                            font.family: Tokens.fontSans
+                            font.pixelSize: Tokens.fontSizeLg
+                            font.weight: Font.Bold
+                            color: Tokens.accentBlue
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideMiddle
+                            text: {
+                                const cmd = launcher.query.trimStart().slice(1).trim();
+                                return cmd !== "" ? ("$ " + cmd) : "Type a command after '>' and press Enter";
+                            }
+                            font.family: Tokens.fontMono
+                            font.pixelSize: Tokens.fontSizeMd
+                            color: Tokens.text
+                        }
                     }
                 }
 
-                // Applications list
+                // Applications List
                 ListView {
                     id: appList
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    visible: !launcher.isAiPrefix && launcher.filteredApps.length > 0
+                    visible: launcher.activeMode === "apps"
                     clip: true
                     spacing: Tokens.spaceXs
                     model: launcher.filteredApps
@@ -305,17 +521,14 @@ PanelWindow {
                         id: rowItem
                         required property var modelData
                         required property int index
-
-                        readonly property bool isSelected: index === launcher.selectedIndex
+                        readonly property bool isSelected: rowItem.index === launcher.selectedIndex
 
                         width: appList.width
-                        height: 48
+                        height: 46
                         radius: Tokens.radiusMd
-                        color: isSelected
-                               ? Tokens.surface0
-                               : (rowMouse.containsMouse ? "#66313244" : "transparent")
-                        border.width: isSelected ? 1 : 0
-                        border.color: Tokens.mauve
+                        color: rowItem.isSelected ? Tokens.surface0 : (rowMouse.containsMouse ? "#66313244" : "transparent")
+                        border.width: rowItem.isSelected ? 1 : 0
+                        border.color: Tokens.accentMauve
 
                         RowLayout {
                             anchors.fill: parent
@@ -323,13 +536,12 @@ PanelWindow {
                             anchors.rightMargin: Tokens.spaceSm
                             spacing: Tokens.spaceMd
 
-                            // Non-color selection marker bar
                             Rectangle {
                                 Layout.preferredWidth: 3
                                 Layout.preferredHeight: 24
                                 radius: 2
                                 visible: rowItem.isSelected
-                                color: Tokens.mauve
+                                color: Tokens.accentMauve
                             }
 
                             Item {
@@ -367,19 +579,14 @@ PanelWindow {
                                     font.family: Tokens.fontSans
                                     font.pixelSize: Tokens.fontSizeMd
                                     font.weight: rowItem.isSelected ? Font.Bold : Font.Medium
-                                    color: rowItem.isSelected ? Tokens.mauve : Tokens.text
+                                    color: rowItem.isSelected ? Tokens.accentMauve : Tokens.text
                                 }
 
                                 Text {
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
                                     visible: text !== ""
-                                    text: {
-                                        if (!rowItem.modelData) return "";
-                                        return rowItem.modelData.genericName
-                                               || rowItem.modelData.comment
-                                               || "";
-                                    }
+                                    text: rowItem.modelData ? (rowItem.modelData.genericName || rowItem.modelData.comment || "") : ""
                                     font.family: Tokens.fontSans
                                     font.pixelSize: Tokens.fontSizeXs
                                     color: Tokens.subtext0
@@ -401,18 +608,132 @@ PanelWindow {
                     }
                 }
 
-                // Footer keyboard hints
+                // Clipboard History List
+                ListView {
+                    id: clipList
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    visible: launcher.activeMode === "clipboard"
+                    clip: true
+                    spacing: Tokens.spaceXs
+                    model: launcher.filteredClipboard
+                    currentIndex: launcher.selectedIndex
+
+                    delegate: Rectangle {
+                        id: clipRow
+                        required property var modelData
+                        required property int index
+                        readonly property bool isSelected: clipRow.index === launcher.selectedIndex
+
+                        width: clipList.width
+                        height: 40
+                        radius: Tokens.radiusMd
+                        color: clipRow.isSelected ? Tokens.surface0 : (clipMouse.containsMouse ? "#66313244" : "transparent")
+                        border.width: clipRow.isSelected ? 1 : 0
+                        border.color: Tokens.accentMauve
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: Tokens.spaceMd
+                            anchors.rightMargin: Tokens.spaceMd
+                            spacing: Tokens.spaceSm
+
+                            Text {
+                                text: "󰅌"
+                                font.family: Tokens.fontMono
+                                font.pixelSize: Tokens.fontSizeSm
+                                color: clipRow.isSelected ? Tokens.accentMauve : Tokens.subtext0
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                text: clipRow.modelData.preview
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeSm
+                                color: Tokens.text
+                            }
+                        }
+
+                        MouseArea {
+                            id: clipMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onEntered: launcher.selectedIndex = clipRow.index
+                            onClicked: {
+                                launcher.selectedIndex = clipRow.index;
+                                launcher.activateSelected();
+                            }
+                        }
+                    }
+                }
+
+                // Hyprland Keybinds Cheat Sheet
+                ListView {
+                    id: bindList
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    visible: launcher.activeMode === "keybinds"
+                    clip: true
+                    spacing: Tokens.spaceXs
+                    model: launcher.filteredKeybinds
+                    currentIndex: launcher.selectedIndex
+
+                    delegate: Rectangle {
+                        id: bindRow
+                        required property var modelData
+                        required property int index
+                        readonly property bool isSelected: bindRow.index === launcher.selectedIndex
+
+                        width: bindList.width
+                        height: 36
+                        radius: Tokens.radiusMd
+                        color: bindRow.isSelected ? Tokens.surface0 : "transparent"
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: Tokens.spaceMd
+                            anchors.rightMargin: Tokens.spaceMd
+                            spacing: Tokens.spaceMd
+
+                            StyledRect {
+                                variant: "pill"
+                                implicitHeight: 24
+                                implicitWidth: bindKeysText.implicitWidth + Tokens.spaceMd
+
+                                Text {
+                                    id: bindKeysText
+                                    anchors.centerIn: parent
+                                    text: bindRow.modelData.keys
+                                    font.family: Tokens.fontMono
+                                    font.pixelSize: 10
+                                    font.weight: Font.Bold
+                                    color: Tokens.accentMauve
+                                }
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                text: bindRow.modelData.desc
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeSm
+                                color: Tokens.text
+                            }
+                        }
+                    }
+                }
+
+                // Footer Hints
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: Tokens.spaceMd
-
                     Text {
-                        text: "↑↓ Navigate   ↵ Launch   Esc Close   ai: Command"
+                        text: "↑↓ Navigate   ↵ Execute / Copy   Esc Close"
                         font.family: Tokens.fontMono
                         font.pixelSize: Tokens.fontSizeXs
                         color: Tokens.overlay0
                     }
-
                     Item { Layout.fillWidth: true }
                 }
             }

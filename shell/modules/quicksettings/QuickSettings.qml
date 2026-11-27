@@ -11,15 +11,47 @@ import "../../components"
 PanelWindow {
     id: qs
 
+    property var configStore: null
     property var notificationService: null
     property bool open: false
+    property bool wifiExpanded: false
+    property bool wifiScanning: false
+    property string wifiStatusMsg: ""
+
+    property string netStatusText: "Checking..."
+    property string activeConnName: ""
+    property string activeIpAddress: ""
+    property bool netOnline: false
+    property var wifiNetworks: []
+
+    function refreshNetworkInfo() {
+        if (!nmPoll.running) nmPoll.running = true;
+        if (!ipPoll.running) ipPoll.running = true;
+    }
+
+    function refreshWifi(rescan) {
+        qs.wifiScanning = true;
+        qs.wifiStatusMsg = rescan ? "Scanning networks..." : "";
+        wifiListProc.command = rescan
+            ? ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", "yes"]
+            : ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"];
+        wifiListProc.running = true;
+    }
 
     function show() {
         qs.open = true;
-        if (!nmPoll.running) nmPoll.running = true;
+        qs.refreshNetworkInfo();
+        if (qs.wifiExpanded) {
+            qs.refreshWifi(false);
+        }
         Qt.callLater(function() {
             qsRoot.forceActiveFocus();
         });
+    }
+
+    function showWifi() {
+        qs.wifiExpanded = true;
+        qs.show();
     }
 
     function hide() {
@@ -28,6 +60,25 @@ PanelWindow {
 
     function toggle() {
         if (qs.open) qs.hide(); else qs.show();
+    }
+
+    function signalIcon(sig) {
+        if (sig >= 75) return "󰤨";
+        if (sig >= 50) return "󰤥";
+        if (sig >= 25) return "󰤢";
+        return "󰤟";
+    }
+
+    function toggleWifiConnection(net) {
+        if (!net || !net.ssid) return;
+        if (net.inUse) {
+            qs.wifiStatusMsg = "Disconnecting " + net.ssid + "...";
+            wifiActionProc.command = ["nmcli", "con", "down", "id", net.ssid];
+        } else {
+            qs.wifiStatusMsg = "Connecting to " + net.ssid + "...";
+            wifiActionProc.command = ["nmcli", "dev", "wifi", "connect", net.ssid];
+        }
+        wifiActionProc.running = true;
     }
 
     PwObjectTracker {
@@ -39,9 +90,10 @@ PanelWindow {
     readonly property real audioVol: audioReady ? Math.max(0, Math.min(1, audioSink.audio.volume || 0)) : 0
     readonly property bool audioMuted: audioReady ? audioSink.audio.muted : false
     readonly property int audioPercent: Math.round(audioVol * 100)
-
-    property string netStatusText: "Checking..."
-    property bool netOnline: false
+    readonly property string audioSinkName: {
+        if (!qs.audioSink) return "No Output Device";
+        return qs.audioSink.description || qs.audioSink.nickname || qs.audioSink.name || "Default Audio Output";
+    }
 
     Process {
         id: nmPoll
@@ -52,20 +104,115 @@ PanelWindow {
             onStreamFinished: {
                 const lines = text.trim().split("\n");
                 let status = "Disconnected";
+                let conn = "";
                 let online = false;
                 for (let i = 0; i < lines.length; i++) {
                     const parts = lines[i].split(":");
                     if (parts.length < 3) continue;
                     if (parts[1] === "connected") {
                         online = true;
-                        const label = parts.slice(2).join(":") || parts[0];
-                        status = parts[0] + " · " + label;
+                        conn = parts.slice(2).join(":") || parts[0];
+                        status = parts[0] + " · " + conn;
                         break;
                     }
                 }
                 qs.netOnline = online;
+                qs.activeConnName = conn;
                 qs.netStatusText = status;
             }
+        }
+    }
+
+    Process {
+        id: ipPoll
+        command: ["nmcli", "-t", "-f", "GENERAL.STATE,IP4.ADDRESS", "dev", "show"]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = text.trim().split("\n");
+                let ip = "";
+                let inConnectedBlock = false;
+                for (let i = 0; i < lines.length; i++) {
+                    const line = lines[i];
+                    if (line.startsWith("GENERAL.STATE:")) {
+                        inConnectedBlock = line.includes("100 (connected)") && !line.includes("externally");
+                    } else if (inConnectedBlock && line.startsWith("IP4.ADDRESS")) {
+                        const val = line.split(":").slice(1).join(":").trim();
+                        if (val !== "" && !val.startsWith("127.")) {
+                            ip = val;
+                            break;
+                        }
+                    }
+                }
+                qs.activeIpAddress = ip;
+            }
+        }
+    }
+
+    Process {
+        id: wifiListProc
+        command: ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = text.trim().split("\n");
+                const bySsid = {};
+                const ordered = [];
+
+                for (let i = 0; i < lines.length; i++) {
+                    const raw = lines[i];
+                    if (!raw) continue;
+                    const parts = raw.split(":");
+                    if (parts.length < 4) continue;
+                    const inUse = parts[0].trim() === "*";
+                    const ssid = parts[1].trim();
+                    if (ssid === "") continue;
+                    const signal = parseInt(parts[2], 10) || 0;
+                    const security = parts.slice(3).join(":").trim() || "Open";
+
+                    const existing = bySsid[ssid];
+                    if (!existing || inUse || (!existing.inUse && signal > existing.signal)) {
+                        bySsid[ssid] = {
+                            inUse: inUse,
+                            ssid: ssid,
+                            signal: signal,
+                            security: security
+                        };
+                    }
+                }
+
+                for (const key in bySsid) {
+                    ordered.push(bySsid[key]);
+                }
+                ordered.sort(function(a, b) {
+                    if (a.inUse !== b.inUse) return a.inUse ? -1 : 1;
+                    return b.signal - a.signal;
+                });
+
+                qs.wifiNetworks = ordered;
+                qs.wifiScanning = false;
+                if (qs.wifiStatusMsg === "Scanning networks...") {
+                    qs.wifiStatusMsg = "";
+                }
+            }
+        }
+    }
+
+    Process {
+        id: wifiActionProc
+        command: ["true"]
+        running: false
+
+        onExited: function(exitCode) {
+            if (exitCode !== 0) {
+                qs.wifiStatusMsg = "Connection failed (check saved profile/credentials)";
+            } else {
+                qs.wifiStatusMsg = "";
+            }
+            qs.refreshNetworkInfo();
+            qs.refreshWifi(false);
         }
     }
 
@@ -100,7 +247,7 @@ PanelWindow {
         }
 
         StyledRect {
-            width: Math.min(350, parent.width - Tokens.spaceLg * 2)
+            width: Math.min(380, parent.width - Tokens.spaceLg * 2)
             implicitHeight: qsCol.implicitHeight + Tokens.spaceLg * 2
             variant: "popup"
             anchors {
@@ -121,25 +268,120 @@ PanelWindow {
                 anchors.margins: Tokens.spaceLg
                 spacing: Tokens.spaceMd
 
-                // Header
+                // HEADER: User/Host Info + Quick Action Icons
                 RowLayout {
                     Layout.fillWidth: true
+                    spacing: Tokens.spaceSm
 
-                    Text {
-                        text: "󰒓  Quick Settings"
-                        font.family: Tokens.fontSans
-                        font.pixelSize: Tokens.fontSizeLg
-                        font.weight: Font.Bold
-                        color: Tokens.accentMauve
+                    ColumnLayout {
+                        spacing: 1
+                        Text {
+                            text: (Quickshell.env("USER") || "hell") + " · Garuda Mokka"
+                            font.family: Tokens.fontSans
+                            font.pixelSize: Tokens.fontSizeMd
+                            font.weight: Font.Bold
+                            color: Tokens.text
+                        }
+                        Text {
+                            text: "Hyprland · " + Tokens.themeDisplayName
+                            font.family: Tokens.fontMono
+                            font.pixelSize: 10
+                            color: Tokens.accentMauve
+                        }
                     }
 
                     Item { Layout.fillWidth: true }
 
+                    // Screenshot
+                    StyledRect {
+                        variant: "internal"
+                        hovered: shotIconMouse.containsMouse
+                        implicitWidth: 28
+                        implicitHeight: 28
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "󰹑"
+                            font.family: Tokens.fontMono
+                            font.pixelSize: Tokens.fontSizeSm
+                            color: Tokens.text
+                        }
+
+                        MouseArea {
+                            id: shotIconMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                qs.hide();
+                                Quickshell.execDetached([
+                                    "bash", "-c",
+                                    (Quickshell.env("HOME") || "") + "/.config/hypr/scripts/screenshot.sh region"
+                                ]);
+                            }
+                        }
+                    }
+
+                    // Lock
+                    StyledRect {
+                        variant: "internal"
+                        hovered: lockIconMouse.containsMouse
+                        implicitWidth: 28
+                        implicitHeight: 28
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "󰌾"
+                            font.family: Tokens.fontMono
+                            font.pixelSize: Tokens.fontSizeSm
+                            color: Tokens.text
+                        }
+
+                        MouseArea {
+                            id: lockIconMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                qs.hide();
+                                Quickshell.execDetached(["sh", "-c", "pidof hyprlock || hyprlock"]);
+                            }
+                        }
+                    }
+
+                    // Reload Shell
+                    StyledRect {
+                        variant: "internal"
+                        hovered: reloadIconMouse.containsMouse
+                        implicitWidth: 28
+                        implicitHeight: 28
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "󰑓"
+                            font.family: Tokens.fontMono
+                            font.pixelSize: Tokens.fontSizeSm
+                            color: Tokens.accentMauve
+                        }
+
+                        MouseArea {
+                            id: reloadIconMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                qs.hide();
+                                Quickshell.reload(false);
+                            }
+                        }
+                    }
+
+                    // Close
                     StyledRect {
                         variant: "internal"
                         hovered: closeBtnMouse.containsMouse
-                        implicitWidth: 26
-                        implicitHeight: 26
+                        implicitWidth: 28
+                        implicitHeight: 28
 
                         Text {
                             anchors.centerIn: parent
@@ -159,7 +401,195 @@ PanelWindow {
                     }
                 }
 
-                // PipeWire Output Volume Slider Card
+                // EXPANDABLE WI-FI PANEL
+                StyledRect {
+                    Layout.fillWidth: true
+                    implicitHeight: wifiCol.implicitHeight + Tokens.spaceMd * 2
+                    variant: "internal"
+
+                    ColumnLayout {
+                        id: wifiCol
+                        anchors.fill: parent
+                        anchors.margins: Tokens.spaceMd
+                        spacing: Tokens.spaceSm
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Tokens.spaceSm
+
+                            Text {
+                                text: qs.netOnline ? "󰖩" : "󰖪"
+                                font.family: Tokens.fontMono
+                                font.pixelSize: Tokens.fontSizeLg
+                                color: qs.netOnline ? Tokens.green : Tokens.red
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                    text: qs.netOnline ? qs.netStatusText : "Wi-Fi Disconnected"
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: Tokens.fontSizeSm
+                                    font.weight: Font.Bold
+                                    color: Tokens.text
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                    text: qs.activeIpAddress !== "" ? ("IP: " + qs.activeIpAddress) : "Tap to manage Wi-Fi"
+                                    font.family: Tokens.fontMono
+                                    font.pixelSize: 10
+                                    color: Tokens.subtext0
+                                }
+                            }
+
+                            StyledRect {
+                                variant: qs.wifiExpanded ? "focus" : "pill"
+                                hovered: wifiExpandMouse.containsMouse
+                                implicitWidth: 28
+                                implicitHeight: 24
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: qs.wifiExpanded ? "󰅃" : "󰅀"
+                                    font.family: Tokens.fontMono
+                                    font.pixelSize: Tokens.fontSizeSm
+                                    color: qs.wifiExpanded ? Tokens.accentText : Tokens.subtext1
+                                }
+
+                                MouseArea {
+                                    id: wifiExpandMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        qs.wifiExpanded = !qs.wifiExpanded;
+                                        if (qs.wifiExpanded) {
+                                            qs.refreshWifi(false);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Inline Wi-Fi List Drawer
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            visible: qs.wifiExpanded
+                            spacing: Tokens.spaceXs
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: 1
+                                color: Tokens.surface1
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+
+                                Text {
+                                    text: qs.wifiStatusMsg !== "" ? qs.wifiStatusMsg : "Available Networks"
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: Tokens.fontSizeXs
+                                    color: qs.wifiStatusMsg !== "" ? Tokens.yellow : Tokens.subtext0
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                StyledRect {
+                                    variant: "pill"
+                                    hovered: scanMouse.containsMouse
+                                    implicitHeight: 22
+                                    implicitWidth: scanLabel.implicitWidth + Tokens.spaceSm * 2
+
+                                    Text {
+                                        id: scanLabel
+                                        anchors.centerIn: parent
+                                        text: qs.wifiScanning ? "Scanning..." : "󰑓 Scan"
+                                        font.family: Tokens.fontMono
+                                        font.pixelSize: 10
+                                        font.weight: Font.Bold
+                                        color: Tokens.accentMauve
+                                    }
+
+                                    MouseArea {
+                                        id: scanMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: qs.refreshWifi(true)
+                                    }
+                                }
+                            }
+
+                            ListView {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: Math.min(168, Math.max(40, qs.wifiNetworks.length * 40))
+                                clip: true
+                                spacing: 4
+                                model: qs.wifiNetworks
+
+                                delegate: StyledRect {
+                                    id: netRowItem
+                                    required property var modelData
+                                    width: ListView.view.width
+                                    height: 36
+                                    variant: netRowItem.modelData.inUse ? "pill" : "bar"
+                                    hovered: wifiRowMouse.containsMouse
+                                    border.color: netRowItem.modelData.inUse ? Tokens.green : Tokens.surface1
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: Tokens.spaceSm
+                                        anchors.rightMargin: Tokens.spaceSm
+                                        spacing: Tokens.spaceSm
+
+                                        Text {
+                                            text: qs.signalIcon(netRowItem.modelData.signal)
+                                            font.family: Tokens.fontMono
+                                            font.pixelSize: Tokens.fontSizeSm
+                                            color: netRowItem.modelData.inUse ? Tokens.green : Tokens.accentBlue
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                            text: netRowItem.modelData.ssid
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: netRowItem.modelData.inUse ? Font.Bold : Font.Medium
+                                            color: Tokens.text
+                                        }
+
+                                        Text {
+                                            text: netRowItem.modelData.inUse
+                                                  ? "Connected"
+                                                  : (netRowItem.modelData.security + " · " + netRowItem.modelData.signal + "%")
+                                            font.family: Tokens.fontMono
+                                            font.pixelSize: 9
+                                            color: netRowItem.modelData.inUse ? Tokens.green : Tokens.subtext0
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: wifiRowMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: qs.toggleWifiConnection(netRowItem.modelData)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // AUDIO SECTION (Slider + Mute + Active Sink Description)
                 StyledRect {
                     Layout.fillWidth: true
                     implicitHeight: volCardCol.implicitHeight + Tokens.spaceMd * 2
@@ -173,11 +603,12 @@ PanelWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
+                            spacing: Tokens.spaceSm
 
                             StyledRect {
                                 variant: qs.audioMuted ? "pill" : "focus"
                                 hovered: muteMouse.containsMouse
-                                implicitHeight: 26
+                                implicitHeight: 24
                                 implicitWidth: muteRow.implicitWidth + Tokens.spaceSm
 
                                 Row {
@@ -188,14 +619,14 @@ PanelWindow {
                                     Text {
                                         text: qs.audioMuted ? "󰖁" : "󰕾"
                                         font.family: Tokens.fontMono
-                                        font.pixelSize: Tokens.fontSizeMd
+                                        font.pixelSize: Tokens.fontSizeSm
                                         color: qs.audioMuted ? Tokens.red : Tokens.accentText
                                     }
 
                                     Text {
                                         text: qs.audioMuted ? "Muted" : "Output"
                                         font.family: Tokens.fontSans
-                                        font.pixelSize: Tokens.fontSizeXs
+                                        font.pixelSize: 10
                                         font.weight: Font.Bold
                                         color: qs.audioMuted ? Tokens.red : Tokens.accentText
                                     }
@@ -214,7 +645,14 @@ PanelWindow {
                                 }
                             }
 
-                            Item { Layout.fillWidth: true }
+                            Text {
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                text: qs.audioSinkName
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeXs
+                                color: Tokens.subtext0
+                            }
 
                             Text {
                                 text: qs.audioReady ? (qs.audioPercent + "%") : "--"
@@ -225,13 +663,11 @@ PanelWindow {
                             }
                         }
 
-                        // Interactive Volume Track
                         Item {
                             Layout.fillWidth: true
                             implicitHeight: 20
 
                             Rectangle {
-                                id: sliderTrack
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: parent.width
                                 height: 8
@@ -262,8 +698,7 @@ PanelWindow {
                                 cursorShape: Qt.PointingHandCursor
                                 function setFromMouse(mx) {
                                     if (!qs.audioReady || width <= 0) return;
-                                    const ratio = Math.max(0, Math.min(1, mx / width));
-                                    qs.audioSink.audio.volume = ratio;
+                                    qs.audioSink.audio.volume = Math.max(0, Math.min(1, mx / width));
                                 }
                                 onPressed: function(mouse) { setFromMouse(mouse.x); }
                                 onPositionChanged: function(mouse) {
@@ -274,64 +709,140 @@ PanelWindow {
                     }
                 }
 
-                // NetworkManager Status Card
+                // RYOKU LIVE THEME & BAR LAYOUT SWITCHER
                 StyledRect {
                     Layout.fillWidth: true
-                    implicitHeight: 44
+                    implicitHeight: themeCol.implicitHeight + Tokens.spaceMd * 2
                     variant: "internal"
 
-                    RowLayout {
+                    ColumnLayout {
+                        id: themeCol
                         anchors.fill: parent
-                        anchors.leftMargin: Tokens.spaceMd
-                        anchors.rightMargin: Tokens.spaceMd
+                        anchors.margins: Tokens.spaceMd
                         spacing: Tokens.spaceSm
 
                         Text {
-                            text: qs.netOnline ? "󰈀" : "󰖪"
-                            font.family: Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeMd
-                            color: qs.netOnline ? Tokens.green : Tokens.red
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            elide: Text.ElideRight
-                            text: "Network: " + qs.netStatusText
-                            font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeSm
-                            font.weight: Font.Medium
-                            color: Tokens.text
-                        }
-
-                        Text {
-                            text: qs.netOnline ? "ON" : "OFF"
+                            text: "THEME & LAYOUT"
                             font.family: Tokens.fontMono
                             font.pixelSize: 10
                             font.weight: Font.Bold
-                            color: qs.netOnline ? Tokens.green : Tokens.red
+                            color: Tokens.subtext0
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Tokens.spaceXs
+
+                            Repeater {
+                                model: [
+                                    { id: "mokka", label: "Mokka" },
+                                    { id: "ryoku-noir", label: "Ryoku Noir" },
+                                    { id: "nord-slate", label: "Nord Slate" }
+                                ]
+
+                                delegate: StyledRect {
+                                    id: presetBtn
+                                    required property var modelData
+                                    readonly property bool selected: Tokens.themePreset === presetBtn.modelData.id
+                                    Layout.fillWidth: true
+                                    implicitHeight: 28
+                                    variant: presetBtn.selected ? "focus" : "pill"
+                                    active: presetBtn.selected
+                                    hovered: presetMouse.containsMouse
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: presetBtn.modelData.label
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 11
+                                        font.weight: presetBtn.selected ? Font.Bold : Font.Medium
+                                        color: presetBtn.selected ? Tokens.accentText : Tokens.text
+                                    }
+
+                                    MouseArea {
+                                        id: presetMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (qs.configStore) {
+                                                qs.configStore.themePreset = presetBtn.modelData.id;
+                                            } else {
+                                                Tokens.themePreset = presetBtn.modelData.id;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Tokens.spaceXs
+
+                            Repeater {
+                                model: [
+                                    { id: "minimal-pills", label: "Minimal Pills" },
+                                    { id: "liquid", label: "Liquid Bar" }
+                                ]
+
+                                delegate: StyledRect {
+                                    id: barBtn
+                                    required property var modelData
+                                    readonly property bool selected: qs.configStore
+                                                                     ? (qs.configStore.barStyle === barBtn.modelData.id)
+                                                                     : (barBtn.modelData.id === "minimal-pills")
+                                    Layout.fillWidth: true
+                                    implicitHeight: 26
+                                    variant: barBtn.selected ? "focus" : "pill"
+                                    active: barBtn.selected
+                                    hovered: barMouse.containsMouse
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: barBtn.modelData.label
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 11
+                                        font.weight: barBtn.selected ? Font.Bold : Font.Medium
+                                        color: barBtn.selected ? Tokens.accentText : Tokens.text
+                                    }
+
+                                    MouseArea {
+                                        id: barMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (qs.configStore) {
+                                                qs.configStore.barStyle = barBtn.modelData.id;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
-                // Toggles: DND + Reduced Motion
+                // TOGGLES: DND + Reduced Motion + Desktop Widgets
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: Tokens.spaceSm
+                    spacing: Tokens.spaceXs
 
                     StyledRect {
                         id: dndTile
                         readonly property bool dnd: qs.notificationService ? qs.notificationService.dndEnabled : false
                         Layout.fillWidth: true
-                        implicitHeight: 42
+                        implicitHeight: 34
                         variant: dndTile.dnd ? "focus" : "internal"
                         active: dndTile.dnd
                         hovered: dndTileMouse.containsMouse
 
                         Text {
                             anchors.centerIn: parent
-                            text: dndTile.dnd ? "󰂛  DND: ON" : "󰂜  DND: OFF"
+                            text: dndTile.dnd ? "󰂛 DND" : "󰂜 DND"
                             font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXs
+                            font.pixelSize: 11
                             font.weight: Font.Bold
                             color: dndTile.dnd ? Tokens.accentText : Tokens.text
                         }
@@ -342,25 +853,23 @@ PanelWindow {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                if (qs.notificationService) {
-                                    qs.notificationService.toggleDnd();
-                                }
+                                if (qs.notificationService) qs.notificationService.toggleDnd();
                             }
                         }
                     }
 
                     StyledRect {
                         Layout.fillWidth: true
-                        implicitHeight: 42
+                        implicitHeight: 34
                         variant: Tokens.reducedMotion ? "focus" : "internal"
                         active: Tokens.reducedMotion
                         hovered: motionTileMouse.containsMouse
 
                         Text {
                             anchors.centerIn: parent
-                            text: Tokens.reducedMotion ? "󰚀  Motion: Low" : "󰚀  Motion: Full"
+                            text: Tokens.reducedMotion ? "Motion: Low" : "Motion: Full"
                             font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXs
+                            font.pixelSize: 11
                             font.weight: Font.Bold
                             color: Tokens.reducedMotion ? Tokens.accentText : Tokens.text
                         }
@@ -370,97 +879,44 @@ PanelWindow {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: Tokens.reducedMotion = !Tokens.reducedMotion
-                        }
-                    }
-                }
-
-                // Quick Actions: Lock, Screenshot, Reload
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Tokens.spaceSm
-
-                    StyledRect {
-                        Layout.fillWidth: true
-                        implicitHeight: 34
-                        variant: "pill"
-                        hovered: lockMouse.containsMouse
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: "󰌾  Lock"
-                            font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXs
-                            font.weight: Font.DemiBold
-                            color: Tokens.text
-                        }
-
-                        MouseArea {
-                            id: lockMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                qs.hide();
-                                Quickshell.execDetached(["sh", "-c", "pidof hyprlock || hyprlock"]);
+                                const next = !Tokens.reducedMotion;
+                                if (qs.configStore) {
+                                    qs.configStore.reducedMotion = next;
+                                } else {
+                                    Tokens.reducedMotion = next;
+                                }
                             }
                         }
                     }
 
                     StyledRect {
+                        id: widgetsTile
+                        readonly property bool on: qs.configStore ? qs.configStore.showDesktopWidgets : true
                         Layout.fillWidth: true
                         implicitHeight: 34
-                        variant: "pill"
-                        hovered: shotMouse.containsMouse
+                        variant: widgetsTile.on ? "focus" : "internal"
+                        active: widgetsTile.on
+                        hovered: widgetsMouse.containsMouse
 
                         Text {
                             anchors.centerIn: parent
-                            text: "󰹑  Shot"
+                            text: "Widgets"
                             font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXs
-                            font.weight: Font.DemiBold
-                            color: Tokens.text
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            color: widgetsTile.on ? Tokens.accentText : Tokens.text
                         }
 
                         MouseArea {
-                            id: shotMouse
+                            id: widgetsMouse
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                qs.hide();
-                                Quickshell.execDetached([
-                                    "bash",
-                                    "-c",
-                                    (Quickshell.env("HOME") || "") + "/.config/hypr/scripts/screenshot.sh region"
-                                ]);
-                            }
-                        }
-                    }
-
-                    StyledRect {
-                        Layout.fillWidth: true
-                        implicitHeight: 34
-                        variant: "pill"
-                        hovered: reloadMouse.containsMouse
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: "󰑓  Reload"
-                            font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXs
-                            font.weight: Font.DemiBold
-                            color: Tokens.accentMauve
-                        }
-
-                        MouseArea {
-                            id: reloadMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                qs.hide();
-                                Quickshell.reload(false);
+                                if (qs.configStore) {
+                                    qs.configStore.showDesktopWidgets = !qs.configStore.showDesktopWidgets;
+                                }
                             }
                         }
                     }

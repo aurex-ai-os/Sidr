@@ -21,8 +21,10 @@ def test_default_config_validates(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     cfg = load_config()
     assert cfg.schema_version == 1
     assert cfg.ai_enabled is False
+    assert cfg.theme.preset == "mokka"
     assert cfg.theme.accent_color == "#cba6f7"
-    assert cfg.panel.height == 40
+    assert cfg.panel.height == 38
+    assert cfg.panel.bar_style == "minimal-pills"
     assert cfg.panel.workspace_count == 10
     assert cfg.panel.show_desktop_widgets is True
     assert cfg.safety.local_only is True
@@ -132,3 +134,13 @@ def test_rejects_tier3_autonomous_execution() -> None:
 def test_rejects_invalid_panel_height() -> None:
     with pytest.raises(ConfigValidationError, match="panel.height"):
         ShellConfig.from_dict({"panel": {"height": 10}})
+
+
+def test_rejects_invalid_theme_preset() -> None:
+    with pytest.raises(ConfigValidationError, match="theme.preset"):
+        ShellConfig.from_dict({"theme": {"preset": "unknown-theme"}})
+
+
+def test_rejects_invalid_bar_style() -> None:
+    with pytest.raises(ConfigValidationError, match="panel.bar_style"):
+        ShellConfig.from_dict({"panel": {"bar_style": "floating-giant"}})

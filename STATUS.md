@@ -1,7 +1,7 @@
 # Project Status
 
 **Last Updated**: 2026-11-27
-**Current Milestone**: Phase 3 Slice 2 (Glassmorphic Design Upgrade: StyledRect, DynamicNotch, Dock, QuickSettings & DesktopWidgets)
+**Current Milestone**: Phase 3 Slice 3 (Ambxst Minimal Floating Pills, Ryoku Themes & Editorial Canvas, Wi-Fi Quick Settings, Unified Prefix Launcher)
 
 ---
 
@@ -35,31 +35,30 @@
 - Repository at `~/projects/ai-native-shell` on `main` (`README.md`, `STATUS.md`, `docs/architecture.md`, `docs/roadmap.md`, `docs/threat-model.md`).
 - Design system tokens (`shell/themes/Tokens.qml`) and Python service skeleton (`services/src/ai_shell/config.py`).
 
-### Phase 2 — Core Quickshell Shell & Launcher
-- `TopPanel.qml` (workspaces 1–10 with Lua-aware `Hyprland.dispatch`, active window title, PipeWire/NetworkManager pills), `ConfigStore.qml`, `Launcher.qml` (`DesktopEntries.applications`, `ai:`/`/ai` prefix), and `IpcHandler`.
+### Phase 2 — Core Quickshell Shell & Unified Launcher
+- `ConfigStore.qml` + `services/src/ai_shell/config.py`: JSON/TOML bridge supporting `theme.preset` (`mokka`, `ryoku-noir`, `nord-slate`) and `panel.bar_style` (`minimal-pills`, `liquid`).
+- `Launcher.qml`: Unified command palette with mode pills and prefix routing (`Apps`, `> Shell`, `: Clipboard via cliphist`, `< Hyprland keybinds.lua`, `@` / `ai:` AI Command Center preview).
 
-### Phase 3 — Native OSD, Notifications & Glassmorphic Desktop Upgrade
+### Phase 3 — Native OSD, Notifications & Ryoku/Ambxst Visual Upgrade
 - **Slice 1**: `VolumeOsd.qml` (PipeWire reactive OSD, `mask: Region {}`, `1800ms` timer) and `NotificationService.qml` / `NotificationPopups.qml` / `NotificationCenter.qml`.
-- **Slice 2 (Current)**:
-  - `Tokens.qml` glass tokens + `shell/components/StyledRect.qml` (`"bar"`, `"popup"`, `"pill"`, `"focus"`, `"internal"` variants with 1px inner highlight rim).
-  - `TopPanel.qml` refactored into 3 floating glass islands + `DynamicNotch.qml` (top-center pill with live clock, animated audio visualizer bars, hover/click-expand MPRIS mini-hub, and `"Ask AI (Phase 5)"` trigger).
-  - `Dock.qml` (bottom floating dock with pinned apps + live `Hyprland.toplevels`, non-color-only active bars/dots, hover lift, click-to-focus).
-  - `QuickSettings.qml` (PipeWire slider + mute, NetworkManager status, DND + Reduced Motion toggles, Lock / Shot / Reload quick actions, `toggleQuickSettings()` IPC).
-  - `DesktopWidgets.qml` (`WlrLayer.Bottom` click-through editorial clock + 3s CPU/RAM/RTX 3050 telemetry widget controlled by `ConfigStore.showDesktopWidgets`).
-  - `scripts/dev-shell.sh --replace` cleanly stops temporary `waybar`/`swaync` and launches `quickshell -p shell/shell.qml`.
+- **Slice 2**: `StyledRect.qml`, `DynamicNotch.qml`, `Dock.qml` (pinned `kitty`, `org.kde.dolphin`, `zen` + live Hyprland toplevels), `QuickSettings.qml`, `DesktopWidgets.qml`.
+- **Slice 3 (Current)**:
+  - Fixed `DesktopWidgets.qml` left-edge clipping (`margins { top: 68; left: 28 }`, separated Nerd Font icons from `Inter` labels), upgraded to Ryoku editorial clock (`42px`) + active theme badge + 3s telemetry.
+  - Rebuilt `TopPanel.qml` into tight `Ambxst`-style content-hugging floating pills (`top: 10`, `left: 14`, `right: 14`) with occupied/active workspace dots/pills, compact app badge (`180px` max), interactive Wi-Fi pill, gear settings trigger, and live `barStyle` toggle (`minimal-pills` vs `liquid`).
+  - Upgraded `QuickSettings.qml` (`width: 380`) with expandable Wi-Fi scanner/list (`nmcli dev wifi list`, IP via `nmcli dev show`, connect/disconnect), active PipeWire sink description + slider, and live Ryoku theme (`Mokka`, `Ryoku Noir`, `Nord Slate`) & layout switcher.
 
 ---
 
 ## Verification Evidence
 
 ### 1. QML, Live Hyprland Layers & IPC
-- `qmllint` on `StyledRect.qml`, `ConfigStore.qml`, `NotificationService.qml`, `shell.qml`: exited `0` with **0 warnings/errors**; remaining `PanelWindow` modules exited `0` (expected static-tooling metadata notices only for `Quickshell.Hyprland` and opaque `PanelWindow`/`Margins` in `.qmltypes`).
-- Live swap via `./scripts/dev-shell.sh --replace` in Hyprland `0.57.2`:
-  - `INFO: Configuration Loaded` with zero QML runtime errors and zero `NotificationServer` bus conflicts.
-  - `hyprctl layers` confirmed active Wayland surfaces: `ai-native-shell-desktop-widgets` (`Layer 1 bottom`), `quickshell` (`Layer 2 top`), and `ai-native-shell-dock` (`Layer 2 top`).
-  - `quickshell ipc -p shell/shell.qml show` lists all 6 IPC methods: `toggleLauncher`, `openLauncher`, `closeLauncher`, `showVolumeOsd`, `toggleNotifications`, `toggleQuickSettings`; `toggleQuickSettings` call exited `0`.
+- `qmllint` on `StyledRect.qml`, `ConfigStore.qml`, `NotificationService.qml`, `shell.qml`: exited `0` with **0 warnings/errors**; remaining `PanelWindow` modules exited `0` (expected static `.qmltypes` notices only for `Quickshell.Hyprland`, `Mpris`, and opaque `PanelWindow`/`Margins`).
+- Live reload in Hyprland `0.57.2` via `./scripts/dev-shell.sh --replace`:
+  - `INFO: Configuration Loaded`, zero QML runtime errors.
+  - `hyprctl layers` confirmed `ai-native-shell-desktop-widgets` (`16/28,68`), `quickshell` top bar, and `ai-native-shell-dock`.
+  - `quickshell ipc -p shell/shell.qml show` lists all 6 IPC methods: `toggleLauncher`, `openLauncher`, `closeLauncher`, `showVolumeOsd`, `toggleNotifications`, `toggleQuickSettings`.
 
 ### 2. Python Service Checks (`services/`)
-- `pytest` -> **`10 passed in 0.02s`**
+- `pytest` -> **`12 passed in 0.02s`**
 - `ruff check .` -> **`All checks passed!`**
 - `mypy` -> **`Success: no issues found in 3 source files`**

@@ -25,6 +25,12 @@ ShellRoot {
         value: cfgStore.reducedMotion
     }
 
+    Binding {
+        target: Tokens
+        property: "themePreset"
+        value: cfgStore.themePreset
+    }
+
     NotificationService {
         id: notifService
     }
@@ -49,6 +55,10 @@ ShellRoot {
             onQuickSettingsRequested: {
                 notifCenter.hide();
                 quickSettings.toggle();
+            }
+            onWifiRequested: {
+                notifCenter.hide();
+                quickSettings.showWifi();
             }
             onAskAiRequested: {
                 quickSettings.hide();
@@ -79,6 +89,7 @@ ShellRoot {
 
     QuickSettings {
         id: quickSettings
+        configStore: cfgStore
         notificationService: notifService
     }
 

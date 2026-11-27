@@ -14,6 +14,8 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 _HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+_VALID_THEME_PRESETS = frozenset({"mokka", "ryoku-noir", "nord-slate"})
+_VALID_BAR_STYLES = frozenset({"minimal-pills", "liquid"})
 
 
 def default_config_path() -> Path:
@@ -39,6 +41,7 @@ class ThemeConfig:
     """Visual theme configuration matching shell/themes/Tokens.qml."""
 
     name: str = "catppuccin-mocha-mokka"
+    preset: str = "mokka"
     accent_color: str = "#cba6f7"
     font_sans: str = "Inter"
     font_mono: str = "JetBrainsMono Nerd Font"
@@ -47,6 +50,10 @@ class ThemeConfig:
     def validate(self) -> None:
         if not self.name.strip():
             raise ConfigValidationError("theme.name must not be empty")
+        if self.preset not in _VALID_THEME_PRESETS:
+            raise ConfigValidationError(
+                f"theme.preset must be one of {sorted(_VALID_THEME_PRESETS)}, got {self.preset!r}"
+            )
         if not _HEX_COLOR_RE.match(self.accent_color):
             raise ConfigValidationError(
                 f"theme.accent_color must be #RRGGBB or #RRGGBBAA, got {self.accent_color!r}"
@@ -61,9 +68,10 @@ class ThemeConfig:
 class PanelConfig:
     """Top bar and ambient widget layout settings."""
 
-    height: int = 40
+    height: int = 38
     workspace_count: int = 10
-    clock_format: str = "ddd dd MMM  HH:mm"
+    clock_format: str = "HH:mm"
+    bar_style: str = "minimal-pills"
     show_ai_placeholder: bool = True
     show_desktop_widgets: bool = True
 
@@ -76,6 +84,11 @@ class PanelConfig:
             )
         if not self.clock_format.strip():
             raise ConfigValidationError("panel.clock_format must not be empty")
+        if self.bar_style not in _VALID_BAR_STYLES:
+            valid = sorted(_VALID_BAR_STYLES)
+            raise ConfigValidationError(
+                f"panel.bar_style must be one of {valid}, got {self.bar_style!r}"
+            )
         if not isinstance(self.show_ai_placeholder, bool):
             raise ConfigValidationError("panel.show_ai_placeholder must be a boolean")
         if not isinstance(self.show_desktop_widgets, bool):

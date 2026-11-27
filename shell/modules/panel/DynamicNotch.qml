@@ -10,7 +10,7 @@ import "../../components"
 Item {
     id: notch
 
-    property string clockFormat: "ddd dd MMM  HH:mm"
+    property string clockFormat: "HH:mm"
     property bool pinned: false
     property bool pillHovered: false
     property bool hubHovered: false
@@ -40,7 +40,7 @@ Item {
     }
 
     implicitWidth: pillRect.implicitWidth
-    implicitHeight: 30
+    implicitHeight: 28
 
     SystemClock {
         id: clock
@@ -56,31 +56,30 @@ Item {
 
     Timer {
         id: closeGraceTimer
-        interval: 220
+        interval: 240
         repeat: false
-        onTriggered: {
-            if (!notch.pillHovered && !notch.hubHovered && !notch.pinned) {
-                // expanded binding updates reactively
-            }
-        }
     }
 
-    // Collapsed Dynamic Island Pill inside TopPanel
+    // Compact Center Dynamic Island Pill
     StyledRect {
         id: pillRect
         anchors.centerIn: parent
         variant: notch.expanded ? "focus" : "pill"
         hovered: notch.pillHovered
         active: notch.pinned
-        implicitHeight: 30
+        implicitHeight: 28
         implicitWidth: pillRow.implicitWidth + Tokens.spaceLg
+
+        Behavior on implicitWidth {
+            NumberAnimation { duration: Tokens.animFast }
+        }
 
         RowLayout {
             id: pillRow
             anchors.centerIn: parent
             spacing: Tokens.spaceSm
 
-            // Animated audio bars when media is playing (static bars if reducedMotion)
+            // Live MPRIS audio visualizer bars when media is playing
             Row {
                 visible: notch.isPlaying
                 spacing: 2
@@ -93,7 +92,7 @@ Item {
                         id: eqBar
                         required property int index
                         width: 3
-                        height: Tokens.reducedMotion ? (index === 1 ? 12 : 8) : 6
+                        height: Tokens.reducedMotion ? (eqBar.index === 1 ? 12 : 8) : 6
                         radius: 1.5
                         anchors.bottom: parent.bottom
                         color: notch.pinned ? Tokens.accentText : Tokens.accentMauve
@@ -110,16 +109,16 @@ Item {
             }
 
             Text {
-                text: "󰥔  " + Qt.formatDateTime(clock.date, notch.clockFormat)
-                font.family: Tokens.fontSans
+                text: Qt.formatDateTime(clock.date, notch.clockFormat)
+                font.family: Tokens.fontMono
                 font.pixelSize: Tokens.fontSizeMd
-                font.weight: Font.DemiBold
+                font.weight: Font.Bold
                 color: notch.pinned ? Tokens.accentText : Tokens.rosewater
             }
 
             Text {
                 visible: notch.isPlaying && notch.activePlayer.trackTitle !== ""
-                Layout.maximumWidth: 160
+                Layout.maximumWidth: 140
                 elide: Text.ElideRight
                 text: "· " + (notch.activePlayer ? notch.activePlayer.trackTitle : "")
                 font.family: Tokens.fontSans
@@ -141,7 +140,7 @@ Item {
         }
     }
 
-    // Expanded Mini-Hub Overlay
+    // Expanded Mini-Hub Overlay with smooth scale/opacity transition
     PanelWindow {
         id: hubWindow
 
@@ -168,6 +167,16 @@ Item {
             width: hubWindow.implicitWidth
             implicitHeight: hubLayout.implicitHeight + Tokens.spaceLg * 2
             variant: "popup"
+            opacity: notch.expanded ? 1.0 : 0.0
+            scale: notch.expanded ? 1.0 : 0.96
+
+            Behavior on opacity {
+                NumberAnimation { duration: Tokens.animNormal }
+            }
+
+            Behavior on scale {
+                NumberAnimation { duration: Tokens.animNormal }
+            }
 
             MouseArea {
                 anchors.fill: parent
@@ -186,7 +195,6 @@ Item {
                 anchors.margins: Tokens.spaceLg
                 spacing: Tokens.spaceMd
 
-                // Date & Pin Header
                 RowLayout {
                     Layout.fillWidth: true
 
@@ -305,7 +313,6 @@ Item {
                             }
                         }
 
-                        // Progress bar + controls when a player exists
                         ColumnLayout {
                             id: mediaProgressCol
                             Layout.fillWidth: true
@@ -345,7 +352,6 @@ Item {
 
                                 Item { Layout.fillWidth: true }
 
-                                // Previous / Play-Pause / Next
                                 Row {
                                     spacing: Tokens.spaceSm
 
@@ -444,19 +450,24 @@ Item {
                     }
                 }
 
-                // Quick AI Action Pill
                 StyledRect {
                     Layout.fillWidth: true
                     variant: "pill"
                     hovered: aiQuickMouse.containsMouse
                     implicitHeight: 34
 
-                    RowLayout {
+                    Row {
                         anchors.centerIn: parent
                         spacing: Tokens.spaceSm
 
                         Text {
-                            text: "󰚩  Ask AI (Phase 5)"
+                            text: "󰚩"
+                            font.family: Tokens.fontMono
+                            font.pixelSize: Tokens.fontSizeMd
+                            color: Tokens.accentMauve
+                        }
+                        Text {
+                            text: "Ask AI (Phase 5)"
                             font.family: Tokens.fontSans
                             font.pixelSize: Tokens.fontSizeSm
                             font.weight: Font.Bold
