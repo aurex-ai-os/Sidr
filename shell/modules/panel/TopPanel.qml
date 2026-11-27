@@ -370,6 +370,14 @@ PanelWindow {
                                 panel.audioSink.audio.muted = !panel.audioSink.audio.muted;
                             }
                         }
+                        onWheel: function(wheel) {
+                            if (!panel.audioReady) return;
+                            const step = wheel.angleDelta.y > 0 ? 0.05 : (wheel.angleDelta.y < 0 ? -0.05 : 0);
+                            if (step === 0) return;
+                            const cur = panel.audioSink.audio.volume || 0;
+                            panel.audioSink.audio.volume = Math.max(0.0, Math.min(1.0, cur + step));
+                            wheel.accepted = true;
+                        }
                     }
                 }
 

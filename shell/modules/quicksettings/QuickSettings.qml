@@ -589,11 +589,23 @@ PanelWindow {
                     }
                 }
 
-                // AUDIO SECTION (Slider + Mute + Active Sink Description)
+                // AUDIO SECTION (Slider + Mute + Active Sink Description + Scroll)
                 StyledRect {
                     Layout.fillWidth: true
                     implicitHeight: volCardCol.implicitHeight + Tokens.spaceMd * 2
                     variant: "internal"
+
+                    WheelHandler {
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        onWheel: function(event) {
+                            if (!qs.audioReady) return;
+                            const step = event.angleDelta.y > 0 ? 0.05 : (event.angleDelta.y < 0 ? -0.05 : 0);
+                            if (step === 0) return;
+                            const cur = qs.audioSink.audio.volume || 0;
+                            qs.audioSink.audio.volume = Math.max(0.0, Math.min(1.0, cur + step));
+                            event.accepted = true;
+                        }
+                    }
 
                     ColumnLayout {
                         id: volCardCol
