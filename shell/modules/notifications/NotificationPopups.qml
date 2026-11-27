@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Services.Notifications
 import "../../themes"
+import "../../components"
 
 PanelWindow {
     id: popups
@@ -41,7 +42,7 @@ PanelWindow {
         Repeater {
             model: popups.items
 
-            delegate: Rectangle {
+            delegate: StyledRect {
                 id: card
                 required property var modelData
 
@@ -49,10 +50,8 @@ PanelWindow {
 
                 Layout.fillWidth: true
                 implicitHeight: cardBody.implicitHeight + Tokens.spaceMd * 2
-                radius: Tokens.radiusLg
-                color: "#f01e1e2e"
-                border.width: 1.5
-                border.color: card.isCritical ? Tokens.red : Tokens.borderSubtle
+                variant: "popup"
+                border.color: card.isCritical ? Tokens.red : Tokens.rimHighlight
 
                 Timer {
                     interval: card.modelData.timeoutMs || 5500

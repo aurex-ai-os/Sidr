@@ -19,14 +19,75 @@ PanelWindow {
     property real menuAnchorX: 0
     property bool startupPeek: true
     property bool revealed: true
+    property int _geomTick: 0
 
     readonly property bool autoHide: dock.configStore ? dock.configStore.dockAutoHide : true
+    readonly property bool dodgeActive: {
+        // Re-evaluate whenever toplevels, active workspace, or move/float events fire
+        const _tick = dock._geomTick;
+        const activeWs = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1;
+        const tls = dock.liveToplevels || [];
+        const monX = dock.screen ? dock.screen.x : 0;
+        const monY = dock.screen ? dock.screen.y : 0;
+        const monW = dock.screen ? dock.screen.width : 1920;
+        const monH = dock.screen ? dock.screen.height : 1080;
+        const dockW = Math.max(180, dockCard.width);
+        const dockLeft = monX + (monW - dockW) / 2;
+        const dockRight = dockLeft + dockW;
+        const dockTop = monY + monH - 76;
+        const dockBottom = monY + monH;
+
+        for (let i = 0; i < tls.length; i++) {
+            const tl = tls[i];
+            if (!tl) continue;
+            const wsId = dock.workspaceIdFor(tl);
+            if (wsId !== activeWs) continue;
+            const ipc = tl.lastIpcObject;
+            if (!ipc) continue;
+            if (ipc.hidden || ipc.mapped === false) continue;
+            if (ipc.fullscreen && ipc.fullscreen > 0) return true;
+            if (ipc.at && ipc.at.length >= 2 && ipc.size && ipc.size.length >= 2) {
+                const wx1 = ipc.at[0];
+                const wy1 = ipc.at[1];
+                const wx2 = wx1 + ipc.size[0];
+                const wy2 = wy1 + ipc.size[1];
+                const horizOverlap = wx1 < dockRight && wx2 > dockLeft;
+                const vertOverlap = wy1 < dockBottom && wy2 > dockTop;
+                if (horizOverlap && vertOverlap) return true;
+            }
+        }
+        return false;
+    }
+
     readonly property bool shouldShow: !dock.autoHide
+                                       || !dock.dodgeActive
                                        || dock.startupPeek
                                        || edgeHover.hovered
                                        || dockHover.hovered
                                        || dock.menuOpen
                                        || dock.hoveredItem !== null
+
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            const n = event ? event.name : "";
+            if (n === "movewindow" || n === "movewindowv2" || n === "changefloatingmode"
+                || n === "fullscreen" || n === "openwindow" || n === "closewindow"
+                || n === "workspace" || n === "workspacev2" || n === "activewindow") {
+                dockRefreshTimer.restart();
+            }
+        }
+    }
+
+    Timer {
+        id: dockRefreshTimer
+        interval: 60
+        repeat: false
+        onTriggered: {
+            Hyprland.refreshToplevels();
+            dock._geomTick++;
+        }
+    }
 
     onShouldShowChanged: {
         if (dock.shouldShow) {
@@ -254,8 +315,8 @@ PanelWindow {
 
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
-    implicitWidth: Math.max(240, dockCard.implicitWidth + 32)
-    implicitHeight: 68
+    implicitWidth: Math.max(260, dockCard.implicitWidth + 40)
+    implicitHeight: 76
 
     anchors {
         bottom: true
@@ -273,7 +334,7 @@ PanelWindow {
     WlrLayershell.namespace: "ai-native-shell-dock"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-    // Thin bottom-edge hover zone active when the dock is auto-hidden
+    // Thin bottom-edge hover zone active when the dock is dodging an overlapping window
     Item {
         id: edgeHotspot
         anchors.bottom: parent.bottom
@@ -293,7 +354,7 @@ PanelWindow {
             height: 3
             radius: 1.5
             color: Tokens.overlay0
-            opacity: (dock.autoHide && !dock.revealed) ? 0.55 : 0.0
+            opacity: (dock.autoHide && dock.dodgeActive && !dock.revealed) ? 0.55 : 0.0
 
             Behavior on opacity {
                 NumberAnimation { duration: Tokens.animFast }
@@ -305,8 +366,8 @@ PanelWindow {
         id: dockHitArea
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
-        width: dockCard.width + 16
-        height: 68
+        width: dockCard.width + 24
+        height: 76
 
         HoverHandler {
             id: dockHover
@@ -318,12 +379,13 @@ PanelWindow {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 8
             variant: "bar"
-            implicitHeight: 56
+            radius: 18
+            implicitHeight: 62
             implicitWidth: dockRow.implicitWidth + Tokens.spaceMd * 2
             opacity: dock.revealed ? 1.0 : 0.0
 
             transform: Translate {
-                y: dock.revealed ? 0 : 68
+                y: dock.revealed ? 0 : 76
 
                 Behavior on y {
                     NumberAnimation {
@@ -352,28 +414,38 @@ PanelWindow {
                     readonly property bool isRunning: winCount > 0
                     readonly property bool isActive: appSlot.modelData.hasActive
 
-                    implicitWidth: 42
-                    implicitHeight: 46
+                    implicitWidth: 46
+                    implicitHeight: 52
 
-                    StyledRect {
+                    Rectangle {
                         id: iconTile
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.top: parent.top
-                        anchors.topMargin: appMouse.containsMouse ? 0 : 3
-                        width: 38
-                        height: 38
-                        variant: appSlot.isActive ? "focus" : (appSlot.isRunning ? "internal" : "pill")
-                        active: appSlot.isActive
-                        hovered: appMouse.containsMouse
+                        anchors.topMargin: appMouse.containsMouse ? 0 : 4
+                        width: 44
+                        height: 44
+                        radius: 12
+                        color: appSlot.isActive
+                               ? Tokens.glassRecessed
+                               : (appMouse.containsMouse ? Tokens.pillHover : "transparent")
+                        scale: (!Tokens.reducedMotion && appMouse.containsMouse) ? 1.12 : 1.0
 
                         Behavior on anchors.topMargin {
-                            NumberAnimation { duration: Tokens.animFast }
+                            NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
+                        }
+
+                        Behavior on scale {
+                            NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
+                        }
+
+                        Behavior on color {
+                            ColorAnimation { duration: Tokens.animFast }
                         }
 
                         IconImage {
                             id: appIcon
                             anchors.centerIn: parent
-                            implicitSize: 24
+                            implicitSize: 30
                             asynchronous: false
                             source: (appSlot.modelData.entry && appSlot.modelData.entry.icon)
                                     ? Quickshell.iconPath(appSlot.modelData.entry.icon, "application-x-executable")
@@ -385,22 +457,22 @@ PanelWindow {
                             visible: appIcon.status !== Image.Ready
                             text: "󰣆"
                             font.family: Tokens.fontMono
-                            font.pixelSize: 18
-                            color: appSlot.isActive ? Tokens.accentText : Tokens.accentMauve
+                            font.pixelSize: 22
+                            color: appSlot.isActive ? Tokens.accentMauve : Tokens.text
                         }
 
                         // Subtle pin indicator in top-right corner
                         Rectangle {
                             visible: appSlot.modelData.isPinned
-                            width: 5
-                            height: 5
-                            radius: 2.5
+                            width: 4
+                            height: 4
+                            radius: 2
                             anchors.top: parent.top
                             anchors.right: parent.right
-                            anchors.topMargin: 3
-                            anchors.rightMargin: 3
-                            color: appSlot.isActive ? Tokens.accentText : Tokens.accentLavender
-                            opacity: 0.75
+                            anchors.topMargin: 4
+                            anchors.rightMargin: 4
+                            color: appSlot.isActive ? Tokens.accentMauve : Tokens.accentLavender
+                            opacity: 0.7
                         }
                     }
 

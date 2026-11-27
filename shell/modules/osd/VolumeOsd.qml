@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Services.Pipewire
 import "../../themes"
+import "../../components"
 
 PanelWindow {
     id: osd
@@ -91,12 +92,9 @@ PanelWindow {
     WlrLayershell.namespace: "ai-native-shell-volume-osd"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-    Rectangle {
+    StyledRect {
         anchors.fill: parent
-        radius: Tokens.radiusLg
-        color: "#eb1e1e2e"
-        border.width: 1.5
-        border.color: osd.currentMuted ? Tokens.surface2 : Tokens.mauve
+        variant: "popup"
         opacity: osd.showing ? 1.0 : 0.0
 
         Behavior on opacity {

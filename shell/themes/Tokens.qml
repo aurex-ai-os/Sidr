@@ -37,22 +37,24 @@ QtObject {
     readonly property color red:        "#f38ba8"
     readonly property color rosewater:  tokens.themePreset === "ryoku-noir" ? "#ffd8cc" : (tokens.themePreset === "nord-slate" ? "#e5e9f0" : "#f5e0dc")
 
-    // Glassmorphic surface & rim tokens
-    readonly property color glassBase:     tokens.themePreset === "ryoku-noir" ? "#e0141416" : (tokens.themePreset === "nord-slate" ? "#d9222834" : "#d91e1e2e")
-    readonly property color glassElevated: tokens.themePreset === "ryoku-noir" ? "#f20e0e10" : (tokens.themePreset === "nord-slate" ? "#eb1b202a" : "#eb181825")
-    readonly property color glassRecessed: tokens.themePreset === "ryoku-noir" ? "#a6242428" : (tokens.themePreset === "nord-slate" ? "#992e3440" : "#99313244")
-    readonly property color rimSubtle:     tokens.themePreset === "ryoku-noir" ? "#40f25623" : (tokens.themePreset === "nord-slate" ? "#3888c0d0" : "#33cba6f7")
-    readonly property color rimHighlight:  "#26ffffff"
-    readonly property color accentMauve:    mauve
-    readonly property color accentLavender: lavender
-    readonly property color accentBlue:     blue
+    // Frosted-glass surface & specular rim tokens (tuned for Hyprland layer blur)
+    readonly property color glassBase:       tokens.themePreset === "ryoku-noir" ? "#99121215" : (tokens.themePreset === "nord-slate" ? "#991d232e" : "#9c1b1b29")
+    readonly property color glassElevated:   tokens.themePreset === "ryoku-noir" ? "#ad101013" : (tokens.themePreset === "nord-slate" ? "#ab181d27" : "#ad171724")
+    readonly property color glassRecessed:   tokens.themePreset === "ryoku-noir" ? "#3d242428" : (tokens.themePreset === "nord-slate" ? "#3d2e3440" : "#3d313244")
+    readonly property color rimSubtle:       "#17ffffff"
+    readonly property color rimHighlight:    "#17ffffff"
+    readonly property color rimSpecularTop:  "#24ffffff"
+    readonly property color shadowColor:     "#8c07070d"
+    readonly property color accentMauve:     mauve
+    readonly property color accentLavender:  lavender
+    readonly property color accentBlue:      blue
 
     // Semantic aliases
     readonly property color panelBg:       glassBase
     readonly property color pillBg:        glassRecessed
-    readonly property color pillHover:     tokens.themePreset === "ryoku-noir" ? "#cc34343a" : (tokens.themePreset === "nord-slate" ? "#cc3b4252" : "#cc45475a")
+    readonly property color pillHover:     tokens.themePreset === "ryoku-noir" ? "#26ffffff" : (tokens.themePreset === "nord-slate" ? "#24ffffff" : "#22ffffff")
     readonly property color borderSubtle:  rimSubtle
-    readonly property color borderActive:  accentMauve
+    readonly property color borderActive:  "#29ffffff"
     readonly property color accent:        accentMauve
     readonly property color accentText:    crust
 

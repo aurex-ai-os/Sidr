@@ -40,7 +40,7 @@ Item {
     }
 
     implicitWidth: pillRect.implicitWidth
-    implicitHeight: 28
+    implicitHeight: 26
 
     SystemClock {
         id: clock
@@ -60,15 +60,20 @@ Item {
         repeat: false
     }
 
-    // Compact Center Dynamic Island Pill
-    StyledRect {
+    // Compact Center Dynamic Island Pill (flush inside TopPanel center capsule)
+    Rectangle {
         id: pillRect
         anchors.centerIn: parent
-        variant: notch.expanded ? "focus" : "pill"
-        hovered: notch.pillHovered
-        active: notch.pinned
-        implicitHeight: 28
-        implicitWidth: pillRow.implicitWidth + Tokens.spaceLg
+        radius: 12
+        color: notch.pinned
+               ? Tokens.accentMauve
+               : (notch.pillHovered ? Tokens.pillHover : "transparent")
+        implicitHeight: 24
+        implicitWidth: pillRow.implicitWidth + Tokens.spaceMd * 2
+
+        Behavior on color {
+            ColorAnimation { duration: Tokens.animFast }
+        }
 
         Behavior on implicitWidth {
             NumberAnimation { duration: Tokens.animFast }

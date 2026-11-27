@@ -946,7 +946,7 @@ PanelWindow {
 
                         Text {
                             anchors.centerIn: parent
-                            text: dockAutoHideTile.on ? "Dock: Auto-Hide" : "Dock: Pinned"
+                            text: dockAutoHideTile.on ? "Dock: Dodge" : "Dock: Pinned"
                             font.family: Tokens.fontSans
                             font.pixelSize: 11
                             font.weight: Font.Bold

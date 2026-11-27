@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -25,8 +26,8 @@ PanelWindow {
     visible: widgets.configStore ? widgets.configStore.showDesktopWidgets : true
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
-    implicitWidth: 304
-    implicitHeight: Math.max(1, stack.implicitHeight)
+    implicitWidth: 276
+    implicitHeight: Math.max(1, stack.implicitHeight + 12)
 
     anchors {
         top: true
@@ -35,7 +36,7 @@ PanelWindow {
 
     // Explicit safe viewport margins to prevent any edge clipping
     margins {
-        top: 68
+        top: 64
         left: 28
     }
 
@@ -130,249 +131,205 @@ PanelWindow {
         width: widgets.implicitWidth
         spacing: Tokens.spaceMd
 
-        // Ryoku Editorial Clock & Theme Plate
-        StyledRect {
+        // Borderless Editorial Clock & Date (harmonized with wallpaper)
+        Item {
             Layout.fillWidth: true
-            implicitHeight: clockCol.implicitHeight + Tokens.spaceLg * 2
-            variant: "bar"
+            implicitHeight: clockCol.implicitHeight
+
+            MultiEffect {
+                anchors.fill: clockCol
+                source: clockCol
+                visible: !Tokens.reducedMotion
+                z: -1
+                autoPaddingEnabled: true
+                shadowEnabled: true
+                shadowColor: Tokens.shadowColor
+                shadowOpacity: 0.45
+                shadowBlur: 0.4
+                shadowHorizontalOffset: 0
+                shadowVerticalOffset: 2
+            }
 
             ColumnLayout {
                 id: clockCol
-                anchors.fill: parent
-                anchors.margins: Tokens.spaceLg
-                spacing: Tokens.spaceSm
+                width: parent.width
+                spacing: 2
+                visible: Tokens.reducedMotion
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Tokens.spaceSm
-
-                    Text {
-                        text: Qt.formatDateTime(wallClock.date, "HH:mm")
-                        font.family: Tokens.fontSans
-                        font.pixelSize: 42
-                        font.weight: Font.DemiBold
-                        font.letterSpacing: -1.0
-                        color: Tokens.text
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    StyledRect {
-                        variant: "pill"
-                        implicitHeight: 22
-                        implicitWidth: themeBadge.implicitWidth + Tokens.spaceMd
-                        Layout.alignment: Qt.AlignTop
-
-                        Text {
-                            id: themeBadge
-                            anchors.centerIn: parent
-                            text: Tokens.themeDisplayName
-                            font.family: Tokens.fontMono
-                            font.pixelSize: 10
-                            font.weight: Font.Bold
-                            color: Tokens.accentMauve
-                        }
-                    }
+                Text {
+                    text: Qt.formatDateTime(wallClock.date, "HH:mm")
+                    font.family: Tokens.fontSans
+                    font.pixelSize: 48
+                    font.weight: Font.Light
+                    font.letterSpacing: -1.5
+                    color: Tokens.text
                 }
 
                 RowLayout {
-                    Layout.fillWidth: true
                     spacing: Tokens.spaceSm
 
                     Rectangle {
-                        Layout.preferredWidth: 20
-                        Layout.preferredHeight: 3
-                        radius: 1.5
+                        Layout.preferredWidth: 6
+                        Layout.preferredHeight: 6
+                        radius: 3
                         color: Tokens.accentMauve
+                        opacity: 0.85
                     }
 
                     Text {
-                        text: Qt.formatDateTime(wallClock.date, "dddd · dd MMMM")
+                        text: Qt.formatDateTime(wallClock.date, "dddd, dd MMMM")
                         font.family: Tokens.fontSans
-                        font.pixelSize: Tokens.fontSizeSm
-                        font.weight: Font.DemiBold
-                        color: Tokens.accentLavender
+                        font.pixelSize: Tokens.fontSizeMd
+                        font.weight: Font.Medium
+                        color: Tokens.subtext1
                     }
                 }
             }
         }
 
-        // Sleek Telemetry Card (dedicated monospace icons prevent font-fallback clipping)
+        // Minimalist Frosted System Telemetry Pill (monochrome + soft accent)
         StyledRect {
             Layout.fillWidth: true
-            implicitHeight: telCol.implicitHeight + Tokens.spaceLg * 2
+            implicitHeight: telCol.implicitHeight + Tokens.spaceMd * 2
             variant: "bar"
+            radius: 16
 
             ColumnLayout {
                 id: telCol
                 anchors.fill: parent
-                anchors.margins: Tokens.spaceLg
+                anchors.margins: Tokens.spaceMd
                 spacing: Tokens.spaceSm
 
+                // CPU
                 RowLayout {
                     Layout.fillWidth: true
+                    spacing: Tokens.spaceSm
 
                     Text {
-                        text: "SYSTEM TELEMETRY"
+                        text: "󰻠"
                         font.family: Tokens.fontMono
-                        font.pixelSize: 10
-                        font.weight: Font.Bold
-                        font.letterSpacing: 0.8
-                        color: Tokens.subtext0
+                        font.pixelSize: Tokens.fontSizeSm
+                        color: Tokens.subtext1
                     }
-
-                    Item { Layout.fillWidth: true }
-
                     Text {
-                        text: "LIVE · 3s"
-                        font.family: Tokens.fontMono
-                        font.pixelSize: 9
-                        color: Tokens.overlay0
+                        text: "CPU"
+                        font.family: Tokens.fontSans
+                        font.pixelSize: Tokens.fontSizeXs
+                        font.weight: Font.Medium
+                        color: Tokens.subtext1
+                        Layout.preferredWidth: 36
                     }
-                }
-
-                // CPU
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Tokens.spaceXs
-
-                        Text {
-                            text: "󰻠"
-                            font.family: Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeSm
-                            color: Tokens.accentBlue
-                        }
-                        Text {
-                            text: "CPU"
-                            font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXs
-                            font.weight: Font.DemiBold
-                            color: Tokens.text
-                        }
-                        Item { Layout.fillWidth: true }
-                        Text {
-                            text: widgets.cpuPct + "%"
-                            font.family: Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeXs
-                            font.weight: Font.Bold
-                            color: Tokens.accentBlue
-                        }
-                    }
-
                     Rectangle {
                         Layout.fillWidth: true
-                        implicitHeight: 5
+                        implicitHeight: 4
                         radius: Tokens.radiusPill
-                        color: Tokens.surface0
+                        color: Tokens.glassRecessed
 
                         Rectangle {
                             height: parent.height
                             width: (widgets.cpuPct / 100.0) * parent.width
                             radius: Tokens.radiusPill
-                            color: Tokens.accentBlue
+                            color: Tokens.accentLavender
                             Behavior on width { NumberAnimation { duration: Tokens.animNormal } }
                         }
+                    }
+                    Text {
+                        text: widgets.cpuPct + "%"
+                        font.family: Tokens.fontMono
+                        font.pixelSize: Tokens.fontSizeXs
+                        font.weight: Font.DemiBold
+                        color: Tokens.text
+                        horizontalAlignment: Text.AlignRight
+                        Layout.preferredWidth: 34
                     }
                 }
 
                 // RAM
-                ColumnLayout {
+                RowLayout {
                     Layout.fillWidth: true
-                    spacing: 4
+                    spacing: Tokens.spaceSm
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Tokens.spaceXs
-
-                        Text {
-                            text: "󰍛"
-                            font.family: Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeSm
-                            color: Tokens.teal
-                        }
-                        Text {
-                            text: "RAM"
-                            font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXs
-                            font.weight: Font.DemiBold
-                            color: Tokens.text
-                        }
-                        Item { Layout.fillWidth: true }
-                        Text {
-                            text: widgets.ramText + " (" + widgets.ramPct + "%)"
-                            font.family: Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeXs
-                            font.weight: Font.Bold
-                            color: Tokens.teal
-                        }
+                    Text {
+                        text: "󰍛"
+                        font.family: Tokens.fontMono
+                        font.pixelSize: Tokens.fontSizeSm
+                        color: Tokens.subtext1
                     }
-
+                    Text {
+                        text: "RAM"
+                        font.family: Tokens.fontSans
+                        font.pixelSize: Tokens.fontSizeXs
+                        font.weight: Font.Medium
+                        color: Tokens.subtext1
+                        Layout.preferredWidth: 36
+                    }
                     Rectangle {
                         Layout.fillWidth: true
-                        implicitHeight: 5
+                        implicitHeight: 4
                         radius: Tokens.radiusPill
-                        color: Tokens.surface0
+                        color: Tokens.glassRecessed
 
                         Rectangle {
                             height: parent.height
                             width: (widgets.ramPct / 100.0) * parent.width
                             radius: Tokens.radiusPill
-                            color: Tokens.teal
+                            color: Tokens.accentMauve
                             Behavior on width { NumberAnimation { duration: Tokens.animNormal } }
                         }
+                    }
+                    Text {
+                        text: widgets.ramPct + "%"
+                        font.family: Tokens.fontMono
+                        font.pixelSize: Tokens.fontSizeXs
+                        font.weight: Font.DemiBold
+                        color: Tokens.text
+                        horizontalAlignment: Text.AlignRight
+                        Layout.preferredWidth: 34
                     }
                 }
 
                 // RTX 3050 GPU
-                ColumnLayout {
+                RowLayout {
                     Layout.fillWidth: true
                     visible: widgets.gpuAvailable
-                    spacing: 4
+                    spacing: Tokens.spaceSm
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Tokens.spaceXs
-
-                        Text {
-                            text: "󰢮"
-                            font.family: Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeSm
-                            color: widgets.gpuTemp >= 78 ? Tokens.red : Tokens.accentMauve
-                        }
-                        Text {
-                            text: "RTX 3050"
-                            font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXs
-                            font.weight: Font.DemiBold
-                            color: Tokens.text
-                        }
-                        Item { Layout.fillWidth: true }
-                        Text {
-                            text: widgets.gpuPct + "% · " + widgets.gpuTemp + "°C"
-                            font.family: Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeXs
-                            font.weight: Font.Bold
-                            color: widgets.gpuTemp >= 78 ? Tokens.red : Tokens.accentMauve
-                        }
+                    Text {
+                        text: "󰢮"
+                        font.family: Tokens.fontMono
+                        font.pixelSize: Tokens.fontSizeSm
+                        color: widgets.gpuTemp >= 78 ? Tokens.red : Tokens.subtext1
                     }
-
+                    Text {
+                        text: "GPU"
+                        font.family: Tokens.fontSans
+                        font.pixelSize: Tokens.fontSizeXs
+                        font.weight: Font.Medium
+                        color: Tokens.subtext1
+                        Layout.preferredWidth: 36
+                    }
                     Rectangle {
                         Layout.fillWidth: true
-                        implicitHeight: 5
+                        implicitHeight: 4
                         radius: Tokens.radiusPill
-                        color: Tokens.surface0
+                        color: Tokens.glassRecessed
 
                         Rectangle {
                             height: parent.height
                             width: (widgets.gpuPct / 100.0) * parent.width
                             radius: Tokens.radiusPill
-                            color: widgets.gpuTemp >= 78 ? Tokens.red : Tokens.accentMauve
+                            color: widgets.gpuTemp >= 78 ? Tokens.red : Tokens.accentLavender
                             Behavior on width { NumberAnimation { duration: Tokens.animNormal } }
                         }
+                    }
+                    Text {
+                        text: widgets.gpuTemp + "°C"
+                        font.family: Tokens.fontMono
+                        font.pixelSize: Tokens.fontSizeXs
+                        font.weight: Font.DemiBold
+                        color: widgets.gpuTemp >= 78 ? Tokens.red : Tokens.text
+                        horizontalAlignment: Text.AlignRight
+                        Layout.preferredWidth: 34
                     }
                 }
             }

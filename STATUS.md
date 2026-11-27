@@ -1,7 +1,7 @@
 # Project Status
 
 **Last Updated**: 2026-11-27
-**Current Milestone**: Phase 3 Slice 4 (Interactive App Dock, Persistent Pinned Apps, end4-pC Lua Keybinds, Screenshot & App-Badge Fixes)
+**Current Milestone**: Phase 3 Slice 5 (Frosted Glass Visual Craft Upgrade, Hyprland Layer Blur, Smart-Dodge Dock & Center-Locked Capsules)
 
 ---
 
@@ -46,7 +46,13 @@
   - Styled `slurp` in `~/.config/hypr/scripts/screenshot.sh` and `record.sh` with dark translucent outer dim (`#11111b88`), clear interior (`#00000000`), and `2px` Mauve border (`#cba6f7ee`).
   - Rebuilt `Dock.qml`: normalized `appId` grouping merging `pinnedApps` (`kitty`, `zen`, `org.kde.dolphin`, `btop`) with live `Hyprland.toplevels`, non-color-only running dots/focus bars/pin indicators, left-click launch/focus/cycle, floating hover tooltip (`WS` badge + title), and right-click App Options Menu (New Window, Jump to Window, Toggle Floating, Pin/Unpin with JSON persistence, Close Window / Close All).
   - Expanded `IpcHandler` (`target: "shell"`) with `toggleLauncher()`, `openLauncherWith(prefix)`, `toggleQuickSettings()`, `toggleNotifications()`, `toggleAiOverlay()`, and `showVolumeOsd()`.
-  - Adopted `end4-pC` Hyprland `0.57.2` Lua keybinds in `~/.config/hypr/lua/keybinds.lua` + synced reference `integrations/hyprland/keybinds.lua`.
+  - Adopted `end4-pC` Hyprland `0.57.2` Lua keybinds in `~/.config/hypr/lua/keybinds.lua` + synced reference `integrations/hyprland/keybinds.lua` (with `Ctrl + Super + Left/Right` relative workspace navigation).
+- **Slice 5 (Visual Craft & Frosted Glass Upgrade)**:
+  - Enabled genuine Hyprland layer blur (`blur = true`, `ignore_alpha = 0.25`, `xray = false`) for Quickshell surfaces (`^(quickshell|ai-native-shell.*)$`) in `~/.config/hypr/lua/rules.lua` + `integrations/hyprland/rules.lua`.
+  - Replaced wireframe borders in `Tokens.qml`, `StyledRect.qml`, `VolumeOsd.qml`, `NotificationPopups.qml`, and `NotificationCenter.qml` with translucent frosted glass (`alpha ~0.58–0.68`), top-lit specular sheen gradients, neutral `rgba(255,255,255,0.09)` rims, and `QtQuick.Effects` `MultiEffect` ambient elevation shadows (`reducedMotion`-aware).
+  - Simplified `TopPanel.qml` and `DynamicNotch.qml` into unified `height: 32` borderless frosted capsules with center-locked clock/notch and refined `Inter` / tabular `JetBrainsMono Nerd Font` typography.
+  - Refactored `DesktopWidgets.qml` into a borderless editorial clock + date over wallpaper with a single cohesive frosted telemetry capsule.
+  - Upgraded `Dock.qml` to Smart Window-Dodge (`dodgeActive`) frosted capsule (`radius: 18`, `44px` icons with smooth hover lift & magnification).
 
 ---
 

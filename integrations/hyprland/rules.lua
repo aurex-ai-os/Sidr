@@ -1,0 +1,93 @@
+-- Window & Layer Rules (synced with ~/.config/hypr/lua/rules.lua)
+
+-- Ignore maximize requests from apps (prevents unexpected fullscreen/maximize hijacking)
+hl.window_rule({
+    name           = "suppress-maximize-events",
+    match          = { class = ".*" },
+    suppress_event = "maximize",
+})
+
+-- Fix XWayland drag/popup focus glitches
+hl.window_rule({
+    name  = "fix-xwayland-drags",
+    match = {
+        class      = "^$",
+        title      = "^$",
+        xwayland   = true,
+        float      = true,
+        fullscreen = false,
+        pin        = false,
+    },
+    no_focus = true,
+})
+
+-- Float utility and settings dialogs cleanly
+local floating_classes = {
+    { name = "float-pavucontrol",   class = "^(org\\.pulseaudio\\.pavucontrol|pavucontrol)$", size = "820 560" },
+    { name = "float-nm-editor",     class = "^(nm-connection-editor)$",                        size = "780 540" },
+    { name = "float-qt6ct",         class = "^(qt6ct)$",                                       size = "820 600" },
+    { name = "float-nwg-look",      class = "^(nwg-look)$",                                    size = "820 580" },
+    { name = "float-ark",           class = "^(org\\.kde\\.ark)$",                             size = "800 540" },
+    { name = "float-kdialog",       class = "^(org\\.kde\\.kdialog)$",                         size = nil },
+    { name = "float-kvantum",       class = "^(kvantummanager)$",                              size = "860 620" },
+    { name = "float-polkit-hypr",   class = "^(hyprpolkitagent)$",                             size = nil },
+}
+
+for _, rule in ipairs(floating_classes) do
+    hl.window_rule({
+        name   = rule.name,
+        match  = { class = rule.class },
+        float  = true,
+        center = true,
+        size   = rule.size,
+    })
+end
+
+-- Picture-in-Picture floating & pinned
+hl.window_rule({
+    name         = "pip-floating",
+    match        = { title = "^(Picture-in-Picture|Picture in picture)$" },
+    float        = true,
+    pin          = true,
+    size         = "640 360",
+    keep_aspect_ratio = true,
+})
+
+-- Dolphin file operation dialogs
+hl.window_rule({
+    name   = "dolphin-progress",
+    match  = { class = "^(org\\.kde\\.dolphin)$", title = "^(Copying|Moving|Deleting|Progress Dialog).*" },
+    float  = true,
+    center = true,
+})
+
+-- Layer rules for shell surfaces
+hl.layer_rule({
+    name         = "blur-waybar",
+    match        = { namespace = "^waybar$" },
+    blur         = true,
+    ignore_alpha = 0.2,
+})
+
+hl.layer_rule({
+    name         = "blur-rofi",
+    match        = { namespace = "^rofi$" },
+    blur         = true,
+    ignore_alpha = 0.2,
+    dim_around   = true,
+})
+
+hl.layer_rule({
+    name         = "blur-swaync",
+    match        = { namespace = "^swaync-(control-center|notification-window)$" },
+    blur         = true,
+    ignore_alpha = 0.2,
+})
+
+hl.layer_rule({
+    name         = "blur-quickshell",
+    match        = { namespace = "^(quickshell|ai-native-shell.*)$" },
+    blur         = true,
+    ignore_alpha = 0.25,
+    xray         = false,
+})

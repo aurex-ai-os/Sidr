@@ -1,13 +1,19 @@
 import QtQuick
+import QtQuick.Effects
 import "../themes"
 
-Rectangle {
+Item {
     id: root
 
     // Semantic surface variants: "bar", "popup", "pill", "focus", "internal"
     property string variant: "bar"
     property bool hovered: false
     property bool active: false
+    property bool shadowEnabled: (root.variant === "bar" || root.variant === "popup")
+
+    property alias color: glassRect.color
+    property alias border: glassRect.border
+    property alias radius: glassRect.radius
 
     readonly property color resolvedColor: {
         if (root.variant === "focus" || root.active) {
@@ -16,59 +22,87 @@ Rectangle {
         if (root.variant === "popup") {
             return Tokens.glassElevated;
         }
-        if (root.variant === "pill") {
+        if (root.variant === "pill" || root.variant === "internal") {
             return root.hovered ? Tokens.pillHover : Tokens.glassRecessed;
-        }
-        if (root.variant === "internal") {
-            return root.hovered ? Tokens.surface1 : Tokens.surface0;
         }
         return Tokens.glassBase;
     }
 
     readonly property color resolvedBorder: {
         if (root.variant === "focus" || root.active) {
-            return Tokens.accentLavender;
+            return "transparent";
         }
-        if (root.variant === "popup") {
-            return Tokens.borderActive;
+        if (root.variant === "popup" || root.variant === "bar") {
+            return Tokens.rimHighlight;
         }
-        if (root.variant === "internal") {
-            return root.hovered ? Tokens.rimSubtle : Tokens.surface1;
+        return "transparent";
+    }
+
+    readonly property int resolvedBorderWidth: {
+        if (root.variant === "bar" || root.variant === "popup") {
+            return 1;
         }
-        return Tokens.rimSubtle;
+        return 0;
     }
 
     readonly property int resolvedRadius: {
         if (root.variant === "pill" || root.variant === "focus") {
-            return Tokens.radiusMd;
+            return 12;
         }
         if (root.variant === "internal") {
-            return Tokens.radiusSm;
+            return 10;
         }
-        return Tokens.radiusLg;
+        if (root.variant === "popup") {
+            return 18;
+        }
+        return 16;
     }
 
-    color: root.resolvedColor
-    border.width: 1
-    border.color: root.resolvedBorder
-    radius: root.resolvedRadius
-
-    Behavior on color {
-        ColorAnimation { duration: Tokens.animFast }
+    MultiEffect {
+        id: ambientShadow
+        anchors.fill: glassRect
+        source: glassRect
+        visible: root.shadowEnabled && !Tokens.reducedMotion && glassRect.color.a > 0.01
+        z: -1
+        autoPaddingEnabled: true
+        shadowEnabled: true
+        shadowColor: Tokens.shadowColor
+        shadowOpacity: root.variant === "popup" ? 0.24 : 0.20
+        shadowBlur: root.variant === "popup" ? 0.55 : 0.35
+        shadowHorizontalOffset: 0
+        shadowVerticalOffset: root.variant === "popup" ? 6 : 3
     }
 
-    Behavior on border.color {
-        ColorAnimation { duration: Tokens.animFast }
+    Rectangle {
+        id: glassRect
+        anchors.fill: parent
+        visible: !ambientShadow.visible
+        color: root.resolvedColor
+        border.width: root.resolvedBorderWidth
+        border.color: root.resolvedBorder
+        radius: root.resolvedRadius
+
+        Behavior on color {
+            ColorAnimation { duration: Tokens.animFast }
+        }
+
+        Behavior on border.color {
+            ColorAnimation { duration: Tokens.animFast }
+        }
     }
 
-    // 1px inner specular highlight rim
+    // Subtle top-lit specular glass sheen on primary floating surfaces
     Rectangle {
         anchors.fill: parent
-        anchors.margins: 1
-        radius: Math.max(0, root.radius - 1)
+        anchors.margins: glassRect.border.width
+        radius: Math.max(0, glassRect.radius - glassRect.border.width)
+        visible: (root.variant === "bar" || root.variant === "popup") && glassRect.color.a > 0.01
         color: "transparent"
-        border.width: 1
-        border.color: Tokens.rimHighlight
-        visible: root.variant !== "internal"
+
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Tokens.rimSpecularTop }
+            GradientStop { position: 0.16; color: "#05ffffff" }
+            GradientStop { position: 0.45; color: "transparent" }
+        }
     }
 }

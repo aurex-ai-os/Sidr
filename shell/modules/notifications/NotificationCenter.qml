@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Services.Notifications
 import "../../themes"
+import "../../components"
 
 PanelWindow {
     id: drawer
@@ -65,7 +66,7 @@ PanelWindow {
             onClicked: drawer.hide()
         }
 
-        Rectangle {
+        StyledRect {
             id: panelCard
             width: Math.min(400, parent.width - Tokens.spaceLg * 2)
             anchors {
@@ -76,10 +77,7 @@ PanelWindow {
                 bottomMargin: Tokens.spaceMd
                 rightMargin: Tokens.panelMarginSide
             }
-            radius: Tokens.radiusLg
-            color: "#f21e1e2e"
-            border.width: 1.5
-            border.color: Tokens.borderActive
+            variant: "popup"
             opacity: drawer.open ? 1.0 : 0.0
 
             Behavior on opacity {
