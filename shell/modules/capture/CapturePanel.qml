@@ -660,15 +660,15 @@ Item {
         }
     }
 
-    // 3. Bottom-Right Floating Recording Indicator (excluded from recorded video via no_screen_share)
+    // 3. Bottom-Right Floating Recording Indicator (fixed Wayland window size + Region mask for zero-stutter expand)
     PanelWindow {
         id: recIndicatorWin
 
         visible: captureRootWrapper.isRecording || captureRootWrapper.isPaused
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
-        implicitWidth: recPill.implicitWidth + 12
-        implicitHeight: 52
+        implicitWidth: 280
+        implicitHeight: 46
 
         anchors {
             bottom: true
@@ -680,21 +680,29 @@ Item {
             right: 14
         }
 
+        mask: Region {
+            item: recPill
+        }
+
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "ai-native-shell-recording-indicator"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
         StyledRect {
             id: recPill
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.margins: 6
-            variant: "popup"
-            radius: 18
-            implicitHeight: 38
-            implicitWidth: recRow.implicitWidth + Tokens.spaceMd * 2
+            readonly property real collapsedW: compactRow.implicitWidth + 24
+            readonly property real expandedW: compactRow.implicitWidth + controlsRow.implicitWidth + 32
 
-            Behavior on implicitWidth {
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            variant: "popup"
+            shadowEnabled: false
+            radius: 18
+            height: 36
+            width: recPillHover.hovered ? recPill.expandedW : recPill.collapsedW
+            clip: true
+
+            Behavior on width {
                 NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
             }
 
@@ -702,17 +710,20 @@ Item {
                 id: recPillHover
             }
 
-            RowLayout {
-                id: recRow
-                anchors.centerIn: parent
+            Row {
+                id: compactRow
+                anchors.left: parent.left
+                anchors.leftMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
                 spacing: Tokens.spaceSm
 
                 // Pulsing red dot (recording) or amber dot (paused)
                 Rectangle {
                     id: statusDot
-                    Layout.preferredWidth: 9
-                    Layout.preferredHeight: 9
+                    width: 9
+                    height: 9
                     radius: 4.5
+                    anchors.verticalCenter: parent.verticalCenter
                     color: captureRootWrapper.isPaused ? Tokens.yellow : Tokens.red
 
                     SequentialAnimation on opacity {
@@ -724,6 +735,7 @@ Item {
                 }
 
                 Text {
+                    anchors.verticalCenter: parent.verticalCenter
                     text: captureRootWrapper.isPaused
                           ? ("Paused · " + captureRootWrapper.formatDuration(captureRootWrapper.recSeconds))
                           : captureRootWrapper.formatDuration(captureRootWrapper.recSeconds)
@@ -733,103 +745,112 @@ Item {
                     font.features: ({ "tnum": 1 })
                     color: Tokens.text
                 }
+            }
 
-                // Expanded Controls on Hover: Pause/Resume & Terminate
-                Row {
-                    visible: recPillHover.hovered
-                    spacing: 4
+            // Expanded Controls on Hover: Pause/Resume & Terminate
+            Row {
+                id: controlsRow
+                anchors.left: compactRow.right
+                anchors.leftMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 4
+                opacity: recPillHover.hovered ? 1.0 : 0.0
+                enabled: recPillHover.hovered
 
-                    Rectangle {
-                        width: 1
-                        height: 16
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: Tokens.rimHighlight
-                    }
+                Behavior on opacity {
+                    NumberAnimation { duration: Tokens.animFast }
+                }
 
-                    // Pause / Resume Button
-                    Rectangle {
-                        implicitHeight: 26
-                        implicitWidth: pauseRow.implicitWidth + Tokens.spaceSm * 2
-                        radius: 13
-                        color: pauseHoverMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+                Rectangle {
+                    width: 1
+                    height: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Tokens.rimHighlight
+                }
 
-                        Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+                // Pause / Resume Button
+                Rectangle {
+                    width: pauseRow.implicitWidth + Tokens.spaceSm * 2
+                    height: 26
+                    radius: 13
+                    color: pauseHoverMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
 
-                        Row {
-                            id: pauseRow
-                            anchors.centerIn: parent
-                            spacing: 5
+                    Behavior on color { ColorAnimation { duration: Tokens.animFast } }
 
-                            MonoIcon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                name: captureRootWrapper.isPaused ? "play" : "pause"
-                                size: 12
-                                color: captureRootWrapper.isPaused ? Tokens.green : Tokens.yellow
-                            }
+                    Row {
+                        id: pauseRow
+                        anchors.centerIn: parent
+                        spacing: 5
 
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: captureRootWrapper.isPaused ? "Resume" : "Pause"
-                                font.family: Tokens.fontSans
-                                font.pixelSize: Tokens.fontSizeXs
-                                font.weight: Font.Medium
-                                color: Tokens.text
-                            }
+                        MonoIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: captureRootWrapper.isPaused ? "play" : "pause"
+                            size: 12
+                            color: captureRootWrapper.isPaused ? Tokens.green : Tokens.yellow
                         }
 
-                        MouseArea {
-                            id: pauseHoverMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                if (captureRootWrapper.isPaused) {
-                                    captureRootWrapper.resumeRecording();
-                                } else {
-                                    captureRootWrapper.pauseRecording();
-                                }
-                            }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: captureRootWrapper.isPaused ? "Resume" : "Pause"
+                            font.family: Tokens.fontSans
+                            font.pixelSize: Tokens.fontSizeXs
+                            font.weight: Font.Medium
+                            color: Tokens.text
                         }
                     }
 
-                    // Terminate Button
-                    Rectangle {
-                        implicitHeight: 26
-                        implicitWidth: stopRow.implicitWidth + Tokens.spaceSm * 2
-                        radius: 13
-                        color: stopHoverMouse.containsMouse ? "#45f38ba8" : "#26f38ba8"
-
-                        Behavior on color { ColorAnimation { duration: Tokens.animFast } }
-
-                        Row {
-                            id: stopRow
-                            anchors.centerIn: parent
-                            spacing: 5
-
-                            MonoIcon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                name: "stop"
-                                size: 12
-                                color: Tokens.red
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "Stop"
-                                font.family: Tokens.fontSans
-                                font.pixelSize: Tokens.fontSizeXs
-                                font.weight: Font.DemiBold
-                                color: Tokens.red
+                    MouseArea {
+                        id: pauseHoverMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (captureRootWrapper.isPaused) {
+                                captureRootWrapper.resumeRecording();
+                            } else {
+                                captureRootWrapper.pauseRecording();
                             }
                         }
+                    }
+                }
 
-                        MouseArea {
-                            id: stopHoverMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: captureRootWrapper.terminateRecording()
+                // Terminate Button
+                Rectangle {
+                    width: stopRow.implicitWidth + Tokens.spaceSm * 2
+                    height: 26
+                    radius: 13
+                    color: stopHoverMouse.containsMouse ? "#45f38ba8" : "#26f38ba8"
+
+                    Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+
+                    Row {
+                        id: stopRow
+                        anchors.centerIn: parent
+                        spacing: 5
+
+                        MonoIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "stop"
+                            size: 12
+                            color: Tokens.red
                         }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Stop"
+                            font.family: Tokens.fontSans
+                            font.pixelSize: Tokens.fontSizeXs
+                            font.weight: Font.DemiBold
+                            color: Tokens.red
+                        }
+                    }
+
+                    MouseArea {
+                        id: stopHoverMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: captureRootWrapper.terminateRecording()
                     }
                 }
             }

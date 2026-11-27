@@ -102,13 +102,3 @@ hl.layer_rule({
     xray         = false,
     no_anim      = true,
 })
-
-hl.layer_rule({
-    name            = "no-screenshare-capture-ui",
-    match           = { namespace = "^ai-native-shell-(capture|capture-countdown|recording-indicator)$" },
-    no_screen_share = true,
-    blur            = true,
-    ignore_alpha    = 0.2,
-    xray            = false,
-    no_anim         = true,
-})
