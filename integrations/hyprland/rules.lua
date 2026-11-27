@@ -21,6 +21,16 @@ hl.window_rule({
     no_focus = true,
 })
 
+-- Open standard application windows as medium centered floating windows by default
+-- (Super + Alt + Space still toggles any window between floating and tiled)
+hl.window_rule({
+    name   = "default-medium-floating",
+    match  = { class = "^.+$", float = false, fullscreen = false },
+    float  = true,
+    size   = "68% 74%",
+    center = true,
+})
+
 -- Float utility and settings dialogs cleanly
 local floating_classes = {
     { name = "float-pavucontrol",   class = "^(org\\.pulseaudio\\.pavucontrol|pavucontrol)$", size = "820 560" },

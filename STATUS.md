@@ -53,6 +53,9 @@
   - Simplified `TopPanel.qml` and `DynamicNotch.qml` into unified `height: 32` borderless frosted capsules with center-locked clock/notch and refined `Inter` / tabular `JetBrainsMono Nerd Font` typography.
   - Refactored `DesktopWidgets.qml` into a borderless editorial clock + date over wallpaper with a single cohesive frosted telemetry capsule.
   - Upgraded `Dock.qml` to Smart Window-Dodge (`dodgeActive`) frosted capsule (`radius: 18`, `44px` icons with smooth hover lift & magnification).
+- **Slice 6 (Floating Window Workflow & macOS Controls)**:
+  - Updated `~/.config/hypr/lua/rules.lua` (`integrations/hyprland/rules.lua`) with `default-medium-floating` (`68% 74%`, `center = true`, `float = true`) and `~/.config/hypr/lua/appearance.lua` (`integrations/hyprland/appearance.lua`) with `1px` specular white/lavender window rims, `rounding = 14`, and soft `range = 24` shadows.
+  - Added guarded `plugins.lua` (`hyprbars` top-left traffic lights when `hyprbars.so` is present) + `Super + M` / `Super + Ctrl + M` minimize/restore bindings (`special:minimized`), and aligned GTK 3/4 CSD (`gtk-decoration-layout=close,minimize,maximize:`).
 
 ---
 
