@@ -9,6 +9,9 @@ import "../../themes"
 PanelWindow {
     id: panel
 
+    property var configStore: null
+    signal launcherRequested()
+
     anchors {
         top: true
         left: true
@@ -21,7 +24,9 @@ PanelWindow {
         right: Tokens.panelMarginSide
     }
 
-    implicitHeight: Tokens.panelHeight
+    implicitHeight: (panel.configStore && panel.configStore.panelHeight)
+                    ? panel.configStore.panelHeight
+                    : Tokens.panelHeight
     color: "transparent"
 
     // Track PipeWire default sink reactively
@@ -116,11 +121,36 @@ PanelWindow {
             anchors.rightMargin: Tokens.spaceSm
             spacing: Tokens.spaceSm
 
-            // LEFT: Workspaces (1-10) + Active Window Title
+            // LEFT: Launcher Button + Workspaces (1-10) + Active Window Title
             RowLayout {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 spacing: Tokens.spaceSm
+
+                Rectangle {
+                    color: launcherMouse.containsMouse ? Tokens.pillHover : Tokens.pillBg
+                    radius: Tokens.radiusMd
+                    implicitHeight: 28
+                    implicitWidth: launcherBtnLabel.implicitWidth + Tokens.spaceMd
+
+                    Text {
+                        id: launcherBtnLabel
+                        anchors.centerIn: parent
+                        text: "󰣇  Apps"
+                        font.family: Tokens.fontSans
+                        font.pixelSize: Tokens.fontSizeSm
+                        font.weight: Font.Bold
+                        color: Tokens.mauve
+                    }
+
+                    MouseArea {
+                        id: launcherMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: panel.launcherRequested()
+                    }
+                }
 
                 Rectangle {
                     color: Tokens.pillBg
@@ -134,7 +164,9 @@ PanelWindow {
                         spacing: Tokens.spaceXxs
 
                         Repeater {
-                            model: 10
+                            model: (panel.configStore && panel.configStore.workspaceCount)
+                                   ? panel.configStore.workspaceCount
+                                   : 10
 
                             delegate: Rectangle {
                                 id: wsBtn
@@ -227,7 +259,10 @@ PanelWindow {
                 Text {
                     id: clockText
                     anchors.centerIn: parent
-                    text: "󰥔  " + Qt.formatDateTime(clock.date, "ddd dd MMM  HH:mm")
+                    readonly property string fmt: (panel.configStore && panel.configStore.clockFormat)
+                                                  ? panel.configStore.clockFormat
+                                                  : "ddd dd MMM  HH:mm"
+                    text: "󰥔  " + Qt.formatDateTime(clock.date, clockText.fmt)
                     font.family: Tokens.fontSans
                     font.pixelSize: Tokens.fontSizeMd
                     font.weight: Font.DemiBold
@@ -303,6 +338,7 @@ PanelWindow {
 
                 // AI Status Placeholder Pill (Phase 5)
                 Rectangle {
+                    visible: panel.configStore ? panel.configStore.showAiPlaceholder : true
                     color: aiMouse.containsMouse ? Tokens.pillHover : Tokens.pillBg
                     radius: Tokens.radiusMd
                     border.width: 1
@@ -313,11 +349,12 @@ PanelWindow {
                     Text {
                         id: aiLabel
                         anchors.centerIn: parent
-                        text: "󰚩  AI: Off (Phase 5)"
+                        readonly property bool aiOn: panel.configStore ? panel.configStore.aiEnabled : false
+                        text: aiLabel.aiOn ? "󰚩  AI: Ready" : "󰚩  AI: Off (Phase 5)"
                         font.family: Tokens.fontSans
                         font.pixelSize: Tokens.fontSizeSm
                         font.weight: Font.DemiBold
-                        color: Tokens.mauve
+                        color: aiLabel.aiOn ? Tokens.green : Tokens.mauve
                     }
 
                     MouseArea {

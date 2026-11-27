@@ -1,7 +1,8 @@
-"""Smoke tests for ai-native-shell config schema validation."""
+"""Smoke and JSON bridge tests for ai-native-shell config schema validation."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -11,12 +12,15 @@ from ai_shell.config import (
     ConfigValidationError,
     ShellConfig,
     load_config,
+    save_default_config,
 )
 
 
-def test_default_config_validates() -> None:
+def test_default_config_validates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
     cfg = load_config()
     assert cfg.schema_version == 1
+    assert cfg.ai_enabled is False
     assert cfg.theme.accent_color == "#cba6f7"
     assert cfg.panel.workspace_count == 10
     assert cfg.safety.local_only is True
@@ -24,11 +28,58 @@ def test_default_config_validates() -> None:
     assert cfg.safety.require_confirmation_from_tier == ActionTier.IMPACTFUL
 
 
+def test_save_and_load_json_config(tmp_path: Path) -> None:
+    cfg_file = tmp_path / "ai-native-shell" / "config.json"
+    written = save_default_config(cfg_file)
+    assert written == cfg_file
+    assert cfg_file.exists()
+
+    parsed = json.loads(cfg_file.read_text(encoding="utf-8"))
+    assert parsed["schema_version"] == 1
+    assert parsed["ai_enabled"] is False
+    assert parsed["theme"]["reduced_motion"] is False
+
+    loaded = load_config(cfg_file)
+    assert loaded.to_dict() == parsed
+
+
+def test_save_default_config_preserves_existing_when_no_overwrite(tmp_path: Path) -> None:
+    cfg_file = tmp_path / "config.json"
+    cfg_file.write_text('{"schema_version": 1, "ai_enabled": true}\n', encoding="utf-8")
+
+    save_default_config(cfg_file, overwrite=False)
+    loaded = load_config(cfg_file)
+    assert loaded.ai_enabled is True
+
+
+def test_malformed_json_raises_strict_and_falls_back_when_enabled(tmp_path: Path) -> None:
+    cfg_file = tmp_path / "broken.json"
+    cfg_file.write_text("{not valid json", encoding="utf-8")
+
+    with pytest.raises(ConfigValidationError, match="Failed to parse config"):
+        load_config(cfg_file)
+
+    fallback = load_config(cfg_file, fallback_on_error=True)
+    assert fallback == ShellConfig()
+
+
+def test_invalid_schema_falls_back_safely(tmp_path: Path) -> None:
+    cfg_file = tmp_path / "bad_schema.json"
+    cfg_file.write_text('{"schema_version": 99}', encoding="utf-8")
+
+    with pytest.raises(ConfigValidationError, match="Unsupported schema_version"):
+        load_config(cfg_file)
+
+    fallback = load_config(cfg_file, fallback_on_error=True)
+    assert fallback.schema_version == 1
+
+
 def test_load_valid_toml(tmp_path: Path) -> None:
     cfg_file = tmp_path / "shell.toml"
     cfg_file.write_text(
         """
 schema_version = 1
+ai_enabled = false
 
 [theme]
 reduced_motion = true

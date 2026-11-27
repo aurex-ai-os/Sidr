@@ -15,10 +15,21 @@ if [ ! -f "$SHELL_ENTRY" ]; then
     exit 1
 fi
 
-if [ "${1:-}" = "--replace" ]; then
-    pkill -f "quickshell -p $SHELL_ENTRY" 2>/dev/null || true
-    sleep 0.2
-fi
+case "${1:-}" in
+    --toggle-launcher)
+        exec quickshell ipc -p "$SHELL_ENTRY" call shell toggleLauncher
+        ;;
+    --replace)
+        pkill -f "quickshell -p $SHELL_ENTRY" 2>/dev/null || true
+        sleep 0.2
+        ;;
+    "")
+        ;;
+    *)
+        echo "Usage: $0 [--replace | --toggle-launcher]" >&2
+        exit 1
+        ;;
+esac
 
-echo "Launching ai-native-shell prototype (Waybar config remains untouched)..."
+echo "Launching ai-native-shell prototype (Waybar/Rofi configs remain untouched)..."
 exec quickshell -p "$SHELL_ENTRY"

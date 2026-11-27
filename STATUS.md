@@ -1,7 +1,7 @@
 # Project Status
 
 **Last Updated**: 2026-11-27
-**Current Milestone**: Phase 1 (Architecture & Repository Setup) + Phase 2 Slice 1 (Minimal Quickshell TopPanel MVP)
+**Current Milestone**: Phase 2 Slice 2 (Native Quickshell Launcher, IPC Handler & JSON Config Bridge)
 
 ---
 
@@ -33,35 +33,40 @@
 - [x] Repository initialized at `~/projects/ai-native-shell` on `main`
 - [x] Core documentation created (`README.md`, `STATUS.md`, `docs/architecture.md`, `docs/roadmap.md`, `docs/threat-model.md`)
 - [x] Design tokens created (`shell/themes/Tokens.qml` + `shell/themes/qmldir`)
-- [x] Python service skeleton initialized in `services/` with `uv` (`pyproject.toml`, config schema, smoke tests)
+- [x] Python service skeleton & JSON config bridge (`services/src/ai_shell/config.py` targeting `~/.config/ai-native-shell/config.json`)
 
-## Phase 2 — Minimal Quickshell Shell (Slice 1)
-- [x] Modular shell entry point (`shell/shell.qml`)
-- [x] Top bar MVP (`shell/modules/panel/TopPanel.qml`): workspaces 1–10 with non-color-only active indicators, active window title, live clock/date, PipeWire volume/mute, NetworkManager status, and `"AI: Off (Phase 5)"` placeholder pill
-- [x] Non-destructive dev launch script (`scripts/dev-shell.sh`)
+## Phase 2 — Minimal Quickshell Shell
+- [x] **Slice 1**: Modular entry point (`shell/shell.qml`), `TopPanel.qml` (workspaces 1–10 with non-color-only active indicators, active window title, live clock/date, PipeWire volume/mute, NetworkManager status, AI status pill), and `scripts/dev-shell.sh`
+- [x] **Slice 2**:
+  - Live JSON `ConfigStore` (`shell/config/ConfigStore.qml` using `Quickshell.Io.FileView` with `watchChanges` and safe default fallbacks)
+  - Native Quickshell application launcher (`shell/modules/launcher/Launcher.qml` using `DesktopEntries.applications`, `WlrLayer.Overlay`, `WlrKeyboardFocus.Exclusive`, `IconImage`, keyboard/mouse navigation, and `ai:` / `/ai` Phase 5 prefix view)
+  - Shell `IpcHandler` (`target: "shell"` exposing `toggleLauncher()`, `openLauncher()`, `closeLauncher()`)
+  - TopPanel `"󰣇 Apps"` trigger button + `scripts/dev-shell.sh --toggle-launcher`
 
 ---
 
 ## Verification Evidence
 
 ### 1. QML & Quickshell Checks
-- `qmllint` (`Tokens.qml`):
-  - Command: `/usr/lib/qt6/bin/qmllint -I /usr/lib/qt6/qml -I shell shell/themes/Tokens.qml`
-  - Result: **exit 0** (warning only: `Type Tokens not declared as singleton in qmldir but using pragma Singleton [import]`)
-- `qmllint` (`shell.qml`, `TopPanel.qml`):
-  - Command: `/usr/lib/qt6/bin/qmllint -I /usr/lib/qt6/qml -I shell shell/shell.qml shell/modules/panel/TopPanel.qml`
-  - Result: **exit 0** (expected static-tooling warnings only: `Quickshell.Hyprland` C++ plugin import, `PanelWindow` / `Margins` opaque type metadata in `quickshell-window.qmltypes`)
-- Quickshell runtime load check (`2.5s` smoke run inside active KDE Wayland session):
-  - Command: `quickshell -p shell/shell.qml`
-  - Output: `INFO: Configuration Loaded` (zero QML syntax/runtime errors; expected warning `WARN: $HYPRLAND_INSTANCE_SIGNATURE is unset. Cannot connect to hyprland.` because Hyprland is not the active session yet; upstream package warning `Quickshell was built against Qt 6.12.0 but the system has updated to Qt 6.12.1`)
+- `qmllint` (`ConfigStore.qml`):
+  - Command: `/usr/lib/qt6/bin/qmllint -I /usr/lib/qt6/qml -I shell shell/config/ConfigStore.qml`
+  - Result: **exit 0** (0 warnings, 0 errors)
+- `qmllint` (`shell.qml`, `Launcher.qml`, `TopPanel.qml`):
+  - Command: `/usr/lib/qt6/bin/qmllint -I /usr/lib/qt6/qml -I shell shell/shell.qml shell/modules/launcher/Launcher.qml shell/modules/panel/TopPanel.qml`
+  - Result: **exit 0** (expected static-tooling metadata warnings only for `Quickshell.Hyprland` plugin import and opaque `PanelWindow`/`Margins` in `.qmltypes`)
+- Quickshell runtime load & live IPC check (inside active KDE Wayland session):
+  - `quickshell -p shell/shell.qml` -> `INFO: Configuration Loaded`
+  - `quickshell ipc -p shell/shell.qml show` -> exit `0`, lists `target shell` with `openLauncher()`, `closeLauncher()`, `toggleLauncher()`
+  - `quickshell ipc -p shell/shell.qml call shell toggleLauncher` -> exit `0`
+  - `quickshell ipc -p shell/shell.qml call shell closeLauncher` -> exit `0`
+  - Observed upstream notes: `WARN: $HYPRLAND_INSTANCE_SIGNATURE is unset` (expected outside Hyprland) and `WARN: Quickshell was built against Qt 6.12.0 but the system has updated to Qt 6.12.1`
 - Launch script check:
-  - Command: `bash -n scripts/dev-shell.sh` -> **exit 0**
+  - `bash -n scripts/dev-shell.sh` -> **exit 0**
 
 ### 2. Python Service Checks (`services/`)
-- `uv venv --system-site-packages --allow-existing` -> created `.venv` using CPython `3.14.10`
-- `pytest` -> **`6 passed in 0.01s`** (`tests/test_config.py`)
+- `pytest` -> **`10 passed in 0.02s`** (`tests/test_config.py`, covering TOML/JSON loading, `save_default_config`, malformed JSON fallback, schema validation, and Tier 3 guardrails)
 - `ruff check .` -> **`All checks passed!`**
 - `mypy` -> **`Success: no issues found in 3 source files`**
 
 ### 3. Not Yet Tested
-- Live Hyprland workspace switching, active window title updates, and `TopPanel` rendering under a running Hyprland session (requires logging out of KDE Plasma into Hyprland).
+- Live Hyprland workspace switching, active window title updates, exclusive keyboard focus in `Launcher.qml`, and `entry.execute()` behavior under a running Hyprland session (requires logging out of KDE Plasma into Hyprland).

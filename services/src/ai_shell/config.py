@@ -1,7 +1,9 @@
-"""Configuration schema and validation for ai-native-shell."""
+"""Configuration schema, JSON/TOML bridge, and validation for ai-native-shell."""
 
 from __future__ import annotations
 
+import json
+import logging
 import re
 import tomllib
 from dataclasses import asdict, dataclass, field
@@ -9,7 +11,14 @@ from enum import IntEnum
 from pathlib import Path
 from typing import Any
 
+logger = logging.getLogger(__name__)
+
 _HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+
+
+def default_config_path() -> Path:
+    """Return the user JSON config path (~/.config/ai-native-shell/config.json)."""
+    return Path.home() / ".config" / "ai-native-shell" / "config.json"
 
 
 class ConfigValidationError(ValueError):
@@ -44,6 +53,8 @@ class ThemeConfig:
             )
         if not self.font_sans.strip() or not self.font_mono.strip():
             raise ConfigValidationError("theme fonts must not be empty")
+        if not isinstance(self.reduced_motion, bool):
+            raise ConfigValidationError("theme.reduced_motion must be a boolean")
 
 
 @dataclass(slots=True)
@@ -56,14 +67,16 @@ class PanelConfig:
     show_ai_placeholder: bool = True
 
     def validate(self) -> None:
-        if not 24 <= self.height <= 96:
+        if isinstance(self.height, bool) or not 24 <= self.height <= 96:
             raise ConfigValidationError(f"panel.height must be in 24..96, got {self.height}")
-        if not 1 <= self.workspace_count <= 10:
+        if isinstance(self.workspace_count, bool) or not 1 <= self.workspace_count <= 10:
             raise ConfigValidationError(
                 f"panel.workspace_count must be in 1..10, got {self.workspace_count}"
             )
         if not self.clock_format.strip():
             raise ConfigValidationError("panel.clock_format must not be empty")
+        if not isinstance(self.show_ai_placeholder, bool):
+            raise ConfigValidationError("panel.show_ai_placeholder must be a boolean")
 
 
 @dataclass(slots=True)
@@ -76,6 +89,10 @@ class SafetyPolicyConfig:
     audit_log_enabled: bool = True
 
     def validate(self) -> None:
+        if not isinstance(self.local_only, bool):
+            raise ConfigValidationError("safety.local_only must be a boolean")
+        if not isinstance(self.audit_log_enabled, bool):
+            raise ConfigValidationError("safety.audit_log_enabled must be a boolean")
         if not isinstance(self.max_autonomous_tier, ActionTier):
             raise ConfigValidationError("safety.max_autonomous_tier must be an ActionTier")
         if not isinstance(self.require_confirmation_from_tier, ActionTier):
@@ -97,25 +114,39 @@ class ShellConfig:
     """Root validated configuration for ai-native-shell."""
 
     schema_version: int = 1
+    ai_enabled: bool = False
     theme: ThemeConfig = field(default_factory=ThemeConfig)
     panel: PanelConfig = field(default_factory=PanelConfig)
     safety: SafetyPolicyConfig = field(default_factory=SafetyPolicyConfig)
 
     def validate(self) -> None:
-        if self.schema_version != 1:
+        if isinstance(self.schema_version, bool) or self.schema_version != 1:
             raise ConfigValidationError(
                 f"Unsupported schema_version: {self.schema_version} (expected 1)"
             )
+        if not isinstance(self.ai_enabled, bool):
+            raise ConfigValidationError("ai_enabled must be a boolean")
         self.theme.validate()
         self.panel.validate()
         self.safety.validate()
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        data["safety"]["max_autonomous_tier"] = int(self.safety.max_autonomous_tier)
+        data["safety"]["require_confirmation_from_tier"] = int(
+            self.safety.require_confirmation_from_tier
+        )
+        return data
+
+    def to_json(self) -> str:
+        return json.dumps(self.to_dict(), indent=2) + "\n"
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ShellConfig:
-        allowed_top = {"schema_version", "theme", "panel", "safety"}
+        if not isinstance(data, dict):
+            raise ConfigValidationError("Root config must be a JSON/TOML object")
+
+        allowed_top = {"schema_version", "ai_enabled", "theme", "panel", "safety"}
         unknown = set(data.keys()) - allowed_top
         if unknown:
             raise ConfigValidationError(f"Unknown top-level config keys: {sorted(unknown)}")
@@ -140,9 +171,18 @@ class ShellConfig:
                 ),
             }
 
+        schema_ver = data.get("schema_version", 1)
+        if isinstance(schema_ver, bool) or not isinstance(schema_ver, int):
+            raise ConfigValidationError("schema_version must be integer 1")
+
+        ai_enabled = data.get("ai_enabled", False)
+        if not isinstance(ai_enabled, bool):
+            raise ConfigValidationError("ai_enabled must be a boolean")
+
         try:
             cfg = cls(
-                schema_version=int(data.get("schema_version", 1)),
+                schema_version=schema_ver,
+                ai_enabled=ai_enabled,
                 theme=ThemeConfig(**theme_raw),
                 panel=PanelConfig(**panel_raw),
                 safety=SafetyPolicyConfig(**safety_raw),
@@ -169,12 +209,48 @@ def _parse_tier(value: Any, field_name: str) -> ActionTier:
         raise ConfigValidationError(f"{field_name} out of range (0..3): {value}") from exc
 
 
-def load_config(path: Path | None = None) -> ShellConfig:
-    """Load and validate configuration from a TOML file, or return defaults."""
-    if path is None:
+def load_config(path: Path | None = None, *, fallback_on_error: bool | None = None) -> ShellConfig:
+    """Load and validate configuration from JSON or TOML, with safe fallback option.
+
+    When `path` is None, reads `default_config_path()` (`~/.config/ai-native-shell/config.json`)
+    if present and defaults `fallback_on_error` to True so malformed user configs never crash
+    the shell. When `path` is provided, `fallback_on_error` defaults to False unless specified.
+    """
+    use_fallback = (path is None) if fallback_on_error is None else fallback_on_error
+    target = default_config_path() if path is None else path
+
+    if not target.exists():
         cfg = ShellConfig()
         cfg.validate()
         return cfg
 
-    raw = tomllib.loads(path.read_text(encoding="utf-8"))
-    return ShellConfig.from_dict(raw)
+    try:
+        text = target.read_text(encoding="utf-8")
+        raw = tomllib.loads(text) if target.suffix.lower() == ".toml" else json.loads(text)
+        return ShellConfig.from_dict(raw)
+    except (OSError, json.JSONDecodeError, tomllib.TOMLDecodeError, ConfigValidationError) as exc:
+        if use_fallback:
+            logger.warning(
+                "Failed to load config from %s (%s); falling back to defaults",
+                target,
+                exc,
+            )
+            cfg = ShellConfig()
+            cfg.validate()
+            return cfg
+        if isinstance(exc, ConfigValidationError):
+            raise
+        raise ConfigValidationError(f"Failed to parse config {target}: {exc}") from exc
+
+
+def save_default_config(path: Path | None = None, *, overwrite: bool = False) -> Path:
+    """Write a validated default JSON configuration file and return its path."""
+    target = default_config_path() if path is None else path
+    if target.exists() and not overwrite:
+        return target
+
+    cfg = ShellConfig()
+    cfg.validate()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(cfg.to_json(), encoding="utf-8")
+    return target

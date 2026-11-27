@@ -8,17 +8,45 @@
    - Manages Wayland surfaces, `wlr-layer-shell` overlays, workspace state, window geometry, and input routing.
    - Exposes IPC sockets (`HYPRLAND_INSTANCE_SIGNATURE`) consumed natively by `Quickshell.Hyprland` and external tools.
 2. **Presentation Layer (`shell/` — Quickshell + Qt 6 / QML)**
-   - Renders panels, launchers, notification overlays, OSDs, and future AI command/drawer surfaces.
+   - Renders panels, native application launcher overlay, and future notification/OSD/AI surfaces.
    - Styled centrally via `shell/themes/Tokens.qml` (Catppuccin Mocha / Garuda Mokka tokens, typography, spacing, radii, and `reducedMotion` accessibility flag).
+   - Reads user overrides via `shell/config/ConfigStore.qml` (`Quickshell.Io.FileView`) with automatic fallback to safe defaults.
    - Never runs privileged operations or arbitrary shell execution directly from UI bindings.
 3. **Service & Orchestration Layer (`services/` — Python 3.14)**
-   - Validates shell and agent configuration schemas (`services/ai_shell/config.py`).
+   - Owns the canonical configuration schema and JSON/TOML bridge (`services/src/ai_shell/config.py`), writing/validating `~/.config/ai-native-shell/config.json`.
    - Mediates D-Bus, PipeWire/WirePlumber, NetworkManager, filesystem search, and structured IPC between the UI and future agent runtime.
    - Enforces the 4-tier action risk policy before any mutating command executes.
 4. **Native Systems Layer (Future `crates/` — Rust 1.100.0)**
    - Reserved for low-latency indexing, telemetry aggregation, and sandboxed IPC bridges where native performance is required.
 
-## 2. Repository Layout
+## 2. Shell IPC Contract (`Quickshell.Io.IpcHandler`)
+
+`shell/shell.qml` registers a Quickshell `IpcHandler` with `target: "shell"` for Hyprland keybindings and scripts (`scripts/dev-shell.sh --toggle-launcher`):
+
+| Target | Method Signature | Behavior |
+| :--- | :--- | :--- |
+| `shell` | `toggleLauncher(): void` | Toggles `Launcher.qml` overlay open/closed and focuses search input when opened |
+| `shell` | `openLauncher(): void` | Clears previous query, opens `Launcher.qml`, and focuses search input |
+| `shell` | `closeLauncher(): void` | Closes `Launcher.qml` and releases `WlrKeyboardFocus.Exclusive` |
+
+Invocation examples:
+
+```bash
+quickshell ipc call shell toggleLauncher
+quickshell ipc -p shell/shell.qml call shell toggleLauncher
+```
+
+## 3. JSON Configuration Bridge (`~/.config/ai-native-shell/config.json`)
+
+Both `services/src/ai_shell/config.py` and `shell/config/ConfigStore.qml` share the same validated schema (`schema_version = 1`):
+- `ai_enabled` (`bool`, default `false`)
+- `theme.reduced_motion` (`bool`, default `false`) — wired dynamically to `Tokens.reducedMotion`
+- `panel.height` (`24..96`, default `38`), `panel.workspace_count` (`1..10`, default `10`), `panel.clock_format`, `panel.show_ai_placeholder`
+- `safety` (`local_only`, `max_autonomous_tier <= 1`, `require_confirmation_from_tier >= 2`, `audit_log_enabled`)
+
+If `~/.config/ai-native-shell/config.json` is missing, malformed, or fails validation, both Python (`fallback_on_error=True` / default path) and `ConfigStore.qml` safely revert to validated defaults.
+
+## 4. Repository Layout
 
 ```text
 ai-native-shell/
@@ -32,10 +60,14 @@ ai-native-shell/
 │   └── dev-shell.sh
 ├── shell/
 │   ├── shell.qml
+│   ├── config/
+│   │   └── ConfigStore.qml
 │   ├── themes/
 │   │   ├── qmldir
 │   │   └── Tokens.qml
 │   └── modules/
+│       ├── launcher/
+│       │   └── Launcher.qml
 │       └── panel/
 │           └── TopPanel.qml
 └── services/
@@ -47,6 +79,6 @@ ai-native-shell/
         └── test_config.py
 ```
 
-## 3. Coexistence Strategy
+## 5. Coexistence Strategy
 
-During Phase 2 development, `scripts/dev-shell.sh` launches `quickshell -p shell/shell.qml` on demand without altering `~/.config/hypr/lua/autostart.lua` or removing Waybar. Waybar remains the stable baseline until Quickshell covers panel, notifications, launcher, and lock/OSD parity.
+During Phase 2 development, `scripts/dev-shell.sh` launches `quickshell -p shell/shell.qml` on demand without altering `~/.config/hypr/lua/autostart.lua` or removing Waybar/Rofi. Waybar and Rofi remain the stable baseline until Quickshell covers panel, launcher, notifications, and lock/OSD parity.
