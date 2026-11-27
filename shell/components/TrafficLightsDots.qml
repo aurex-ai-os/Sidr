@@ -77,9 +77,7 @@ Item {
                 cursorShape: Qt.PointingHandCursor
                 onClicked: {
                     if (Hyprland.usingLua) {
-                        Hyprland.dispatch("hl.dsp.window.fullscreen({ mode = \"maximized\", action = \"unset\" })");
-                        Hyprland.dispatch("hl.dsp.window.fullscreen({ mode = \"fullscreen\", action = \"unset\" })");
-                        Hyprland.dispatch("hl.dsp.window.move({ workspace = \"special:minimized\", silent = true })");
+                        Quickshell.execDetached([Quickshell.env("HOME") + "/.config/hypr/scripts/minimize-active.sh"]);
                     } else {
                         Hyprland.dispatch("fullscreen 0");
                         Hyprland.dispatch("movetoworkspacesilent special:minimized");

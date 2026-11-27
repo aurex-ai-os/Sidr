@@ -456,7 +456,7 @@ PanelWindow {
         item: dock.revealed ? dockHitArea : edgeHotspot
     }
 
-    WlrLayershell.layer: WlrLayer.Top
+    WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "ai-native-shell-dock"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
