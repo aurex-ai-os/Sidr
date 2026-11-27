@@ -220,7 +220,13 @@ PanelWindow {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: Hyprland.dispatch("workspace " + wsBtn.wsId)
+                                    onClicked: {
+                                        if (Hyprland.usingLua) {
+                                            Hyprland.dispatch("hl.dsp.focus({ workspace = " + wsBtn.wsId + " })");
+                                        } else {
+                                            Hyprland.dispatch("workspace " + wsBtn.wsId);
+                                        }
+                                    }
                                 }
                             }
                         }

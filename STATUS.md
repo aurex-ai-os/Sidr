@@ -69,5 +69,8 @@
 - `ruff check .` -> **`All checks passed!`**
 - `mypy` -> **`Success: no issues found in 3 source files`**
 
-### 3. Not Yet Tested
-- Live `org.freedesktop.Notifications` popup delivery (`notify-send`) inside a session where no competing notification daemon owns the bus name, and live Hyprland workspace/window rendering.
+### 3. Live Hyprland Session Verification
+- Verified inside active Hyprland `0.57.2` session (`HDMI-A-1` 1920x1080):
+  - `waybar`/`swaync` stopped cleanly without exiting Hyprland; `quickshell -p shell/shell.qml` claimed `org.freedesktop.Notifications` with zero bus conflicts and registered layer `quickshell` at `10,6 1900x38`.
+  - Discovered and fixed Hyprland `0.57.2` Lua-mode workspace dispatch in `TopPanel.qml` (`Hyprland.usingLua ? "hl.dsp.focus({ workspace = N })" : "workspace N"`), verified `hyprctl dispatch 'hl.dsp.focus({ workspace = 1 })'` -> `ok`.
+  - Delivered live desktop notification via `notify-send` cleanly with zero QML runtime errors.
