@@ -157,90 +157,11 @@ PanelWindow {
             id: pillHover
         }
 
-        Row {
+        TrafficLightsDots {
             anchors.centerIn: parent
-            spacing: 6
-
-            // Close (#FF5F56)
-            Rectangle {
-                width: 12
-                height: 12
-                radius: 6
-                color: "#FF5F56"
-                border.width: 1
-                border.color: "#22000000"
-
-                Text {
-                    anchors.centerIn: parent
-                    visible: pillHover.hovered
-                    text: "×"
-                    font.family: Tokens.fontSans
-                    font.pixelSize: 10
-                    font.weight: Font.Bold
-                    color: "#4a0000"
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -2
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Hyprland.dispatch(Hyprland.usingLua ? "hl.dsp.window.close()" : "killactive")
-                }
-            }
-
-            // Minimize (#FFBD2E)
-            Rectangle {
-                width: 12
-                height: 12
-                radius: 6
-                color: "#FFBD2E"
-                border.width: 1
-                border.color: "#22000000"
-
-                Text {
-                    anchors.centerIn: parent
-                    visible: pillHover.hovered
-                    text: "−"
-                    font.family: Tokens.fontSans
-                    font.pixelSize: 10
-                    font.weight: Font.Bold
-                    color: "#523300"
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -2
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Quickshell.execDetached(["hyprctl", "dispatch", "movetoworkspacesilent", "special:minimized"])
-                }
-            }
-
-            // Maximize (#27C93F)
-            Rectangle {
-                width: 12
-                height: 12
-                radius: 6
-                color: "#27C93F"
-                border.width: 1
-                border.color: "#22000000"
-
-                Text {
-                    anchors.centerIn: parent
-                    visible: pillHover.hovered
-                    text: "+"
-                    font.family: Tokens.fontSans
-                    font.pixelSize: 10
-                    font.weight: Font.Bold
-                    color: "#003d0c"
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -2
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Hyprland.dispatch(Hyprland.usingLua ? "hl.dsp.window.fullscreen({ mode = 1 })" : "fullscreen 1")
-                }
-            }
+            dotSize: 12
+            dotSpacing: 6
+            isMaximized: overlay.winFullscreen === 1
         }
     }
 }

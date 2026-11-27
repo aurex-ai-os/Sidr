@@ -23,6 +23,16 @@ PanelWindow {
     readonly property bool isLiquid: panel.configStore && panel.configStore.barStyle === "liquid"
     readonly property bool isBottom: panel.configStore && panel.configStore.barPosition === "bottom"
 
+    property bool activeWinValid: false
+    property bool activeWinFloating: true
+    property int activeWinFullscreen: 0
+
+    readonly property bool isWindowMaximized: panel.activeWinValid && panel.activeWinFullscreen === 1
+    readonly property bool isMergedBar: panel.isLiquid || panel.isWindowMaximized
+    readonly property bool showBarTrafficLights: (!panel.configStore || panel.configStore.trafficLightsOverlayEnabled)
+                                                 && panel.activeWinValid
+                                                 && (panel.activeWinFullscreen === 1 || !panel.activeWinFloating)
+
     anchors {
         top: !panel.isBottom
         bottom: panel.isBottom
@@ -150,33 +160,83 @@ PanelWindow {
         }
     }
 
-    Timer {
-        interval: 5000
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: {
-            if (!nmProcess.running) {
-                nmProcess.running = true;
+    Process {
+        id: activeWinPoll
+        command: ["hyprctl", "activewindow", "-j"]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const raw = text.trim();
+                if (!raw || raw === "{}") {
+                    panel.activeWinValid = false;
+                    return;
+                }
+                try {
+                    const obj = JSON.parse(raw);
+                    if (!obj || !obj.address || obj.mapped === false || obj.hidden) {
+                        panel.activeWinValid = false;
+                        return;
+                    }
+                    panel.activeWinFloating = !!obj.floating;
+                    panel.activeWinFullscreen = obj.fullscreen || 0;
+                    panel.activeWinValid = true;
+                } catch (e) {
+                    panel.activeWinValid = false;
+                }
             }
         }
     }
 
-    // Optional full-width Liquid Bar backdrop when barStyle === "liquid"
-    StyledRect {
-        anchors.fill: parent
-        visible: panel.isLiquid
-        variant: "bar"
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            const n = event ? event.name : "";
+            if (n === "activewindow" || n === "activewindowv2"
+                || n === "fullscreen" || n === "changefloatingmode"
+                || n === "openwindow" || n === "closewindow"
+                || n === "workspace" || n === "workspacev2") {
+                activeWinDebounce.restart();
+            }
+        }
     }
 
-    // Ambxst-style tight floating pills (center locked strictly to horizontal center)
+    Timer {
+        id: activeWinDebounce
+        interval: 25
+        repeat: false
+        onTriggered: {
+            if (!activeWinPoll.running) activeWinPoll.running = true;
+        }
+    }
+
+    Timer {
+        interval: 500
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            if (!nmProcess.running) nmProcess.running = true;
+            if (!activeWinPoll.running) activeWinPoll.running = true;
+        }
+    }
+
+    // Unified merged bar backdrop when barStyle === "liquid" OR active window is maximized
+    StyledRect {
+        anchors.fill: parent
+        visible: panel.isMergedBar
+        variant: "bar"
+        radius: panel.isWindowMaximized ? 13 : 16
+    }
+
+    // Ambxst-style tight floating pills (merging seamlessly into unified bar when maximized)
     Item {
         id: barContent
         anchors.fill: parent
-        anchors.leftMargin: panel.isLiquid ? Tokens.spaceXs : 0
-        anchors.rightMargin: panel.isLiquid ? Tokens.spaceXs : 0
+        anchors.leftMargin: panel.isMergedBar ? Tokens.spaceXs : 0
+        anchors.rightMargin: panel.isMergedBar ? Tokens.spaceXs : 0
 
-        // LEFT CAPSULE: Launcher Icon + Active/Occupied Workspaces + Active App Title
+        // LEFT CAPSULE: Launcher Icon + Active/Occupied Workspaces + Merged Traffic Lights + Active App Title
         StyledRect {
             id: leftPill
             anchors.left: parent.left
@@ -184,10 +244,10 @@ PanelWindow {
             implicitWidth: leftRow.implicitWidth + Tokens.spaceMd * 2
             implicitHeight: 30
             radius: 15
-            variant: panel.isLiquid ? "pill" : "bar"
-            shadowEnabled: !panel.isLiquid
-            color: panel.isLiquid ? "transparent" : Tokens.glassBase
-            border.width: panel.isLiquid ? 0 : 1
+            variant: panel.isMergedBar ? "pill" : "bar"
+            shadowEnabled: !panel.isMergedBar
+            color: panel.isMergedBar ? "transparent" : Tokens.glassBase
+            border.width: panel.isMergedBar ? 0 : 1
 
             RowLayout {
                 id: leftRow
@@ -290,14 +350,31 @@ PanelWindow {
                     }
                 }
 
-                // Subtle divider before active window title
+                // Subtle divider before traffic lights / active window title
                 Rectangle {
-                    visible: appBadge.visible
+                    visible: topTrafficWrap.visible || appBadge.visible
                     Layout.preferredWidth: 1
                     Layout.preferredHeight: 13
                     Layout.leftMargin: 3
                     Layout.rightMargin: 3
                     color: Tokens.rimHighlight
+                }
+
+                // Inline Traffic-Light Controls when active window is maximized or tiled
+                Item {
+                    id: topTrafficWrap
+                    visible: panel.showBarTrafficLights
+                    implicitWidth: topTrafficDots.implicitWidth + Tokens.spaceXs
+                    implicitHeight: 22
+
+                    TrafficLightsDots {
+                        id: topTrafficDots
+                        anchors.centerIn: parent
+                        dotSize: 11
+                        dotSpacing: 5
+                        mutedWhenIdle: true
+                        isMaximized: panel.isWindowMaximized
+                    }
                 }
 
                 // Active App Title (clean text on glass, auto-clamped before centered notch)
@@ -308,6 +385,7 @@ PanelWindow {
                                                            - Tokens.spaceMd * 3
                                                            - launcherPill.width
                                                            - wsPill.width
+                                                           - (topTrafficWrap.visible ? (topTrafficWrap.width + Tokens.spaceXs) : 0)
                     readonly property real maxBadgeWidth: Math.max(0, Math.min(320, appBadge.availableSpace))
                     visible: (!panel.configStore || panel.configStore.showActiveTitle)
                              && Hyprland.activeToplevel !== null
@@ -389,10 +467,10 @@ PanelWindow {
             implicitHeight: 30
             implicitWidth: dynamicNotch.implicitWidth + Tokens.spaceSm
             radius: 15
-            variant: panel.isLiquid ? "pill" : "bar"
-            shadowEnabled: !panel.isLiquid
-            color: panel.isLiquid ? "transparent" : Tokens.glassBase
-            border.width: panel.isLiquid ? 0 : 1
+            variant: panel.isMergedBar ? "pill" : "bar"
+            shadowEnabled: !panel.isMergedBar
+            color: panel.isMergedBar ? "transparent" : Tokens.glassBase
+            border.width: panel.isMergedBar ? 0 : 1
 
             DynamicNotch {
                 id: dynamicNotch
@@ -412,10 +490,10 @@ PanelWindow {
             implicitWidth: rightRow.implicitWidth + Tokens.spaceSm * 2
             implicitHeight: 30
             radius: 15
-            variant: panel.isLiquid ? "pill" : "bar"
-            shadowEnabled: !panel.isLiquid
-            color: panel.isLiquid ? "transparent" : Tokens.glassBase
-            border.width: panel.isLiquid ? 0 : 1
+            variant: panel.isMergedBar ? "pill" : "bar"
+            shadowEnabled: !panel.isMergedBar
+            color: panel.isMergedBar ? "transparent" : Tokens.glassBase
+            border.width: panel.isMergedBar ? 0 : 1
 
             RowLayout {
                 id: rightRow
