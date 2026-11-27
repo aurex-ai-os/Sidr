@@ -11,7 +11,10 @@ hl.config({
         repeat_rate        = 35,
         repeat_delay       = 300,
 
-        follow_mouse       = 2,
+        follow_mouse              = 0,
+        mouse_refocus             = false,
+        float_switch_override_focus = 0,
+        focus_on_close            = 2,
         sensitivity        = 0,
         accel_profile      = "flat",
     },
