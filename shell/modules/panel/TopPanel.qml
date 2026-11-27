@@ -148,14 +148,14 @@ PanelWindow {
         anchors.leftMargin: panel.isLiquid ? Tokens.spaceXs : 0
         anchors.rightMargin: panel.isLiquid ? Tokens.spaceXs : 0
 
-        // LEFT CAPSULE: Garuda Icon + Active/Occupied Workspaces + Active App Title
+        // LEFT CAPSULE: Launcher Icon + Active/Occupied Workspaces + Active App Title
         StyledRect {
             id: leftPill
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             implicitWidth: leftRow.implicitWidth + Tokens.spaceMd * 2
-            implicitHeight: 32
-            radius: 16
+            implicitHeight: 30
+            radius: 15
             variant: panel.isLiquid ? "pill" : "bar"
             shadowEnabled: !panel.isLiquid
             color: panel.isLiquid ? "transparent" : Tokens.glassBase
@@ -166,22 +166,21 @@ PanelWindow {
                 anchors.centerIn: parent
                 spacing: Tokens.spaceXs
 
-                // Garuda Launcher Glyph
+                // Launcher SVG Icon
                 Rectangle {
                     id: launcherPill
-                    implicitHeight: 24
-                    implicitWidth: 28
-                    radius: 12
+                    implicitHeight: 22
+                    implicitWidth: 26
+                    radius: 11
                     color: launcherMouse.containsMouse ? Tokens.pillHover : "transparent"
 
                     Behavior on color { ColorAnimation { duration: Tokens.animFast } }
 
-                    Text {
+                    MonoIcon {
                         anchors.centerIn: parent
-                        text: "󰣇"
-                        font.family: Tokens.fontMono
-                        font.pixelSize: 15
-                        color: Tokens.accentMauve
+                        name: "launcher"
+                        size: 14
+                        color: launcherMouse.containsMouse ? Tokens.text : Tokens.subtext1
                     }
 
                     MouseArea {
@@ -193,7 +192,7 @@ PanelWindow {
                     }
                 }
 
-                // Active + Occupied Workspaces (cleanly embedded without nested box)
+                // Active + Occupied Workspaces (clean Inter tabular numbers)
                 Row {
                     id: wsPill
                     spacing: 2
@@ -209,9 +208,9 @@ PanelWindow {
                                                              && Hyprland.focusedWorkspace.id === wsId
                             readonly property bool isOccupied: panel.isWorkspaceOccupied(wsId)
 
-                            implicitWidth: wsBtn.isActive ? 28 : 22
-                            implicitHeight: 24
-                            radius: 12
+                            implicitWidth: wsBtn.isActive ? 26 : 22
+                            implicitHeight: 22
+                            radius: 11
                             color: wsBtn.isActive
                                    ? Tokens.accentMauve
                                    : (wsMouse.containsMouse ? Tokens.pillHover : "transparent")
@@ -228,20 +227,22 @@ PanelWindow {
                                 anchors.centerIn: parent
                                 anchors.verticalCenterOffset: wsBtn.isActive ? -1 : 0
                                 text: wsBtn.wsId
-                                font.family: Tokens.fontMono
+                                font.family: Tokens.fontSans
                                 font.pixelSize: Tokens.fontSizeXs
-                                font.weight: wsBtn.isActive ? Font.Bold : Font.DemiBold
-                                color: wsBtn.isActive ? Tokens.accentText : (wsBtn.isOccupied ? Tokens.text : Tokens.subtext0)
+                                font.weight: wsBtn.isActive ? Font.Bold : Font.Medium
+                                font.features: ({ "tnum": 1 })
+                                color: wsBtn.isActive ? Tokens.accentText : (wsBtn.isOccupied ? Tokens.text : Tokens.subtext1)
                             }
 
                             Rectangle {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.bottom
                                 anchors.bottomMargin: 2
-                                width: wsBtn.isActive ? 12 : 4
+                                width: wsBtn.isActive ? 10 : 3
                                 height: 2
                                 radius: 1
-                                color: wsBtn.isActive ? Tokens.accentText : Tokens.subtext0
+                                color: wsBtn.isActive ? Tokens.accentText : Tokens.subtext1
+                                opacity: wsBtn.isActive ? 0.9 : 0.65
                             }
 
                             MouseArea {
@@ -265,9 +266,9 @@ PanelWindow {
                 Rectangle {
                     visible: appBadge.visible
                     Layout.preferredWidth: 1
-                    Layout.preferredHeight: 14
-                    Layout.leftMargin: 2
-                    Layout.rightMargin: 2
+                    Layout.preferredHeight: 13
+                    Layout.leftMargin: 3
+                    Layout.rightMargin: 3
                     color: Tokens.rimHighlight
                 }
 
@@ -283,7 +284,7 @@ PanelWindow {
                     visible: Hyprland.activeToplevel !== null
                              && Hyprland.activeToplevel.title !== ""
                              && appBadge.maxBadgeWidth >= 48
-                    implicitHeight: 24
+                    implicitHeight: 22
                     implicitWidth: Math.min(appBadge.maxBadgeWidth, appBadgeText.implicitWidth + Tokens.spaceSm)
 
                     Text {
@@ -311,9 +312,9 @@ PanelWindow {
             id: centerPill
             anchors.centerIn: parent
             z: 2
-            implicitHeight: 32
+            implicitHeight: 30
             implicitWidth: dynamicNotch.implicitWidth + Tokens.spaceSm
-            radius: 16
+            radius: 15
             variant: panel.isLiquid ? "pill" : "bar"
             shadowEnabled: !panel.isLiquid
             color: panel.isLiquid ? "transparent" : Tokens.glassBase
@@ -329,14 +330,14 @@ PanelWindow {
             }
         }
 
-        // RIGHT CAPSULE: Volume, Wi-Fi, Notifications, Settings, AI (borderless unified segments)
+        // RIGHT CAPSULE: Monochrome Icon-First Status Triggers
         StyledRect {
             id: rightPill
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            implicitWidth: rightRow.implicitWidth + Tokens.spaceMd * 2
-            implicitHeight: 32
-            radius: 16
+            implicitWidth: rightRow.implicitWidth + Tokens.spaceSm * 2
+            implicitHeight: 30
+            radius: 15
             variant: panel.isLiquid ? "pill" : "bar"
             shadowEnabled: !panel.isLiquid
             color: panel.isLiquid ? "transparent" : Tokens.glassBase
@@ -347,43 +348,22 @@ PanelWindow {
                 anchors.centerIn: parent
                 spacing: 2
 
-                // Volume Segment
+                // Volume Icon Trigger (click mute, right-click QuickSettings, wheel ±5%)
                 Rectangle {
-                    implicitHeight: 24
-                    implicitWidth: audioRow.implicitWidth + Tokens.spaceSm * 2
-                    radius: 12
+                    implicitHeight: 22
+                    implicitWidth: 26
+                    radius: 11
                     color: audioMouse.containsMouse ? Tokens.pillHover : "transparent"
 
                     Behavior on color { ColorAnimation { duration: Tokens.animFast } }
 
-                    Row {
-                        id: audioRow
+                    MonoIcon {
                         anchors.centerIn: parent
-                        spacing: Tokens.spaceXs
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: {
-                                if (panel.audioMuted) return "󰖁";
-                                if (panel.audioPercent >= 60) return "󰕾";
-                                if (panel.audioPercent >= 25) return "󰖀";
-                                return "󰕿";
-                            }
-                            font.family: Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeSm
-                            color: panel.audioMuted ? Tokens.subtext0 : Tokens.accentBlue
-                        }
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: panel.audioReady
-                                  ? (panel.audioMuted ? "Muted" : (panel.audioPercent + "%"))
-                                  : "--"
-                            font.family: panel.audioMuted ? Tokens.fontSans : Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeXs
-                            font.weight: Font.Medium
-                            color: panel.audioMuted ? Tokens.subtext0 : Tokens.text
-                        }
+                        name: panel.audioMuted ? "volume-mute" : "volume-high"
+                        size: 15
+                        color: panel.audioMuted
+                               ? Tokens.subtext1
+                               : (audioMouse.containsMouse ? Tokens.text : Tokens.subtext1)
                     }
 
                     MouseArea {
@@ -410,36 +390,22 @@ PanelWindow {
                     }
                 }
 
-                // Wi-Fi Segment (opens QuickSettings directly on Wi-Fi drawer)
+                // Wi-Fi Icon Trigger (opens QuickSettings Wi-Fi drawer)
                 Rectangle {
-                    implicitHeight: 24
-                    implicitWidth: netRow.implicitWidth + Tokens.spaceSm * 2
-                    radius: 12
+                    implicitHeight: 22
+                    implicitWidth: 26
+                    radius: 11
                     color: netMouse.containsMouse ? Tokens.pillHover : "transparent"
 
                     Behavior on color { ColorAnimation { duration: Tokens.animFast } }
 
-                    Row {
-                        id: netRow
+                    MonoIcon {
                         anchors.centerIn: parent
-                        spacing: Tokens.spaceXs
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: panel.networkIcon
-                            font.family: Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeSm
-                            color: panel.networkOnline ? Tokens.green : Tokens.red
-                        }
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: panel.networkLabel
-                            font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXs
-                            font.weight: Font.Medium
-                            color: panel.networkOnline ? Tokens.text : Tokens.red
-                        }
+                        name: panel.networkOnline ? "wifi" : "wifi-off"
+                        size: 15
+                        color: panel.networkOnline
+                               ? (netMouse.containsMouse ? Tokens.text : Tokens.subtext1)
+                               : Tokens.red
                     }
 
                     MouseArea {
@@ -451,45 +417,38 @@ PanelWindow {
                     }
                 }
 
-                // Notification Bell & Unread Indicator
+                // Notification Bell Trigger + Subtle Unread Dot
                 Rectangle {
                     id: notifPill
                     readonly property bool dnd: panel.notificationService ? panel.notificationService.dndEnabled : false
                     readonly property int unread: panel.notificationService ? panel.notificationService.unreadCount : 0
 
-                    implicitHeight: 24
-                    implicitWidth: notifRow.implicitWidth + Tokens.spaceSm * 2
-                    radius: 12
-                    color: notifMouse.containsMouse
-                           ? Tokens.pillHover
-                           : (notifPill.unread > 0 ? "#24f9e2af" : "transparent")
+                    implicitHeight: 22
+                    implicitWidth: 26
+                    radius: 11
+                    color: notifMouse.containsMouse ? Tokens.pillHover : "transparent"
 
                     Behavior on color { ColorAnimation { duration: Tokens.animFast } }
 
-                    Row {
-                        id: notifRow
+                    MonoIcon {
                         anchors.centerIn: parent
-                        spacing: Tokens.spaceXs
+                        name: notifPill.dnd ? "bell-off" : "bell"
+                        size: 15
+                        color: notifPill.dnd
+                               ? Tokens.overlay0
+                               : (notifMouse.containsMouse || notifPill.unread > 0 ? Tokens.text : Tokens.subtext1)
+                    }
 
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: notifPill.dnd ? "󰂛" : (notifPill.unread > 0 ? "󰂚" : "󰂜")
-                            font.family: Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeSm
-                            color: notifPill.dnd
-                                   ? Tokens.subtext0
-                                   : (notifPill.unread > 0 ? Tokens.yellow : Tokens.text)
-                        }
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: notifPill.dnd || notifPill.unread > 0
-                            text: notifPill.dnd ? "DND" : String(notifPill.unread)
-                            font.family: notifPill.dnd ? Tokens.fontSans : Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeXs
-                            font.weight: Font.DemiBold
-                            color: notifPill.dnd ? Tokens.subtext0 : Tokens.yellow
-                        }
+                    Rectangle {
+                        visible: !notifPill.dnd && notifPill.unread > 0
+                        width: 5
+                        height: 5
+                        radius: 2.5
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        anchors.topMargin: 3
+                        anchors.rightMargin: 4
+                        color: Tokens.yellow
                     }
 
                     MouseArea {
@@ -512,19 +471,18 @@ PanelWindow {
 
                 // Settings Gear Icon
                 Rectangle {
-                    implicitHeight: 24
+                    implicitHeight: 22
                     implicitWidth: 26
-                    radius: 12
+                    radius: 11
                     color: qsMouse.containsMouse ? Tokens.pillHover : "transparent"
 
                     Behavior on color { ColorAnimation { duration: Tokens.animFast } }
 
-                    Text {
+                    MonoIcon {
                         anchors.centerIn: parent
-                        text: "󰒓"
-                        font.family: Tokens.fontMono
-                        font.pixelSize: Tokens.fontSizeMd
-                        color: Tokens.accentLavender
+                        name: "settings"
+                        size: 15
+                        color: qsMouse.containsMouse ? Tokens.text : Tokens.subtext1
                     }
 
                     MouseArea {
@@ -536,38 +494,24 @@ PanelWindow {
                     }
                 }
 
-                // Compact AI Status Segment
+                // AI Sparkle Trigger
                 Rectangle {
                     visible: panel.configStore ? panel.configStore.showAiPlaceholder : true
-                    implicitHeight: 24
-                    implicitWidth: aiRow.implicitWidth + Tokens.spaceSm * 2
-                    radius: 12
+                    readonly property bool aiOn: panel.configStore ? panel.configStore.aiEnabled : false
+                    implicitHeight: 22
+                    implicitWidth: 26
+                    radius: 11
                     color: aiMouse.containsMouse ? Tokens.pillHover : "transparent"
 
                     Behavior on color { ColorAnimation { duration: Tokens.animFast } }
 
-                    Row {
-                        id: aiRow
+                    MonoIcon {
                         anchors.centerIn: parent
-                        spacing: Tokens.spaceXs
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "󰚩"
-                            font.family: Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeSm
-                            color: (panel.configStore && panel.configStore.aiEnabled) ? Tokens.green : Tokens.accentMauve
-                        }
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            readonly property bool aiOn: panel.configStore ? panel.configStore.aiEnabled : false
-                            text: aiOn ? "AI" : "AI: Off"
-                            font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXs
-                            font.weight: Font.Medium
-                            color: aiOn ? Tokens.green : Tokens.accentLavender
-                        }
+                        name: "sparkles"
+                        size: 15
+                        color: parent.aiOn
+                               ? Tokens.green
+                               : (aiMouse.containsMouse ? Tokens.accentMauve : Tokens.subtext1)
                     }
 
                     MouseArea {

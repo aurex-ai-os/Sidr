@@ -18,6 +18,17 @@ PanelWindow {
     property bool wifiScanning: false
     property string wifiStatusMsg: ""
 
+    property int cpuPct: 0
+    property int ramPct: 0
+    property string ramText: "--"
+    property int gpuPct: 0
+    property int gpuTemp: 0
+    property bool gpuAvailable: false
+    property real _prevTotal: 0
+    property real _prevIdle: 0
+
+    signal captureRequested()
+
     property string netStatusText: "Checking..."
     property string activeConnName: ""
     property string activeIpAddress: ""
@@ -216,6 +227,80 @@ PanelWindow {
         }
     }
 
+    Process {
+        id: telemetryProc
+        command: [
+            "sh",
+            "-c",
+            "head -n1 /proc/stat; awk '/MemTotal|MemAvailable/ {print $1, $2}' /proc/meminfo; nvidia-smi --query-gpu=utilization.gpu,temperature.gpu --format=csv,noheader,nounits 2>/dev/null || echo 'NA,NA'"
+        ]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = text.trim().split("\n");
+                if (lines.length < 3) return;
+
+                const cpuParts = lines[0].trim().split(/\s+/);
+                if (cpuParts.length >= 5 && cpuParts[0] === "cpu") {
+                    let total = 0;
+                    for (let i = 1; i < cpuParts.length; i++) {
+                        total += parseFloat(cpuParts[i]) || 0;
+                    }
+                    const idle = (parseFloat(cpuParts[4]) || 0) + (parseFloat(cpuParts[5]) || 0);
+                    if (qs._prevTotal > 0 && total > qs._prevTotal) {
+                        const dt = total - qs._prevTotal;
+                        const di = idle - qs._prevIdle;
+                        qs.cpuPct = Math.max(0, Math.min(100, Math.round((1 - di / dt) * 100)));
+                    }
+                    qs._prevTotal = total;
+                    qs._prevIdle = idle;
+                }
+
+                let memTotalKb = 0;
+                let memAvailKb = 0;
+                for (let j = 1; j < lines.length; j++) {
+                    const line = lines[j];
+                    if (line.startsWith("MemTotal:")) {
+                        memTotalKb = parseFloat(line.split(/\s+/)[1]) || 0;
+                    } else if (line.startsWith("MemAvailable:")) {
+                        memAvailKb = parseFloat(line.split(/\s+/)[1]) || 0;
+                    }
+                }
+                if (memTotalKb > 0) {
+                    const usedKb = Math.max(0, memTotalKb - memAvailKb);
+                    qs.ramPct = Math.round((usedKb / memTotalKb) * 100);
+                    const usedGib = (usedKb / 1048576).toFixed(1);
+                    qs.ramText = usedGib + " GiB";
+                }
+
+                const gpuLine = lines[lines.length - 1].trim();
+                const gpuParts = gpuLine.split(",");
+                if (gpuParts.length >= 2 && gpuParts[0].trim() !== "NA") {
+                    const u = parseFloat(gpuParts[0]);
+                    const t = parseFloat(gpuParts[1]);
+                    if (!isNaN(u) && !isNaN(t)) {
+                        qs.gpuAvailable = true;
+                        qs.gpuPct = Math.max(0, Math.min(100, Math.round(u)));
+                        qs.gpuTemp = Math.round(t);
+                    }
+                }
+            }
+        }
+    }
+
+    Timer {
+        interval: 2500
+        running: qs.open
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            if (!telemetryProc.running) {
+                telemetryProc.running = true;
+            }
+        }
+    }
+
     visible: qs.open
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
@@ -284,27 +369,27 @@ PanelWindow {
                         }
                         Text {
                             text: "Hyprland · " + Tokens.themeDisplayName
-                            font.family: Tokens.fontMono
-                            font.pixelSize: 10
-                            color: Tokens.accentMauve
+                            font.family: Tokens.fontSans
+                            font.pixelSize: Tokens.fontSizeXs
+                            font.weight: Font.Medium
+                            color: Tokens.subtext1
                         }
                     }
 
                     Item { Layout.fillWidth: true }
 
-                    // Screenshot
+                    // Screenshot & Recording Panel Trigger
                     StyledRect {
                         variant: "internal"
                         hovered: shotIconMouse.containsMouse
                         implicitWidth: 28
                         implicitHeight: 28
 
-                        Text {
+                        MonoIcon {
                             anchors.centerIn: parent
-                            text: "󰹑"
-                            font.family: Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeSm
-                            color: Tokens.text
+                            name: "camera"
+                            size: 14
+                            color: shotIconMouse.containsMouse ? Tokens.text : Tokens.subtext1
                         }
 
                         MouseArea {
@@ -312,13 +397,7 @@ PanelWindow {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                qs.hide();
-                                Quickshell.execDetached([
-                                    "bash", "-c",
-                                    (Quickshell.env("HOME") || "") + "/.config/hypr/scripts/screenshot.sh region"
-                                ]);
-                            }
+                            onClicked: qs.captureRequested()
                         }
                     }
 
@@ -329,12 +408,11 @@ PanelWindow {
                         implicitWidth: 28
                         implicitHeight: 28
 
-                        Text {
+                        MonoIcon {
                             anchors.centerIn: parent
-                            text: "󰌾"
-                            font.family: Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeSm
-                            color: Tokens.text
+                            name: "lock"
+                            size: 14
+                            color: lockIconMouse.containsMouse ? Tokens.text : Tokens.subtext1
                         }
 
                         MouseArea {
@@ -356,12 +434,11 @@ PanelWindow {
                         implicitWidth: 28
                         implicitHeight: 28
 
-                        Text {
+                        MonoIcon {
                             anchors.centerIn: parent
-                            text: "󰑓"
-                            font.family: Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeSm
-                            color: Tokens.accentMauve
+                            name: "refresh"
+                            size: 14
+                            color: reloadIconMouse.containsMouse ? Tokens.text : Tokens.subtext1
                         }
 
                         MouseArea {
@@ -383,12 +460,11 @@ PanelWindow {
                         implicitWidth: 28
                         implicitHeight: 28
 
-                        Text {
+                        MonoIcon {
                             anchors.centerIn: parent
-                            text: "✕"
-                            font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXs
-                            color: Tokens.subtext1
+                            name: "close"
+                            size: 13
+                            color: closeBtnMouse.containsMouse ? Tokens.text : Tokens.subtext1
                         }
 
                         MouseArea {
@@ -417,10 +493,9 @@ PanelWindow {
                             Layout.fillWidth: true
                             spacing: Tokens.spaceSm
 
-                            Text {
-                                text: qs.netOnline ? "󰖩" : "󰖪"
-                                font.family: Tokens.fontMono
-                                font.pixelSize: Tokens.fontSizeLg
+                            MonoIcon {
+                                name: qs.netOnline ? "wifi" : "wifi-off"
+                                size: 16
                                 color: qs.netOnline ? Tokens.green : Tokens.red
                             }
 
@@ -434,7 +509,7 @@ PanelWindow {
                                     text: qs.netOnline ? qs.netStatusText : "Wi-Fi Disconnected"
                                     font.family: Tokens.fontSans
                                     font.pixelSize: Tokens.fontSizeSm
-                                    font.weight: Font.Bold
+                                    font.weight: Font.DemiBold
                                     color: Tokens.text
                                 }
 
@@ -442,8 +517,9 @@ PanelWindow {
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
                                     text: qs.activeIpAddress !== "" ? ("IP: " + qs.activeIpAddress) : "Tap to manage Wi-Fi"
-                                    font.family: Tokens.fontMono
-                                    font.pixelSize: 10
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: Tokens.fontSizeXs
+                                    font.features: ({ "tnum": 1 })
                                     color: Tokens.subtext0
                                 }
                             }
@@ -628,14 +704,15 @@ PanelWindow {
                                     anchors.centerIn: parent
                                     spacing: Tokens.spaceXs
 
-                                    Text {
-                                        text: qs.audioMuted ? "󰖁" : "󰕾"
-                                        font.family: Tokens.fontMono
-                                        font.pixelSize: Tokens.fontSizeSm
+                                    MonoIcon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: qs.audioMuted ? "volume-mute" : "volume-high"
+                                        size: 13
                                         color: qs.audioMuted ? Tokens.red : Tokens.accentText
                                     }
 
                                     Text {
+                                        anchors.verticalCenter: parent.verticalCenter
                                         text: qs.audioMuted ? "Muted" : "Output"
                                         font.family: Tokens.fontSans
                                         font.pixelSize: 10
@@ -668,9 +745,10 @@ PanelWindow {
 
                             Text {
                                 text: qs.audioReady ? (qs.audioPercent + "%") : "--"
-                                font.family: Tokens.fontMono
+                                font.family: Tokens.fontSans
                                 font.pixelSize: Tokens.fontSizeSm
-                                font.weight: Font.Bold
+                                font.weight: Font.DemiBold
+                                font.features: ({ "tnum": 1 })
                                 color: Tokens.text
                             }
                         }
@@ -716,6 +794,150 @@ PanelWindow {
                                 onPositionChanged: function(mouse) {
                                     if (pressed) setFromMouse(mouse.x);
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // SYSTEM TELEMETRY (monochrome + soft accent bars inside Quick Settings)
+                StyledRect {
+                    Layout.fillWidth: true
+                    implicitHeight: telQsCol.implicitHeight + Tokens.spaceMd * 2
+                    variant: "internal"
+
+                    ColumnLayout {
+                        id: telQsCol
+                        anchors.fill: parent
+                        anchors.margins: Tokens.spaceMd
+                        spacing: Tokens.spaceXs
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Tokens.spaceSm
+
+                            MonoIcon {
+                                name: "cpu"
+                                size: 14
+                                color: Tokens.subtext1
+                            }
+                            Text {
+                                text: "CPU"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeXs
+                                font.weight: Font.Medium
+                                color: Tokens.subtext1
+                                Layout.preferredWidth: 34
+                            }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: 4
+                                radius: Tokens.radiusPill
+                                color: Tokens.surface0
+
+                                Rectangle {
+                                    height: parent.height
+                                    width: (qs.cpuPct / 100.0) * parent.width
+                                    radius: Tokens.radiusPill
+                                    color: Tokens.accentLavender
+                                    Behavior on width { NumberAnimation { duration: Tokens.animFast } }
+                                }
+                            }
+                            Text {
+                                text: qs.cpuPct + "%"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeXs
+                                font.weight: Font.DemiBold
+                                font.features: ({ "tnum": 1 })
+                                color: Tokens.text
+                                horizontalAlignment: Text.AlignRight
+                                Layout.preferredWidth: 36
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Tokens.spaceSm
+
+                            MonoIcon {
+                                name: "ram"
+                                size: 14
+                                color: Tokens.subtext1
+                            }
+                            Text {
+                                text: "RAM"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeXs
+                                font.weight: Font.Medium
+                                color: Tokens.subtext1
+                                Layout.preferredWidth: 34
+                            }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: 4
+                                radius: Tokens.radiusPill
+                                color: Tokens.surface0
+
+                                Rectangle {
+                                    height: parent.height
+                                    width: (qs.ramPct / 100.0) * parent.width
+                                    radius: Tokens.radiusPill
+                                    color: Tokens.accentMauve
+                                    Behavior on width { NumberAnimation { duration: Tokens.animFast } }
+                                }
+                            }
+                            Text {
+                                text: qs.ramText + " · " + qs.ramPct + "%"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: 10
+                                font.weight: Font.DemiBold
+                                font.features: ({ "tnum": 1 })
+                                color: Tokens.text
+                                horizontalAlignment: Text.AlignRight
+                                Layout.preferredWidth: 82
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            visible: qs.gpuAvailable
+                            spacing: Tokens.spaceSm
+
+                            MonoIcon {
+                                name: "gpu"
+                                size: 14
+                                color: qs.gpuTemp >= 78 ? Tokens.red : Tokens.subtext1
+                            }
+                            Text {
+                                text: "GPU"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeXs
+                                font.weight: Font.Medium
+                                color: Tokens.subtext1
+                                Layout.preferredWidth: 34
+                            }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: 4
+                                radius: Tokens.radiusPill
+                                color: Tokens.surface0
+
+                                Rectangle {
+                                    height: parent.height
+                                    width: (qs.gpuPct / 100.0) * parent.width
+                                    radius: Tokens.radiusPill
+                                    color: qs.gpuTemp >= 78 ? Tokens.red : Tokens.accentLavender
+                                    Behavior on width { NumberAnimation { duration: Tokens.animFast } }
+                                }
+                            }
+                            Text {
+                                text: qs.gpuPct + "% · " + qs.gpuTemp + "°C"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: 10
+                                font.weight: Font.DemiBold
+                                font.features: ({ "tnum": 1 })
+                                color: qs.gpuTemp >= 78 ? Tokens.red : Tokens.text
+                                horizontalAlignment: Text.AlignRight
+                                Layout.preferredWidth: 82
                             }
                         }
                     }
@@ -852,13 +1074,25 @@ PanelWindow {
                         active: dndTile.dnd
                         hovered: dndTileMouse.containsMouse
 
-                        Text {
+                        Row {
                             anchors.centerIn: parent
-                            text: dndTile.dnd ? "󰂛 DND" : "󰂜 DND"
-                            font.family: Tokens.fontSans
-                            font.pixelSize: 11
-                            font.weight: Font.Bold
-                            color: dndTile.dnd ? Tokens.accentText : Tokens.text
+                            spacing: Tokens.spaceXs
+
+                            MonoIcon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: dndTile.dnd ? "bell-off" : "bell"
+                                size: 13
+                                color: dndTile.dnd ? Tokens.accentText : Tokens.text
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "DND"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: 11
+                                font.weight: Font.Bold
+                                color: dndTile.dnd ? Tokens.accentText : Tokens.text
+                            }
                         }
 
                         MouseArea {

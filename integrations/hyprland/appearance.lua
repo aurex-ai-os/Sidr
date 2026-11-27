@@ -11,30 +11,37 @@ hl.config({
         layout           = "dwindle",
 
         col = {
-            active_border   = { colors = { "rgba(ffffff38)", "rgba(b4befe66)" }, angle = 45 },
-            inactive_border = "rgba(ffffff14)",
+            active_border   = "rgba(255, 255, 255, 0.09)",
+            inactive_border = "rgba(255, 255, 255, 0.04)",
         },
     },
 
     decoration = {
-        rounding         = 14,
+        rounding         = 13,
         rounding_power   = 2,
         active_opacity   = 1.0,
         inactive_opacity = 0.96,
 
         shadow = {
             enabled      = true,
-            range        = 24,
+            range        = 28,
             render_power = 3,
-            color        = "rgba(08080f99)",
+            color        = "rgba(0, 0, 0, 0.48)",
+            offset       = { 0, 8 },
         },
 
         blur = {
             enabled           = true,
-            size              = 5,
-            passes            = 2,
+            size              = 9,
+            passes            = 3,
             new_optimizations = true,
-            vibrancy          = 0.1696,
+            vibrancy          = 0.28,
+            vibrancy_darkness = 0.25,
+            noise             = 0.015,
+            contrast          = 0.95,
+            brightness        = 0.92,
+            popups            = true,
+            popups_ignorealpha = 0.2,
         },
     },
 

@@ -98,6 +98,7 @@ hl.layer_rule({
     name         = "blur-quickshell",
     match        = { namespace = "^(quickshell|ai-native-shell.*)$" },
     blur         = true,
-    ignore_alpha = 0.25,
+    ignore_alpha = 0.2,
     xray         = false,
+    no_anim      = true,
 })

@@ -11,6 +11,7 @@ import "./modules/notifications"
 import "./modules/dock"
 import "./modules/quicksettings"
 import "./modules/widgets"
+import "./modules/capture"
 
 ShellRoot {
     id: root
@@ -94,6 +95,14 @@ ShellRoot {
         id: quickSettings
         configStore: cfgStore
         notificationService: notifService
+        onCaptureRequested: {
+            quickSettings.hide();
+            capturePanel.show();
+        }
+    }
+
+    CapturePanel {
+        id: capturePanel
     }
 
     IpcHandler {
@@ -131,6 +140,12 @@ ShellRoot {
 
         function toggleDockAutoHide(): void {
             cfgStore.setDockAutoHide(!cfgStore.dockAutoHide);
+        }
+
+        function toggleCapture(): void {
+            quickSettings.hide();
+            notifCenter.hide();
+            capturePanel.toggle();
         }
 
         function toggleAiOverlay(): void {

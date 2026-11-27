@@ -115,10 +115,11 @@ Item {
 
             Text {
                 text: Qt.formatDateTime(clock.date, notch.clockFormat)
-                font.family: Tokens.fontMono
-                font.pixelSize: Tokens.fontSizeMd
-                font.weight: Font.Bold
-                color: notch.pinned ? Tokens.accentText : Tokens.rosewater
+                font.family: Tokens.fontSans
+                font.pixelSize: Tokens.fontSizeSm
+                font.weight: Font.DemiBold
+                font.features: ({ "tnum": 1 })
+                color: notch.pinned ? Tokens.accentText : Tokens.text
             }
 
             Text {
@@ -207,16 +208,17 @@ Item {
                         spacing: 1
                         Text {
                             text: Qt.formatDateTime(clock.date, "HH:mm")
-                            font.family: Tokens.fontMono
+                            font.family: Tokens.fontSans
                             font.pixelSize: Tokens.fontSizeXl
-                            font.weight: Font.Bold
+                            font.weight: Font.Light
+                            font.features: ({ "tnum": 1 })
                             color: Tokens.text
                         }
                         Text {
-                            text: Qt.formatDateTime(clock.date, "dddd, dd MMMM yyyy")
+                            text: Qt.formatDateTime(clock.date, "dddd, d MMMM yyyy")
                             font.family: Tokens.fontSans
                             font.pixelSize: Tokens.fontSizeXs
-                            color: Tokens.accentMauve
+                            color: Tokens.subtext1
                         }
                     }
 
@@ -350,8 +352,9 @@ Item {
 
                                 Text {
                                     text: notch.formatTime(mediaProgressCol.curPos)
-                                    font.family: Tokens.fontMono
+                                    font.family: Tokens.fontSans
                                     font.pixelSize: 10
+                                    font.features: ({ "tnum": 1 })
                                     color: Tokens.subtext0
                                 }
 
@@ -366,11 +369,10 @@ Item {
                                         implicitWidth: 28
                                         implicitHeight: 26
 
-                                        Text {
+                                        MonoIcon {
                                             anchors.centerIn: parent
-                                            text: "󰒮"
-                                            font.family: Tokens.fontMono
-                                            font.pixelSize: Tokens.fontSizeMd
+                                            name: "prev"
+                                            size: 13
                                             color: (notch.hasPlayer && notch.activePlayer.canGoPrevious) ? Tokens.text : Tokens.overlay0
                                         }
 
@@ -393,11 +395,10 @@ Item {
                                         implicitWidth: 34
                                         implicitHeight: 26
 
-                                        Text {
+                                        MonoIcon {
                                             anchors.centerIn: parent
-                                            text: notch.isPlaying ? "󰏤" : "󰐊"
-                                            font.family: Tokens.fontMono
-                                            font.pixelSize: Tokens.fontSizeMd
+                                            name: notch.isPlaying ? "pause" : "play"
+                                            size: 14
                                             color: Tokens.accentText
                                         }
 
@@ -420,11 +421,10 @@ Item {
                                         implicitWidth: 28
                                         implicitHeight: 26
 
-                                        Text {
+                                        MonoIcon {
                                             anchors.centerIn: parent
-                                            text: "󰒭"
-                                            font.family: Tokens.fontMono
-                                            font.pixelSize: Tokens.fontSizeMd
+                                            name: "next"
+                                            size: 13
                                             color: (notch.hasPlayer && notch.activePlayer.canGoNext) ? Tokens.text : Tokens.overlay0
                                         }
 
@@ -446,8 +446,9 @@ Item {
 
                                 Text {
                                     text: notch.formatTime(mediaProgressCol.totalLen)
-                                    font.family: Tokens.fontMono
+                                    font.family: Tokens.fontSans
                                     font.pixelSize: 10
+                                    font.features: ({ "tnum": 1 })
                                     color: Tokens.subtext0
                                 }
                             }
@@ -465,18 +466,19 @@ Item {
                         anchors.centerIn: parent
                         spacing: Tokens.spaceSm
 
-                        Text {
-                            text: "󰚩"
-                            font.family: Tokens.fontMono
-                            font.pixelSize: Tokens.fontSizeMd
+                        MonoIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "sparkles"
+                            size: 14
                             color: Tokens.accentMauve
                         }
                         Text {
-                            text: "Ask AI (Phase 5)"
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Ask AI"
                             font.family: Tokens.fontSans
                             font.pixelSize: Tokens.fontSizeSm
-                            font.weight: Font.Bold
-                            color: Tokens.accentMauve
+                            font.weight: Font.DemiBold
+                            color: Tokens.text
                         }
                     }
 
