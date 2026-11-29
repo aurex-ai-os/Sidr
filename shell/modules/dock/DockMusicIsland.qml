@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Widgets
 import Quickshell.Services.Mpris
@@ -19,8 +20,11 @@ PanelWindow {
     property bool expanded: false
     property int _posTick: 0
     property real _trackedPos: 0
-    property real _lastPlayerPos: 0
+    property real _polledLen: 0
+    property real _lastDbusPos: -1
     property double _lastPollMs: 0
+    property string _cachedTrackKey: ""
+    property real _cachedTrackLen: 0
 
     readonly property bool enabled: islandWin.configStore ? islandWin.configStore.dockEnabled : true
     readonly property bool popupVisible: islandWin.expanded
@@ -30,8 +34,12 @@ PanelWindow {
     function formatTime(secs) {
         if (!secs || secs < 0 || !isFinite(secs)) return "0:00";
         const total = Math.floor(secs);
-        const m = Math.floor(total / 60);
+        const h = Math.floor(total / 3600);
+        const m = Math.floor((total % 3600) / 60);
         const s = total % 60;
+        if (h > 0) {
+            return h + ":" + (m < 10 ? "0" + m : m) + ":" + (s < 10 ? "0" + s : s);
+        }
         return m + ":" + (s < 10 ? "0" + s : s);
     }
 
@@ -39,36 +47,84 @@ PanelWindow {
         islandWin.expanded = !islandWin.expanded;
     }
 
+    function mprisPlayerArg() {
+        if (!islandWin.activePlayer) return "";
+        const db = String(islandWin.activePlayer.dbusName || "");
+        if (db.startsWith("org.mpris.MediaPlayer2.")) {
+            return db.slice("org.mpris.MediaPlayer2.".length);
+        }
+        return "";
+    }
+
+    function triggerDbusPoll() {
+        if (!islandWin.hasPlayer || mprisPollProc.running) return;
+        const pName = islandWin.mprisPlayerArg();
+        mprisPollProc.command = pName !== ""
+            ? ["playerctl", "-p", pName, "metadata", "--format", "{{position}}|{{mpris:length}}|{{xesam:title}}"]
+            : ["playerctl", "metadata", "--format", "{{position}}|{{mpris:length}}|{{xesam:title}}"];
+        mprisPollProc.running = true;
+    }
+
+    function applyDbusSample(posSec, lenSec, trackKey) {
+        const now = Date.now();
+        if (trackKey !== "" && trackKey !== islandWin._cachedTrackKey) {
+            islandWin._cachedTrackKey = trackKey;
+            islandWin._cachedTrackLen = lenSec > 0 ? lenSec : 0;
+            islandWin._polledLen = lenSec > 0 ? lenSec : 0;
+            islandWin._trackedPos = Math.max(0, posSec);
+            islandWin._lastDbusPos = posSec;
+            islandWin._lastPollMs = now;
+            islandWin._posTick++;
+            return;
+        }
+        if (lenSec > 0) {
+            islandWin._cachedTrackLen = lenSec;
+            islandWin._polledLen = lenSec;
+        } else if (islandWin._cachedTrackLen > 0) {
+            islandWin._polledLen = islandWin._cachedTrackLen;
+        }
+        if (posSec >= 0) {
+            // Always trust real D-Bus position; only clamp within valid length
+            islandWin._trackedPos = (islandWin._polledLen > 0)
+                                    ? Math.min(islandWin._polledLen, posSec)
+                                    : posSec;
+            islandWin._lastDbusPos = posSec;
+            islandWin._lastPollMs = now;
+        }
+        islandWin._posTick++;
+    }
+
     function syncPosition(resetTrack) {
         const now = Date.now();
         if (!islandWin.hasPlayer) {
             islandWin._trackedPos = 0;
-            islandWin._lastPlayerPos = 0;
+            islandWin._polledLen = 0;
+            islandWin._lastDbusPos = -1;
+            islandWin._cachedTrackKey = "";
+            islandWin._cachedTrackLen = 0;
             islandWin._lastPollMs = now;
             return;
         }
-        const pPos = Number(islandWin.activePlayer.position || 0);
         if (resetTrack) {
-            islandWin._trackedPos = Math.max(0, pPos);
-            islandWin._lastPlayerPos = pPos;
+            islandWin._cachedTrackKey = islandWin.trackName;
+            islandWin._cachedTrackLen = 0;
+            islandWin._polledLen = 0;
+            islandWin._trackedPos = Math.max(0, Number(islandWin.activePlayer.position || 0));
+            islandWin._lastDbusPos = islandWin._trackedPos;
             islandWin._lastPollMs = now;
+            islandWin.triggerDbusPoll();
             return;
         }
-        if (Math.abs(pPos - islandWin._lastPlayerPos) > 0.05) {
-            islandWin._trackedPos = Math.max(0, pPos);
-            islandWin._lastPlayerPos = pPos;
-            islandWin._lastPollMs = now;
-        } else if (islandWin.isPlaying && islandWin._lastPollMs > 0) {
-            const dt = (now - islandWin._lastPollMs) / 1000.0;
-            const rate = Number(islandWin.activePlayer.rate || 1.0);
-            islandWin._trackedPos = Math.max(0, islandWin._trackedPos + dt * rate);
+        const dt = islandWin._lastPollMs > 0 ? (now - islandWin._lastPollMs) / 1000.0 : 0;
+        const rate = Number(islandWin.activePlayer.rate || 1.0);
+        // Smooth sub-second tick only between D-Bus polls (< 1.1s) and only if real position/length is active
+        if (islandWin.isPlaying && dt > 0 && dt < 1.1 && (islandWin._trackedPos > 0 || islandWin.trackLength > 0)) {
+            const nextPos = islandWin._trackedPos + dt * rate;
+            const len = islandWin.trackLength;
+            islandWin._trackedPos = len > 0 ? Math.min(len, nextPos) : nextPos;
             islandWin._lastPollMs = now;
         } else {
             islandWin._lastPollMs = now;
-        }
-        const len = islandWin.trackLength;
-        if (len > 0 && islandWin._trackedPos > len) {
-            islandWin._trackedPos = len;
         }
     }
 
@@ -95,14 +151,15 @@ PanelWindow {
     readonly property string artUrl: islandWin.hasPlayer ? (islandWin.activePlayer.trackArtUrl || "") : ""
     readonly property real trackLength: {
         if (!islandWin.hasPlayer) return 0;
+        if (islandWin._polledLen >= 1.0) return islandWin._polledLen;
         const l = Number(islandWin.activePlayer.length || 0);
-        if (l > 0) return l;
+        if (l >= 1.0) return l;
         const meta = islandWin.activePlayer.metadata;
         if (meta && meta["mpris:length"] !== undefined) {
             const us = Number(meta["mpris:length"]);
-            if (us > 0) return us / 1000000.0;
+            if (us >= 1000000.0) return us / 1000000.0;
         }
-        return 0;
+        return islandWin._cachedTrackLen >= 1.0 ? islandWin._cachedTrackLen : 0;
     }
     readonly property int diskSize: Math.max(32, islandWin.iconPx + 8)
     readonly property int pillHeight: islandWin.iconPx + 24
@@ -111,6 +168,7 @@ PanelWindow {
     onTrackNameChanged: islandWin.syncPosition(true)
     onExpandedChanged: {
         if (islandWin.expanded) {
+            islandWin.triggerDbusPoll();
             islandWin.syncPosition(false);
             islandWin._posTick++;
         }
@@ -139,18 +197,50 @@ PanelWindow {
     WlrLayershell.namespace: "ai-native-shell-dock-music"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
+    Process {
+        id: mprisPollProc
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const raw = (text || "").trim();
+                if (raw === "") return;
+                const firstSep = raw.indexOf("|");
+                if (firstSep < 0) return;
+                const secondSep = raw.indexOf("|", firstSep + 1);
+                const posStr = raw.slice(0, firstSep).trim();
+                const lenStr = secondSep >= 0 ? raw.slice(firstSep + 1, secondSep).trim() : raw.slice(firstSep + 1).trim();
+                const titleStr = secondSep >= 0 ? raw.slice(secondSep + 1).trim() : islandWin.trackName;
+                const posUs = Number(posStr);
+                const lenUs = Number(lenStr);
+                const posSec = (!isNaN(posUs) && posUs >= 0) ? (posUs / 1000000.0) : -1;
+                const lenSec = (!isNaN(lenUs) && lenUs >= 1000000.0) ? (lenUs / 1000000.0) : 0;
+                islandWin.applyDbusSample(posSec, lenSec, titleStr);
+            }
+        }
+    }
+
     Connections {
         target: islandWin.activePlayer
         ignoreUnknownSignals: true
         function onPositionChanged() {
-            islandWin.syncPosition(false);
-            islandWin._posTick++;
+            islandWin.triggerDbusPoll();
+        }
+        function onMetadataChanged() {
+            islandWin.triggerDbusPoll();
         }
     }
 
     Timer {
-        interval: 250
+        interval: 800
         running: islandWin.popupVisible && islandWin.hasPlayer
+        repeat: true
+        onTriggered: islandWin.triggerDbusPoll()
+    }
+
+    Timer {
+        interval: 200
+        running: islandWin.popupVisible && islandWin.hasPlayer && islandWin.isPlaying
         repeat: true
         onTriggered: {
             islandWin.syncPosition(false);
@@ -632,11 +722,11 @@ PanelWindow {
                             void(islandWin._posTick);
                             return islandWin._trackedPos;
                         }
-                        readonly property real totalLen: islandWin.trackLength
+                        readonly property real totalLen: islandWin.trackLength >= 1.0 ? islandWin.trackLength : 0
                         readonly property real actualFrac: {
                             if (!islandWin.hasPlayer) return 0;
-                            if (totalLen > 0) return Math.max(0, Math.min(1, curPos / totalLen));
-                            return Math.max(0.24, Math.min(0.92, (curPos + 15) / (curPos + 65)));
+                            if (totalLen >= 1.0) return Math.max(0, Math.min(1, curPos / totalLen));
+                            return curPos >= 1.0 ? Math.min(0.85, curPos / (curPos + 120)) : 0;
                         }
                         readonly property real displayFrac: popProgressCol.scrubbing
                                                             ? popProgressCol.scrubFrac
@@ -660,7 +750,7 @@ PanelWindow {
                                 FrameAnimation {
                                     running: islandWin.isPlaying && islandWin.popupVisible && !Tokens.reducedMotion
                                     onTriggered: {
-                                        waveCanvas.wavePhase = (waveCanvas.wavePhase + frameTime * 4.4) % (Math.PI * 2);
+                                        waveCanvas.wavePhase = (waveCanvas.wavePhase + frameTime * 1.1) % (Math.PI * 2);
                                         waveCanvas.requestPaint();
                                     }
                                 }
@@ -691,24 +781,24 @@ PanelWindow {
                                         ctx.moveTo(trackStart, cy);
                                         ctx.lineTo(width - 2, cy);
                                         ctx.strokeStyle = "#48ffffff";
-                                        ctx.lineWidth = 2.5;
+                                        ctx.lineWidth = 2.2;
                                         ctx.lineCap = "round";
                                         ctx.stroke();
                                     }
 
-                                    // Played wavy squiggle track on left of circle thumb
+                                    // Calm, soothing wavy played track on left of circle thumb
                                     if (playedEnd > 2) {
-                                        const amp = islandWin.isPlaying ? 3.2 : 1.8;
-                                        const freq = 0.28;
+                                        const amp = islandWin.isPlaying ? 1.8 : 0.7;
+                                        const freq = 0.11;
                                         ctx.beginPath();
                                         for (let x = 2; x <= playedEnd; x += 2) {
-                                            const fade = Math.min(1.0, (x - 2) / 6.0, (playedEnd - x) / 4.0);
-                                            const y = cy + Math.sin(x * freq - waveCanvas.wavePhase) * amp * Math.max(0.2, fade);
+                                            const fade = Math.min(1.0, (x - 2) / 14.0, (playedEnd - x) / 10.0);
+                                            const y = cy + Math.sin(x * freq - waveCanvas.wavePhase) * amp * Math.max(0, fade);
                                             if (x === 2) ctx.moveTo(x, y);
                                             else ctx.lineTo(x, y);
                                         }
                                         ctx.strokeStyle = String(Tokens.accentMauve);
-                                        ctx.lineWidth = 2.6;
+                                        ctx.lineWidth = 2.3;
                                         ctx.lineCap = "round";
                                         ctx.lineJoin = "round";
                                         ctx.stroke();
