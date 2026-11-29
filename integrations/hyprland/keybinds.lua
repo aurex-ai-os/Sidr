@@ -157,8 +157,8 @@ end
 hl.bind(mainMod .. " + Z",         hl.dsp.exec_cmd(qsIpc .. "toggleSnapLayouts"),               { desc = "Open Snap Layouts (Windows 11 style)" })
 hl.bind(mainMod .. " + S",         hl.dsp.workspace.toggle_special("scratch"),                 { desc = "Toggle scratchpad" })
 hl.bind(mainMod .. " + SHIFT + Z", hl.dsp.window.move({ workspace = "special:scratch" }),      { desc = "Move window to scratchpad" })
-hl.bind(mainMod .. " + M",         hl.dsp.workspace.toggle_special("minimized"),               { desc = "Restore / toggle minimized windows" })
-hl.bind(mainMod .. " + CTRL + M",  hl.dsp.exec_cmd(scriptsDir .. "/minimize-active.sh"),          { desc = "Minimize active window" })
+hl.bind(mainMod .. " + M",         hl.dsp.exec_cmd(scriptsDir .. "/minimize-active.sh"),          { desc = "Minimize active window" })
+hl.bind(mainMod .. " + CTRL + M",  hl.dsp.exec_cmd(scriptsDir .. "/restore-minimized.sh"),        { desc = "Restore last minimized window" })
 
 -- Mouse Workspace Scroll & Window Drag/Resize
 -- Dragging a maximized window restores its pre-maximize floating dimensions under the cursor and continues dragging smoothly.

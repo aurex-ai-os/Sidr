@@ -621,9 +621,9 @@ PanelWindow {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: Hyprland.dispatch(Hyprland.usingLua
-                                                     ? "hl.dsp.workspace.toggle_special(\"minimized\")"
-                                                     : "togglespecialworkspace minimized")
+                        onClicked: Quickshell.execDetached([
+                            (Quickshell.env("HOME") || "") + "/.config/hypr/scripts/restore-minimized.sh"
+                        ])
                     }
                 }
             }

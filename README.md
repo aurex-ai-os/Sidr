@@ -123,7 +123,7 @@ Verified against [`integrations/hyprland/keybinds.lua`](integrations/hyprland/ke
 | `Shift + Print` / `Ctrl + Print` | Instant active-window / full-screen lossless PNG screenshot |
 | `Super + Shift + V` / `Super + Ctrl + V` | Start 5s countdown region / full-screen `wf-recorder` video |
 | `Super + D` | Toggle Maximize (auto-merges TopPanel & yields window titlebars) |
-| `Super + M` / `Super + Ctrl + M` | Minimize active window to Dock / Restore last minimized window |
+| `Super + M` / `Super + Ctrl + M` | Minimize active window cleanly to Dock / Restore last minimized window |
 | `Super + V` / `Super + /` / `Super + A` | Open Clipboard History / Keybinds Cheat-Sheet / AI Command Center |
 
 ---
