@@ -11,6 +11,8 @@ Item {
     property bool isMaximized: false
     property bool mutedWhenIdle: false
 
+    signal snapLayoutsRequested()
+
     implicitWidth: dotsRow.implicitWidth
     implicitHeight: dotsRoot.dotSize + 4
 
@@ -106,11 +108,27 @@ Item {
                 color: "#003d0c"
             }
 
+            Timer {
+                id: maxHoverTimer
+                interval: 550
+                repeat: false
+                onTriggered: dotsRoot.snapLayoutsRequested()
+            }
+
             MouseArea {
                 anchors.fill: parent
                 anchors.margins: -3
+                hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
                 cursorShape: Qt.PointingHandCursor
-                onClicked: {
+                onEntered: maxHoverTimer.restart()
+                onExited: maxHoverTimer.stop()
+                onClicked: function(mouse) {
+                    maxHoverTimer.stop();
+                    if (mouse.button === Qt.RightButton) {
+                        dotsRoot.snapLayoutsRequested();
+                        return;
+                    }
                     if (Hyprland.usingLua) {
                         Quickshell.execDetached([Quickshell.env("HOME") + "/.config/hypr/scripts/toggle-maximize.sh"]);
                     } else {

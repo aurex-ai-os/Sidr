@@ -19,6 +19,7 @@ PanelWindow {
     signal settingsRequested()
     signal wifiRequested()
     signal askAiRequested()
+    signal snapLayoutsRequested(real anchorX, real anchorY)
 
     readonly property bool isLiquid: panel.configStore && panel.configStore.barStyle === "liquid"
     readonly property bool isBottom: panel.configStore && panel.configStore.barPosition === "bottom"
@@ -416,6 +417,60 @@ PanelWindow {
                         dotSpacing: 5
                         mutedWhenIdle: true
                         isMaximized: panel.isWindowMaximized
+                        onSnapLayoutsRequested: {
+                            const mapped = topTrafficWrap.mapToItem(barContent, 0, topTrafficWrap.height);
+                            panel.snapLayoutsRequested(Math.max(12, mapped.x), panel.isBottom ? -1 : (panel.implicitHeight + 10));
+                        }
+                    }
+                }
+
+                // Compact Snap Layouts Grid Button (always available when a window is open)
+                Rectangle {
+                    id: topSnapBtn
+                    visible: panel.activeWinValid
+                    implicitWidth: 22
+                    implicitHeight: 22
+                    radius: 8
+                    color: topSnapMouse.containsMouse ? Tokens.pillHover : "transparent"
+
+                    Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 2
+
+                        Rectangle {
+                            width: 5
+                            height: 10
+                            radius: 1.5
+                            color: topSnapMouse.containsMouse ? Tokens.accentMauve : Tokens.subtext1
+                        }
+                        Column {
+                            spacing: 2
+                            Rectangle {
+                                width: 5
+                                height: 4
+                                radius: 1
+                                color: topSnapMouse.containsMouse ? Tokens.accentMauve : Tokens.subtext1
+                            }
+                            Rectangle {
+                                width: 5
+                                height: 4
+                                radius: 1
+                                color: topSnapMouse.containsMouse ? Tokens.accentMauve : Tokens.subtext1
+                            }
+                        }
+                    }
+
+                    MouseArea {
+                        id: topSnapMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            const mapped = topSnapBtn.mapToItem(barContent, 0, topSnapBtn.height);
+                            panel.snapLayoutsRequested(Math.max(12, mapped.x), panel.isBottom ? -1 : (panel.implicitHeight + 10));
+                        }
                     }
                 }
 

@@ -15,6 +15,7 @@ import "./modules/capture"
 import "./modules/settings"
 import "./modules/window-controls"
 import "./modules/switcher"
+import "./modules/snap"
 
 ShellRoot {
     id: root
@@ -84,6 +85,12 @@ ShellRoot {
                 settingsWin.hide();
                 launcher.showWithQuery("ai: ");
             }
+            onSnapLayoutsRequested: function(anchorX, anchorY) {
+                quickSettings.hide();
+                notifCenter.hide();
+                settingsWin.hide();
+                snapOverlay.toggleLayouts(anchorX, anchorY);
+            }
         }
     }
 
@@ -134,7 +141,12 @@ ShellRoot {
     TrafficLightsOverlay {
         id: trafficLights
         configStore: cfgStore
-        suppressed: settingsWin.open || quickSettings.open || notifCenter.open || launcher.open || capturePanel.open
+        suppressed: settingsWin.open || quickSettings.open || notifCenter.open || launcher.open || capturePanel.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen
+    }
+
+    SnapOverlay {
+        id: snapOverlay
+        configStore: cfgStore
     }
 
     CapturePanel {
@@ -203,6 +215,13 @@ ShellRoot {
 
         function toggleMusicPopup(): void {
             dock.toggleMusicPopup();
+        }
+
+        function toggleSnapLayouts(): void {
+            quickSettings.hide();
+            notifCenter.hide();
+            settingsWin.hide();
+            snapOverlay.toggleLayouts();
         }
 
         function toggleCapture(): void {

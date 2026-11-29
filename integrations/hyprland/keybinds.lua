@@ -155,6 +155,7 @@ for i = 1, 10 do
 end
 
 -- Scratchpad & Minimized Windows
+hl.bind(mainMod .. " + Z",         hl.dsp.exec_cmd(qsIpc .. "toggleSnapLayouts"),               { desc = "Open Snap Layouts (Windows 11 style)" })
 hl.bind(mainMod .. " + S",         hl.dsp.workspace.toggle_special("scratch"),                 { desc = "Toggle scratchpad" })
 hl.bind(mainMod .. " + SHIFT + Z", hl.dsp.window.move({ workspace = "special:scratch" }),      { desc = "Move window to scratchpad" })
 hl.bind(mainMod .. " + M",         hl.dsp.workspace.toggle_special("minimized"),               { desc = "Restore / toggle minimized windows" })
@@ -166,15 +167,17 @@ local function handleSuperDrag()
     local win = hl.get_window and hl.get_window("active") or nil
     if win then
         local isMax = (win.fullscreen == 1)
-        if not isMax and win.tags then
+        local isSnapped = false
+        if win.tags then
             for _, t in pairs(win.tags) do
                 if t == "maximized" then
                     isMax = true
-                    break
+                elseif t == "snapped" then
+                    isSnapped = true
                 end
             end
         end
-        if isMax then
+        if isMax or isSnapped then
             local addr = tostring(win.address or "")
             if addr ~= "" and not addr:match("^0x") then
                 addr = "0x" .. addr
@@ -183,7 +186,12 @@ local function handleSuperDrag()
             if win.fullscreen == 1 then
                 hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized", action = "unset", window = sel }))
             end
-            hl.dispatch(hl.dsp.window.tag({ tag = "-maximized", window = sel }))
+            if isMax then
+                hl.dispatch(hl.dsp.window.tag({ tag = "-maximized", window = sel }))
+            end
+            if isSnapped then
+                hl.dispatch(hl.dsp.window.tag({ tag = "-snapped", window = sel }))
+            end
 
             local m = win.monitor or (hl.get_monitor and hl.get_monitor(0))
             local mx = m and math.floor(m.x or 0) or 0
