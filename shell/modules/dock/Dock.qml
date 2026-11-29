@@ -24,8 +24,6 @@ PanelWindow {
     property int _geomTick: 0
     property int _lastMinimizedCount: 0
 
-    signal askAiRequested()
-
     function toggleMusicPopup() {
         musicIsland.togglePopup();
     }
@@ -1243,6 +1241,5 @@ PanelWindow {
         revealed: dock.revealed
         iconPx: dock.iconPx
         dockCardWidth: dockCard.width
-        onAskAiRequested: dock.askAiRequested()
     }
 }

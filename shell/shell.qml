@@ -90,12 +90,6 @@ ShellRoot {
     Dock {
         id: dock
         configStore: cfgStore
-        onAskAiRequested: {
-            quickSettings.hide();
-            notifCenter.hide();
-            settingsWin.hide();
-            launcher.showWithQuery("ai: ");
-        }
     }
 
     Launcher {
