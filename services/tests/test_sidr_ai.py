@@ -1,0 +1,138 @@
+"""Unit tests for Phase 6 zero-idle-RAM Sidr AI backend (services/sidr_ai)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from sidr_ai.agent import (
+    AgentRequest,
+    SidrAgentRunner,
+    safe_code_mode_eval,
+    summarizing_compaction,
+)
+from sidr_ai.broker import SafetyBroker
+from sidr_ai.memory import MemoryStore, redact_secrets
+from sidr_ai.skills import SkillLoader
+
+from ai_shell.config import ConfigValidationError, ShellConfig
+
+
+def test_ai_config_schema_defaults_and_validation() -> None:
+    cfg = ShellConfig.from_dict({})
+    assert cfg.ai.dock_pill_enabled is True
+    assert cfg.ai.provider == "auto"
+    assert cfg.ai.approval_strictness == "balanced"
+
+    with pytest.raises(ConfigValidationError, match="ai.provider"):
+        ShellConfig.from_dict({"ai": {"provider": "unknown-cloud"}})
+
+    with pytest.raises(ConfigValidationError, match="ai.approval_strictness"):
+        ShellConfig.from_dict({"ai": {"approval_strictness": "yolo"}})
+
+
+def test_secret_redaction_and_memory_pause(tmp_path: Path) -> None:
+    sample = (
+        "Use key sk-abcdefghijklmnopqrstuvwxyz1234 and "
+        "AIzaSyA1234567890abcdefghijk token=supersecret12"
+    )
+    scrubbed = redact_secrets(sample)
+    assert "sk-abcdef" not in scrubbed
+    assert "AIzaSyA" not in scrubbed
+    assert "supersecret12" not in scrubbed
+    assert "[REDACTED_API_KEY]" in scrubbed
+    assert "[REDACTED_GEMINI_KEY]" in scrubbed
+
+    mem_paused = MemoryStore(data_dir=tmp_path, paused=True)
+    assert mem_paused.remember("User likes dark themes") is False
+    assert mem_paused.read_context() == ""
+
+    mem_active = MemoryStore(data_dir=tmp_path, paused=False)
+    assert mem_active.remember("Secret AIzaSyA1234567890abcdefghijk kept safe") is True
+    ctx = mem_active.read_context()
+    assert "AIzaSyA" not in ctx
+    assert "[REDACTED_GEMINI_KEY]" in ctx
+
+
+def test_progressive_skill_loading_under_1000_tokens(tmp_path: Path) -> None:
+    skill_dir = tmp_path / "custom-net"
+    skill_dir.mkdir(parents=True)
+    secret_body_marker = "UNIQUE_BODY_ONLY_MARKER_9911"
+    (skill_dir / "SKILL.md").write_text(
+        "---\n"
+        "name: custom-net\n"
+        "description: Inspect WireGuard tunnels cleanly.\n"
+        "triggers: wireguard, wg0, vpn\n"
+        "---\n\n"
+        f"# Body\n{secret_body_marker}\n",
+        encoding="utf-8",
+    )
+
+    loader = SkillLoader(search_dirs=[tmp_path])
+    index_prompt = loader.build_index_prompt()
+    # Rough token proxy (<4 chars per token => <4000 chars); base index must stay tiny
+    assert len(index_prompt) < 1200
+    assert "custom-net" in index_prompt
+    assert secret_body_marker not in index_prompt
+
+    # Unrelated query must NOT load body
+    assert loader.load_matched_bodies("bake sourdough bread") == []
+
+    # Matching query loads body progressively
+    matched = loader.load_matched_bodies("debug wireguard wg0")
+    assert len(matched) >= 1
+    assert any(name == "custom-net" and secret_body_marker in body for name, body in matched)
+
+
+def test_deferred_tool_approval_pause_and_resume(tmp_path: Path) -> None:
+    broker = SafetyBroker(data_dir=tmp_path, strictness="balanced")
+    target = tmp_path / "demo.txt"
+    target.write_text("before\n", encoding="utf-8")
+
+    # Tier 3 must be strictly rejected
+    with pytest.raises(PermissionError, match="Tier 3"):
+        broker.execute_tool("run_shell", {"command": "sudo rm -rf /"})
+
+    # Tier 2 write_file pauses via DeferredToolRequest before mutating target
+    paused = broker.execute_tool("write_file", {"path": str(target), "content": "after\n"})
+    assert paused["deferred"] is True
+    req_id = paused["request"].request_id
+    assert target.read_text(encoding="utf-8") == "before\n"
+    assert len(broker.list_pending()) == 1
+
+    # Approve resumes execution & takes snapshot + writes audit log
+    resolved = broker.resolve_approval(req_id, approve=True)
+    assert resolved["ok"] is True
+    assert resolved["approved"] is True
+    assert target.read_text(encoding="utf-8") == "after\n"
+    assert Path(resolved["snapshot"]).read_text(encoding="utf-8") == "before\n"
+    assert broker.audit_path.is_file()
+    audit_lines = broker.audit_path.read_text(encoding="utf-8").splitlines()
+    assert any(json.loads(line).get("kind") == "approval_granted" for line in audit_lines)
+
+
+def test_offline_diagnostics_codemode_and_compaction(tmp_path: Path) -> None:
+    runner = SidrAgentRunner(data_dir=tmp_path, secrets_path=tmp_path / "missing.env")
+    res = runner.run_turn(
+        AgentRequest(prompt="check system status diagnostics", provider="offline"),
+        emit_stdout=False,
+    )
+    assert res["ok"] is True
+    assert "Load Average:" in res["text"]
+    assert "Memory:" in res["text"]
+
+    # CodeMode evaluation
+    code_res = runner.run_turn(
+        AgentRequest(prompt="py: sum(x * 2 for x in [1, 2, 3])"), emit_stdout=False
+    )
+    assert code_res["ok"] is True
+    assert code_res["text"] == "12"
+    assert safe_code_mode_eval("round(sqrt(16) + 2.5, 1)") == "6.5"
+
+    # SummarizingCompaction
+    long_history = [{"role": "user", "content": "message " * 120} for _ in range(10)]
+    compacted = summarizing_compaction(long_history, keep_recent=3, max_chars=800)
+    assert len(compacted) == 4
+    assert compacted[0]["role"] == "system"
+    assert "Earlier conversation summary:" in compacted[0]["content"]

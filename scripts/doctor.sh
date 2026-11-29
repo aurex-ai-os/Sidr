@@ -139,6 +139,9 @@ check_bin "Bluetooth CLI"      "bluetoothctl" "bluez-utils"     false
 check_bin "Spotlight (ripgrep)" "rg"          "ripgrep"         false
 check_bin "Spotlight PDF Preview" "pdftoppm"  "poppler"         false
 check_bin "Color Picker"       "hyprpicker"   "hyprpicker"      false
+check_bin "Python 3 (AI Backend)" "python3"   "python"          false
+check_bin "Ollama (Local LLM)" "ollama"       "ollama"          false
+check_bin "Sidr AI CLI"        "sidr"         "sidr"            false
 
 echo
 echo "${C_BOLD}4. Typography & Shell Files${C_RESET}"

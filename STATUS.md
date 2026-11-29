@@ -1,7 +1,7 @@
 # Project Status
 
 **Last Updated**: 2026-11-29
-**Current Milestone**: Phase 4 Complete (macOS Tahoe Spotlight Replacement) — Next: **Phase 5 (Windows `.exe` Compatibility Layer)** & **Phase 6 (Ask AI Command Center)**
+**Current Milestone**: Phase 6 Complete (Zero-Idle-RAM Dock AI Robot Pill & Pydantic AI V2 Architecture) — Ready for **Phase 5 (Windows `.exe` Compatibility Layer)**
 
 ---
 
@@ -97,6 +97,10 @@
   - Created `shell/modules/launcher/QuickLookPane.qml` (`Space` split-pane preview with image thumbnails, `pdftoppm` PDF page-1 renders, syntax-tinted code/text excerpts, directory listings, file metadata pills, `Ctrl` full-path footer, `Ctrl+R` FileManager1 reveal, and `Ctrl+C` `wl-copy`).
   - Built Quick Actions library (Lock, Mission Control, Night Light toggle, Potato-PC Mode toggle, Reload Shell, `hyprpicker` Color Picker, Screenshot Region, OCR, Empty Trash + Clipboard text transforms `UPPERCASE`, `lowercase`, `Title Case`, `Base64 Encode/Decode`, `URL Encode/Decode`, `Word/Char Count`) and opt-in Wayland clipboard store (`integrations/hyprland/scripts/sidr-clipboard.py` + `sidr-clip-watch.sh` saving to `~/.local/share/sidr/clipboard.json` capped at 200 entries while ignoring `x-kde-passwordManagerHint`).
   - Added **Spotlight & Search** category + Potato-PC Mode controls across `ConfigStore.qml`, `services/src/ai_shell/config.py`, `SettingsWindow.qml`, `scripts/doctor.sh`, and `tests/test_config.py`.
+- **Phase 6 Complete (Zero-Idle-RAM Dock AI Robot Pill & Pydantic AI V2 Architecture)**:
+  - Built on-demand `services/sidr_ai/` (`broker.py`, `memory.py`, `skills.py`, `router.py`, `agent.py`, `cli.py`, `events.py`) supporting `pydantic-ai` V2 (`>=2.0.0`) with clean pure-stdlib fallback, provider-neutral routing (Ollama, `llama.cpp`, Gemini, Anthropic, OpenAI, OpenRouter via `~/.config/sidr/secrets.env`, and Offline System Diagnostics), progressive `<1,000`-token `SKILL.md` header loading, secret-scrubbing persistent memory (`USER.md`/`MEMORY.md` with privacy pause), composable `CodeMode`/`SummarizingCompaction`/`MCP` lazy loader, and 4-tier `DeferredToolRequests` HITL approval snapshots + `audit.jsonl`.
+  - Added symmetrical 3-pill bottom dock layout with right-side Liquid Glass `shell/modules/dock/DockAiIsland.qml` + `shell/assets/icons/robot.svg` mirroring left-side `DockMusicIsland.qml`, morphing smoothly upward into the expanded Bento AI card (`Super + A`, Spotlight `Ask AI` `Tab` handoff, Dynamic Notch handoff, and external `sidr agent-event` CLI updates).
+  - Wired Lock Screen privacy-safe `AI Approval Pending` pill in `LockScreen.qml`, **AI Robot** settings & 0-RAM `systemd --user` timer generator in `SettingsWindow.qml` / `ConfigStore.qml`, `scripts/sidr` CLI wrapper, and optional Python/Ollama checks in `install.sh` + `scripts/doctor.sh`.
 - **Public Release Prep Complete (`LICENSE`, Installer, Doctor, Showcase, Docs)**:
   - Created strict proprietary personal-use `LICENSE` (`All Rights Reserved`), production cross-distro `install.sh` (`--deps-only`, `--config-only`, `--uninstall`, `--yes`, `--dry-run`, non-root guard, COPR/PPA/OBS/Nix support, timestamped backup manifests), `scripts/doctor.sh`, `scripts/capture-showcase.sh` + native showcase PNGs (`assets/screenshots/01..04.png`), `README.md`, and `CHANGELOG.md`.
   - Restricted `Alt + Tab` (`WindowSwitcher.qml`) strictly to open windows on the active workspace.
@@ -107,12 +111,12 @@
 
 ### 1. Hyprland, QML, Live Layers & IPC
 - `Hyprland -c ~/.config/hypr/hyprland.lua --verify-config` -> **`config ok`**
-- `bash -n scripts/doctor.sh integrations/hyprland/scripts/sidr-clip-watch.sh` & `python3 -m py_compile integrations/hyprland/scripts/spotlight-search.py integrations/hyprland/scripts/sidr-clipboard.py` -> **exit 0**
-- `qmllint` on `QuickLookPane.qml`, `Launcher.qml`, `ConfigStore.qml`, `SettingsWindow.qml`, `settings-app.qml` -> exited `0` (zero warnings in new Spotlight code; only expected standalone `PanelWindow` notice).
-- `./scripts/doctor.sh` -> **`34 OK | 1 WARN | 0 FIX`** (`rg`, `pdftoppm`, `hyprpicker` all detected).
-- Live reload (`./scripts/dev-shell.sh --replace`): `INFO: Configuration Loaded`, Spotlight IPC verified (`openLauncherWith "15% of 85"`, `"100 USD in INR"`, `"define serendipity"`, `closeLauncher`), `wl-paste --watch python3 sidr-clipboard.py --record` running cleanly.
+- `bash -n install.sh scripts/doctor.sh scripts/sidr` & `python3 -m py_compile services/sidr_ai/*.py` -> **exit 0**
+- `qmllint` on `DockAiIsland.qml`, `Dock.qml`, `Launcher.qml`, `LockScreen.qml`, `SettingsWindow.qml`, `ConfigStore.qml` -> exited `0` (zero errors in new AI Robot QML; `install.sh --config-only --dry-run --yes` clean).
+- `./scripts/doctor.sh` -> **`36 OK | 2 WARN | 0 FIX`** (`python3`, `sidr`, `rg`, `pdftoppm`, `hyprpicker` all detected; optional `hyprsunset` & `ollama` cleanly reported).
+- Live reload (`./scripts/dev-shell.sh --replace`): `INFO: Configuration Loaded`, verified `sidr agent-event --state thinking` (`"ipc_delivered": true`), `openAiOverlayWith "system status"` Bento streaming diagnostics, and 3-pill dock symmetry.
 
 ### 2. Python Service Checks (`services/`)
-- `.venv/bin/pytest -q` -> **`18 passed in 0.04s`**
-- `.venv/bin/ruff check src tests` -> **`All checks passed!`**
-- `.venv/bin/mypy src` -> **`Success: no issues found in 2 source files`**
+- `.venv/bin/pytest -q` -> **`23 passed in 0.08s`** (`tests/test_config.py` + `tests/test_sidr_ai.py`)
+- `.venv/bin/ruff check src sidr_ai tests` -> **`All checks passed!`**
+- `.venv/bin/mypy src sidr_ai tests` -> **`Success: no issues found in 13 source files`**

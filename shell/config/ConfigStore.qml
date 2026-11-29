@@ -71,6 +71,13 @@ Item {
     property var spotlightExcludedDirs: [".git", "node_modules", ".cache", ".ssh"]
     readonly property var defaultSpotlightExcludedDirs: [".git", "node_modules", ".cache", ".ssh"]
 
+    // Phase 6 AI Robot Pill configuration
+    property bool aiDockPillEnabled: true
+    property string aiProvider: "auto"
+    property string aiModel: ""
+    property bool aiMemoryPaused: false
+    property string aiApprovalStrictness: "balanced"
+
     property bool loadedFromFile: false
     property var _lastParsedRaw: ({})
     property double _lastSelfWriteMs: 0
@@ -156,6 +163,11 @@ Item {
         store.spotlightWebEnabled = true;
         store.clipboardHistoryEnabled = true;
         store.spotlightExcludedDirs = store.defaultSpotlightExcludedDirs.slice();
+        store.aiDockPillEnabled = true;
+        store.aiProvider = "auto";
+        store.aiModel = "";
+        store.aiMemoryPaused = false;
+        store.aiApprovalStrictness = "balanced";
         store.loadedFromFile = false;
         store._lastParsedRaw = {};
     }
@@ -303,6 +315,13 @@ Item {
                 store.spotlightExcludedDirs = store.defaultSpotlightExcludedDirs.slice();
             }
 
+            const aiSec = (typeof parsed.ai === "object" && parsed.ai !== null) ? parsed.ai : {};
+            store.aiDockPillEnabled = (typeof aiSec.dock_pill_enabled === "boolean") ? aiSec.dock_pill_enabled : true;
+            store.aiProvider = typeof aiSec.provider === "string" && aiSec.provider !== "" ? aiSec.provider : "auto";
+            store.aiModel = typeof aiSec.model === "string" ? aiSec.model : "";
+            store.aiMemoryPaused = (typeof aiSec.memory_paused === "boolean") ? aiSec.memory_paused : false;
+            store.aiApprovalStrictness = (aiSec.approval_strictness === "strict") ? "strict" : "balanced";
+
             store.loadedFromFile = true;
         } catch (err) {
             console.warn("[ConfigStore] Malformed config.json (" + err + "); falling back to defaults.");
@@ -375,6 +394,13 @@ Item {
         baseObj.spotlight.enabled_web = store.spotlightWebEnabled;
         baseObj.spotlight.clipboard_history_enabled = store.clipboardHistoryEnabled;
         baseObj.spotlight.excluded_dirs = store.spotlightExcludedDirs.slice();
+
+        baseObj.ai = (typeof baseObj.ai === "object" && baseObj.ai !== null) ? baseObj.ai : {};
+        baseObj.ai.dock_pill_enabled = store.aiDockPillEnabled;
+        baseObj.ai.provider = store.aiProvider;
+        baseObj.ai.model = store.aiModel;
+        baseObj.ai.memory_paused = store.aiMemoryPaused;
+        baseObj.ai.approval_strictness = store.aiApprovalStrictness;
 
         baseObj.safety = (typeof baseObj.safety === "object" && baseObj.safety !== null) ? baseObj.safety : {
             local_only: true,

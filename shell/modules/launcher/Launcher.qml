@@ -57,6 +57,7 @@ PanelWindow {
     signal settingsTabRequested(string tabId)
     signal captureRegionRequested()
     signal ocrRequested()
+    signal aiAskRequested(string promptText)
 
     readonly property string homeDir: Quickshell.env("HOME") || ""
     readonly property string scriptsDir: homeDir + "/.config/hypr/scripts"
@@ -528,13 +529,13 @@ PanelWindow {
                 section: "Ask Sidr AI",
                 showSectionHeader: true,
                 isHero: true,
-                title: promptText !== "" ? ("Ask Sidr AI: \"" + promptText + "\"") : "Ask Sidr AI (Queued for Phase 6)",
-                subtitle: "Local LLM agent handoff & workspace actions arrive in Phase 6.",
-                detail: "Prompt ready for Phase 6 agent pipeline:\n" + (promptText || "(type any natural-language request)"),
-                iconName: "sparkles",
+                title: promptText !== "" ? ("Ask Sidr AI: \"" + promptText + "\"") : "Ask Sidr AI",
+                subtitle: "Press Enter to open Dock AI Robot Bento Card",
+                detail: "Handoff prompt to Right-Dock AI Robot Pill:\n" + (promptText || "(interactive desktop assistant)"),
+                iconName: "robot",
                 iconSource: "",
-                badge: "Phase 6",
-                badgeColor: Tokens.accentLavender,
+                badge: "Sidr AI",
+                badgeColor: Tokens.accentMauve,
                 copyValue: promptText,
                 path: ""
             }];
@@ -1014,7 +1015,8 @@ PanelWindow {
             return;
         }
         if (item.kind === "ai") {
-            launcher.showToast("Ask AI arrives in Phase 6");
+            launcher.hide();
+            launcher.aiAskRequested(item.copyValue || "");
         }
     }
 

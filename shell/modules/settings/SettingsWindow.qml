@@ -1916,18 +1916,118 @@ FloatingWindow {
 
                             // 7. SERVICES & AI TAB
                             SettingsCard {
-                                visible: win.matchesSearch("ai", "services ai assistant privacy tier security wifi clipboard")
-                                title: "AI Assistant & System Services"
-                                subtitle: "Local-first execution policy and system service shortcuts"
+                                visible: win.matchesSearch("ai", "services ai robot assistant ollama gemini anthropic openai memory privacy strictness approval schedule dock pill")
+                                title: "AI Robot & System Services"
+                                subtitle: "Zero-idle-RAM Pydantic AI V2 Dock Pill, provider routing, privacy & 4-tier approvals"
 
                                 SettingsToggleRow {
-                                    label: "Enable AI Assistant (Phase 5)"
-                                    description: "Allow invoking local LLM intent workflows from Notch & Launcher"
-                                    iconName: "sparkles"
-                                    checked: win.configStore ? win.configStore.aiEnabled : false
+                                    label: "Right-Dock AI Robot Pill"
+                                    description: "Show Liquid Glass AI Robot Pill symmetrically to the right of the center Dock"
+                                    iconName: "robot"
+                                    checked: win.configStore ? win.configStore.aiDockPillEnabled : true
                                     onToggled: function(val) {
                                         if (win.configStore) {
-                                            win.configStore.aiEnabled = val;
+                                            win.configStore.aiDockPillEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Pause AI Persistent Memory"
+                                    description: "Stop reading/writing ~/.local/share/sidr/USER.md & MEMORY.md cleanly"
+                                    iconName: "lock"
+                                    checked: win.configStore ? win.configStore.aiMemoryPaused : false
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.aiMemoryPaused = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsSegmentedRow {
+                                    label: "Default AI Provider"
+                                    description: "Auto probes local Ollama -> configured secrets.env cloud keys -> Offline Diagnostics"
+                                    options: [
+                                        { value: "auto",       label: "Auto" },
+                                        { value: "ollama",     label: "Ollama" },
+                                        { value: "gemini",     label: "Gemini" },
+                                        { value: "anthropic",  label: "Claude" },
+                                        { value: "openai",     label: "OpenAI" },
+                                        { value: "offline",    label: "Offline" }
+                                    ]
+                                    currentValue: win.configStore ? win.configStore.aiProvider : "auto"
+                                    onSelected: function(v) {
+                                        if (win.configStore) {
+                                            win.configStore.aiProvider = v;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Tokens.spaceSm
+
+                                    Text {
+                                        text: "Model Override"
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: Tokens.fontSizeSm
+                                        font.weight: Font.Medium
+                                        color: Tokens.text
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 32
+                                        radius: 8
+                                        color: Tokens.base
+                                        border.color: Tokens.borderSubtle
+                                        border.width: 1
+
+                                        TextInput {
+                                            id: aiModelInput
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
+                                            verticalAlignment: Text.AlignVCenter
+                                            font.family: Tokens.fontMono
+                                            font.pixelSize: 11
+                                            color: Tokens.text
+                                            text: win.configStore ? win.configStore.aiModel : ""
+                                            clip: true
+                                            onEditingFinished: {
+                                                if (win.configStore) {
+                                                    win.configStore.aiModel = text.trim();
+                                                    win.configStore.saveConfig();
+                                                }
+                                            }
+
+                                            Text {
+                                                anchors.fill: parent
+                                                verticalAlignment: Text.AlignVCenter
+                                                visible: aiModelInput.text === ""
+                                                text: "Optional model id (e.g. qwen2.5:7b, gemini-2.5-flash)"
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: 11
+                                                color: Tokens.overlay0
+                                            }
+                                        }
+                                    }
+                                }
+
+                                SettingsSegmentedRow {
+                                    label: "Safety Approval Strictness"
+                                    description: "Balanced pauses on Tier 2 file/shell mutations; Strict pauses on Tier 1+ actions"
+                                    options: [
+                                        { value: "balanced", label: "Balanced (Tier 2+)" },
+                                        { value: "strict",   label: "Strict (Tier 1+)" }
+                                    ]
+                                    currentValue: win.configStore ? win.configStore.aiApprovalStrictness : "balanced"
+                                    onSelected: function(v) {
+                                        if (win.configStore) {
+                                            win.configStore.aiApprovalStrictness = v;
                                             win.configStore.saveConfig();
                                         }
                                     }
@@ -1946,7 +2046,7 @@ FloatingWindow {
                                         spacing: 3
 
                                         Text {
-                                            text: "Safety Policy: Local-Only · Tier 0–1 Autonomous · Tier 2+ Confirm · Tier 3 Disabled"
+                                            text: "4-Tier Policy: Tier 0 Read · Tier 1 Reversible · Tier 2 Deferred Approval + Snapshot · Tier 3 Blocked"
                                             font.family: Tokens.fontSans
                                             font.pixelSize: Tokens.fontSizeXs
                                             font.weight: Font.DemiBold
@@ -1955,11 +2055,36 @@ FloatingWindow {
                                             Layout.fillWidth: true
                                         }
                                         Text {
-                                            text: "Audit logging enabled in ~/.config/ai-native-shell/config.json"
+                                            text: "Audit trail: ~/.local/share/sidr/audit.jsonl · Cloud keys: ~/.config/sidr/secrets.env"
                                             font.family: Tokens.fontSans
                                             font.pixelSize: Tokens.fontSizeXs
                                             color: Tokens.subtext0
                                         }
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: 34
+                                    radius: 10
+                                    color: schedMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+
+                                    Row {
+                                        anchors.centerIn: parent
+                                        spacing: 6
+                                        MonoIcon { anchors.verticalCenter: parent.verticalCenter; name: "timer"; size: 14; color: Tokens.accentMauve }
+                                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Generate 0-RAM Daily System Brief Timer (~/.config/systemd/user)"; font.family: Tokens.fontSans; font.pixelSize: Tokens.fontSizeXs; font.weight: Font.Medium; color: Tokens.text }
+                                    }
+
+                                    MouseArea {
+                                        id: schedMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Quickshell.execDetached([
+                                            "sh", "-c",
+                                            "\"$HOME/projects/ai-native-shell/scripts/sidr\" schedule-template --name daily-brief --calendar daily --prompt \"system status\" >/dev/null && notify-send \"Sidr AI\" \"Generated sidr-ai-daily-brief.timer in ~/.config/systemd/user\""
+                                        ])
                                     }
                                 }
 

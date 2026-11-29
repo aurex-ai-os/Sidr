@@ -1,0 +1,220 @@
+"""On-demand CLI entrypoints: ask, approve, agent-event, providers, schedule-template."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from .agent import AgentRequest, SidrAgentRunner
+from .broker import SafetyBroker
+from .events import emit_event
+from .router import ProviderRouter
+
+AGENT_STATE_PATH = Path.home() / ".local" / "share" / "sidr" / "agent-state.json"
+SHELL_QML_PATH = Path.home() / "projects" / "ai-native-shell" / "shell" / "shell.qml"
+
+
+def _dispatch_quickshell_event(payload: dict[str, Any]) -> bool:
+    """Push agent state to live Quickshell IpcHandler if running (silent no-op otherwise)."""
+    shell_qml = SHELL_QML_PATH
+    if not shell_qml.is_file():
+        return False
+    encoded = json.dumps(payload, ensure_ascii=False)
+    try:
+        res = subprocess.run(
+            [
+                "quickshell",
+                "ipc",
+                "-p",
+                str(shell_qml),
+                "call",
+                "shell",
+                "handleAiAgentEvent",
+                encoded,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=1.5,
+            check=False,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def cmd_ask(args: argparse.Namespace) -> int:
+    ctx: dict[str, Any] = {}
+    if args.context_json:
+        try:
+            ctx = json.loads(args.context_json)
+        except json.JSONDecodeError:
+            ctx = {}
+    runner = SidrAgentRunner(strictness=args.strictness, memory_paused=args.memory_paused)
+    req = AgentRequest(
+        prompt=args.prompt,
+        provider=args.provider,
+        model=args.model,
+        strictness=args.strictness,
+        memory_paused=args.memory_paused,
+        context=ctx,
+    )
+    res = runner.run_turn(req, emit_stdout=True)
+    return 0 if res.get("ok") else 1
+
+
+def cmd_approve(args: argparse.Namespace) -> int:
+    broker = SafetyBroker(strictness=args.strictness)
+    approve = args.decision.lower() == "approve"
+    emit_event("thinking", provider="broker", model="4-tier-safety")
+    res = broker.resolve_approval(args.request_id, approve=approve)
+    if res.get("ok"):
+        emit_event(
+            "tool_call",
+            tool=res.get("tool", "action"),
+            summary=("Approved: " if approve else "Denied: ") + str(res.get("request_id", "")),
+        )
+        emit_event("chunk", text=str(res.get("output", "")))
+        emit_event(
+            "done", provider="broker", model="4-tier-safety", text=str(res.get("output", ""))
+        )
+        # Clear pending approval badge in Dock AI Pill
+        _dispatch_quickshell_event(
+            {"state": "idle", "source": "broker", "request_id": args.request_id}
+        )
+        return 0
+    emit_event("error", message=str(res.get("error", "Approval failed")))
+    return 1
+
+
+def cmd_agent_event(args: argparse.Namespace) -> int:
+    payload: dict[str, Any] = {
+        "state": args.state,
+        "source": args.source,
+        "tool": args.tool,
+        "summary": args.summary,
+        "request_id": args.request_id,
+        "tier": args.tier,
+        "ts": time.time(),
+    }
+    AGENT_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = AGENT_STATE_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, AGENT_STATE_PATH)
+
+    ipc_ok = _dispatch_quickshell_event(payload)
+    print(json.dumps({"ok": True, "ipc_delivered": ipc_ok, **payload}, ensure_ascii=False))
+    return 0
+
+
+def cmd_providers(_args: argparse.Namespace) -> int:
+    router = ProviderRouter()
+    print(json.dumps(router.probe_all(), ensure_ascii=False))
+    return 0
+
+
+def cmd_schedule_template(args: argparse.Namespace) -> int:
+    import re
+
+    safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "-", args.name.strip().lower()).strip("-") or "daily"
+    unit_dir = Path.home() / ".config" / "systemd" / "user"
+    unit_dir.mkdir(parents=True, exist_ok=True)
+    service_path = unit_dir / f"sidr-ai-{safe_name}.service"
+    timer_path = unit_dir / f"sidr-ai-{safe_name}.timer"
+    repo_services = Path(__file__).resolve().parents[1]
+
+    service_txt = (
+        "[Unit]\n"
+        f"Description=Sidr Zero-RAM Scheduled AI Task ({safe_name})\n\n"
+        "[Service]\n"
+        "Type=oneshot\n"
+        f"Environment=PYTHONPATH={repo_services}\n"
+        f"ExecStart=/usr/bin/python3 -m sidr_ai ask --prompt {json.dumps(args.prompt)}\n"
+    )
+    timer_txt = (
+        "[Unit]\n"
+        f"Description=Schedule for Sidr AI Task ({safe_name})\n\n"
+        "[Timer]\n"
+        f"OnCalendar={args.calendar}\n"
+        "Persistent=true\n\n"
+        "[Install]\n"
+        "WantedBy=timers.target\n"
+    )
+    service_path.write_text(service_txt, encoding="utf-8")
+    timer_path.write_text(timer_txt, encoding="utf-8")
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "service": str(service_path),
+                "timer": str(timer_path),
+                "enable_cmd": f"systemctl --user enable --now {timer_path.name}",
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="sidr_ai", description="Sidr Zero-Idle-RAM AI CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_ask = sub.add_parser("ask", help="Run a single on-demand AI turn streaming JSONL")
+    p_ask.add_argument("--prompt", required=True)
+    p_ask.add_argument("--provider", default="auto")
+    p_ask.add_argument("--model", default="")
+    p_ask.add_argument("--strictness", default="balanced", choices=("balanced", "strict"))
+    p_ask.add_argument("--memory-paused", action="store_true")
+    p_ask.add_argument("--context-json", default="")
+
+    p_app = sub.add_parser("approve", help="Approve or deny a deferred Tier 1/2 tool request")
+    p_app.add_argument("--request-id", required=True)
+    p_app.add_argument("--decision", required=True, choices=("approve", "deny"))
+    p_app.add_argument("--strictness", default="balanced", choices=("balanced", "strict"))
+
+    p_ev = sub.add_parser(
+        "agent-event", help="Broadcast external agent state to Dock AI Robot Pill"
+    )
+    p_ev.add_argument("--state", required=True, choices=("thinking", "tool", "approval", "idle"))
+    p_ev.add_argument("--source", default="cli")
+    p_ev.add_argument("--tool", default="")
+    p_ev.add_argument("--summary", default="")
+    p_ev.add_argument("--request-id", default="")
+    p_ev.add_argument("--tier", type=int, default=2)
+
+    sub.add_parser("providers", help="Probe Ollama, cloud keys, and offline diagnostics")
+
+    p_sch = sub.add_parser(
+        "schedule-template", help="Generate 0-RAM systemd --user timer + service"
+    )
+    p_sch.add_argument("--name", required=True)
+    p_sch.add_argument("--calendar", default="daily")
+    p_sch.add_argument("--prompt", required=True)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "ask":
+        return cmd_ask(args)
+    if args.command == "approve":
+        return cmd_approve(args)
+    if args.command == "agent-event":
+        return cmd_agent_event(args)
+    if args.command == "providers":
+        return cmd_providers(args)
+    if args.command == "schedule-template":
+        return cmd_schedule_template(args)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -32,8 +32,9 @@
 | `shell` | `showVolumeOsd(): void` | Reveals `VolumeOsd.qml` and restarts its `1800ms` auto-hide timer |
 | `shell` | `toggleNotifications(): void` | Toggles `NotificationCenter.qml` drawer and marks unread notifications read |
 | `shell` | `toggleQuickSettings(): void` | Toggles `QuickSettings.qml` top-right popover |
-| `shell` | `toggleAiOverlay(): void` | Toggles `Launcher.qml` directly in AI Command Center (`ai: `) mode |
-| `shell` | `openAiOverlayWith(noteText: string): void` | Opens `Launcher.qml` in AI mode pre-seeded with Dynamic Notch scratchpad text |
+| `shell` | `toggleAiOverlay(): void` | Toggles Right-Dock `DockAiIsland.qml` upward Bento AI card (`Super + A`) |
+| `shell` | `openAiOverlayWith(noteText: string): void` | Opens Right-Dock `DockAiIsland.qml` pre-seeded with Notch scratchpad / Spotlight text |
+| `shell` | `handleAiAgentEvent(payloadJson: string): void` | Updates Dock AI Robot Pill live state (`thinking`/`tool`/`approval`/`idle`) from external CLIs |
 | `shell` | `toggleOverview(): void` | Toggles `MissionControl.qml` workspace & window overview (`Super + Tab`) |
 | `shell` | `openOverview(): void` | Opens `MissionControl.qml` and activates live `ScreencopyView` thumbnails |
 | `shell` | `closeOverview(): void` | Closes `MissionControl.qml` and tears down `ScreencopyView` buffers |
@@ -54,6 +55,7 @@ Both `services/src/ai_shell/config.py` and `shell/config/ConfigStore.qml` share 
 - `theme.preset` (`"mokka"` | `"ryoku-noir"` | `"nord-slate"`, default `"mokka"`), `theme.reduced_motion`, `theme.potato_mode`, `theme.glass_opacity` (`0.30..0.95`), `theme.window_rounding` (`0..24`), `theme.blur_size` (`1..20`), `theme.wallpaper_path`, `theme.wallpaper_mode` (`"static"` | `"live"`), `theme.live_wallpaper_path`, `theme.wallpaper_dir`, and `theme.live_wallpaper_dir`
 - `panel.height` (`24..96`, default `38`), `panel.workspace_count` (`1..10`, default `10`), `panel.show_empty_workspaces`, `panel.bar_position` (`"top"` | `"bottom"`), `panel.show_active_title`, `panel.show_dynamic_notch`, `panel.clock_24h`, `panel.clock_format`, `panel.bar_style` (`"minimal-pills"` | `"liquid"`), `panel.pinned_apps`, `panel.show_ai_placeholder`, `panel.show_desktop_widgets`, `panel.desktop_clock_position`, `panel.widget_clock_enabled`, `panel.widget_media_enabled`, `panel.widget_weather_enabled`, `panel.widget_scratchpad_enabled`, `panel.widget_rings_enabled`, `panel.weather_location` (default `"Udaipur"`), `panel.weather_lat`, `panel.weather_lon`, `panel.dock_enabled`, `panel.dock_dodge_windows` / `dock_auto_hide`, `panel.dock_icon_size` (`24..48`), `panel.notification_timeout_ms` (`1500..15000`), `panel.osd_enabled`, `panel.traffic_lights_overlay_enabled`, `panel.audio_max_percent`, `panel.confirm_session_actions`
 - `spotlight` (`enabled_apps`, `enabled_files`, `enabled_clipboard`, `enabled_actions`, `enabled_settings`, `enabled_bookmarks`, `enabled_web`, `clipboard_history_enabled`, `excluded_dirs`)
+- `ai` (`dock_pill_enabled`, `provider`, `model`, `memory_paused`, `approval_strictness`)
 - `safety` (`local_only`, `max_autonomous_tier <= 1`, `require_confirmation_from_tier >= 2`, `audit_log_enabled`)
 
 If `~/.config/ai-native-shell/config.json` is missing, malformed, or fails validation, both Python (`fallback_on_error=True` / default path) and `ConfigStore.qml` safely revert to validated defaults.
@@ -70,7 +72,9 @@ ai-native-shell/
 │   └── threat-model.md
 ├── scripts/
 │   ├── dev-shell.sh
-│   └── open-settings.sh
+│   ├── doctor.sh
+│   ├── open-settings.sh
+│   └── sidr
 ├── shell/
 │   ├── shell.qml
 │   ├── settings-app.qml
@@ -83,7 +87,9 @@ ai-native-shell/
 │   │   └── Tokens.qml
 │   └── modules/
 │       ├── dock/
-│       │   └── Dock.qml
+│       │   ├── Dock.qml               # Center app dock (symmetrical 3-pill anchor + dodge)
+│       │   ├── DockMusicIsland.qml    # Left-dock media pill + upward player card
+│       │   └── DockAiIsland.qml       # Right-dock AI Robot pill + upward Bento AI card
 │       ├── launcher/
 │       │   ├── Launcher.qml
 │       │   ├── QuickLookPane.qml
@@ -117,11 +123,22 @@ ai-native-shell/
 │               └── WeatherWidget.qml
 └── services/
     ├── pyproject.toml
+    ├── sidr_ai/
+    │   ├── __init__.py
+    │   ├── __main__.py
+    │   ├── agent.py
+    │   ├── broker.py
+    │   ├── cli.py
+    │   ├── events.py
+    │   ├── memory.py
+    │   ├── router.py
+    │   └── skills.py
     ├── src/ai_shell/
     │   ├── __init__.py
     │   └── config.py
     └── tests/
-        └── test_config.py
+        ├── test_config.py
+        └── test_sidr_ai.py
 ```
 
 ## 5. Coexistence Strategy

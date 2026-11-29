@@ -16,6 +16,7 @@ Item {
 
     property var configStore: null
     property bool locked: false
+    property bool aiPendingApproval: false
     property bool authenticating: false
     property string statusText: ""
     property string errorText: ""
@@ -403,6 +404,36 @@ Item {
                             name: "lock"
                             size: 13
                             color: Tokens.accentMauve
+                        }
+
+                        Rectangle {
+                            visible: lockRoot.aiPendingApproval
+                            Layout.preferredWidth: lockAiRow.implicitWidth + 12
+                            Layout.preferredHeight: 20
+                            radius: 10
+                            color: Qt.rgba(Tokens.yellow.r, Tokens.yellow.g, Tokens.yellow.b, 0.22)
+                            border.color: Qt.rgba(Tokens.yellow.r, Tokens.yellow.g, Tokens.yellow.b, 0.45)
+                            border.width: 1
+
+                            RowLayout {
+                                id: lockAiRow
+                                anchors.centerIn: parent
+                                spacing: 4
+
+                                MonoIcon {
+                                    name: "robot"
+                                    size: 11
+                                    color: Tokens.yellow
+                                }
+
+                                Text {
+                                    text: "AI Approval Pending"
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: 10
+                                    font.weight: Font.DemiBold
+                                    color: Tokens.yellow
+                                }
+                            }
                         }
                     }
                 }

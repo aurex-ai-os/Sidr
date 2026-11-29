@@ -309,6 +309,40 @@ class SpotlightConfig:
 
 
 @dataclass(slots=True)
+class AiConfig:
+    """Right-side dock AI Robot Pill, provider routing, memory privacy, and strictness."""
+
+    dock_pill_enabled: bool = True
+    provider: str = "auto"
+    model: str = ""
+    memory_paused: bool = False
+    approval_strictness: str = "balanced"
+
+    def validate(self) -> None:
+        if not isinstance(self.dock_pill_enabled, bool):
+            raise ConfigValidationError("ai.dock_pill_enabled must be a boolean")
+        if self.provider not in (
+            "auto",
+            "ollama",
+            "llamacpp",
+            "gemini",
+            "anthropic",
+            "openai",
+            "openrouter",
+            "offline",
+        ):
+            raise ConfigValidationError(f"Unsupported ai.provider: {self.provider}")
+        if not isinstance(self.model, str):
+            raise ConfigValidationError("ai.model must be a string")
+        if not isinstance(self.memory_paused, bool):
+            raise ConfigValidationError("ai.memory_paused must be a boolean")
+        if self.approval_strictness not in ("balanced", "strict"):
+            raise ConfigValidationError(
+                f"ai.approval_strictness must be balanced|strict: {self.approval_strictness}"
+            )
+
+
+@dataclass(slots=True)
 class ShellConfig:
     """Root validated configuration for ai-native-shell."""
 
@@ -317,6 +351,7 @@ class ShellConfig:
     theme: ThemeConfig = field(default_factory=ThemeConfig)
     panel: PanelConfig = field(default_factory=PanelConfig)
     spotlight: SpotlightConfig = field(default_factory=SpotlightConfig)
+    ai: AiConfig = field(default_factory=AiConfig)
     safety: SafetyPolicyConfig = field(default_factory=SafetyPolicyConfig)
 
     def validate(self) -> None:
@@ -329,6 +364,7 @@ class ShellConfig:
         self.theme.validate()
         self.panel.validate()
         self.spotlight.validate()
+        self.ai.validate()
         self.safety.validate()
 
     def to_dict(self) -> dict[str, Any]:
@@ -347,7 +383,9 @@ class ShellConfig:
         if not isinstance(data, dict):
             raise ConfigValidationError("Root config must be a JSON/TOML object")
 
-        allowed_top = {"schema_version", "ai_enabled", "theme", "panel", "spotlight", "safety"}
+        allowed_top = {
+            "schema_version", "ai_enabled", "theme", "panel", "spotlight", "ai", "safety"
+        }
         unknown = set(data.keys()) - allowed_top
         if unknown:
             raise ConfigValidationError(f"Unknown top-level config keys: {sorted(unknown)}")
@@ -355,6 +393,7 @@ class ShellConfig:
         theme_raw = _expect_mapping(data.get("theme", {}), "theme")
         panel_raw = _expect_mapping(data.get("panel", {}), "panel")
         spotlight_raw = _expect_mapping(data.get("spotlight", {}), "spotlight")
+        ai_raw = _expect_mapping(data.get("ai", {}), "ai")
         safety_raw = _expect_mapping(data.get("safety", {}), "safety")
 
         if "max_autonomous_tier" in safety_raw:
@@ -388,6 +427,7 @@ class ShellConfig:
                 theme=ThemeConfig(**theme_raw),
                 panel=PanelConfig(**panel_raw),
                 spotlight=SpotlightConfig(**spotlight_raw),
+                ai=AiConfig(**ai_raw),
                 safety=SafetyPolicyConfig(**safety_raw),
             )
         except TypeError as exc:

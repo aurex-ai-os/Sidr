@@ -186,7 +186,7 @@ ShellRoot {
 
     Process {
         id: caffeineCleanupProc
-        command: ["pkill", "-f", "systemd-inhibit.*--who=ai-native-shell"]
+        command: ["pkill", "-f", "[s]ystemd-inhibit.*--who=ai-native-shell"]
         running: false
     }
 
@@ -194,9 +194,13 @@ ShellRoot {
     Process {
         id: caffeineProc
         command: [
-            "sh",
-            "-c",
-            "pkill -f 'systemd-inhibit.*--who=ai-native-shell' 2>/dev/null || true; exec systemd-inhibit --what=idle:sleep --who=ai-native-shell --why='Caffeine Keep-Awake' sleep infinity"
+            "systemd-inhibit",
+            "--what=idle:sleep:handle-lid-switch",
+            "--mode=block",
+            "--who=ai-native-shell",
+            "--why=Caffeine Keep-Awake",
+            "sleep",
+            "infinity"
         ]
         running: cfgStore.caffeineEnabled
     }
@@ -307,6 +311,9 @@ ShellRoot {
             capturePanel.captureType = "ocr";
             capturePanel.show();
         }
+        onAiAskRequested: function(promptText) {
+            dock.openAiWithPrompt(promptText);
+        }
     }
 
     VolumeOsd {
@@ -345,6 +352,7 @@ ShellRoot {
     LockScreen {
         id: lockOverlay
         configStore: cfgStore
+        aiPendingApproval: dock.aiPendingApproval
     }
 
     SoundPopover {
@@ -356,7 +364,7 @@ ShellRoot {
         id: trafficLights
         configStore: cfgStore
         windowSyncRevision: root.windowSyncRevision
-        suppressed: quickSettings.open || notifCenter.open || launcher.open || capturePanel.open || soundPopover.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen || missionControl.open
+        suppressed: quickSettings.open || notifCenter.open || launcher.open || capturePanel.open || soundPopover.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen || missionControl.open || dock.aiPopupOpen
     }
 
     MissionControl {
@@ -464,19 +472,21 @@ ShellRoot {
         function toggleAiOverlay(): void {
             quickSettings.hide();
             notifCenter.hide();
-            if (launcher.open && launcher.activeMode === "ai") {
-                launcher.hide();
-            } else {
-                launcher.showWithQuery("ai: ");
-            }
+            launcher.hide();
+            soundPopover.hide();
+            dock.toggleAiPopup();
         }
 
         function openAiOverlayWith(noteText: string): void {
             quickSettings.hide();
             notifCenter.hide();
+            launcher.hide();
             soundPopover.hide();
-            const cleaned = (noteText || "").trim();
-            launcher.showWithQuery(cleaned !== "" ? ("ai: " + cleaned) : "ai: ");
+            dock.openAiWithPrompt((noteText || "").trim());
+        }
+
+        function handleAiAgentEvent(payloadJson: string): void {
+            dock.handleAiAgentEvent(payloadJson || "{}");
         }
 
         function altTabNext(): void {
