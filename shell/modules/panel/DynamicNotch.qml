@@ -64,7 +64,12 @@ Item {
     signal wifiRequested()
     signal lockRequested()
 
-    readonly property bool expanded: notch.pinned || notch.pillHovered || notch.hubHovered || notch._hoverBridge
+    readonly property bool scratchpadFocused: homeTab.editorActiveFocus || overviewTab.editorActiveFocus
+    readonly property bool expanded: notch.pinned
+                                   || notch.pillHovered
+                                   || notch.hubHovered
+                                   || notch._hoverBridge
+                                   || notch.scratchpadFocused
     readonly property bool timerActiveOrPaused: notch.timerRunning || notch.timerPaused
     readonly property bool dndActive: notch.notificationService
                                       ? notch.notificationService.dndEnabled
@@ -482,9 +487,13 @@ Item {
 
     Timer {
         id: closeGraceTimer
-        interval: 220
+        interval: 380
         repeat: false
-        onTriggered: notch._hoverBridge = false
+        onTriggered: {
+            if (!pillHoverHandler.hovered && !hubHoverHandler.hovered) {
+                notch._hoverBridge = false;
+            }
+        }
     }
 
     // Compact Center Dynamic Island Pill (media-free: Clock + optional Focus countdown)
@@ -559,19 +568,22 @@ Item {
             }
         }
 
+        HoverHandler {
+            id: pillHoverHandler
+            onHoveredChanged: {
+                notch.pillHovered = pillHoverHandler.hovered;
+                if (pillHoverHandler.hovered) {
+                    closeGraceTimer.stop();
+                    notch._hoverBridge = true;
+                } else {
+                    closeGraceTimer.restart();
+                }
+            }
+        }
+
         MouseArea {
             anchors.fill: parent
-            hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onEntered: {
-                closeGraceTimer.stop();
-                notch.pillHovered = true;
-                notch._hoverBridge = true;
-            }
-            onExited: {
-                notch.pillHovered = false;
-                closeGraceTimer.restart();
-            }
             onClicked: notch.pinned = !notch.pinned
         }
     }
@@ -617,18 +629,16 @@ Item {
                 NumberAnimation { duration: Tokens.animNormal }
             }
 
-            MouseArea {
-                anchors.fill: parent
-                hoverEnabled: true
-                acceptedButtons: Qt.NoButton
-                onEntered: {
-                    closeGraceTimer.stop();
-                    notch.hubHovered = true;
-                    notch._hoverBridge = true;
-                }
-                onExited: {
-                    notch.hubHovered = false;
-                    closeGraceTimer.restart();
+            HoverHandler {
+                id: hubHoverHandler
+                onHoveredChanged: {
+                    notch.hubHovered = hubHoverHandler.hovered;
+                    if (hubHoverHandler.hovered) {
+                        closeGraceTimer.stop();
+                        notch._hoverBridge = true;
+                    } else {
+                        closeGraceTimer.restart();
+                    }
                 }
             }
 

@@ -47,6 +47,7 @@ ColumnLayout {
     signal lockClicked()
 
     property bool _syncingFromParent: false
+    readonly property bool editorActiveFocus: scratchArea.activeFocus
 
     function clearFocus() {
         if (scratchArea.activeFocus) {

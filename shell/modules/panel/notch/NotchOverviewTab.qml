@@ -17,6 +17,7 @@ ColumnLayout {
     signal sendNoteToAiClicked(string noteText)
 
     property bool _syncingFromParent: false
+    readonly property bool editorActiveFocus: scratchArea.activeFocus
 
     function clearFocus() {
         if (scratchArea.activeFocus) {
