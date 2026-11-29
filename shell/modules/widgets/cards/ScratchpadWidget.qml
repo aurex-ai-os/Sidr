@@ -17,9 +17,21 @@ StyledRect {
 
     readonly property string dataDir: (Quickshell.env("HOME") || "/home/hell") + "/.local/share/ai-native-shell"
     readonly property string filePath: card.dataDir + "/scratchpad.md"
+    readonly property bool editorActiveFocus: editor.activeFocus
 
     property bool _loadingExternal: false
     property bool dirty: false
+
+    function clearFocus() {
+        if (editor.activeFocus) {
+            if (saveTimer.running) {
+                saveTimer.stop();
+                padFile.setText(editor.text);
+                card.dirty = false;
+            }
+            editor.focus = false;
+        }
+    }
 
     Component.onCompleted: {
         ensureDirProc.running = true;
@@ -83,11 +95,28 @@ StyledRect {
 
             Item { Layout.fillWidth: true }
 
-            Text {
-                text: card.dirty ? "Saving…" : "Synced"
-                color: card.dirty ? Tokens.yellow : Tokens.subtext0
-                font.family: Tokens.fontSans
-                font.pixelSize: 10
+            Rectangle {
+                implicitHeight: 18
+                implicitWidth: statusTxt.implicitWidth + 12
+                radius: 9
+                color: editor.activeFocus ? Qt.rgba(Tokens.accentMauve.r, Tokens.accentMauve.g, Tokens.accentMauve.b, 0.22) : "transparent"
+
+                Text {
+                    id: statusTxt
+                    anchors.centerIn: parent
+                    text: editor.activeFocus ? (card.dirty ? "Done · Save" : "Done") : (card.dirty ? "Saving…" : "Synced")
+                    color: editor.activeFocus ? Tokens.accentMauve : (card.dirty ? Tokens.yellow : Tokens.subtext0)
+                    font.family: Tokens.fontSans
+                    font.pixelSize: 10
+                    font.weight: editor.activeFocus ? Font.DemiBold : Font.Normal
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: editor.activeFocus
+                    cursorShape: editor.activeFocus ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: card.clearFocus()
+                }
             }
         }
 
@@ -109,6 +138,7 @@ StyledRect {
                     id: editor
                     width: padFlick.width
                     wrapMode: TextEdit.Wrap
+                    cursorVisible: editor.activeFocus
                     placeholderText: "Jot daily focus or quick notes…"
                     placeholderTextColor: Tokens.overlay0
                     color: Tokens.text
@@ -118,6 +148,11 @@ StyledRect {
                     font.pixelSize: 12
                     padding: 0
                     background: Item {}
+
+                    Keys.onEscapePressed: function(event) {
+                        event.accepted = true;
+                        card.clearFocus();
+                    }
 
                     onTextChanged: {
                         if (card._loadingExternal) return;

@@ -10,8 +10,6 @@ apply_static() {
         img_path=$(awk -F'=' '/^[[:space:]]*path[[:space:]]*=/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' "$HYPRPAPER_CONF" 2>/dev/null || true)
     fi
 
-    pkill -x mpvpaper 2>/dev/null || true
-
     if [[ -n "$img_path" && -f "$img_path" ]]; then
         mkdir -p "$(dirname "$HYPRPAPER_CONF")"
         cat > "$HYPRPAPER_CONF" <<EOF
@@ -27,12 +25,15 @@ EOF
 
     if ! pgrep -x hyprpaper >/dev/null 2>&1; then
         setsid -f hyprpaper >/dev/null 2>&1
-        sleep 0.35
+        sleep 0.3
     fi
 
     if [[ -n "$img_path" && -f "$img_path" ]]; then
         hyprctl hyprpaper wallpaper ",$img_path,cover" >/dev/null 2>&1 || true
     fi
+
+    sleep 0.15
+    pkill -x mpvpaper 2>/dev/null || true
 }
 
 apply_live() {
@@ -46,11 +47,16 @@ apply_live() {
         return 1
     fi
 
-    pkill -x hyprpaper 2>/dev/null || true
     pkill -x mpvpaper 2>/dev/null || true
-    sleep 0.1
+    sleep 0.08
 
-    setsid -f mpvpaper -o "no-audio --loop-playlist --hwdec=auto --panscan=1.0" '*' "$video_path" >/tmp/mpvpaper.log 2>&1
+    # Run completely stripped of user mpv scripts/OSC (no-config/osc=no/uosc-free),
+    # gapless loop-file=inf, direct hardware decoding, and -p -a MAX auto-pause
+    # whenever windows cover the wallpaper or are maximized.
+    mpvpaper -f -p -a MAX -l background -o "no-config load-scripts=no osc=no osd-level=0 no-osd-bar cursor-autohide=no no-input-default-bindings stop-screensaver=no no-resume-playback no-audio loop-file=inf hwdec=auto-safe profile=fast scale=bilinear dscale=bilinear cscale=bilinear correct-downscaling=no deband=no interpolation=no framedrop=vo panscan=1.0 video-sync=display-desync" '*' "$video_path" >/tmp/mpvpaper.log 2>&1
+
+    sleep 0.25
+    pkill -x hyprpaper 2>/dev/null || true
 }
 
 restore_from_config() {

@@ -107,8 +107,8 @@ PanelWindow {
     }
 
     Timer {
-        interval: 350
-        running: overlay.enabledByCfg && !overlay.hyprbarsLoaded && !overlay.suppressed
+        interval: 1500
+        running: overlay.enabledByCfg && !overlay.hyprbarsLoaded && !overlay.suppressed && overlay.winValid
         repeat: true
         triggeredOnStart: true
         onTriggered: overlay.refreshActiveWindow()

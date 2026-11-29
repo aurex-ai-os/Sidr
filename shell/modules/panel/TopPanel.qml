@@ -219,7 +219,8 @@ PanelWindow {
                 || n === "fullscreen" || n === "changefloatingmode"
                 || n === "movewindow" || n === "movewindowv2"
                 || n === "openwindow" || n === "closewindow"
-                || n === "workspace" || n === "workspacev2") {
+                || n === "workspace" || n === "workspacev2"
+                || n.indexOf("tag") >= 0) {
                 activeWinDebounce.restart();
             }
         }
@@ -235,7 +236,7 @@ PanelWindow {
     }
 
     Timer {
-        interval: 500
+        interval: 8000
         running: true
         repeat: true
         triggeredOnStart: true

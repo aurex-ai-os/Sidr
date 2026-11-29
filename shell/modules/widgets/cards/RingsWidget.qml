@@ -13,6 +13,8 @@ StyledRect {
     implicitWidth: 316
     implicitHeight: 112
 
+    property bool desktopCovered: false
+
     property int cpuPct: 0
     property int ramPct: 0
     property string ramText: "--"
@@ -23,27 +25,43 @@ StyledRect {
     property real _prevTotal: 0
     property real _prevIdle: 0
 
-    function refreshStats() {
-        if (!statsProc.running) {
-            statsProc.running = true;
+    function refreshCpuRam() {
+        if (!cpuRamProc.running) {
+            cpuRamProc.running = true;
         }
     }
 
-    Component.onCompleted: card.refreshStats()
+    function refreshGpu() {
+        if (!gpuProc.running) {
+            gpuProc.running = true;
+        }
+    }
 
+    Component.onCompleted: {
+        card.refreshCpuRam();
+        card.refreshGpu();
+    }
+
+    onDesktopCoveredChanged: {
+        if (!card.desktopCovered && card.visible) {
+            card.refreshCpuRam();
+        }
+    }
+
+    // Ultra-light virtual procfs only (/proc/stat + /proc/meminfo) — zero GPU wakeup
     Process {
-        id: statsProc
+        id: cpuRamProc
         command: [
             "sh",
             "-c",
-            "head -n1 /proc/stat; awk '/MemTotal|MemAvailable/ {print $1, $2}' /proc/meminfo; nvidia-smi --query-gpu=utilization.gpu,temperature.gpu --format=csv,noheader,nounits 2>/dev/null || echo 'NA,NA'"
+            "head -n1 /proc/stat; awk '/MemTotal|MemAvailable/ {print $1, $2}' /proc/meminfo"
         ]
         running: false
 
         stdout: StdioCollector {
             onStreamFinished: {
                 const lines = (text || "").trim().split("\n");
-                if (lines.length < 3) return;
+                if (lines.length < 2) return;
 
                 const cpuParts = lines[0].trim().split(/\s+/);
                 if (cpuParts.length >= 5 && cpuParts[0] === "cpu") {
@@ -77,30 +95,52 @@ StyledRect {
                     card.ramText = (usedKb / 1048576).toFixed(1) + "G";
                 }
 
-                const gpuLine = lines[lines.length - 1].trim();
+                cpuRing.requestPaint();
+                ramRing.requestPaint();
+            }
+        }
+    }
+
+    // Separate low-frequency GPU telemetry ONLY while desktop is uncovered, letting RTX 3050 sleep in P8 idle
+    Process {
+        id: gpuProc
+        command: [
+            "nvidia-smi",
+            "--query-gpu=utilization.gpu,temperature.gpu",
+            "--format=csv,noheader,nounits"
+        ]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const gpuLine = (text || "").trim().split("\n")[0] || "";
                 const gpuParts = gpuLine.split(",");
-                if (gpuParts.length >= 2 && gpuParts[0].trim() !== "NA") {
+                if (gpuParts.length >= 2 && gpuParts[0].trim() !== "") {
                     const u = parseFloat(gpuParts[0]);
                     const t = parseFloat(gpuParts[1]);
                     if (!isNaN(u) && !isNaN(t)) {
                         card.gpuAvailable = true;
                         card.gpuPct = Math.max(0, Math.min(100, Math.round(u)));
                         card.gpuTemp = Math.round(t);
+                        gpuRing.requestPaint();
                     }
                 }
-
-                cpuRing.requestPaint();
-                ramRing.requestPaint();
-                gpuRing.requestPaint();
             }
         }
     }
 
     Timer {
-        interval: 2200
-        running: card.visible
+        interval: 4000
+        running: card.visible && !card.desktopCovered
         repeat: true
-        onTriggered: card.refreshStats()
+        onTriggered: card.refreshCpuRam()
+    }
+
+    Timer {
+        interval: 20000
+        running: card.visible && !card.desktopCovered
+        repeat: true
+        onTriggered: card.refreshGpu()
     }
 
     component RingGauge: Item {
@@ -147,7 +187,6 @@ StyledRect {
                         const start = -Math.PI / 2;
                         const end = start + (Math.PI * 2 * Math.max(0.03, Math.min(1.0, animPct / 100.0)));
 
-                        // Background ring track
                         ctx.strokeStyle = Qt.rgba(gauge.ringColor.r, gauge.ringColor.g, gauge.ringColor.b, 0.20);
                         ctx.lineWidth = 5.5;
                         ctx.lineCap = "round";
@@ -155,7 +194,6 @@ StyledRect {
                         ctx.arc(cx, cy, r, 0, Math.PI * 2);
                         ctx.stroke();
 
-                        // Foreground progress arc
                         ctx.strokeStyle = gauge.ringColor;
                         ctx.lineWidth = 5.5;
                         ctx.lineCap = "round";

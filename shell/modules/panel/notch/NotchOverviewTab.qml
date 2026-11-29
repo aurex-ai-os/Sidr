@@ -24,6 +24,16 @@ ColumnLayout {
         root.dirty = false;
     }
 
+    function clearFocus() {
+        if (scratchArea.activeFocus) {
+            if (saveTimer.running) {
+                saveTimer.stop();
+                root.saveNow();
+            }
+            scratchArea.focus = false;
+        }
+    }
+
     Component.onCompleted: {
         ensureDirProc.running = true;
     }
@@ -145,6 +155,7 @@ ColumnLayout {
                     id: scratchArea
                     width: padFlick.width
                     wrapMode: TextEdit.Wrap
+                    cursorVisible: scratchArea.activeFocus
                     placeholderText: "Capture quick ideas, snippets, or prompts…"
                     placeholderTextColor: Tokens.overlay0
                     color: Tokens.text
@@ -154,6 +165,11 @@ ColumnLayout {
                     font.pixelSize: Tokens.fontSizeSm
                     padding: 0
                     background: Item {}
+
+                    Keys.onEscapePressed: function(event) {
+                        event.accepted = true;
+                        root.clearFocus();
+                    }
 
                     onTextChanged: {
                         if (root._applyingDisk) return;

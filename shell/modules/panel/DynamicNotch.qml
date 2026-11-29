@@ -102,10 +102,23 @@ Item {
     }
 
     function collapseHub() {
+        overviewTab.clearFocus();
         notch.pinned = false;
         notch.pillHovered = false;
         notch.hubHovered = false;
         notch._hoverBridge = false;
+    }
+
+    onExpandedChanged: {
+        if (!notch.expanded) {
+            overviewTab.clearFocus();
+        }
+    }
+
+    onActiveTabIndexChanged: {
+        if (notch.activeTabIndex !== 0) {
+            overviewTab.clearFocus();
+        }
     }
 
     function applyWeatherJson(rawText, fromDisk) {
@@ -536,6 +549,7 @@ Item {
 
                 // Active Tab Body
                 NotchOverviewTab {
+                    id: overviewTab
                     visible: notch.activeTabIndex === 0
                     Layout.fillWidth: true
                     onAskAiClicked: {

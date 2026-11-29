@@ -15,6 +15,9 @@ StyledRect {
     implicitWidth: 316
     implicitHeight: mainCol.implicitHeight + 24
 
+    property bool desktopCovered: false
+    property real _lastPaintedFrac: -1
+
     property int _posTick: 0
     property real _trackedPos: 0
     property real _polledLen: 0
@@ -159,7 +162,7 @@ StyledRect {
         const dt = card._lastPollMs > 0 ? (now - card._lastPollMs) / 1000.0 : 0;
         const rate = Number(card.activePlayer.rate || 1.0);
         // Advance wall-clock timer smoothly even for length <= 0 streams so elapsed never stalls at 0:00
-        if (card.isPlaying && dt > 0 && dt < 2.0) {
+        if (card.isPlaying && dt > 0 && dt < 2.5) {
             const nextPos = card._trackedPos + dt * rate;
             const len = card.trackLength;
             card._trackedPos = len > 0 ? Math.min(len, nextPos) : nextPos;
@@ -168,7 +171,18 @@ StyledRect {
             card._lastPollMs = now;
         }
         card._posTick++;
-        brushBarCanvas.requestPaint();
+        const frac = card.progressFraction;
+        if (Math.abs(frac - card._lastPaintedFrac) > 0.004) {
+            card._lastPaintedFrac = frac;
+            brushBarCanvas.requestPaint();
+        }
+    }
+
+    onDesktopCoveredChanged: {
+        if (!card.desktopCovered && card.visible && card.hasPlayer) {
+            card._lastPollMs = Date.now();
+            card.triggerDbusPoll();
+        }
     }
 
     onActivePlayerChanged: card.syncPosition(true)
@@ -216,15 +230,15 @@ StyledRect {
     }
 
     Timer {
-        interval: 250
-        running: card.visible && card.isPlaying
+        interval: 1000
+        running: card.visible && card.isPlaying && !card.desktopCovered
         repeat: true
         onTriggered: card.syncPosition(false)
     }
 
     Timer {
-        interval: 1000
-        running: card.visible && card.hasPlayer
+        interval: 3000
+        running: card.visible && card.hasPlayer && !card.desktopCovered
         repeat: true
         onTriggered: card.triggerDbusPoll()
     }
@@ -263,7 +277,7 @@ StyledRect {
                 Item {
                     id: noteEmitter
                     anchors.fill: parent
-                    visible: card.isPlaying && !Tokens.reducedMotion
+                    visible: card.isPlaying && !Tokens.reducedMotion && !card.desktopCovered
                     z: 1
 
                     Repeater {
@@ -308,7 +322,7 @@ StyledRect {
                             }
 
                             SequentialAnimation {
-                                running: card.visible && card.isPlaying && !Tokens.reducedMotion
+                                running: card.visible && card.isPlaying && !Tokens.reducedMotion && !card.desktopCovered
                                 loops: Animation.Infinite
 
                                 PauseAnimation {

@@ -23,33 +23,29 @@ PanelWindow {
     readonly property bool scratchpadEnabled: widgets.configStore ? widgets.configStore.widgetScratchpadEnabled : true
     readonly property bool ringsEnabled: widgets.configStore ? widgets.configStore.widgetRingsEnabled : true
     readonly property bool anyCardEnabled: widgets.clockEnabled || widgets.mediaEnabled || widgets.weatherEnabled || widgets.scratchpadEnabled || widgets.ringsEnabled
-    readonly property real targetDimOpacity: (widgets.hasActiveWindow && !stackHover.hovered) ? 0.78 : 1.0
+    readonly property bool scratchpadFocused: scratchpadCard.editorActiveFocus
+    readonly property real targetDimOpacity: (widgets.hasActiveWindow && !stackHover.hovered && !widgets.scratchpadFocused) ? 0.78 : 1.0
 
     visible: (widgets.configStore ? widgets.configStore.showDesktopWidgets : true) && widgets.anyCardEnabled
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
-    implicitWidth: 340
-    implicitHeight: Math.max(1, widgetColumn.implicitHeight + 24)
 
     anchors {
         top: true
-        left: widgets.pos === "top-left"
-        right: widgets.pos === "top-right"
+        bottom: true
+        left: true
+        right: true
     }
 
-    margins {
-        top: 54
-        left: widgets.pos === "top-left" ? 20 : 0
-        right: widgets.pos === "top-right" ? 20 : 0
-    }
-
+    // Normal state: click-through everywhere except widgetColumn.
+    // While typing in Scratchpad: expand mask over bare wallpaper so any wallpaper click immediately blurs & hides the cursor.
     mask: Region {
-        item: widgetColumn
+        item: widgets.scratchpadFocused ? wallpaperDismissArea : widgetColumn
     }
 
     WlrLayershell.layer: WlrLayer.Bottom
     WlrLayershell.namespace: "ai-native-shell-desktop-widgets"
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+    WlrLayershell.keyboardFocus: widgets.scratchpadFocused ? WlrKeyboardFocus.OnDemand : (widgets.scratchpadEnabled ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None)
 
     function checkActiveWorkspaceWindows() {
         if (!windowCheckProc.running) {
@@ -89,6 +85,9 @@ PanelWindow {
         function onRawEvent(event) {
             const n = event ? String(event.name || "") : "";
             if (n.indexOf("window") >= 0 || n.indexOf("workspace") >= 0 || n.indexOf("special") >= 0 || n === "focusedmon") {
+                if (n === "activewindow" || n === "activewindowv2" || n === "workspace" || n === "workspacev2") {
+                    scratchpadCard.clearFocus();
+                }
                 checkDebounce.restart();
             }
         }
@@ -99,10 +98,25 @@ PanelWindow {
         precision: SystemClock.Minutes
     }
 
+    // Invisible wallpaper backdrop active in Region ONLY while scratchpad has keyboard focus
+    MouseArea {
+        id: wallpaperDismissArea
+        anchors.fill: parent
+        z: 0
+        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+        onPressed: scratchpadCard.clearFocus()
+    }
+
     ColumnLayout {
         id: widgetColumn
-        x: 12
-        y: 8
+        z: 1
+        y: 54
+        x: {
+            const availW = widgets.width > 0 ? widgets.width : 1920;
+            if (widgets.pos === "top-right") return Math.max(20, availW - 316 - 32);
+            if (widgets.pos === "top-center") return Math.round((availW - 316) / 2);
+            return 32;
+        }
         width: 316
         spacing: 10
         opacity: widgets.targetDimOpacity
@@ -142,6 +156,7 @@ PanelWindow {
                     font.pixelSize: 58
                     font.weight: Font.Bold
                     font.letterSpacing: -1.5
+                    font.features: ({ "tnum": 1 })
                 }
 
                 Text {
@@ -171,6 +186,7 @@ PanelWindow {
         // 2. Brush-Script Media Player & Album Art Card
         BrushMediaWidget {
             visible: widgets.mediaEnabled
+            desktopCovered: widgets.hasActiveWindow
             Layout.fillWidth: true
         }
 
@@ -182,6 +198,7 @@ PanelWindow {
 
         // 4. Quick Scratchpad & Focus Card
         ScratchpadWidget {
+            id: scratchpadCard
             visible: widgets.scratchpadEnabled
             Layout.fillWidth: true
         }
@@ -189,6 +206,7 @@ PanelWindow {
         // 5. Apple-Watch-Style Hardware Rings Trio
         RingsWidget {
             visible: widgets.ringsEnabled
+            desktopCovered: widgets.hasActiveWindow
             Layout.fillWidth: true
         }
     }
