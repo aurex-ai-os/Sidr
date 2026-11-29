@@ -2,85 +2,49 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Quickshell
-import Quickshell.Io
 import "../../../themes"
 import "../../../components"
 
 ColumnLayout {
     id: root
 
+    property string scratchpadText: ""
+    property bool scratchpadDirty: false
+
+    signal updateScratchpadDraft(string nextText)
+    signal clearScratchpadRequested()
     signal askAiClicked()
     signal sendNoteToAiClicked(string noteText)
 
-    readonly property string dataDir: (Quickshell.env("HOME") || "/home/hell") + "/.local/share/ai-native-shell"
-    readonly property string scratchpadPath: root.dataDir + "/scratchpad.md"
-
-    property bool _applyingDisk: false
-    property bool dirty: false
-
-    function saveNow() {
-        padFile.setText(scratchArea.text);
-        root.dirty = false;
-    }
+    property bool _syncingFromParent: false
 
     function clearFocus() {
         if (scratchArea.activeFocus) {
-            if (saveTimer.running) {
-                saveTimer.stop();
-                root.saveNow();
-            }
             scratchArea.focus = false;
         }
     }
 
-    Component.onCompleted: {
-        ensureDirProc.running = true;
-    }
-
-    Process {
-        id: ensureDirProc
-        command: ["mkdir", "-p", root.dataDir]
-        running: false
-        onExited: padFile.reload()
-    }
-
-    FileView {
-        id: padFile
-        path: root.scratchpadPath
-        watchChanges: true
-        printErrors: false
-        onFileChanged: padFile.reload()
-        onLoaded: {
-            const diskText = padFile.text();
-            if (diskText !== scratchArea.text && !saveTimer.running) {
-                root._applyingDisk = true;
-                scratchArea.text = diskText;
-                root._applyingDisk = false;
-                root.dirty = false;
-            }
+    onScratchpadTextChanged: {
+        if (scratchArea.text !== root.scratchpadText) {
+            root._syncingFromParent = true;
+            scratchArea.text = root.scratchpadText;
+            root._syncingFromParent = false;
         }
-    }
-
-    Timer {
-        id: saveTimer
-        interval: 400
-        repeat: false
-        onTriggered: root.saveNow()
     }
 
     spacing: Tokens.spaceSm
 
     StyledRect {
         Layout.fillWidth: true
-        implicitHeight: 158
+        Layout.fillHeight: true
+        implicitHeight: 248
         variant: "internal"
-        radius: 14
+        radius: 16
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 10
-            spacing: 6
+            anchors.margins: 12
+            spacing: 8
 
             RowLayout {
                 Layout.fillWidth: true
@@ -88,14 +52,14 @@ ColumnLayout {
 
                 MonoIcon {
                     name: "sparkles"
-                    size: 13
+                    size: 14
                     color: Tokens.accentMauve
                 }
 
                 Text {
-                    text: "Quick Scratchpad"
+                    text: "Scratchpad & AI Handoff"
                     font.family: Tokens.fontSans
-                    font.pixelSize: Tokens.fontSizeXs
+                    font.pixelSize: Tokens.fontSizeSm
                     font.weight: Font.DemiBold
                     color: Tokens.text
                 }
@@ -103,17 +67,17 @@ ColumnLayout {
                 Item { Layout.fillWidth: true }
 
                 Text {
-                    text: root.dirty ? "Saving…" : (scratchArea.text.length + " chars")
+                    text: root.scratchpadDirty ? "Saving…" : (scratchArea.text.length + " chars")
                     font.family: Tokens.fontSans
                     font.pixelSize: 10
                     font.features: ({ "tnum": 1 })
-                    color: root.dirty ? Tokens.yellow : Tokens.subtext0
+                    color: root.scratchpadDirty ? Tokens.yellow : Tokens.subtext0
                 }
 
                 StyledRect {
                     variant: "pill"
                     hovered: clearMouse.containsMouse
-                    implicitHeight: 20
+                    implicitHeight: 22
                     implicitWidth: clearLabel.implicitWidth + 14
                     radius: 10
                     opacity: scratchArea.text.length > 0 ? 1.0 : 0.45
@@ -134,10 +98,9 @@ ColumnLayout {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            if (scratchArea.text.length === 0) return;
-                            saveTimer.stop();
-                            scratchArea.text = "";
-                            root.saveNow();
+                            if (scratchArea.text.length > 0) {
+                                root.clearScratchpadRequested();
+                            }
                         }
                     }
                 }
@@ -172,9 +135,8 @@ ColumnLayout {
                     }
 
                     onTextChanged: {
-                        if (root._applyingDisk) return;
-                        root.dirty = true;
-                        saveTimer.restart();
+                        if (root._syncingFromParent) return;
+                        root.updateScratchpadDraft(scratchArea.text);
                     }
                 }
             }
@@ -219,13 +181,7 @@ ColumnLayout {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    if (saveTimer.running) {
-                        saveTimer.stop();
-                        root.saveNow();
-                    }
-                    root.sendNoteToAiClicked(scratchArea.text.trim());
-                }
+                onClicked: root.sendNoteToAiClicked(scratchArea.text.trim())
             }
         }
 

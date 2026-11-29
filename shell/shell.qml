@@ -46,6 +46,23 @@ ShellRoot {
 
     NotificationService {
         id: notifService
+        onDndEnabledChanged: {
+            if (cfgStore.doNotDisturb !== notifService.dndEnabled) {
+                cfgStore.doNotDisturb = notifService.dndEnabled;
+            }
+        }
+    }
+
+    Connections {
+        target: cfgStore
+        function onDoNotDisturbChanged() {
+            if (notifService.dndEnabled !== cfgStore.doNotDisturb) {
+                notifService.dndEnabled = cfgStore.doNotDisturb;
+                if (notifService.dndEnabled) {
+                    notifService.activePopups = [];
+                }
+            }
+        }
     }
 
     DesktopWidgets {
@@ -78,6 +95,22 @@ ShellRoot {
                 notifCenter.hide();
                 soundPopover.hide();
                 settingsWin.toggle();
+            }
+            onSettingsBackgroundRequested: {
+                quickSettings.hide();
+                notifCenter.hide();
+                soundPopover.hide();
+                settingsWin.showTab("background");
+            }
+            onLockRequested: {
+                launcher.hide();
+                quickSettings.hide();
+                notifCenter.hide();
+                settingsWin.hide();
+                soundPopover.hide();
+                capturePanel.hide();
+                windowSwitcher.cancel(false);
+                lockOverlay.lock();
             }
             onWifiRequested: {
                 notifCenter.hide();

@@ -11,12 +11,14 @@ import "./notch"
 Item {
     id: notch
 
+    property var configStore: null
+    property var notificationService: null
     property string clockFormat: "HH:mm"
     property bool pinned: false
     property bool pillHovered: false
     property bool hubHovered: false
     property bool _hoverBridge: false
-    property int activeTabIndex: 0 // 0: Overview, 1: Calendar, 2: Focus
+    property int activeTabIndex: 0 // 0: Home, 1: Calendar, 2: Focus, 3: Scratchpad
 
     // Focus timer state (shared with collapsed top-center pill)
     property bool timerRunning: false
@@ -25,7 +27,30 @@ Item {
     property int timerRemainingSecs: 1500
     property string activePresetLabel: "Focus"
 
-    // Cached Jaipur weather header pill
+    // Shared scratchpad state synced across Home + Scratchpad views
+    readonly property string dataDir: (Quickshell.env("HOME") || "/home/hell") + "/.local/share/ai-native-shell"
+    readonly property string scratchpadPath: notch.dataDir + "/scratchpad.md"
+    property string scratchpadText: ""
+    property bool scratchpadDirty: false
+
+    // Profile & Quick-Toggle state (refreshed on expand — zero idle polling)
+    readonly property string userName: Quickshell.env("USER") || "hell"
+    readonly property string displayName: notch.userName.length > 0
+                                          ? (notch.userName.charAt(0).toUpperCase() + notch.userName.slice(1))
+                                          : "User"
+    property string hostName: "linux"
+    property string uptimeText: "0m"
+    property string faceUrl: ""
+
+    property bool wifiEnabled: true
+    property string wifiSubtext: "Checking"
+    property bool bluetoothAvailable: false
+    property bool bluetoothEnabled: false
+    property bool caffeineActive: false
+    property bool nightLightAvailable: false
+    property bool nightLightActive: false
+
+    // Cached Jaipur weather
     readonly property string weatherCacheDir: (Quickshell.env("HOME") || "/home/hell") + "/.cache/ai-native-shell"
     readonly property string weatherCachePath: notch.weatherCacheDir + "/notch-weather.json"
     readonly property string weatherApiUrl: "https://api.open-meteo.com/v1/forecast?latitude=26.9124&longitude=75.7873&current=temperature_2m,weather_code&timezone=auto"
@@ -34,21 +59,39 @@ Item {
 
     signal askAiRequested()
     signal sendNoteToAiRequested(string noteText)
+    signal settingsRequested()
+    signal settingsBackgroundRequested()
+    signal wifiRequested()
+    signal lockRequested()
 
     readonly property bool expanded: notch.pinned || notch.pillHovered || notch.hubHovered || notch._hoverBridge
     readonly property bool timerActiveOrPaused: notch.timerRunning || notch.timerPaused
+    readonly property bool dndActive: notch.notificationService
+                                      ? notch.notificationService.dndEnabled
+                                      : (notch.configStore ? notch.configStore.doNotDisturb : false)
 
-    readonly property string weatherBadgeText: {
+    readonly property string activeSectionTitle: {
+        if (notch.activeTabIndex === 1) return "Calendar";
+        if (notch.activeTabIndex === 2) return "Focus";
+        if (notch.activeTabIndex === 3) return "Scratchpad";
+        return "Home";
+    }
+
+    readonly property string wallpaperPath: (notch.configStore && notch.configStore.wallpaperPath !== "")
+                                            ? notch.configStore.wallpaperPath
+                                            : "/usr/share/wallpapers/City-Horizon/contents/images/1920x1080.jpg"
+
+    readonly property string weatherSummaryText: {
         const tempPart = isNaN(notch.jaipurTempC) ? "—°C" : (Math.round(notch.jaipurTempC) + "°C");
         const c = notch.jaipurWmoCode;
-        let cond = "";
-        if (c === 0) cond = "Clear";
-        else if (c > 0 && c <= 2) cond = "Partly";
-        else if (c === 3) cond = "Cloudy";
-        else if (c === 45 || c === 48) cond = "Fog";
-        else if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82)) cond = "Rain";
-        else if (c >= 95) cond = "Storm";
-        return cond !== "" ? ("Jaipur · " + tempPart + " · " + cond) : ("Jaipur · " + tempPart);
+        let cond = "Jaipur";
+        if (c === 0) cond = "Clear Sky";
+        else if (c > 0 && c <= 2) cond = "Partly Cloudy";
+        else if (c === 3) cond = "Overcast";
+        else if (c === 45 || c === 48) cond = "Misty Fog";
+        else if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82)) cond = "Rain Showers";
+        else if (c >= 95) cond = "Thunderstorm";
+        return "Jaipur · " + tempPart + (cond !== "Jaipur" ? (" · " + cond) : "");
     }
 
     function formatTimerBadge(secs) {
@@ -101,7 +144,27 @@ Item {
         notch.timerRemainingSecs = notch.timerTotalSecs;
     }
 
+    function updateScratchpadDraft(nextText) {
+        notch.scratchpadText = nextText;
+        notch.scratchpadDirty = true;
+        saveTimer.restart();
+    }
+
+    function flushScratchpadSave() {
+        saveTimer.stop();
+        padFile.setText(notch.scratchpadText);
+        notch.scratchpadDirty = false;
+    }
+
+    function clearScratchpad() {
+        saveTimer.stop();
+        notch.scratchpadText = "";
+        padFile.setText("");
+        notch.scratchpadDirty = false;
+    }
+
     function collapseHub() {
+        homeTab.clearFocus();
         overviewTab.clearFocus();
         notch.pinned = false;
         notch.pillHovered = false;
@@ -109,16 +172,67 @@ Item {
         notch._hoverBridge = false;
     }
 
+    function refreshSystemStatus() {
+        if (!sysInfoProc.running) sysInfoProc.running = true;
+        if (!togglesPollProc.running) togglesPollProc.running = true;
+    }
+
+    function toggleWifiRadio() {
+        const target = notch.wifiEnabled ? "off" : "on";
+        notch.wifiEnabled = !notch.wifiEnabled;
+        toggleActionProc.command = ["nmcli", "radio", "wifi", target];
+        toggleActionProc.running = true;
+    }
+
+    function toggleBluetoothRadio() {
+        if (!notch.bluetoothAvailable) return;
+        const next = !notch.bluetoothEnabled;
+        notch.bluetoothEnabled = next;
+        toggleActionProc.command = next
+            ? ["sh", "-c", "rfkill unblock bluetooth 2>/dev/null || true; bluetoothctl power on >/dev/null 2>&1 || true"]
+            : ["sh", "-c", "bluetoothctl power off >/dev/null 2>&1 || true; rfkill block bluetooth 2>/dev/null || true"];
+        toggleActionProc.running = true;
+    }
+
+    function toggleCaffeine() {
+        notch.caffeineActive = !notch.caffeineActive;
+    }
+
+    function toggleNightLight() {
+        if (!notch.nightLightAvailable) return;
+        const next = !notch.nightLightActive;
+        notch.nightLightActive = next;
+        if (next) {
+            Quickshell.execDetached(["hyprsunset", "-t", "4200"]);
+        } else {
+            toggleActionProc.command = ["pkill", "-x", "hyprsunset"];
+            toggleActionProc.running = true;
+        }
+    }
+
+    function toggleDndState() {
+        if (notch.notificationService) {
+            notch.notificationService.toggleDnd();
+            if (notch.configStore) {
+                notch.configStore.doNotDisturb = notch.notificationService.dndEnabled;
+            }
+        } else if (notch.configStore) {
+            notch.configStore.doNotDisturb = !notch.configStore.doNotDisturb;
+        }
+    }
+
     onExpandedChanged: {
-        if (!notch.expanded) {
+        if (notch.expanded) {
+            notch.refreshSystemStatus();
+        } else {
+            homeTab.clearFocus();
             overviewTab.clearFocus();
         }
     }
 
     onActiveTabIndexChanged: {
-        if (notch.activeTabIndex !== 0) {
-            overviewTab.clearFocus();
-        }
+        if (notch.activeTabIndex !== 0) homeTab.clearFocus();
+        if (notch.activeTabIndex !== 3) overviewTab.clearFocus();
     }
 
     function applyWeatherJson(rawText, fromDisk) {
@@ -156,11 +270,145 @@ Item {
     implicitWidth: pillRect.implicitWidth
     implicitHeight: 26
 
-    Component.onCompleted: notch.fetchWeatherIfStale(false)
+    Component.onCompleted: {
+        ensureDirProc.running = true;
+        notch.refreshSystemStatus();
+        notch.fetchWeatherIfStale(false);
+    }
 
     SystemClock {
         id: clock
         precision: SystemClock.Minutes
+    }
+
+    // Shared scratchpad file watcher
+    Process {
+        id: ensureDirProc
+        command: ["mkdir", "-p", notch.dataDir]
+        running: false
+        onExited: padFile.reload()
+    }
+
+    FileView {
+        id: padFile
+        path: notch.scratchpadPath
+        watchChanges: true
+        printErrors: false
+        onFileChanged: padFile.reload()
+        onLoaded: {
+            const diskText = padFile.text();
+            if (diskText !== notch.scratchpadText && !saveTimer.running) {
+                notch.scratchpadText = diskText;
+                notch.scratchpadDirty = false;
+            }
+        }
+    }
+
+    Timer {
+        id: saveTimer
+        interval: 400
+        repeat: false
+        onTriggered: {
+            padFile.setText(notch.scratchpadText);
+            notch.scratchpadDirty = false;
+        }
+    }
+
+    // Hero banner profile/uptime probe (run on startup + notch expand)
+    Process {
+        id: sysInfoProc
+        command: [
+            "sh",
+            "-c",
+            "hostname 2>/dev/null || echo linux; awk '{print int($1)}' /proc/uptime 2>/dev/null || echo 0; for f in \"$HOME/.face\" \"$HOME/.face.icon\"; do if [ -f \"$f\" ]; then printf '%s' \"$f\"; break; fi; done"
+        ]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = (text || "").split("\n");
+                if (lines.length >= 1 && lines[0].trim() !== "") {
+                    notch.hostName = lines[0].trim();
+                }
+                if (lines.length >= 2) {
+                    const secs = Math.max(0, parseInt(lines[1].trim(), 10) || 0);
+                    const days = Math.floor(secs / 86400);
+                    const hrs = Math.floor((secs % 86400) / 3600);
+                    const mins = Math.floor((secs % 3600) / 60);
+                    if (days > 0) notch.uptimeText = days + "d " + hrs + "h";
+                    else if (hrs > 0) notch.uptimeText = hrs + "h " + mins + "m";
+                    else notch.uptimeText = Math.max(1, mins) + "m";
+                }
+                const f = lines.length >= 3 ? lines[2].trim() : "";
+                notch.faceUrl = f !== "" ? ("file://" + f) : "";
+            }
+        }
+    }
+
+    // Quick-toggle hardware & daemon state probe
+    Process {
+        id: togglesPollProc
+        command: [
+            "sh",
+            "-c",
+            "nmcli radio wifi 2>/dev/null || echo unknown; "
+            + "nmcli -t -f TYPE,STATE,CONNECTION device 2>/dev/null | awk -F: '$2==\"connected\"{print $1\":\"$3; exit}'; "
+            + "if [ -n \"$(ls -A /sys/class/bluetooth 2>/dev/null)\" ]; then echo 1; rfkill list bluetooth 2>/dev/null | grep -qi 'Soft blocked: yes' && echo 0 || echo 1; else echo 0; echo 0; fi; "
+            + "if command -v hyprsunset >/dev/null 2>&1; then echo 1; pgrep -x hyprsunset >/dev/null 2>&1 && echo 1 || echo 0; else echo 0; echo 0; fi"
+        ]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = (text || "").split("\n");
+                const wifiRadio = lines.length >= 1 ? lines[0].trim() : "unknown";
+                const connLine = lines.length >= 2 ? lines[1].trim() : "";
+                notch.wifiEnabled = (wifiRadio === "enabled");
+                if (!notch.wifiEnabled) {
+                    notch.wifiSubtext = "Radio Off";
+                } else if (connLine !== "") {
+                    const idx = connLine.indexOf(":");
+                    notch.wifiSubtext = idx >= 0 ? connLine.slice(idx + 1) : connLine;
+                } else {
+                    notch.wifiSubtext = "Disconnected";
+                }
+
+                notch.bluetoothAvailable = (lines.length >= 3 && lines[2].trim() === "1");
+                notch.bluetoothEnabled = (lines.length >= 4 && lines[3].trim() === "1");
+                notch.nightLightAvailable = (lines.length >= 5 && lines[4].trim() === "1");
+                notch.nightLightActive = (lines.length >= 6 && lines[5].trim() === "1");
+            }
+        }
+    }
+
+    Process {
+        id: toggleActionProc
+        command: ["true"]
+        running: false
+        onExited: togglesRefreshTimer.restart()
+    }
+
+    Timer {
+        id: togglesRefreshTimer
+        interval: 260
+        repeat: false
+        onTriggered: {
+            if (!togglesPollProc.running) togglesPollProc.running = true;
+        }
+    }
+
+    // Native Caffeine keep-awake inhibitor process
+    Process {
+        id: caffeineProc
+        command: [
+            "systemd-inhibit",
+            "--what=idle:sleep",
+            "--who=ai-native-shell",
+            "--why=Caffeine Keep-Awake",
+            "sleep",
+            "infinity"
+        ]
+        running: notch.caffeineActive
     }
 
     FileView {
@@ -328,15 +576,15 @@ Item {
         }
     }
 
-    // Expanded Mini-Hub Overlay
+    // Expanded Noctalia-Style Bento Control Center (~700 x 430)
     PanelWindow {
         id: hubWindow
 
         visible: notch.expanded
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
-        implicitWidth: 400
-        implicitHeight: Math.max(1, hubCard.implicitHeight)
+        implicitWidth: 704
+        implicitHeight: Math.max(430, hubLayout.implicitHeight + 28)
 
         anchors {
             top: true
@@ -353,8 +601,9 @@ Item {
         StyledRect {
             id: hubCard
             width: hubWindow.implicitWidth
-            implicitHeight: hubLayout.implicitHeight + Tokens.spaceLg * 2
+            height: hubWindow.implicitHeight
             variant: "popup"
+            radius: 22
             opacity: notch.expanded ? 1.0 : 0.0
             scale: notch.expanded ? 1.0 : 0.96
 
@@ -383,206 +632,331 @@ Item {
                 }
             }
 
-            ColumnLayout {
+            RowLayout {
                 id: hubLayout
                 anchors.fill: parent
-                anchors.margins: Tokens.spaceLg
-                spacing: Tokens.spaceMd
+                anchors.margins: 14
+                spacing: 14
 
-                // Top Header Row: Large 32px Tabular Clock + Date + Jaipur Weather Pill + Pin
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Tokens.spaceSm
-
-                    ColumnLayout {
-                        spacing: 1
-
-                        Text {
-                            text: Qt.formatDateTime(clock.date, notch.clockFormat)
-                            font.family: Tokens.fontSans
-                            font.pixelSize: 32
-                            font.weight: Font.Light
-                            font.features: ({ "tnum": 1 })
-                            color: Tokens.text
-                        }
-
-                        Text {
-                            text: Qt.formatDateTime(clock.date, "dddd, d MMMM yyyy")
-                            font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXs
-                            color: Tokens.subtext1
-                        }
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    ColumnLayout {
-                        Layout.alignment: Qt.AlignTop | Qt.AlignRight
-                        spacing: 6
-
-                        RowLayout {
-                            Layout.alignment: Qt.AlignRight
-                            spacing: 6
-
-                            StyledRect {
-                                variant: "internal"
-                                hovered: weatherMouse.containsMouse
-                                implicitHeight: 26
-                                implicitWidth: weatherBadgeTxt.implicitWidth + 16
-                                radius: 13
-
-                                Text {
-                                    id: weatherBadgeTxt
-                                    anchors.centerIn: parent
-                                    text: notch.weatherBadgeText
-                                    font.family: Tokens.fontSans
-                                    font.pixelSize: 10
-                                    font.weight: Font.Medium
-                                    font.features: ({ "tnum": 1 })
-                                    color: Tokens.subtext1
-                                }
-
-                                MouseArea {
-                                    id: weatherMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: notch.fetchWeatherIfStale(true)
-                                }
-                            }
-
-                            StyledRect {
-                                variant: notch.pinned ? "focus" : "internal"
-                                hovered: pinMouse.containsMouse
-                                implicitHeight: 26
-                                implicitWidth: pinLabel.implicitWidth + 16
-                                radius: 13
-
-                                Text {
-                                    id: pinLabel
-                                    anchors.centerIn: parent
-                                    text: notch.pinned ? "Pinned" : "Pin"
-                                    font.family: Tokens.fontSans
-                                    font.pixelSize: Tokens.fontSizeXs
-                                    font.weight: Font.DemiBold
-                                    color: notch.pinned ? Tokens.accentText : Tokens.subtext1
-                                }
-
-                                MouseArea {
-                                    id: pinMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: notch.pinned = !notch.pinned
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Segmented 3-Tab Bar: Overview | Calendar | Focus
+                // LEFT VERTICAL ICON RAIL (52px wide)
                 StyledRect {
-                    id: tabBarBg
-                    Layout.fillWidth: true
-                    implicitHeight: 34
+                    Layout.preferredWidth: 52
+                    Layout.fillHeight: true
                     variant: "internal"
-                    radius: 11
+                    radius: 16
 
-                    readonly property real cellWidth: (tabBarBg.width - 8) / 3.0
-
-                    Rectangle {
-                        id: tabIndicator
-                        y: 4
-                        x: 4 + notch.activeTabIndex * tabBarBg.cellWidth
-                        width: tabBarBg.cellWidth
-                        height: tabBarBg.height - 8
-                        radius: 8
-                        color: Tokens.accentMauve
-
-                        Behavior on x {
-                            enabled: !Tokens.reducedMotion
-                            NumberAnimation {
-                                duration: Tokens.reducedMotion ? 0 : Tokens.animFast
-                                easing.type: Easing.OutCubic
-                            }
-                        }
-                    }
-
-                    RowLayout {
+                    ColumnLayout {
                         anchors.fill: parent
-                        anchors.margins: 4
-                        spacing: 0
+                        anchors.topMargin: 10
+                        anchors.bottomMargin: 10
+                        spacing: 8
 
                         Repeater {
                             model: [
-                                { idx: 0, label: "Overview" },
-                                { idx: 1, label: "Calendar" },
-                                { idx: 2, label: "Focus" }
+                                { idx: 0, icon: "home",     label: "Home" },
+                                { idx: 1, icon: "calendar", label: "Calendar" },
+                                { idx: 2, icon: "timer",    label: "Focus" },
+                                { idx: 3, icon: "sparkles", label: "Scratchpad" }
                             ]
 
                             delegate: Item {
-                                id: tabBtn
+                                id: railBtn
                                 required property var modelData
-                                readonly property bool selected: notch.activeTabIndex === tabBtn.modelData.idx
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
+                                readonly property bool selected: notch.activeTabIndex === railBtn.modelData.idx
+                                Layout.alignment: Qt.AlignHCenter
+                                Layout.preferredWidth: 38
+                                Layout.preferredHeight: 38
 
-                                Text {
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: 12
+                                    color: railBtn.selected
+                                           ? Tokens.accentMauve
+                                           : (railMouse.containsMouse ? Tokens.pillHover : "transparent")
+
+                                    Behavior on color {
+                                        enabled: !Tokens.reducedMotion
+                                        ColorAnimation { duration: Tokens.animFast }
+                                    }
+                                }
+
+                                MonoIcon {
                                     anchors.centerIn: parent
-                                    text: tabBtn.modelData.label
-                                    font.family: Tokens.fontSans
-                                    font.pixelSize: Tokens.fontSizeXs
-                                    font.weight: tabBtn.selected ? Font.Bold : Font.Medium
-                                    color: tabBtn.selected ? Tokens.accentText : Tokens.subtext1
+                                    name: railBtn.modelData.icon
+                                    size: 17
+                                    color: railBtn.selected
+                                           ? Tokens.accentText
+                                           : (railMouse.containsMouse ? Tokens.text : Tokens.subtext1)
                                 }
 
                                 MouseArea {
+                                    id: railMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: notch.activeTabIndex = tabBtn.modelData.idx
+                                    onClicked: notch.activeTabIndex = railBtn.modelData.idx
                                 }
+                            }
+                        }
+
+                        Item { Layout.fillHeight: true }
+
+                        // Live timer dot at rail bottom when Focus countdown is running
+                        Rectangle {
+                            visible: notch.timerActiveOrPaused
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.preferredWidth: 32
+                            Layout.preferredHeight: 20
+                            radius: 10
+                            color: Qt.rgba(Tokens.accentMauve.r, Tokens.accentMauve.g, Tokens.accentMauve.b, 0.18)
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: Math.ceil(notch.timerRemainingSecs / 60) + "m"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: 9
+                                font.weight: Font.Bold
+                                font.features: ({ "tnum": 1 })
+                                color: notch.timerRunning ? Tokens.green : Tokens.yellow
                             }
                         }
                     }
                 }
 
-                // Active Tab Body
-                NotchOverviewTab {
-                    id: overviewTab
-                    visible: notch.activeTabIndex === 0
+                // RIGHT CONTENT PANE: Header Bar + View Stack
+                ColumnLayout {
                     Layout.fillWidth: true
-                    onAskAiClicked: {
-                        notch.collapseHub();
-                        notch.askAiRequested();
-                    }
-                    onSendNoteToAiClicked: function(noteText) {
-                        notch.collapseHub();
-                        notch.sendNoteToAiRequested(noteText);
-                    }
-                }
+                    Layout.fillHeight: true
+                    spacing: 12
 
-                NotchCalendarTab {
-                    visible: notch.activeTabIndex === 1
-                    Layout.fillWidth: true
-                }
+                    // Top Header Bar
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
 
-                NotchFocusTab {
-                    visible: notch.activeTabIndex === 2
-                    Layout.fillWidth: true
-                    timerRunning: notch.timerRunning
-                    timerPaused: notch.timerPaused
-                    remainingSecs: notch.timerRemainingSecs
-                    totalSecs: notch.timerTotalSecs
-                    presetLabel: notch.activePresetLabel
-                    onSelectPresetRequested: function(label, secs) {
-                        notch.selectPreset(label, secs);
+                        Text {
+                            text: notch.activeSectionTitle
+                            font.family: Tokens.fontSans
+                            font.pixelSize: 16
+                            font.weight: Font.Bold
+                            color: Tokens.text
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        // Pin toggle
+                        StyledRect {
+                            variant: notch.pinned ? "focus" : "internal"
+                            hovered: pinMouse.containsMouse
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            radius: 14
+
+                            MonoIcon {
+                                anchors.centerIn: parent
+                                name: "pin"
+                                size: 13
+                                color: notch.pinned ? Tokens.accentText : Tokens.subtext1
+                            }
+
+                            MouseArea {
+                                id: pinMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: notch.pinned = !notch.pinned
+                            }
+                        }
+
+                        // Settings Gear
+                        StyledRect {
+                            variant: "internal"
+                            hovered: gearMouse.containsMouse
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            radius: 14
+
+                            MonoIcon {
+                                anchors.centerIn: parent
+                                name: "settings"
+                                size: 13
+                                color: gearMouse.containsMouse ? Tokens.text : Tokens.subtext1
+                            }
+
+                            MouseArea {
+                                id: gearMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    notch.collapseHub();
+                                    notch.settingsRequested();
+                                }
+                            }
+                        }
+
+                        // Lock Trigger
+                        StyledRect {
+                            variant: "internal"
+                            hovered: lockBtnMouse.containsMouse
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            radius: 14
+
+                            MonoIcon {
+                                anchors.centerIn: parent
+                                name: "lock"
+                                size: 13
+                                color: lockBtnMouse.containsMouse ? Tokens.accentMauve : Tokens.subtext1
+                            }
+
+                            MouseArea {
+                                id: lockBtnMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    notch.collapseHub();
+                                    notch.lockRequested();
+                                }
+                            }
+                        }
+
+                        // Close Button
+                        StyledRect {
+                            variant: "internal"
+                            hovered: closeBtnMouse.containsMouse
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            radius: 14
+
+                            MonoIcon {
+                                anchors.centerIn: parent
+                                name: "close"
+                                size: 12
+                                color: closeBtnMouse.containsMouse ? Tokens.red : Tokens.subtext1
+                            }
+
+                            MouseArea {
+                                id: closeBtnMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: notch.collapseHub()
+                            }
+                        }
                     }
-                    onAdjustMinutesRequested: function(deltaMins) {
-                        notch.adjustTimerMinutes(deltaMins);
+
+                    // 0. Home Asymmetrical Bento View
+                    NotchHomeTab {
+                        id: homeTab
+                        visible: notch.activeTabIndex === 0
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+
+                        wallpaperPath: notch.wallpaperPath
+                        faceUrl: notch.faceUrl
+                        displayName: notch.displayName
+                        hostName: notch.hostName
+                        uptimeText: notch.uptimeText
+
+                        clockTimeText: Qt.formatDateTime(clock.date, notch.clockFormat)
+                        clockDateText: Qt.formatDateTime(clock.date, "dddd, d MMMM yyyy")
+                        weatherText: notch.weatherSummaryText
+
+                        scratchpadText: notch.scratchpadText
+                        scratchpadDirty: notch.scratchpadDirty
+
+                        wifiEnabled: notch.wifiEnabled
+                        wifiSubtext: notch.wifiSubtext
+                        bluetoothAvailable: notch.bluetoothAvailable
+                        bluetoothEnabled: notch.bluetoothEnabled
+                        caffeineActive: notch.caffeineActive
+                        nightLightAvailable: notch.nightLightAvailable
+                        nightLightActive: notch.nightLightActive
+                        dndActive: notch.dndActive
+
+                        onUpdateScratchpadDraft: function(nextText) {
+                            notch.updateScratchpadDraft(nextText);
+                        }
+                        onClearScratchpadRequested: notch.clearScratchpad()
+                        onSendNoteToAiClicked: function(noteText) {
+                            notch.flushScratchpadSave();
+                            notch.collapseHub();
+                            notch.sendNoteToAiRequested(noteText);
+                        }
+                        onAskAiClicked: {
+                            notch.collapseHub();
+                            notch.askAiRequested();
+                        }
+                        onWallpaperShortcutClicked: {
+                            notch.collapseHub();
+                            notch.settingsBackgroundRequested();
+                        }
+                        onWifiToggleClicked: notch.toggleWifiRadio()
+                        onWifiDetailsClicked: {
+                            notch.collapseHub();
+                            notch.wifiRequested();
+                        }
+                        onBluetoothToggleClicked: notch.toggleBluetoothRadio()
+                        onCaffeineToggleClicked: notch.toggleCaffeine()
+                        onNightLightToggleClicked: notch.toggleNightLight()
+                        onDndToggleClicked: notch.toggleDndState()
+                        onLockClicked: {
+                            notch.collapseHub();
+                            notch.lockRequested();
+                        }
                     }
-                    onToggleStartPauseRequested: notch.toggleTimerStartPause()
-                    onResetRequested: notch.resetTimer()
+
+                    // 1. Calendar View
+                    NotchCalendarTab {
+                        visible: notch.activeTabIndex === 1
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                    }
+
+                    // 2. Focus Timer View
+                    NotchFocusTab {
+                        visible: notch.activeTabIndex === 2
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        timerRunning: notch.timerRunning
+                        timerPaused: notch.timerPaused
+                        remainingSecs: notch.timerRemainingSecs
+                        totalSecs: notch.timerTotalSecs
+                        presetLabel: notch.activePresetLabel
+                        onSelectPresetRequested: function(label, secs) {
+                            notch.selectPreset(label, secs);
+                        }
+                        onAdjustMinutesRequested: function(deltaMins) {
+                            notch.adjustTimerMinutes(deltaMins);
+                        }
+                        onToggleStartPauseRequested: notch.toggleTimerStartPause()
+                        onResetRequested: notch.resetTimer()
+                    }
+
+                    // 3. Full Scratchpad & AI View
+                    NotchOverviewTab {
+                        id: overviewTab
+                        visible: notch.activeTabIndex === 3
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        scratchpadText: notch.scratchpadText
+                        scratchpadDirty: notch.scratchpadDirty
+                        onUpdateScratchpadDraft: function(nextText) {
+                            notch.updateScratchpadDraft(nextText);
+                        }
+                        onClearScratchpadRequested: notch.clearScratchpad()
+                        onAskAiClicked: {
+                            notch.collapseHub();
+                            notch.askAiRequested();
+                        }
+                        onSendNoteToAiClicked: function(noteText) {
+                            notch.flushScratchpadSave();
+                            notch.collapseHub();
+                            notch.sendNoteToAiRequested(noteText);
+                        }
+                    }
                 }
             }
         }

@@ -1,0 +1,602 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Effects
+import Quickshell.Widgets
+import "../../../themes"
+import "../../../components"
+
+ColumnLayout {
+    id: root
+
+    property string wallpaperPath: ""
+    property string faceUrl: ""
+    property string displayName: "User"
+    property string hostName: "localhost"
+    property string uptimeText: "0m"
+
+    property string clockTimeText: "00:00"
+    property string clockDateText: ""
+    property string weatherText: "—°C"
+
+    property string scratchpadText: ""
+    property bool scratchpadDirty: false
+
+    property bool wifiEnabled: true
+    property string wifiSubtext: "Connected"
+    property bool bluetoothAvailable: false
+    property bool bluetoothEnabled: false
+    property bool caffeineActive: false
+    property bool nightLightAvailable: false
+    property bool nightLightActive: false
+    property bool dndActive: false
+
+    signal updateScratchpadDraft(string nextText)
+    signal clearScratchpadRequested()
+    signal sendNoteToAiClicked(string noteText)
+    signal askAiClicked()
+    signal wallpaperShortcutClicked()
+
+    signal wifiToggleClicked()
+    signal wifiDetailsClicked()
+    signal bluetoothToggleClicked()
+    signal caffeineToggleClicked()
+    signal nightLightToggleClicked()
+    signal dndToggleClicked()
+    signal lockClicked()
+
+    property bool _syncingFromParent: false
+
+    function clearFocus() {
+        if (scratchArea.activeFocus) {
+            scratchArea.focus = false;
+        }
+    }
+
+    onScratchpadTextChanged: {
+        if (scratchArea.text !== root.scratchpadText) {
+            root._syncingFromParent = true;
+            scratchArea.text = root.scratchpadText;
+            root._syncingFromParent = false;
+        }
+    }
+
+    spacing: 10
+
+    // 1. Top Hero Profile Banner Card
+    ClippingRectangle {
+        Layout.fillWidth: true
+        Layout.preferredHeight: 96
+        radius: 16
+        color: Tokens.glassRecessed
+        border.width: 1
+        border.color: Tokens.rimHighlight
+
+        Image {
+            id: heroBgImg
+            anchors.fill: parent
+            source: root.wallpaperPath !== "" ? ("file://" + root.wallpaperPath) : ""
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            visible: Tokens.reducedMotion
+        }
+
+        MultiEffect {
+            anchors.fill: heroBgImg
+            source: heroBgImg
+            visible: !Tokens.reducedMotion && heroBgImg.status === Image.Ready
+            blurEnabled: true
+            blurMax: 28
+            blur: 0.36
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#aa11111b" }
+                GradientStop { position: 1.0; color: "#6611111b" }
+            }
+        }
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 14
+            anchors.rightMargin: 12
+            spacing: 12
+
+            ClippingRectangle {
+                Layout.preferredWidth: 52
+                Layout.preferredHeight: 52
+                radius: 26
+                color: Tokens.glassElevated
+                border.width: 2
+                border.color: "#44ffffff"
+
+                Image {
+                    anchors.fill: parent
+                    source: root.faceUrl
+                    fillMode: Image.PreserveAspectCrop
+                    visible: root.faceUrl !== ""
+                    asynchronous: true
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    visible: root.faceUrl === ""
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Tokens.accentMauve }
+                        GradientStop { position: 1.0; color: Tokens.accentBlue }
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: root.displayName.length > 0 ? root.displayName.charAt(0).toUpperCase() : "U"
+                        font.family: Tokens.fontSans
+                        font.pixelSize: 20
+                        font.weight: Font.Bold
+                        color: Tokens.accentText
+                    }
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 3
+
+                RowLayout {
+                    spacing: 8
+
+                    Text {
+                        text: root.displayName
+                        font.family: Tokens.fontSans
+                        font.pixelSize: 16
+                        font.weight: Font.Bold
+                        color: Tokens.text
+                    }
+
+                    Rectangle {
+                        radius: 8
+                        implicitHeight: 18
+                        implicitWidth: buildTagTxt.implicitWidth + 12
+                        color: Qt.rgba(Tokens.accentMauve.r, Tokens.accentMauve.g, Tokens.accentMauve.b, 0.22)
+                        border.width: 1
+                        border.color: Qt.rgba(Tokens.accentMauve.r, Tokens.accentMauve.g, Tokens.accentMauve.b, 0.40)
+
+                        Text {
+                            id: buildTagTxt
+                            anchors.centerIn: parent
+                            text: "ai-native-shell · Phase 3.5"
+                            font.family: Tokens.fontSans
+                            font.pixelSize: 10
+                            font.weight: Font.DemiBold
+                            color: Tokens.accentMauve
+                        }
+                    }
+                }
+
+                Text {
+                    text: "@" + root.hostName + "  ·  up " + root.uptimeText
+                    font.family: Tokens.fontSans
+                    font.pixelSize: Tokens.fontSizeXs
+                    font.features: ({ "tnum": 1 })
+                    color: Tokens.subtext1
+                }
+            }
+
+            // Bottom-right wallpaper-picker shortcut button
+            StyledRect {
+                Layout.alignment: Qt.AlignBottom
+                Layout.bottomMargin: 10
+                variant: "popup"
+                hovered: wpShortcutMouse.containsMouse
+                radius: 10
+                implicitWidth: 28
+                implicitHeight: 28
+
+                MonoIcon {
+                    anchors.centerIn: parent
+                    name: "image"
+                    size: 14
+                    color: wpShortcutMouse.containsMouse ? Tokens.accentMauve : Tokens.text
+                }
+
+                MouseArea {
+                    id: wpShortcutMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.wallpaperShortcutClicked()
+                }
+            }
+        }
+    }
+
+    // 2. Bottom Asymmetrical Bento Split (~62% Left Cards / ~38% Right 2x3 Toggles)
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        spacing: 10
+
+        // Bottom-Left (~62%): Upper Scratchpad + Lower Big Clock/Weather Card
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredWidth: 382
+            spacing: 10
+
+            // Upper Card: Quick Scratchpad & AI Handoff
+            StyledRect {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                variant: "internal"
+                radius: 16
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 6
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        MonoIcon {
+                            name: "sparkles"
+                            size: 13
+                            color: Tokens.accentMauve
+                        }
+
+                        Text {
+                            text: "Quick Scratchpad"
+                            font.family: Tokens.fontSans
+                            font.pixelSize: Tokens.fontSizeXs
+                            font.weight: Font.DemiBold
+                            color: Tokens.text
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Text {
+                            text: root.scratchpadDirty ? "Saving…" : (scratchArea.text.length + " chars")
+                            font.family: Tokens.fontSans
+                            font.pixelSize: 10
+                            font.features: ({ "tnum": 1 })
+                            color: root.scratchpadDirty ? Tokens.yellow : Tokens.subtext0
+                        }
+
+                        StyledRect {
+                            variant: "pill"
+                            hovered: clearMouse.containsMouse
+                            implicitHeight: 20
+                            implicitWidth: clearTxt.implicitWidth + 12
+                            radius: 9
+                            opacity: scratchArea.text.length > 0 ? 1.0 : 0.45
+
+                            Text {
+                                id: clearTxt
+                                anchors.centerIn: parent
+                                text: "Clear"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: 10
+                                font.weight: Font.Medium
+                                color: Tokens.subtext1
+                            }
+
+                            MouseArea {
+                                id: clearMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (scratchArea.text.length > 0) {
+                                        root.clearScratchpadRequested();
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Flickable {
+                        id: padFlick
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        contentWidth: width
+                        contentHeight: scratchArea.paintedHeight + 6
+                        clip: true
+
+                        TextArea.flickable: TextArea {
+                            id: scratchArea
+                            width: padFlick.width
+                            wrapMode: TextEdit.Wrap
+                            cursorVisible: scratchArea.activeFocus
+                            placeholderText: "Capture quick ideas, snippets, or AI prompts…"
+                            placeholderTextColor: Tokens.overlay0
+                            color: Tokens.text
+                            selectionColor: Tokens.accentMauve
+                            selectedTextColor: Tokens.base
+                            font.family: Tokens.fontSans
+                            font.pixelSize: Tokens.fontSizeSm
+                            padding: 0
+                            background: Item {}
+
+                            Keys.onEscapePressed: function(event) {
+                                event.accepted = true;
+                                root.clearFocus();
+                            }
+
+                            onTextChanged: {
+                                if (root._syncingFromParent) return;
+                                root.updateScratchpadDraft(scratchArea.text);
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        StyledRect {
+                            Layout.fillWidth: true
+                            variant: "pill"
+                            hovered: sendMouse.containsMouse
+                            implicitHeight: 28
+                            radius: 10
+                            opacity: scratchArea.text.trim().length > 0 ? 1.0 : 0.65
+
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 5
+
+                                MonoIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "sparkles"
+                                    size: 12
+                                    color: Tokens.accentBlue
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "Send to AI"
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: 11
+                                    font.weight: Font.DemiBold
+                                    color: Tokens.text
+                                }
+                            }
+
+                            MouseArea {
+                                id: sendMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.sendNoteToAiClicked(scratchArea.text.trim())
+                            }
+                        }
+
+                        StyledRect {
+                            Layout.preferredWidth: askRow.implicitWidth + 20
+                            variant: "focus"
+                            hovered: askMouse.containsMouse
+                            implicitHeight: 28
+                            radius: 10
+
+                            Row {
+                                id: askRow
+                                anchors.centerIn: parent
+                                spacing: 5
+
+                                MonoIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "sparkles"
+                                    size: 12
+                                    color: Tokens.accentText
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "Ask AI"
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: 11
+                                    font.weight: Font.DemiBold
+                                    color: Tokens.accentText
+                                }
+                            }
+
+                            MouseArea {
+                                id: askMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.askAiClicked()
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Lower Card: Big Clock, Date & Live Weather
+            StyledRect {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 82
+                variant: "internal"
+                radius: 16
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 14
+                    spacing: 14
+
+                    Text {
+                        text: root.clockTimeText
+                        font.family: Tokens.fontSans
+                        font.pixelSize: 38
+                        font.weight: Font.Light
+                        font.letterSpacing: -1.0
+                        font.features: ({ "tnum": 1 })
+                        color: Tokens.accentMauve
+                    }
+
+                    Rectangle {
+                        Layout.preferredWidth: 1
+                        Layout.preferredHeight: 42
+                        color: Tokens.rimHighlight
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        Text {
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            text: root.clockDateText
+                            font.family: Tokens.fontSans
+                            font.pixelSize: Tokens.fontSizeSm
+                            font.weight: Font.DemiBold
+                            color: Tokens.text
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            text: root.weatherText
+                            font.family: Tokens.fontSans
+                            font.pixelSize: Tokens.fontSizeXs
+                            font.features: ({ "tnum": 1 })
+                            color: Tokens.subtext1
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom-Right (~38%): 2x3 Quick-Toggle Tile Grid
+        component ToggleTile: StyledRect {
+            id: tile
+            property string iconName: ""
+            property string labelText: ""
+            property string subText: ""
+            property bool toggled: false
+            property bool enabledTile: true
+            signal leftClicked()
+            signal rightClicked()
+
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            radius: 14
+            variant: tile.toggled ? "focus" : "internal"
+            hovered: tileMouse.containsMouse
+            opacity: tile.enabledTile ? 1.0 : 0.55
+            border.width: tile.toggled ? 2 : 1
+            border.color: tile.toggled ? Tokens.accentLavender : Tokens.rimHighlight
+
+            Column {
+                anchors.centerIn: parent
+                spacing: 3
+
+                MonoIcon {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    name: tile.iconName
+                    size: 16
+                    color: tile.toggled ? Tokens.accentText : Tokens.text
+                }
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: tile.labelText
+                    font.family: Tokens.fontSans
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                    color: tile.toggled ? Tokens.accentText : Tokens.text
+                }
+
+                Text {
+                    visible: tile.subText !== ""
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(implicitWidth, 92)
+                    elide: Text.ElideRight
+                    text: tile.subText
+                    font.family: Tokens.fontSans
+                    font.pixelSize: 9
+                    color: tile.toggled ? Tokens.accentText : Tokens.subtext0
+                }
+            }
+
+            MouseArea {
+                id: tileMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                cursorShape: Qt.PointingHandCursor
+                onClicked: function(mouse) {
+                    if (mouse.button === Qt.RightButton) {
+                        tile.rightClicked();
+                    } else {
+                        tile.leftClicked();
+                    }
+                }
+            }
+        }
+
+        GridLayout {
+            Layout.preferredWidth: 230
+            Layout.fillHeight: true
+            columns: 2
+            rows: 3
+            columnSpacing: 8
+            rowSpacing: 8
+
+            ToggleTile {
+                iconName: root.wifiEnabled ? "wifi" : "wifi-off"
+                labelText: "Wi-Fi"
+                subText: root.wifiEnabled ? root.wifiSubtext : "Off"
+                toggled: root.wifiEnabled
+                onLeftClicked: root.wifiToggleClicked()
+                onRightClicked: root.wifiDetailsClicked()
+            }
+
+            ToggleTile {
+                iconName: "bluetooth"
+                labelText: "Bluetooth"
+                subText: !root.bluetoothAvailable ? "No Adapter" : (root.bluetoothEnabled ? "On" : "Off")
+                toggled: root.bluetoothAvailable && root.bluetoothEnabled
+                enabledTile: root.bluetoothAvailable
+                onLeftClicked: root.bluetoothToggleClicked()
+            }
+
+            ToggleTile {
+                iconName: "coffee"
+                labelText: "Caffeine"
+                subText: root.caffeineActive ? "Awake" : "Idle OK"
+                toggled: root.caffeineActive
+                onLeftClicked: root.caffeineToggleClicked()
+            }
+
+            ToggleTile {
+                iconName: "moon"
+                labelText: "Night Light"
+                subText: !root.nightLightAvailable ? "Install hyprsunset" : (root.nightLightActive ? "4200K" : "Off")
+                toggled: root.nightLightAvailable && root.nightLightActive
+                onLeftClicked: root.nightLightToggleClicked()
+            }
+
+            ToggleTile {
+                iconName: root.dndActive ? "bell-off" : "bell"
+                labelText: "DND"
+                subText: root.dndActive ? "Silenced" : "Alerts On"
+                toggled: root.dndActive
+                onLeftClicked: root.dndToggleClicked()
+            }
+
+            ToggleTile {
+                iconName: "lock"
+                labelText: "Lock"
+                subText: "Super + L"
+                toggled: false
+                onLeftClicked: root.lockClicked()
+            }
+        }
+    }
+}

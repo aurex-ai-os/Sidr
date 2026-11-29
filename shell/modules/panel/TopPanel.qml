@@ -17,7 +17,9 @@ PanelWindow {
     signal notificationsRequested()
     signal quickSettingsRequested()
     signal settingsRequested()
+    signal settingsBackgroundRequested()
     signal wifiRequested()
+    signal lockRequested()
     signal askAiRequested()
     signal sendNoteToAiRequested(string noteText)
     signal snapLayoutsRequested(real anchorX, real anchorY)
@@ -602,6 +604,8 @@ PanelWindow {
             DynamicNotch {
                 id: dynamicNotch
                 anchors.centerIn: parent
+                configStore: panel.configStore
+                notificationService: panel.notificationService
                 clockFormat: (panel.configStore && panel.configStore.clockFormat)
                              ? panel.configStore.clockFormat
                              : "HH:mm"
@@ -609,6 +613,10 @@ PanelWindow {
                 onSendNoteToAiRequested: function(noteText) {
                     panel.sendNoteToAiRequested(noteText);
                 }
+                onSettingsRequested: panel.settingsRequested()
+                onSettingsBackgroundRequested: panel.settingsBackgroundRequested()
+                onWifiRequested: panel.wifiRequested()
+                onLockRequested: panel.lockRequested()
             }
         }
 

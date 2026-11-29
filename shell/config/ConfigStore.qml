@@ -46,6 +46,7 @@ Item {
     property int notificationTimeoutMs: 5500
     property bool osdEnabled: true
     property bool trafficLightsOverlayEnabled: true
+    property bool doNotDisturb: false
     property int audioMaxPercent: 100
     property bool confirmSessionActions: true
     property var pinnedApps: ["kitty", "zen", "org.kde.dolphin", "btop"]

@@ -94,6 +94,7 @@ ai-native-shell/
 │       │   └── notch/
 │       │       ├── NotchCalendarTab.qml
 │       │       ├── NotchFocusTab.qml
+│       │       ├── NotchHomeTab.qml
 │       │       └── NotchOverviewTab.qml
 │       ├── quicksettings/
 │       │   └── QuickSettings.qml

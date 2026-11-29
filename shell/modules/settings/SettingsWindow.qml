@@ -64,6 +64,14 @@ PanelWindow {
         });
     }
 
+    function showTab(tabId) {
+        if (tabId && tabId !== "") {
+            win.searchQuery = "";
+            win.activeTab = tabId;
+        }
+        win.show();
+    }
+
     function hide() {
         win.open = false;
         win.resetConfirmPending = false;
