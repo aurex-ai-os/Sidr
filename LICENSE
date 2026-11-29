@@ -1,0 +1,45 @@
+PROPRIETARY SOURCE-AVAILABLE PERSONAL USE LICENSE
+
+Copyright (c) 2026 Sidr / ai-native-shell Authors. All Rights Reserved.
+
+This software, including all source code, QML/Python/Rust/Lua files, configuration
+templates, scripts, visual themes, SVG/icon/font artwork, screenshots, and
+documentation contained in this repository (collectively, the "Software"), is the
+exclusive intellectual property of the Copyright Holder.
+
+1. PERMITTED PERSONAL USE GRANT
+   Subject to strict compliance with every term of this License, the Copyright
+   Holder grants you a limited, revocable, non-exclusive, non-transferable,
+   non-sublicensable license solely to:
+   (a) Clone, download, install, and execute the unmodified Software on your own
+       personal workstation(s) strictly for private, non-commercial desktop use.
+
+2. STRICT PROHIBITIONS
+   Except as expressly permitted in Section 1, you SHALL NOT, directly or
+   indirectly, in whole or in part:
+   (a) Commercial Use & Monetization: Use the Software for any commercial,
+       enterprise, SaaS, consulting, paid bundling, hardware pre-installation,
+       sponsored distribution, or revenue-generating purpose.
+   (b) Copying, Mirroring & Redistribution: Copy, re-upload, mirror, repackage,
+       publish, distribute, sublicense, rent, lease, sell, or otherwise make the
+       Software or its design assets (including icons, SVGs, shaders, themes,
+       or visual media) available to any third party.
+   (c) Derivative Works & Altered Forks: Modify, adapt, translate, reverse-engineer,
+       decompile, create derivative works from, or publish/distribute altered
+       forks or modified versions of the Software. (Local configuration via
+       user-facing settings files solely for your own personal runtime use under
+       Section 1 does not permit publishing or redistributing modified files.)
+
+3. RESERVATION OF RIGHTS & TERMINATION
+   All rights not expressly granted under Section 1 are strictly reserved by the
+   Copyright Holder. Any breach of this License automatically terminates your
+   rights hereunder without notice, upon which you must immediately cease all
+   use of the Software and destroy all local copies.
+
+4. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. IN NO EVENT SHALL THE
+   COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING
+   FROM OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.

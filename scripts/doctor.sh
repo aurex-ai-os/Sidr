@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Sidr (ai-native-shell) — Environment Health Check & Diagnostics
+set -u
+
+REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if [[ -t 1 ]]; then
+    C_RESET=$'\033[0m'; C_BOLD=$'\033[1m'
+    C_GREEN=$'\033[38;5;150m'; C_YELLOW=$'\033[38;5;222m'
+    C_RED=$'\033[38;5;211m'; C_BLUE=$'\033[38;5;117m'
+else
+    C_RESET=""; C_BOLD=""; C_GREEN=""; C_YELLOW=""; C_RED=""; C_BLUE=""
+fi
+
+PASS_COUNT=0
+WARN_COUNT=0
+FAIL_COUNT=0
+DISTRO_FAMILY="unknown"
+DISTRO_NAME="Linux"
+
+if [[ -r /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    source /etc/os-release
+    DISTRO_NAME="${PRETTY_NAME:-${ID:-Linux}}"
+    combined="${ID:-} ${ID_LIKE:-}"
+    case "${combined,,}" in
+        *arch*|*garuda*|*cachyos*|*endeavouros*|*manjaro*) DISTRO_FAMILY="arch" ;;
+        *fedora*)                                           DISTRO_FAMILY="fedora" ;;
+        *ubuntu*|*pop*|*mint*)                              DISTRO_FAMILY="ubuntu" ;;
+        *debian*)                                           DISTRO_FAMILY="debian" ;;
+        *opensuse*|*suse*)                                  DISTRO_FAMILY="opensuse" ;;
+        *void*)                                             DISTRO_FAMILY="void" ;;
+    esac
+fi
+
+fix_cmd_for() {
+    local pkg="$1"
+    case "$DISTRO_FAMILY" in
+        arch)     echo "sudo pacman -S --needed $pkg   (or paru/yay -S $pkg)" ;;
+        fedora)   echo "sudo dnf install $pkg" ;;
+        ubuntu|debian) echo "sudo apt install $pkg" ;;
+        opensuse) echo "sudo zypper install $pkg" ;;
+        void)     echo "sudo xbps-install -S $pkg" ;;
+        *)        echo "Install '$pkg' via your package manager or run ./install.sh --deps-only" ;;
+    esac
+}
+
+report_ok()   { PASS_COUNT=$((PASS_COUNT + 1)); printf "  %s[OK]%s   %-26s %s\n" "$C_GREEN" "$C_RESET" "$1" "$2"; }
+report_warn() { WARN_COUNT=$((WARN_COUNT + 1)); printf "  %s[WARN]%s %-26s %s\n" "$C_YELLOW" "$C_RESET" "$1" "$2"; }
+report_fix()  { FAIL_COUNT=$((FAIL_COUNT + 1)); printf "  %s[FIX]%s  %-26s %s\n         -> %s\n" "$C_RED" "$C_RESET" "$1" "$2" "$3"; }
+
+check_bin() {
+    local label="$1"
+    local bin="$2"
+    local pkg="$3"
+    local required="${4:-true}"
+    if command -v "$bin" >/dev/null 2>&1; then
+        report_ok "$label" "$(command -v "$bin")"
+    elif [[ "$required" == "true" ]]; then
+        report_fix "$label" "Missing binary '$bin'" "$(fix_cmd_for "$pkg")"
+    else
+        report_warn "$label" "Optional '$bin' not installed ($(fix_cmd_for "$pkg"))"
+    fi
+}
+
+printf "%s%sSidr (ai-native-shell) Doctor — %s%s\n\n" "$C_BOLD" "$C_BLUE" "$DISTRO_NAME" "$C_RESET"
+
+echo "${C_BOLD}1. Wayland Compositor & Session${C_RESET}"
+if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+    report_ok "Hyprland Session" "HYPRLAND_INSTANCE_SIGNATURE active"
+else
+    report_warn "Hyprland Session" "No active HYPRLAND_INSTANCE_SIGNATURE (running headless or outside Hyprland)"
+fi
+if command -v hyprctl >/dev/null 2>&1; then
+    hver="$(hyprctl version 2>/dev/null | head -n1 || echo "installed")"
+    report_ok "hyprctl" "${hver:-present}"
+else
+    report_fix "hyprctl" "Hyprland CLI missing" "$(fix_cmd_for hyprland)"
+fi
+
+echo
+echo "${C_BOLD}2. Quickshell & QML Modules${C_RESET}"
+if command -v quickshell >/dev/null 2>&1; then
+    qver="$(quickshell --version 2>/dev/null | head -n1 || echo "present")"
+    report_ok "quickshell" "${qver:-present}"
+else
+    report_fix "quickshell" "Quickshell binary not found" "$(fix_cmd_for quickshell)"
+fi
+
+for qmod in "Quickshell/Wayland" "Quickshell/Hyprland" "Quickshell/Services/Pam" "Quickshell/Services/Mpris" "QtQuick/Effects"; do
+    if [[ -d "/usr/lib/qt6/qml/$qmod" || -d "/usr/lib64/qt6/qml/$qmod" ]]; then
+        report_ok "QML: $qmod" "Available"
+    else
+        report_warn "QML: $qmod" "Not found under /usr/lib{,64}/qt6/qml/"
+    fi
+done
+
+if command -v qmllint >/dev/null 2>&1; then
+    if qmllint "$REPO_ROOT/shell/themes/Tokens.qml" "$REPO_ROOT/shell/components/StyledRect.qml" >/dev/null 2>&1; then
+        report_ok "qmllint Core Check" "Tokens.qml & StyledRect.qml clean"
+    else
+        report_warn "qmllint Core Check" "Notices reported on core QML files"
+    fi
+else
+    report_warn "qmllint" "Optional Qt6 QML linter not installed"
+fi
+
+echo
+echo "${C_BOLD}3. Portals, Audio, Capture & Tools${C_RESET}"
+if [[ -x /usr/lib/xdg-desktop-portal-hyprland || -x /usr/libexec/xdg-desktop-portal-hyprland ]] || pgrep -x xdg-desktop-portal-hyprland >/dev/null 2>&1; then
+    report_ok "Portal (Hyprland)" "xdg-desktop-portal-hyprland present"
+else
+    report_fix "Portal (Hyprland)" "xdg-desktop-portal-hyprland missing" "$(fix_cmd_for xdg-desktop-portal-hyprland)"
+fi
+
+check_bin "PipeWire Audio"     "wpctl"        "wireplumber"     true
+check_bin "NetworkManager"     "nmcli"        "networkmanager"  false
+check_bin "Clipboard"          "wl-copy"      "wl-clipboard"    true
+check_bin "Clipboard History"  "cliphist"     "cliphist"        false
+check_bin "Screenshot (grim)"  "grim"         "grim"            true
+check_bin "Region Select"      "slurp"        "slurp"           true
+check_bin "HD Crop (ImageMagick)" "magick"    "imagemagick"     true
+check_bin "Screen Recorder"    "wf-recorder"  "wf-recorder"     false
+check_bin "OCR (Tesseract)"    "tesseract"    "tesseract"       false
+check_bin "Media Control"      "playerctl"    "playerctl"       false
+check_bin "JSON CLI"           "jq"           "jq"              true
+check_bin "Live Video Wallpapers" "mpvpaper"  "mpvpaper"        false
+check_bin "Night Light (LUT)"  "hyprsunset"   "hyprsunset"      false
+check_bin "Brightness Control" "brightnessctl" "brightnessctl"  false
+check_bin "Bluetooth CLI"      "bluetoothctl" "bluez-utils"     false
+
+echo
+echo "${C_BOLD}4. Typography & Shell Files${C_RESET}"
+if command -v fc-list >/dev/null 2>&1; then
+    fc-list : family 2>/dev/null | grep -qi "Inter" \
+        && report_ok "Font: Inter" "Installed" \
+        || report_fix "Font: Inter" "Missing Inter font" "$(fix_cmd_for inter-font)"
+    fc-list : family 2>/dev/null | grep -qi "JetBrainsMono Nerd" \
+        && report_ok "Font: JetBrainsMono NF" "Installed" \
+        || report_fix "Font: JetBrainsMono NF" "Missing JetBrainsMono Nerd Font" "$(fix_cmd_for ttf-jetbrains-mono-nerd)"
+fi
+
+for f in "$REPO_ROOT/shell/shell.qml" "$REPO_ROOT/shell/settings-app.qml" "$REPO_ROOT/shell/modules/overview/MissionControl.qml" "$REPO_ROOT/shell/modules/lockscreen/LockScreen.qml"; do
+    if [[ -f "$f" ]]; then
+        report_ok "File: $(basename "$f")" "Present"
+    else
+        report_fix "File: $(basename "$f")" "Missing $f" "Re-clone or verify repository checkout"
+    fi
+done
+
+echo
+printf "Summary: %s%d OK%s | %s%d WARN%s | %s%d FIX%s\n" \
+    "$C_GREEN" "$PASS_COUNT" "$C_RESET" \
+    "$C_YELLOW" "$WARN_COUNT" "$C_RESET" \
+    "$C_RED" "$FAIL_COUNT" "$C_RESET"
+
+if (( FAIL_COUNT == 0 )); then
+    printf "%s[READY]%s Sidr environment is healthy and ready to launch.\n" "$C_GREEN$C_BOLD" "$C_RESET"
+    exit 0
+else
+    printf "%s[ACTION NEEDED]%s Resolve the [FIX] items above or run: ./install.sh --deps-only\n" "$C_RED$C_BOLD" "$C_RESET"
+    exit 1
+fi

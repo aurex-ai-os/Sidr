@@ -89,6 +89,9 @@
   - Implemented top Spaces strip (`1`–`5` + occupied extras, live mini proportional window rects, counts, `+` empty workspace jump), proportional overlap-free masonry grouping per workspace, bottom-left icon+title badges, hover close (`×`) button, pointer drag-and-drop reassignment (`movetoworkspacesilent`), full keyboard navigation (`Arrows`/`Tab`, `Enter`, `1`–`9` / `Shift+1`–`9`, `Del`/`Backspace`, `Esc`), and one-click layout presets (**Centered Float**, **Split View**, **Cascade**).
   - Updated `~/.config/hypr/lua/keybinds.lua` (`Super + Tab` -> `toggleOverview`, keeping `Super + A` for AI Command Center) and `~/.config/hypr/lua/rules.lua` (`ai-native-shell-overview` blur rule, synced in `integrations/hyprland/`).
   - Note: **Omarchy Workflows** moved to Optional Future Scrapbook; **Milestone 3.5F (Traffic-Light Window Controls & Settings Sync)** is queued next.
+- **Public Release Prep Complete (`LICENSE`, Installer, Doctor, Showcase, Docs)**:
+  - Created strict proprietary personal-use `LICENSE` (`All Rights Reserved`), production cross-distro `install.sh` (`--deps-only`, `--config-only`, `--uninstall`, `--yes`, `--dry-run`, non-root guard, COPR/PPA/OBS/Nix support, timestamped backup manifests), `scripts/doctor.sh`, `scripts/capture-showcase.sh` + native showcase PNGs (`assets/screenshots/01..04.png`), `README.md`, and `CHANGELOG.md`.
+  - Restricted `Alt + Tab` (`WindowSwitcher.qml`) strictly to open windows on the active workspace.
 
 ---
 

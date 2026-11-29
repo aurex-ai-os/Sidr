@@ -23,6 +23,7 @@ ShellRoot {
     id: root
 
     property int windowSyncRevision: 0
+    property bool notchPinned: false
 
     function launchSettingsApp(tabName) {
         const script = (Quickshell.env("HOME") || "") + "/projects/ai-native-shell/scripts/open-settings.sh";
@@ -89,6 +90,7 @@ ShellRoot {
             configStore: cfgStore
             notificationService: notifService
             windowSyncRevision: root.windowSyncRevision
+            forceNotchOpen: root.notchPinned
             onLauncherRequested: launcher.toggle()
             onOverviewRequested: {
                 launcher.hide();
@@ -393,6 +395,14 @@ ShellRoot {
 
         function closeOverview(): void {
             missionControl.hide();
+        }
+
+        function setNotchOpen(openState: bool): void {
+            root.notchPinned = !!openState;
+        }
+
+        function toggleNotch(): void {
+            root.notchPinned = !root.notchPinned;
         }
 
         function syncWindowState(): void {

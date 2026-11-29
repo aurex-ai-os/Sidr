@@ -14,6 +14,7 @@ PanelWindow {
     property var configStore: null
     property var notificationService: null
     property int windowSyncRevision: 0
+    property bool forceNotchOpen: false
     signal launcherRequested()
     signal overviewRequested()
     signal notificationsRequested()
@@ -646,6 +647,13 @@ PanelWindow {
                 id: dynamicNotch
                 anchors.centerIn: parent
                 configStore: panel.configStore
+
+                Connections {
+                    target: panel
+                    function onForceNotchOpenChanged() {
+                        dynamicNotch.pinned = panel.forceNotchOpen;
+                    }
+                }
                 notificationService: panel.notificationService
                 clockFormat: (panel.configStore && panel.configStore.clockFormat)
                              ? panel.configStore.clockFormat

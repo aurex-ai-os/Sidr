@@ -92,9 +92,9 @@ PanelWindow {
 
     function rebuildItems() {
         Hyprland.refreshToplevels();
+        const activeWsId = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1;
         const tls = Hyprland.toplevels ? Hyprland.toplevels.values : [];
         const visibleList = [];
-        const minimizedList = [];
 
         for (let i = 0; i < tls.length; i++) {
             const tl = tls[i];
@@ -102,10 +102,13 @@ PanelWindow {
             const ipc = tl.lastIpcObject || {};
             if (ipc.mapped === false) continue;
 
+            const wsName = switcher.workspaceNameFor(tl);
+            const wsId = switcher.workspaceIdFor(tl);
+            const isMin = (wsName === "special:minimized");
+            if (isMin || wsName.startsWith("special:") || wsId !== activeWsId) continue;
+
             const aid = switcher.toplevelAppId(tl);
             const entry = switcher.lookupDesktopEntry(aid);
-            const wsName = switcher.workspaceNameFor(tl);
-            const isMin = (wsName === "special:minimized");
             const focusId = (typeof ipc.focusHistoryID === "number") ? ipc.focusHistoryID : (tl.activated ? 0 : 999);
 
             const rec = {
@@ -114,25 +117,18 @@ PanelWindow {
                 entry: entry,
                 displayName: (entry && entry.name) ? entry.name : (aid || "Window"),
                 title: tl.title || ((entry && entry.name) ? entry.name : (aid || "Window")),
-                wsId: switcher.workspaceIdFor(tl),
-                minimized: isMin,
+                wsId: wsId,
+                minimized: false,
                 focusHistoryID: focusId
             };
-            if (isMin) {
-                minimizedList.push(rec);
-            } else {
-                visibleList.push(rec);
-            }
+            visibleList.push(rec);
         }
 
         visibleList.sort(function(a, b) {
             return a.focusHistoryID - b.focusHistoryID;
         });
-        minimizedList.sort(function(a, b) {
-            return a.focusHistoryID - b.focusHistoryID;
-        });
 
-        switcher.items = visibleList.concat(minimizedList);
+        switcher.items = visibleList;
     }
 
     function openOrStep(delta) {
