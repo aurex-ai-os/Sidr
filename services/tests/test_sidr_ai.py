@@ -170,3 +170,76 @@ def test_hooks_installer_and_external_blocking_approval(tmp_path: Path) -> None:
     res = broker.resolve_approval(req.request_id, approve=True)
     assert res["ok"] is True
     assert res["approved"] is True
+
+
+def test_real_pydantic_ai_v2_deferred_tool_pause_and_resume(tmp_path: Path) -> None:
+    """Verify genuine pydantic_ai.Agent execution with ApprovalRequired + DeferredToolResults."""
+    from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+    from pydantic_ai.models.function import AgentInfo, FunctionModel
+    from sidr_ai import HAS_PYDANTIC_AI
+
+    assert HAS_PYDANTIC_AI is True
+    target = tmp_path / "hello.txt"
+    target.write_text("line1\nold_line\n", encoding="utf-8")
+
+    def fake_model(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        # First turn returns an edit_file tool call (requires approval via ApprovalRequired);
+        # resumed turn after ToolApproved sees ToolReturnPart and finishes cleanly.
+        has_return = any(
+            getattr(part, "part_kind", "") == "tool-return"
+            for msg in messages
+            for part in getattr(msg, "parts", [])
+        )
+        if not has_return:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="edit_file",
+                        args={
+                            "path": str(target),
+                            "target": "old_line",
+                            "replacement": "new_line",
+                        },
+                        tool_call_id="call_edit_1",
+                    )
+                ]
+            )
+        from pydantic_ai.messages import TextPart
+
+        return ModelResponse(parts=[TextPart(content="Applied approved edit cleanly.")])
+
+    runner = SidrAgentRunner(data_dir=tmp_path, secrets_path=tmp_path / "missing.env")
+    turn1 = runner.run_turn(
+        AgentRequest(
+            prompt="Update old_line to new_line",
+            model_override=FunctionModel(fake_model),
+        ),
+        emit_stdout=False,
+    )
+    assert turn1["ok"] is True
+    assert turn1["deferred"] is True
+    req_id = str(turn1["request_id"])
+
+    # File must remain untouched while paused, with a real unified diff saved
+    assert target.read_text(encoding="utf-8") == "line1\nold_line\n"
+    saved_req = runner.broker.load_request(req_id)
+    assert saved_req is not None
+    assert saved_req.tool_call_id == "call_edit_1"
+    assert saved_req.pydantic_messages_json != ""
+    assert "-old_line" in saved_req.diff_preview
+    assert "+new_line" in saved_req.diff_preview
+
+    # Resuming via Pydantic AI DeferredToolResults applies the edit + snapshot + final text
+    turn2 = runner.resume_deferred(
+        req_id,
+        approve=True,
+        model_override=FunctionModel(fake_model),
+        emit_stdout=False,
+    )
+    assert turn2["ok"] is True
+    assert turn2["approved"] is True
+    assert turn2["via"] == "pydantic_ai"
+    assert "Applied approved edit" in str(turn2["output"])
+    assert target.read_text(encoding="utf-8") == "line1\nnew_line\n"
+    assert any(tmp_path.joinpath("snapshots").iterdir())
+

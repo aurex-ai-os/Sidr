@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 import json
 import math
 from dataclasses import dataclass
@@ -10,11 +11,16 @@ from pathlib import Path
 from typing import Any
 
 from . import HAS_PYDANTIC_AI
-from .broker import SafetyBroker
+from .broker import SafetyBroker, build_unified_diff
 from .events import emit_event
 from .memory import MemoryStore
-from .router import ProviderRouter, collect_offline_diagnostics
+from .router import ProviderRouter, ResolvedProvider, collect_offline_diagnostics
 from .skills import SkillLoader
+
+if HAS_PYDANTIC_AI:
+    from pydantic_ai import RunContext
+else:  # pragma: no cover - stdlib-only fallback environments
+    RunContext = Any  # type: ignore[assignment,misc]
 
 MCP_CONFIG_PATH = Path.home() / ".config" / "sidr" / "mcp.json"
 
@@ -139,10 +145,77 @@ class AgentRequest:
     memory_paused: bool = False
     context: dict[str, Any] | None = None
     history: list[dict[str, str]] | None = None
+    model_override: Any = None
+
+
+def build_pydantic_model(resolved: ResolvedProvider) -> Any | None:
+    """Construct a real Pydantic AI V2 Model instance for the resolved provider."""
+    if not HAS_PYDANTIC_AI or resolved.provider == "offline":
+        return None
+    from pydantic_ai.models.anthropic import AnthropicModel
+    from pydantic_ai.models.google import GoogleModel
+    from pydantic_ai.models.openai import OpenAIChatModel
+    from pydantic_ai.providers.anthropic import AnthropicProvider
+    from pydantic_ai.providers.google import GoogleProvider
+    from pydantic_ai.providers.openai import OpenAIProvider
+
+    prov = resolved.provider
+    if prov == "ollama":
+        base = (resolved.endpoint or "http://127.0.0.1:11434").rstrip("/") + "/v1"
+        return OpenAIChatModel(
+            resolved.model,
+            provider=OpenAIProvider(base_url=base, api_key="ollama"),
+        )
+    if prov == "llamacpp":
+        base = (resolved.endpoint or "http://127.0.0.1:8080/v1").rstrip("/")
+        return OpenAIChatModel(
+            resolved.model or "local-model",
+            provider=OpenAIProvider(base_url=base, api_key="llamacpp"),
+        )
+    if prov == "openrouter":
+        return OpenAIChatModel(
+            resolved.model,
+            provider=OpenAIProvider(
+                base_url="https://openrouter.ai/api/v1",
+                api_key=resolved.api_key or "missing",
+            ),
+        )
+    if prov == "openai":
+        return OpenAIChatModel(
+            resolved.model,
+            provider=OpenAIProvider(api_key=resolved.api_key or "missing"),
+        )
+    if prov == "anthropic":
+        return AnthropicModel(
+            resolved.model,
+            provider=AnthropicProvider(api_key=resolved.api_key or "missing"),
+        )
+    if prov == "gemini":
+        return GoogleModel(
+            resolved.model,
+            provider=GoogleProvider(api_key=resolved.api_key or "missing"),
+        )
+    return None
+
+
+def _summarize_tool_args(tool_name: str, args: dict[str, Any]) -> tuple[str, str]:
+    """Return (human_summary, unified_diff_preview) for DeferredToolRequests cards."""
+    if tool_name in ("write_file", "edit_file"):
+        target_p = Path(str(args.get("path", ""))).expanduser()
+        diff = build_unified_diff(
+            target_p,
+            new_content=str(args.get("content", "")),
+            replace_target=str(args.get("target", "")),
+            replacement=str(args.get("replacement", "")),
+        )
+        return (f"Modify file {target_p}", diff)
+    if tool_name == "run_shell":
+        return (f"Run command: {args.get('command', '')}", "")
+    return (f"{tool_name}: {json.dumps(args, ensure_ascii=False)[:180]}", "")
 
 
 class SidrAgentRunner:
-    """Zero-idle-RAM orchestrator integrating Pydantic AI V2 (when available) + stdlib fallback."""
+    """Zero-idle-RAM orchestrator powered by Pydantic AI V2 + stdlib offline fallback."""
 
     def __init__(
         self,
@@ -179,10 +252,86 @@ class SidrAgentRunner:
             parts.append(mem)
         return "\n\n".join(parts)
 
+    def build_pydantic_agent(self, model: Any, system_prompt: str) -> Any:
+        """Instantiate a Pydantic AI V2 Agent with 4-tier HITL tools."""
+        from pydantic_ai import (
+            Agent,
+            ApprovalRequired,
+            DeferredToolRequests,
+        )
+
+        agent: Agent[SafetyBroker, str | DeferredToolRequests] = Agent(
+            model=model,
+            output_type=[str, DeferredToolRequests],
+            instructions=system_prompt,
+            deps_type=SafetyBroker,
+            name="sidr-ai",
+        )
+
+        @agent.tool
+        def system_diagnostics(ctx: RunContext[SafetyBroker]) -> str:
+            """Collect Tier-0 CPU, memory, uptime, disk, GPU and Hyprland telemetry."""
+            ctx.deps.append_audit({"kind": "tool_exec", "tool": "system_diagnostics"})
+            return json.dumps(collect_offline_diagnostics(), ensure_ascii=False)
+
+        @agent.tool
+        def read_file(ctx: RunContext[SafetyBroker], path: str) -> str:
+            """Read a UTF-8 file up to 16 KB (Tier 0)."""
+            res = ctx.deps.execute_tool("read_file", {"path": path}, preapproved=True)
+            return str(res.get("output", ""))
+
+        @agent.tool
+        def code_eval(ctx: RunContext[SafetyBroker], expression: str) -> str:
+            """Evaluate a safe pure-Python math/list expression (Tier 0)."""
+            ctx.deps.append_audit({"kind": "tool_exec", "tool": "code_eval", "expr": expression})
+            return safe_code_mode_eval(expression)
+
+        @agent.tool
+        def write_file(ctx: RunContext[SafetyBroker], path: str, content: str) -> str:
+            """Write content to a file with atomic backup snapshot (Tier 2/3 enforced)."""
+            args = {"path": path, "content": content}
+            tier = ctx.deps.classify_tool("write_file", args)
+            if int(tier) >= 3:
+                return "BLOCKED (Tier 3): privileged/system file writes are forbidden."
+            if not ctx.tool_call_approved and ctx.deps.requires_approval(tier):
+                raise ApprovalRequired(metadata={"tool": "write_file", "path": path})
+            res = ctx.deps.execute_tool("write_file", args, preapproved=True)
+            return str(res.get("output", ""))
+
+        @agent.tool
+        def edit_file(
+            ctx: RunContext[SafetyBroker], path: str, target: str, replacement: str
+        ) -> str:
+            """Replace a target substring in a file with atomic backup snapshot."""
+            args = {"path": path, "target": target, "replacement": replacement}
+            tier = ctx.deps.classify_tool("edit_file", args)
+            if int(tier) >= 3:
+                return "BLOCKED (Tier 3): privileged/system file edits are forbidden."
+            if not ctx.tool_call_approved and ctx.deps.requires_approval(tier):
+                raise ApprovalRequired(metadata={"tool": "edit_file", "path": path})
+            res = ctx.deps.execute_tool("edit_file", args, preapproved=True)
+            return str(res.get("output", ""))
+
+        @agent.tool
+        def run_shell(ctx: RunContext[SafetyBroker], command: str) -> str:
+            """Execute a shell command subject to 4-tier safety classification."""
+            blocked = ctx.deps.is_tier3_blocked(command)
+            if blocked:
+                ctx.deps.append_audit(
+                    {"kind": "blocked", "tool": "run_shell", "command": command}
+                )
+                return f"BLOCKED ({blocked})"
+            tier = ctx.deps.classify_tool("run_shell", {"command": command})
+            if not ctx.tool_call_approved and ctx.deps.requires_approval(tier):
+                raise ApprovalRequired(metadata={"tool": "run_shell", "command": command})
+            res = ctx.deps.execute_tool("run_shell", {"command": command}, preapproved=True)
+            return str(res.get("output", ""))
+
+        return agent
+
     def _detect_local_action_intent(self, prompt: str) -> tuple[str, dict[str, Any]] | None:
-        """Detect explicit user requests that require tool invocation / Tier 2 approval."""
+        """Detect explicit prefix requests for instant offline diagnostics/HITL testing."""
         low = prompt.strip().lower()
-        # Safe Tier 0 diagnostic tool calls
         if any(
             k in low
             for k in (
@@ -204,6 +353,196 @@ class SidrAgentRunner:
             return ("write_file", {"path": str(dest), "content": txt + "\n"})
         return None
 
+    async def _run_pydantic_async(
+        self,
+        agent: Any,
+        user_prompt: str,
+        resolved: ResolvedProvider,
+        emit: Any,
+    ) -> dict[str, Any]:
+        from pydantic_ai import AgentRunResultEvent, DeferredToolRequests
+        from pydantic_ai.messages import (
+            FunctionToolCallEvent,
+            PartDeltaEvent,
+            PartStartEvent,
+            TextPart,
+            TextPartDelta,
+        )
+
+        chunks: list[str] = []
+        final_result: Any = None
+        use_non_stream = (
+            agent.model.__class__.__name__ == "FunctionModel"
+            and getattr(agent.model, "stream_function", None) is None
+        )
+        if use_non_stream:
+            final_result = await agent.run(user_prompt, deps=self.broker)
+        else:
+            async with agent.run_stream_events(user_prompt, deps=self.broker) as events:
+                async for ev in events:
+                    if isinstance(ev, PartStartEvent) and isinstance(ev.part, TextPart):
+                        if ev.part.content:
+                            chunks.append(ev.part.content)
+                            emit("chunk", text=ev.part.content)
+                    elif isinstance(ev, PartDeltaEvent) and isinstance(ev.delta, TextPartDelta):
+                        if ev.delta.content_delta:
+                            chunks.append(ev.delta.content_delta)
+                            emit("chunk", text=ev.delta.content_delta)
+                    elif isinstance(ev, FunctionToolCallEvent):
+                        args_dict = ev.part.args_as_dict()
+                        summary, _ = _summarize_tool_args(ev.part.tool_name, args_dict)
+                        emit("tool_call", tool=ev.part.tool_name, summary=summary)
+                    elif isinstance(ev, AgentRunResultEvent):
+                        final_result = ev.result
+
+        if final_result is not None and isinstance(final_result.output, DeferredToolRequests):
+            approvals = final_result.output.approvals
+            if approvals:
+                call = approvals[0]
+                args_dict = call.args_as_dict()
+                summary, diff_preview = _summarize_tool_args(call.tool_name, args_dict)
+                msg_json = final_result.all_messages_json().decode("utf-8")
+                queued = self.broker.queue_approval(
+                    tool_name=call.tool_name,
+                    args=args_dict,
+                    summary=summary,
+                    diff_preview=diff_preview,
+                    prompt_context=user_prompt,
+                    tool_call_id=call.tool_call_id,
+                    pydantic_messages_json=msg_json,
+                    provider=resolved.provider,
+                    model=resolved.model,
+                )
+                emit(
+                    "approval_required",
+                    request_id=queued.request_id,
+                    tier=queued.tier,
+                    tool=queued.tool_name,
+                    summary=queued.summary,
+                    diff_preview=queued.diff_preview,
+                )
+                return {
+                    "ok": True,
+                    "deferred": True,
+                    "request_id": queued.request_id,
+                    "tier": queued.tier,
+                    "summary": queued.summary,
+                    "provider": resolved.provider,
+                    "model": resolved.model,
+                }
+
+        full_text = "".join(chunks).strip()
+        if not full_text and final_result is not None and isinstance(final_result.output, str):
+            full_text = final_result.output.strip()
+            if full_text:
+                emit("chunk", text=full_text)
+        return {
+            "ok": True,
+            "provider": resolved.provider,
+            "model": resolved.model,
+            "text": full_text,
+        }
+
+    def resume_deferred(
+        self,
+        request_id: str,
+        *,
+        approve: bool,
+        model_override: Any = None,
+        emit_stdout: bool = True,
+    ) -> dict[str, Any]:
+        """Resume a paused Pydantic AI V2 DeferredToolRequests turn (or stdlib broker)."""
+
+        def emit(etype: str, **kw: Any) -> dict[str, Any]:
+            if emit_stdout:
+                return emit_event(etype, **kw)
+            return {"type": etype, **kw}
+
+        req = self.broker.load_request(request_id)
+        if req is None or req.status != "pending":
+            return self.broker.resolve_approval(request_id, approve=approve)
+
+        if req.pydantic_messages_json and req.tool_call_id and HAS_PYDANTIC_AI:
+            from pydantic_ai import (
+                DeferredToolResults,
+                ToolApproved,
+                ToolDenied,
+            )
+            from pydantic_ai.messages import ModelMessagesTypeAdapter
+
+            resolved = self.router.resolve(req.provider or "auto", req.model or "")
+            p_model = (
+                model_override
+                if model_override is not None
+                else build_pydantic_model(resolved)
+            )
+            if p_model is not None:
+                try:
+                    history = ModelMessagesTypeAdapter.validate_json(req.pydantic_messages_json)
+                    results = DeferredToolResults()
+                    results.approvals[req.tool_call_id] = (
+                        ToolApproved()
+                        if approve
+                        else ToolDenied("Tool call denied by user in Sidr Dock Pill.")
+                    )
+                    agent = self.build_pydantic_agent(
+                        p_model, self.build_system_prompt(req.prompt_context)
+                    )
+                    res = asyncio.run(
+                        agent.run(
+                            message_history=history,
+                            deferred_tool_results=results,
+                            deps=self.broker,
+                        )
+                    )
+                    req.status = "executed" if approve else "denied"
+                    self.broker._save_request(req)
+                    self.broker.append_audit(
+                        {
+                            "kind": "approval_granted" if approve else "approval_denied",
+                            "request_id": req.request_id,
+                            "tool": req.tool_name,
+                            "via": "pydantic_ai",
+                        }
+                    )
+                    out_text = str(res.output)
+                    emit(
+                        "tool_call",
+                        tool=req.tool_name,
+                        summary=("Approved: " if approve else "Denied: ") + req.request_id,
+                    )
+                    emit("chunk", text=out_text)
+                    emit("done", provider=resolved.provider, model=resolved.model, text=out_text)
+                    return {
+                        "ok": True,
+                        "approved": approve,
+                        "request_id": req.request_id,
+                        "tool": req.tool_name,
+                        "output": out_text,
+                        "via": "pydantic_ai",
+                    }
+                except Exception:
+                    # Fall back cleanly to local deterministic execution if remote model fails
+                    pass
+
+        res_dict = self.broker.resolve_approval(request_id, approve=approve)
+        if res_dict.get("ok"):
+            emit(
+                "tool_call",
+                tool=res_dict.get("tool", "action"),
+                summary=("Approved: " if approve else "Denied: ") + request_id,
+            )
+            emit("chunk", text=str(res_dict.get("output", "")))
+            emit(
+                "done",
+                provider="broker",
+                model="4-tier-safety",
+                text=str(res_dict.get("output", "")),
+            )
+        else:
+            emit("error", message=str(res_dict.get("error", "Approval failed")))
+        return res_dict
+
     def run_turn(self, req: AgentRequest, *, emit_stdout: bool = True) -> dict[str, Any]:
         """Execute a single prompt turn and emit structured JSONL events before exiting."""
 
@@ -213,6 +552,8 @@ class SidrAgentRunner:
             return {"type": etype, **kw}
 
         resolved = self.router.resolve(req.provider, req.model)
+        if req.model_override is not None and resolved.provider == "offline":
+            resolved = ResolvedProvider(provider="openai", model="test-model")
         emit(
             "thinking",
             provider=resolved.provider,
@@ -244,8 +585,12 @@ class SidrAgentRunner:
                 emit("error", message=str(exc))
                 return {"ok": False, "error": str(exc)}
 
-        # Check tool/approval intents before invoking LLM or completing locally
-        intent = self._detect_local_action_intent(req.prompt)
+        # Check explicit local command/write intents when no live model override is injected
+        intent = (
+            None
+            if req.model_override is not None
+            else self._detect_local_action_intent(req.prompt)
+        )
         if intent:
             tool_name, tool_args = intent
             if tool_name == "system_diagnostics":
@@ -289,15 +634,42 @@ class SidrAgentRunner:
         if ctx_lines:
             full_user_prompt = "\n".join(ctx_lines) + "\n\nUser Query: " + req.prompt
 
-        # Run native Pydantic AI V2 Agent when installed & cloud/openai-compatible configured,
-        # otherwise use our streaming stdlib Router cleanly with zero runtime failures.
+        # Primary runtime: Real Pydantic AI V2 Agent whenever available & non-offline (or TestModel)
+        pydantic_model = (
+            req.model_override
+            if req.model_override is not None
+            else build_pydantic_model(resolved)
+        )
+        if pydantic_model is not None and HAS_PYDANTIC_AI:
+            try:
+                agent = self.build_pydantic_agent(pydantic_model, sys_prompt)
+                turn_res = asyncio.run(
+                    self._run_pydantic_async(agent, full_user_prompt, resolved, emit)
+                )
+                if turn_res.get("deferred"):
+                    return turn_res
+                full_text = str(turn_res.get("text", "")).strip()
+                if req.prompt.strip().lower().startswith("remember:"):
+                    note = req.prompt.split(":", 1)[1].strip()
+                    if self.memory.remember(note):
+                        emit("tool_call", tool="memory", summary="Saved redacted note to MEMORY.md")
+                emit("done", provider=resolved.provider, model=resolved.model, text=full_text)
+                return turn_res
+            except Exception as exc:
+                emit(
+                    "tool_call",
+                    tool="offline_fallback",
+                    summary=f"{resolved.provider} unavailable ({exc})",
+                )
+                resolved = self.router.resolve("offline", "")
+
+        # Pure-stdlib streaming Router / Offline Diagnostics fallback
         chunks: list[str] = []
         try:
             for ch in self.router.stream_chat(resolved, sys_prompt, full_user_prompt):
                 chunks.append(ch)
                 emit("chunk", text=ch)
         except Exception as exc:
-            # Seamless offline fallback when network/provider call fails cleanly
             emit(
                 "tool_call",
                 tool="offline_fallback",

@@ -70,26 +70,16 @@ def cmd_ask(args: argparse.Namespace) -> int:
 
 
 def cmd_approve(args: argparse.Namespace) -> int:
-    broker = SafetyBroker(strictness=args.strictness)
+    runner = SidrAgentRunner(strictness=args.strictness)
     approve = args.decision.lower() == "approve"
     emit_event("thinking", provider="broker", model="4-tier-safety")
-    res = broker.resolve_approval(args.request_id, approve=approve)
+    res = runner.resume_deferred(args.request_id, approve=approve, emit_stdout=True)
     if res.get("ok"):
-        emit_event(
-            "tool_call",
-            tool=res.get("tool", "action"),
-            summary=("Approved: " if approve else "Denied: ") + str(res.get("request_id", "")),
-        )
-        emit_event("chunk", text=str(res.get("output", "")))
-        emit_event(
-            "done", provider="broker", model="4-tier-safety", text=str(res.get("output", ""))
-        )
         # Clear pending approval badge in Dock AI Pill
         _dispatch_quickshell_event(
             {"state": "idle", "source": "broker", "request_id": args.request_id}
         )
         return 0
-    emit_event("error", message=str(res.get("error", "Approval failed")))
     return 1
 
 

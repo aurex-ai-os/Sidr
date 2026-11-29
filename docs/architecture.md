@@ -89,8 +89,8 @@ ai-native-shell/
 │       ├── dock/
 │       │   ├── Dock.qml               # Center app dock (symmetrical 3-pill anchor + dodge)
 │       │   ├── DockMusicIsland.qml    # Left-dock media pill + upward player card
-│       │   ├── AiBuddyAvatar.qml      # Coucou-inspired Canvas companion (5 animated states)
-│       │   └── AiDockPill.qml         # Right-dock multi-session AI pill + upward Bento workspace
+│       │   ├── AiBuddyAvatar.qml      # Expressive Canvas companion (cursor pupils, squash-stretch, poke/dizzy/sleep/mood)
+│       │   └── AiDockPill.qml         # Right-dock pill (hover quick toolbar, multi-session urgency tabs, diff Approval Card)
 │       ├── launcher/
 │       │   ├── Launcher.qml
 │       │   ├── QuickLookPane.qml

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import os
@@ -69,9 +70,49 @@ class ApprovalStrictness(IntEnum):
     STRICT = 0  # Only Tier 0 autonomous, Tier 1+ requires approval, Tier 3 blocked
 
 
+def build_unified_diff(
+    target_path: Path,
+    new_content: str = "",
+    *,
+    replace_target: str = "",
+    replacement: str = "",
+    max_lines: int = 40,
+) -> str:
+    """Produce a compact unified diff preview (+ / - lines) for the Dock Approval Card."""
+    old_lines: list[str] = []
+    if target_path.is_file():
+        try:
+            old_text = target_path.read_text(encoding="utf-8", errors="replace")
+            old_lines = old_text.splitlines()
+        except OSError:
+            old_lines = []
+    else:
+        old_text = ""
+
+    if replace_target:
+        new_text = old_text.replace(replace_target, replacement, 1) if old_text else replacement
+    else:
+        new_text = new_content
+
+    new_lines = new_text.splitlines()
+    diff = list(
+        difflib.unified_diff(
+            old_lines,
+            new_lines,
+            fromfile=f"a/{target_path.name}",
+            tofile=f"b/{target_path.name}",
+            n=2,
+            lineterm="",
+        )
+    )
+    if not diff:
+        return "\n".join(f"+ {ln}" for ln in new_lines[:max_lines])
+    return "\n".join(diff[:max_lines])
+
+
 @dataclass(slots=True)
 class DeferredToolRequest:
-    """Represents a paused tool call awaiting user approval via the Dock AI Robot Pill."""
+    """Represents a paused tool call awaiting user approval via the Dock AI Pill."""
 
     request_id: str
     tool_name: str
@@ -82,6 +123,10 @@ class DeferredToolRequest:
     created_at: float = field(default_factory=time.time)
     status: str = "pending"  # "pending" | "approved" | "denied" | "executed"
     prompt_context: str = ""
+    tool_call_id: str = ""
+    pydantic_messages_json: str = ""
+    provider: str = ""
+    model: str = ""
 
 
 @dataclass(slots=True)
@@ -191,6 +236,11 @@ class SafetyBroker:
         summary: str,
         diff_preview: str = "",
         prompt_context: str = "",
+        *,
+        tool_call_id: str = "",
+        pydantic_messages_json: str = "",
+        provider: str = "",
+        model: str = "",
     ) -> DeferredToolRequest:
         tier = self.classify_tool(tool_name, args)
         if tier >= ActionTier.DESTRUCTIVE_PRIVILEGED:
@@ -207,6 +257,10 @@ class SafetyBroker:
             args=args,
             diff_preview=diff_preview,
             prompt_context=prompt_context,
+            tool_call_id=tool_call_id,
+            pydantic_messages_json=pydantic_messages_json,
+            provider=provider,
+            model=model,
         )
         self._save_request(req)
         self.append_audit(
@@ -328,7 +382,12 @@ class SafetyBroker:
             if tool_name in ("write_file", "edit_file"):
                 target_p = Path(str(args.get("path", ""))).expanduser()
                 summary = f"Modify file {target_p}"
-                diff = str(args.get("content", args.get("replacement", "")))[:280]
+                diff = build_unified_diff(
+                    target_p,
+                    new_content=str(args.get("content", "")),
+                    replace_target=str(args.get("target", "")),
+                    replacement=str(args.get("replacement", "")),
+                )
             elif tool_name == "run_shell":
                 summary = f"Run command: {args.get('command', '')}"
             req = self.queue_approval(

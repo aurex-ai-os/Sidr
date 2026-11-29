@@ -143,6 +143,13 @@ check_bin "Python 3 (AI Backend)" "python3"   "python"          false
 check_bin "Ollama (Local LLM)" "ollama"       "ollama"          false
 check_bin "Sidr AI CLI"        "sidr"         "sidr"            false
 
+if [[ -x "$REPO_ROOT/services/.venv/bin/python" ]] && "$REPO_ROOT/services/.venv/bin/python" -c "import pydantic_ai" >/dev/null 2>&1; then
+    PAI_VER="$("$REPO_ROOT/services/.venv/bin/python" -c "import pydantic_ai; print(getattr(pydantic_ai, '__version__', 'v2'))" 2>/dev/null || echo "v2")"
+    report_ok "Pydantic AI V2 Engine" "services/.venv ($PAI_VER)"
+else
+    report_fix "Pydantic AI V2 Engine" "Optional runtime not in services/.venv (stdlib offline fallback active)" "uv pip install --python \"$REPO_ROOT/services/.venv/bin/python\" \"pydantic-ai-slim[openai,anthropic,google]>=2.0.0\""
+fi
+
 echo
 echo "${C_BOLD}4. Typography & Shell Files${C_RESET}"
 if command -v fc-list >/dev/null 2>&1; then

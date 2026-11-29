@@ -6,6 +6,11 @@ readme = "../README.md"
 requires-python = ">=3.12"
 dependencies = []
 
+[project.optional-dependencies]
+ai = [
+    "pydantic-ai-slim[openai,anthropic,google]>=2.0.0",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.0",

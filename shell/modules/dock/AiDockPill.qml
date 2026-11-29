@@ -38,6 +38,12 @@ PanelWindow {
     property string toastText: ""
     property string _pendingQuery: ""
 
+    // Coucou-inspired pointer tracking, hover quick-action tooltip, and sleep inactivity state
+    property real pointerLookX: 0.0
+    property real pointerLookY: 0.0
+    property bool buddyAsleep: false
+    property string hoverTooltip: ""
+
     // Desktop context chips
     property bool ctxActiveWindow: true
     property bool ctxClipboard: false
@@ -63,14 +69,30 @@ PanelWindow {
     readonly property string sidrBin: aiWin.homeDir + "/projects/ai-native-shell/scripts/sidr"
     readonly property string scratchpadPath: aiWin.homeDir + "/.local/share/ai-native-shell/scratchpad.md"
 
+    function _urgencyRank(sess) {
+        if (!sess) return 99;
+        if (sess.pendingApproval || sess.state === "approval") return 0;
+        if (sess.state === "error") return 1;
+        if (sess.state === "thinking" || sess.state === "tool") return 2;
+        if (sess.state === "done") return 3;
+        return sess.id === "sidr" ? 4 : 5;
+    }
+
     readonly property var sessionList: {
         void(aiWin._rev);
         const list = [];
-        if (aiWin.sessions["sidr"]) list.push(aiWin.sessions["sidr"]);
         const keys = Object.keys(aiWin.sessions || {});
         for (let i = 0; i < keys.length; i++) {
-            if (keys[i] !== "sidr") list.push(aiWin.sessions[keys[i]]);
+            list.push(aiWin.sessions[keys[i]]);
         }
+        list.sort(function(a, b) {
+            const ra = aiWin._urgencyRank(a);
+            const rb = aiWin._urgencyRank(b);
+            if (ra !== rb) return ra - rb;
+            if (a.id === "sidr") return -1;
+            if (b.id === "sidr") return 1;
+            return (b.updatedAt || 0) - (a.updatedAt || 0);
+        });
         return list;
     }
 
@@ -394,6 +416,7 @@ PanelWindow {
     }
 
     onExpandedChanged: {
+        aiWin._wakeBuddy(aiWin.expanded);
         if (aiWin.expanded) {
             if (!providerProbeProc.running && Object.keys(aiWin.probedInfo).length === 0) {
                 providerProbeProc.running = true;
@@ -536,16 +559,81 @@ PanelWindow {
         }
     }
 
+    function _wakeBuddy(greet) {
+        if (aiWin.buddyAsleep) {
+            aiWin.buddyAsleep = false;
+            if (greet) collapsedBuddy.triggerGreet();
+        }
+        sleepInactivityTimer.restart();
+    }
+
+    Timer {
+        id: sleepInactivityTimer
+        interval: 90000
+        running: aiWin.enabled && aiWin.buddyState === "idle" && !aiWin.expanded && !aiHover.hovered
+        onTriggered: {
+            if (aiWin.buddyState === "idle" && !aiWin.expanded && !aiHover.hovered) {
+                aiWin.buddyAsleep = true;
+            }
+        }
+    }
+
     // Symmetrical Right-Side Dock AI Buddy Pill
     Item {
         id: aiHitArea
         anchors.bottom: parent.bottom
-        height: aiWin.iconPx + 56
-        width: aiCard.width + 8
+        height: aiWin.iconPx + 90
+        width: Math.max(aiCard.width + 16, hoverTipPill.width + 16)
         x: Math.min(aiWin.width - width - 8, Math.round((aiWin.width + aiWin.dockCardWidth) / 2) + 8)
 
         HoverHandler {
             id: aiHover
+            onHoveredChanged: {
+                if (hovered) {
+                    aiWin._wakeBuddy(false);
+                } else {
+                    aiWin.pointerLookX = 0.0;
+                    aiWin.pointerLookY = 0.0;
+                    aiWin.hoverTooltip = "";
+                }
+            }
+        }
+
+        // Floating dark Liquid Glass tooltip rising above quick-action buttons on hover
+        Rectangle {
+            id: hoverTipPill
+            readonly property bool shown: aiHover.hovered && !aiWin.expanded && aiWin.hoverTooltip !== ""
+            anchors.horizontalCenter: aiCard.horizontalCenter
+            anchors.bottom: aiCard.top
+            anchors.bottomMargin: 8
+            width: hoverTipLbl.implicitWidth + 18
+            height: 24
+            radius: 12
+            color: Qt.rgba(Tokens.mantle.r, Tokens.mantle.g, Tokens.mantle.b, 0.94)
+            border.color: Qt.rgba(Tokens.rimHighlight.r, Tokens.rimHighlight.g, Tokens.rimHighlight.b, 0.9)
+            border.width: 1
+            opacity: shown ? 1.0 : 0.0
+            scale: shown ? 1.0 : 0.90
+            transformOrigin: Item.Bottom
+            visible: opacity > 0.01
+
+            Behavior on opacity { NumberAnimation { duration: Tokens.reducedMotion ? 0 : 140 } }
+            Behavior on scale {
+                NumberAnimation {
+                    duration: Tokens.reducedMotion ? 0 : 180
+                    easing.type: Easing.OutBack
+                }
+            }
+
+            Text {
+                id: hoverTipLbl
+                anchors.centerIn: parent
+                text: aiWin.hoverTooltip
+                font.family: Tokens.fontSans
+                font.pixelSize: 11
+                font.weight: Font.DemiBold
+                color: Tokens.text
+            }
         }
 
         StyledRect {
@@ -577,7 +665,11 @@ PanelWindow {
             }
 
             Behavior on implicitWidth {
-                NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
+                NumberAnimation {
+                    duration: Tokens.reducedMotion ? 0 : 260
+                    easing.type: Easing.OutBack
+                    easing.overshoot: 0.65
+                }
             }
 
             Behavior on scale {
@@ -593,7 +685,14 @@ PanelWindow {
 
             MouseArea {
                 anchors.fill: parent
+                hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
+                onPositionChanged: function(mouse) {
+                    const bx = aiPillRow.x + collapsedBuddy.x + collapsedBuddy.width / 2;
+                    const by = aiPillRow.y + collapsedBuddy.y + collapsedBuddy.height / 2;
+                    aiWin.pointerLookX = Math.max(-1.0, Math.min(1.0, (mouse.x - bx) / 72.0));
+                    aiWin.pointerLookY = Math.max(-1.0, Math.min(1.0, (mouse.y - by) / 36.0));
+                }
                 onClicked: aiWin.togglePopup()
             }
 
@@ -609,6 +708,29 @@ PanelWindow {
                     stateName: aiWin.buddyState
                     toolName: aiWin.buddyTool
                     reducedMotion: Tokens.reducedMotion
+                    lookX: aiWin.pointerLookX
+                    lookY: aiWin.pointerLookY
+                    asleep: aiWin.buddyAsleep
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: function(m) {
+                            m.accepted = true;
+                            aiWin._wakeBuddy(false);
+                            if (aiWin.hasPendingApproval) {
+                                aiWin.togglePopup();
+                            } else {
+                                collapsedBuddy.triggerPoke();
+                            }
+                        }
+                        onDoubleClicked: function(m) {
+                            m.accepted = true;
+                            aiWin._wakeBuddy(true);
+                            collapsedBuddy.triggerGreet();
+                            aiWin.expanded = true;
+                        }
+                    }
                 }
 
                 ColumnLayout {
@@ -625,6 +747,7 @@ PanelWindow {
                                 if (aiWin.buddyState === "thinking") return "Thinking…";
                                 if (aiWin.buddyState === "done") return "Done";
                                 if (aiWin.buddyState === "error") return "Error";
+                                if (aiWin.buddyAsleep) return "Sleeping…";
                                 return "Sidr AI";
                             }
                             font.family: Tokens.fontSans
@@ -633,7 +756,7 @@ PanelWindow {
                             color: aiWin.hasPendingApproval ? Tokens.yellow : Tokens.text
                         }
 
-                        // Compact Coucou monochrome tool badge ("Terminal" | "Edit" | "Search" | "Web")
+                        // Compact monochrome tool badge ("Terminal" | "Edit" | "Search" | "Web")
                         Rectangle {
                             visible: aiWin.buddyState === "tool" && collapsedBuddy.normalizedToolBadge !== ""
                             implicitWidth: badgeCatTxt.implicitWidth + 10
@@ -665,6 +788,74 @@ PanelWindow {
                         font.family: Tokens.fontMono
                         font.pixelSize: 10
                         color: Tokens.subtext0
+                    }
+                }
+
+                // Coucou-inspired Hover Quick-Action Pill Toolbar (revealed smoothly under cursor)
+                RowLayout {
+                    id: quickToolbar
+                    readonly property bool showToolbar: aiHover.hovered && !aiWin.expanded && !aiWin.hasPendingApproval && aiWin.buddyState === "idle"
+                    visible: showToolbar
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 4
+
+                    Rectangle {
+                        Layout.preferredWidth: 1
+                        Layout.preferredHeight: 18
+                        color: Tokens.borderSubtle
+                    }
+
+                    Repeater {
+                        model: [
+                            { id: "ask",    glyph: "✦", tip: "Ask Sidr AI" },
+                            { id: "status", glyph: "♥", tip: "System Check" },
+                            { id: "clip",   glyph: "⎘", tip: "Inspect Clipboard" }
+                        ]
+
+                        delegate: StyledRect {
+                            id: qBtn
+                            required property var modelData
+                            Layout.preferredWidth: 26
+                            Layout.preferredHeight: 26
+                            radius: 13
+                            variant: "internal"
+                            hovered: qBtnMouse.containsMouse
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: qBtn.modelData.glyph
+                                font.family: Tokens.fontSans
+                                font.pixelSize: 12
+                                color: qBtnMouse.containsMouse ? Tokens.accentMauve : Tokens.subtext1
+                            }
+
+                            MouseArea {
+                                id: qBtnMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onHoveredChanged: {
+                                    if (containsMouse) {
+                                        aiWin.hoverTooltip = qBtn.modelData.tip;
+                                    } else if (aiWin.hoverTooltip === qBtn.modelData.tip) {
+                                        aiWin.hoverTooltip = "";
+                                    }
+                                }
+                                onClicked: function(m) {
+                                    m.accepted = true;
+                                    aiWin.hoverTooltip = "";
+                                    if (qBtn.modelData.id === "ask") {
+                                        aiWin.openWithPrompt("");
+                                    } else if (qBtn.modelData.id === "status") {
+                                        aiWin.ctxSystemStatus = true;
+                                        aiWin.openWithPrompt("system status diagnostics");
+                                    } else if (qBtn.modelData.id === "clip") {
+                                        aiWin.ctxClipboard = true;
+                                        aiWin.openWithPrompt("Inspect and summarize clipboard contents");
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -792,6 +983,13 @@ PanelWindow {
 
                 MouseArea {
                     anchors.fill: parent
+                    hoverEnabled: true
+                    onPositionChanged: function(mouse) {
+                        const bx = bentoCol.x + expandedBuddy.x + expandedBuddy.width / 2;
+                        const by = bentoCol.y + expandedBuddy.y + expandedBuddy.height / 2;
+                        aiWin.pointerLookX = Math.max(-1.0, Math.min(1.0, (mouse.x - bx) / 140.0));
+                        aiWin.pointerLookY = Math.max(-1.0, Math.min(1.0, (mouse.y - by) / 120.0));
+                    }
                     onClicked: function(m) { m.accepted = true; }
                 }
 
@@ -807,11 +1005,27 @@ PanelWindow {
                         spacing: Tokens.spaceSm
 
                         AiBuddyAvatar {
+                            id: expandedBuddy
                             Layout.alignment: Qt.AlignVCenter
                             buddySize: 36
                             stateName: aiWin.activeSession ? aiWin.activeSession.state : "idle"
                             toolName: aiWin.activeSession ? aiWin.activeSession.tool : ""
                             reducedMotion: Tokens.reducedMotion
+                            lookX: aiWin.pointerLookX
+                            lookY: aiWin.pointerLookY
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: function(m) {
+                                    m.accepted = true;
+                                    expandedBuddy.triggerPoke();
+                                }
+                                onDoubleClicked: function(m) {
+                                    m.accepted = true;
+                                    expandedBuddy.triggerGreet();
+                                }
+                            }
                         }
 
                         ColumnLayout {
@@ -1066,16 +1280,68 @@ PanelWindow {
                                 wrapMode: Text.WordWrap
                             }
 
-                            Text {
+                            // Coucou-style Colorized Live Diff View (+ green / - red hunks)
+                            Rectangle {
                                 Layout.fillWidth: true
                                 visible: approvalCard.pend && (approvalCard.pend.diff_preview || "") !== ""
-                                text: approvalCard.pend ? (approvalCard.pend.diff_preview || "") : ""
-                                font.family: Tokens.fontMono
-                                font.pixelSize: 10
-                                color: Tokens.subtext0
-                                maximumLineCount: 4
-                                elide: Text.ElideRight
-                                wrapMode: Text.WrapAnywhere
+                                implicitHeight: Math.min(130, diffCol.implicitHeight + 10)
+                                radius: 8
+                                color: Tokens.base
+                                border.color: Tokens.borderSubtle
+                                border.width: 1
+                                clip: true
+
+                                Flickable {
+                                    anchors.fill: parent
+                                    anchors.margins: 5
+                                    contentWidth: width
+                                    contentHeight: diffCol.implicitHeight
+                                    clip: true
+
+                                    Column {
+                                        id: diffCol
+                                        width: parent.width
+                                        spacing: 1
+
+                                        Repeater {
+                                            model: approvalCard.pend && approvalCard.pend.diff_preview
+                                                   ? approvalCard.pend.diff_preview.split("\n").slice(0, 16)
+                                                   : []
+
+                                            delegate: Rectangle {
+                                                id: diffRow
+                                                required property string modelData
+                                                readonly property bool isAdd: diffRow.modelData.startsWith("+") && !diffRow.modelData.startsWith("+++")
+                                                readonly property bool isRem: diffRow.modelData.startsWith("-") && !diffRow.modelData.startsWith("---")
+                                                readonly property bool isHdr: diffRow.modelData.startsWith("@@") || diffRow.modelData.startsWith("---") || diffRow.modelData.startsWith("+++")
+                                                width: diffCol.width
+                                                height: diffLineTxt.implicitHeight + 2
+                                                radius: 3
+                                                color: diffRow.isAdd
+                                                       ? Qt.rgba(Tokens.green.r, Tokens.green.g, Tokens.green.b, 0.14)
+                                                       : (diffRow.isRem
+                                                          ? Qt.rgba(Tokens.red.r, Tokens.red.g, Tokens.red.b, 0.14)
+                                                          : "transparent")
+
+                                                Text {
+                                                    id: diffLineTxt
+                                                    width: parent.width - 6
+                                                    x: 3
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: diffRow.modelData
+                                                    font.family: Tokens.fontMono
+                                                    font.pixelSize: 10
+                                                    elide: Text.ElideRight
+                                                    color: diffRow.isAdd
+                                                           ? Tokens.green
+                                                           : (diffRow.isRem
+                                                              ? Tokens.red
+                                                              : (diffRow.isHdr ? Tokens.accentLavender : Tokens.subtext0))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
 
                             RowLayout {
