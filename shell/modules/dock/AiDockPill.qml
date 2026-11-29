@@ -691,7 +691,7 @@ PanelWindow {
                     const bx = aiPillRow.x + collapsedBuddy.x + collapsedBuddy.width / 2;
                     const by = aiPillRow.y + collapsedBuddy.y + collapsedBuddy.height / 2;
                     aiWin.pointerLookX = Math.max(-1.0, Math.min(1.0, (mouse.x - bx) / 72.0));
-                    aiWin.pointerLookY = Math.max(-1.0, Math.min(1.0, (mouse.y - by) / 36.0));
+                    aiWin.pointerLookY = -Math.max(-1.0, Math.min(1.0, (mouse.y - by) / 36.0));
                 }
                 onClicked: aiWin.togglePopup()
             }
@@ -704,12 +704,13 @@ PanelWindow {
                 AiBuddyAvatar {
                     id: collapsedBuddy
                     Layout.alignment: Qt.AlignVCenter
-                    buddySize: aiWin.diskSize
+                    buddySize: aiWin.diskSize + 6
                     stateName: aiWin.buddyState
                     toolName: aiWin.buddyTool
                     reducedMotion: Tokens.reducedMotion
                     lookX: aiWin.pointerLookX
                     lookY: aiWin.pointerLookY
+                    pointerActive: aiHover.hovered
                     asleep: aiWin.buddyAsleep
 
                     MouseArea {
@@ -981,14 +982,30 @@ PanelWindow {
                     }
                 }
 
+                // Coucou-inspired bottom radial state wash tint inside open card
+                Rectangle {
+                    anchors.fill: parent
+                    radius: popupCard.radius
+                    z: 0
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: "transparent" }
+                        GradientStop {
+                            position: 1.0
+                            color: Qt.rgba(expandedBuddy.stateTint.r, expandedBuddy.stateTint.g, expandedBuddy.stateTint.b,
+                                           (aiWin.activeSession && aiWin.activeSession.state !== "idle") ? 0.16 : 0.0)
+                        }
+                    }
+                }
+
                 MouseArea {
+                    id: popupCardMouse
                     anchors.fill: parent
                     hoverEnabled: true
                     onPositionChanged: function(mouse) {
                         const bx = bentoCol.x + expandedBuddy.x + expandedBuddy.width / 2;
                         const by = bentoCol.y + expandedBuddy.y + expandedBuddy.height / 2;
                         aiWin.pointerLookX = Math.max(-1.0, Math.min(1.0, (mouse.x - bx) / 140.0));
-                        aiWin.pointerLookY = Math.max(-1.0, Math.min(1.0, (mouse.y - by) / 120.0));
+                        aiWin.pointerLookY = -Math.max(-1.0, Math.min(1.0, (mouse.y - by) / 120.0));
                     }
                     onClicked: function(m) { m.accepted = true; }
                 }
@@ -1007,12 +1024,14 @@ PanelWindow {
                         AiBuddyAvatar {
                             id: expandedBuddy
                             Layout.alignment: Qt.AlignVCenter
-                            buddySize: 36
+                            buddySize: 48
                             stateName: aiWin.activeSession ? aiWin.activeSession.state : "idle"
                             toolName: aiWin.activeSession ? aiWin.activeSession.tool : ""
                             reducedMotion: Tokens.reducedMotion
                             lookX: aiWin.pointerLookX
                             lookY: aiWin.pointerLookY
+                            pointerActive: popupCardMouse.containsMouse
+                            asleep: aiWin.buddyAsleep
 
                             MouseArea {
                                 anchors.fill: parent

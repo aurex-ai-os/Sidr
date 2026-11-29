@@ -2,23 +2,26 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../../themes"
 
-// Expressive Sidr AI squircle-robot companion with Coucou-style tactile squash-and-stretch
-// springs, cursor-tracking pupils, poke/dizzy & happy greet reactions, sleeping Zzzs,
-// and reducedMotion/potatoMode graceful fallback (original Sidr artwork & identity).
+// Faithful QML Canvas port of Coucou's BotEngine + 3D squircle projection physics:
+// superellipse body with pearl + state tint shading & specular highlight, rosy blush,
+// spherical 3D eye projection & foreshortening (yaw/pitch/roll), rapid blinks,
+// peeking hands, animated status badge, spark/heart/z/sweat particles,
+// full 360/720 roll on done/dizzy, bounce/scan/breathe, and poke/greet emotes.
 Item {
     id: buddy
 
-    property string stateName: "idle" // "idle"|"thinking"|"tool"|"approval"|"done"|"error"|"sleeping"|"dizzy"
+    property string stateName: "idle" // "idle"|"thinking"|"tool"|"searching"|"approval"|"question"|"done"|"error"|"sleeping"|"dizzy"
     property string toolName: ""
     property bool reducedMotion: Tokens.reducedMotion
-    property real buddySize: 32
+    property real buddySize: 38
     property color accentColor: Tokens.accentMauve
 
-    // Normalized cursor look vector (-1.0 .. 1.0) driven by dock/card pointer tracking
+    // Cursor look vector (-1 .. 1) and ambient state inputs
     property real lookX: 0.0
     property real lookY: 0.0
+    property bool pointerActive: false
     property bool asleep: false
-    property real busyLevel: 0.0 // 0.0 .. 1.0 machine vitals sweat/stress hint
+    property real busyLevel: 0.0
 
     // Normalized tool category ("Terminal" | "Edit" | "Search" | "Web" | "")
     readonly property string normalizedToolBadge: {
@@ -31,322 +34,553 @@ Item {
     }
 
     readonly property string effectiveState: {
-        if (buddy.pokeDizzyActive && (buddy.stateName === "idle" || buddy.stateName === "done")) {
+        if (buddy._dizzyActive && (buddy.stateName === "idle" || buddy.stateName === "done")) {
             return "dizzy";
         }
         if (buddy.asleep && buddy.stateName === "idle") {
             return "sleeping";
+        }
+        if (buddy.stateName === "tool" && buddy.normalizedToolBadge === "Search") {
+            return "searching";
         }
         return buddy.stateName;
     }
 
     readonly property color stateTint: {
         const st = buddy.effectiveState;
-        if (st === "approval") return Tokens.yellow;
-        if (st === "error" || st === "dizzy") return Tokens.red;
-        if (st === "done") return Tokens.green;
-        if (st === "sleeping") return Tokens.accentLavender;
-        if (st === "tool") {
-            const badge = buddy.normalizedToolBadge;
-            if (badge === "Terminal") return Tokens.green;
-            if (badge === "Edit") return Tokens.peach;
-            if (badge === "Web") return Tokens.teal;
-            return Tokens.accentBlue;
-        }
+        if (st === "approval") return "#F5A524";
+        if (st === "question") return "#22D3EE";
+        if (st === "error") return "#F4505E";
+        if (st === "done") return "#34D399";
+        if (st === "dizzy") return "#F472B6";
+        if (st === "sleeping") return "#94A3B8";
+        if (st === "thinking") return "#8B5CF6";
+        if (st === "searching") return "#6366F1";
+        if (st === "tool") return "#3B9EFF";
         return buddy.accentColor;
     }
 
-    // Internal kinetic spring & expression state
-    property real sx: 1.0
-    property real sy: 1.0
-    property real tiltDeg: 0.0
-    property real breatheScale: 1.0
-    property real bounceY: 0.0
-    property real shakeX: 0.0
-    property real eyeOffsetX: 0.0
-    property real eyeOffsetY: 0.0
-    property real blinkScale: 1.0
-    property real waveAngle: 0.0
-    property real waveDotPhase: 0.0
-    property real auraPulse: 0.25
-    property real dizzyPhase: 0.0
-    property real zzzPhase: 0.0
-    property real sweatPhase: 0.0
+    // Internal BotEngine physics state (not Qt QML-bound on every frame — driven imperatively inside tick())
+    property real _yaw: 0.0
+    property real _pitch: 0.0
+    property real _roll: 0.0
+    property real _tilt: 0.0
+    property real _open: 1.0
+    property real _sx: 1.0
+    property real _sy: 1.0
+    property real _ox: 0.0
+    property real _oy: 0.0
+    property real _es: 1.0
+    property real _tint: 0.0
+    property real _hands: 0.0
+    property real _blush: 0.0
+    property real _badgeS: 0.0
 
-    // Transient emotes from tactile interactions (poke, slap, greet)
-    property string eyeOverride: "" // "" | "line" | "happy" | "wink"
-    property bool pokeDizzyActive: false
-    property var _pokeTimestamps: []
+    property var _col: [0.902, 0.914, 0.933]
+    property var _colT: [0.902, 0.914, 0.933]
+    property real _tintT: 0.0
+    property real _tgTilt: 0.0
 
-    Behavior on sx {
-        enabled: !buddy.reducedMotion
-        SpringAnimation { spring: 6.2; damping: 0.44; epsilon: 0.005 }
-    }
-    Behavior on sy {
-        enabled: !buddy.reducedMotion
-        SpringAnimation { spring: 6.2; damping: 0.44; epsilon: 0.005 }
-    }
-    Behavior on tiltDeg {
-        enabled: !buddy.reducedMotion
-        SpringAnimation { spring: 4.5; damping: 0.50; epsilon: 0.1 }
-    }
-    Behavior on eyeOffsetX {
-        enabled: !buddy.reducedMotion
-        NumberAnimation { duration: 95; easing.type: Easing.OutCubic }
-    }
-    Behavior on eyeOffsetY {
-        enabled: !buddy.reducedMotion
-        NumberAnimation { duration: 95; easing.type: Easing.OutCubic }
-    }
+    property string _eyeOverride: ""
+    property real _eyeOverrideUntil: 0.0
+    property string _badgeKind: "" // "" | "dots" | "bang" | "question" | "dot"
+    property var _badgeColor: [0.9, 0.9, 0.9]
+
+    property var _tweens: ({})
+    property var _locks: ({})
+    property var _particles: []
+    property var _slapTimes: []
+    property bool _dizzyActive: false
+    property real _waveStart: 0.0
+    property real _waveUntil: 0.0
+    property real _t0: Date.now() / 1000.0
+    property real _lastTick: 0.0
+    property real _lastAmbient: 0.0
+    property real _nextBlinkAt: 0.0
+    property bool _engineActive: false
 
     implicitWidth: buddy.buddySize
     implicitHeight: buddy.buddySize
 
-    function squash(widthStretch, heightSquash, tilt) {
-        if (buddy.reducedMotion) return;
-        buddy.sx = widthStretch !== undefined ? widthStretch : 1.20;
-        buddy.sy = heightSquash !== undefined ? heightSquash : 0.80;
-        if (tilt !== undefined) buddy.tiltDeg = tilt;
-        squashRestoreTimer.restart();
+    function _nowSec() {
+        return Date.now() / 1000.0;
     }
 
-    function triggerGreet() {
+    function _ease(name, t) {
+        if (name === "out") return 1 - Math.pow(1 - t, 3);
+        if (name === "inOut") return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        if (name === "back") {
+            const c1 = 1.7;
+            const c3 = c1 + 1;
+            return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+        }
+        return t;
+    }
+
+    function _startAnim(prop, keys, onComplete) {
+        const cur = buddy["_" + prop];
+        const nextTw = Object.assign({}, buddy._tweens);
+        nextTw[prop] = {
+            keys: keys,
+            idx: 0,
+            from: cur !== undefined ? cur : 0,
+            startMs: Date.now(),
+            onComplete: onComplete || null
+        };
+        buddy._tweens = nextTw;
+        const nextLk = Object.assign({}, buddy._locks);
+        nextLk[prop] = true;
+        buddy._locks = nextLk;
+        buddy._wakeEngine();
+    }
+
+    function _wakeEngine() {
+        if (buddy.reducedMotion) {
+            buddy._applyStaticState();
+            buddyCanvas.requestPaint();
+            return;
+        }
+        if (!buddy._engineActive) {
+            buddy._lastTick = buddy._nowSec();
+            buddy._engineActive = true;
+        }
+    }
+
+    function _scheduleNextBlink() {
+        blinkWakeTimer.interval = Math.round(2200 + Math.random() * 3200);
+        blinkWakeTimer.restart();
+    }
+
+    function _emit(kind, count) {
         if (buddy.reducedMotion) return;
-        buddy.eyeOverride = "happy";
-        eyeOverrideClearTimer.interval = 950;
-        eyeOverrideClearTimer.restart();
-        greetHopAnim.restart();
+        const arr = buddy._particles.slice();
+        for (let i = 0; i < count; i++) {
+            const isZ = kind === "z";
+            arr.push({
+                kind: kind,
+                x: (Math.random() - 0.5) * 0.9 + (isZ ? 0.55 : 0),
+                y: -0.72 - Math.random() * 0.2,
+                vx: (Math.random() - 0.5) * 0.35 + (isZ ? 0.18 : 0),
+                vy: -(0.45 + Math.random() * 0.35),
+                age: -i * 0.14,
+                life: 1.3 + Math.random() * 0.5,
+                rot: Math.random() * Math.PI * 2,
+                size: 0.15 + Math.random() * 0.08
+            });
+        }
+        buddy._particles = arr;
+        buddy._wakeEngine();
+    }
+
+    function blink() {
+        if (buddy.reducedMotion || buddy._locks["open"]) return;
+        buddy._startAnim("open", [
+            { target: 0.06, duration: 70, ease: "inOut" },
+            { target: 1.0,  duration: 130, ease: "out" }
+        ]);
+    }
+
+    function squash() {
+        if (buddy.reducedMotion) return;
+        buddy._startAnim("sy", [
+            { target: 0.78, duration: 70, ease: "out" },
+            { target: 1.12, duration: 130, ease: "out" },
+            { target: 1.0,  duration: 170, ease: "inOut" }
+        ]);
+        buddy._startAnim("sx", [
+            { target: 1.18, duration: 70, ease: "out" },
+            { target: 0.94, duration: 130, ease: "out" },
+            { target: 1.0,  duration: 170, ease: "inOut" }
+        ]);
+    }
+
+    function doRoll(durationMs, turns) {
+        if (buddy.reducedMotion) return;
+        const t = turns || 1;
+        buddy._roll = 0;
+        buddy._startAnim("roll", [
+            { target: Math.PI * 2 * t, duration: durationMs || 950, ease: "inOut" }
+        ], function() {
+            buddy._roll = 0;
+        });
     }
 
     function triggerPoke() {
         if (buddy.reducedMotion) return;
-        const now = Date.now();
-        const recent = buddy._pokeTimestamps.filter(ts => (now - ts) < 1700);
+        const now = buddy._nowSec();
+        if (now < buddy._waveUntil) {
+            buddy._waveUntil = 0;
+            buddy._startAnim("hands", [{ target: 0, duration: 150, ease: "inOut" }]);
+        }
+        if (buddy.effectiveState === "dizzy") return;
+        const recent = buddy._slapTimes.filter(ts => (now - ts) < 1.7);
         recent.push(now);
-        buddy._pokeTimestamps = recent;
-
+        buddy._slapTimes = recent;
+        buddy.squash();
         if (recent.length >= 3) {
-            buddy._pokeTimestamps = [];
-            buddy.pokeDizzyActive = true;
-            buddy.squash(1.26, 0.74, (Math.random() > 0.5 ? 14 : -14));
-            dizzyRecoverTimer.restart();
+            buddy._slapTimes = [];
+            buddy._dizzyActive = true;
+            buddy.doRoll(1300, 2);
+            dizzyResetTimer.restart();
         } else {
-            buddy.eyeOverride = "line";
-            eyeOverrideClearTimer.interval = 820;
-            eyeOverrideClearTimer.restart();
-            buddy.squash(1.22, 0.78, (recent.length % 2 === 0 ? -9 : 9));
-        }
-        buddyCanvas.requestPaint();
-    }
-
-    onLookXChanged: {
-        if (!buddy.reducedMotion && buddy.effectiveState === "idle") {
-            buddy.eyeOffsetX = Math.max(-1.0, Math.min(1.0, buddy.lookX)) * 2.4;
-            buddy.tiltDeg = Math.max(-1.0, Math.min(1.0, buddy.lookX)) * 5.0;
+            buddy._eyeOverride = "line";
+            buddy._eyeOverrideUntil = now + 0.8;
+            buddy._wakeEngine();
         }
     }
 
-    onLookYChanged: {
-        if (!buddy.reducedMotion && buddy.effectiveState === "idle") {
-            buddy.eyeOffsetY = Math.max(-1.0, Math.min(1.0, buddy.lookY)) * 1.6;
+    function triggerGreet() {
+        if (buddy.reducedMotion) return;
+        const now = buddy._nowSec();
+        buddy._waveStart = now;
+        buddy._waveUntil = now + 1.55;
+        buddy._startAnim("hands", [{ target: 1.0, duration: 120, ease: "out" }]);
+        buddy._startAnim("oy", [
+            { target: -0.28, duration: 130, ease: "out" },
+            { target:  0.03, duration: 160, ease: "inOut" },
+            { target: -0.22, duration: 120, ease: "out" },
+            { target:  0.02, duration: 150, ease: "inOut" },
+            { target: -0.14, duration: 110, ease: "out" },
+            { target:  0.0,  duration: 180, ease: "back" }
+        ]);
+        buddy._startAnim("sy", [
+            { target: 0.78, duration: 75,  ease: "out" },
+            { target: 1.18, duration: 130, ease: "out" },
+            { target: 0.84, duration: 160, ease: "inOut" },
+            { target: 1.14, duration: 120, ease: "out" },
+            { target: 0.88, duration: 150, ease: "inOut" },
+            { target: 1.0,  duration: 200, ease: "back" }
+        ]);
+        buddy._startAnim("sx", [
+            { target: 1.18, duration: 75,  ease: "out" },
+            { target: 0.88, duration: 130, ease: "out" },
+            { target: 1.10, duration: 160, ease: "inOut" },
+            { target: 0.91, duration: 120, ease: "out" },
+            { target: 1.07, duration: 150, ease: "inOut" },
+            { target: 1.0,  duration: 200, ease: "back" }
+        ]);
+        buddy._startAnim("blush", [
+            { target: 0.7, duration: 250, ease: "out" },
+            { target: 0.7, duration: 1200, ease: "lin" },
+            { target: 0.0, duration: 400, ease: "inOut" }
+        ]);
+        greetRetractTimer.restart();
+    }
+
+    function _stateConfig(st) {
+        if (st === "tool" || st === "working") {
+            return { col: [0.231, 0.620, 1.0], tint: 0.72, eye: "pill", badge: "dots", bounces: false, scans: false, breathes: false, zz: false, sweat: false, look: null, tilt: 0 };
         }
+        if (st === "thinking") {
+            return { col: [0.545, 0.361, 0.965], tint: 0.72, eye: "pill", badge: "dots", bounces: false, scans: false, breathes: false, zz: false, sweat: false, look: { x: 0.55, y: 0.55 }, tilt: 0 };
+        }
+        if (st === "searching") {
+            return { col: [0.388, 0.396, 0.949], tint: 0.72, eye: "pill", badge: "dots", bounces: false, scans: true, breathes: false, zz: false, sweat: false, look: null, tilt: 0 };
+        }
+        if (st === "approval") {
+            return { col: [0.961, 0.647, 0.141], tint: 0.78, eye: "wide", badge: "bang", bounces: true, scans: false, breathes: false, zz: false, sweat: false, look: null, tilt: 0 };
+        }
+        if (st === "question") {
+            return { col: [0.133, 0.827, 0.933], tint: 0.75, eye: "pill", badge: "question", bounces: false, scans: false, breathes: false, zz: false, sweat: false, look: null, tilt: 0.17 };
+        }
+        if (st === "error") {
+            return { col: [0.957, 0.314, 0.369], tint: 0.78, eye: "flat", badge: "dot", bounces: false, scans: false, breathes: false, zz: false, sweat: false, look: null, tilt: 0 };
+        }
+        if (st === "done") {
+            return { col: [0.204, 0.831, 0.600], tint: 0.35, eye: "happy", badge: "dot", bounces: false, scans: false, breathes: false, zz: false, sweat: false, look: null, tilt: 0 };
+        }
+        if (st === "sleeping") {
+            return { col: [0.580, 0.635, 0.722], tint: 0.32, eye: "closed", badge: "", bounces: false, scans: false, breathes: true, zz: true, sweat: false, look: null, tilt: 0 };
+        }
+        if (st === "dizzy") {
+            return { col: [0.957, 0.447, 0.714], tint: 0.70, eye: "spiral", badge: "", bounces: false, scans: false, breathes: false, zz: false, sweat: false, look: null, tilt: 0 };
+        }
+        return { col: [0.902, 0.914, 0.933], tint: 0.0, eye: "pill", badge: "", bounces: false, scans: false, breathes: false, zz: false, sweat: false, look: null, tilt: 0 };
+    }
+
+    function _applyStaticState() {
+        const cfg = buddy._stateConfig(buddy.effectiveState);
+        buddy._col = cfg.col.slice();
+        buddy._colT = cfg.col.slice();
+        buddy._tint = cfg.tint;
+        buddy._tintT = cfg.tint;
+        buddy._tilt = cfg.tilt;
+        buddy._tgTilt = cfg.tilt;
+        buddy._yaw = cfg.look ? cfg.look.x * 0.55 : 0;
+        buddy._pitch = cfg.look ? cfg.look.y * 0.5 : 0;
+        buddy._roll = 0;
+        buddy._ox = 0;
+        buddy._oy = 0;
+        buddy._sx = 1.0;
+        buddy._sy = 1.0;
+        buddy._open = 1.0;
+        buddy._es = 1.0;
+        buddy._badgeKind = cfg.badge;
+        buddy._badgeColor = cfg.col.slice();
+        buddy._badgeS = cfg.badge !== "" ? 1.0 : 0.0;
+        buddy._hands = buddy.effectiveState === "approval" ? 1.0 : 0.0;
     }
 
     onEffectiveStateChanged: {
+        const st = buddy.effectiveState;
+        const cfg = buddy._stateConfig(st);
         if (buddy.reducedMotion) {
-            buddy.bounceY = 0;
-            buddy.shakeX = 0;
-            buddy.eyeOffsetX = 0;
-            buddy.eyeOffsetY = 0;
-            buddy.blinkScale = 1.0;
-            buddy.waveAngle = 0;
-            buddy.breatheScale = 1.0;
-            buddy.sx = 1.0;
-            buddy.sy = 1.0;
-            buddy.tiltDeg = 0.0;
-            buddy.auraPulse = buddy.effectiveState === "approval" ? 0.55 : 0.25;
+            buddy._applyStaticState();
             buddyCanvas.requestPaint();
             return;
         }
-        const st = buddy.effectiveState;
+        buddy._colT = cfg.col.slice();
+        buddy._tintT = cfg.tint;
+        buddy._tgTilt = cfg.tilt;
+        buddy._badgeKind = cfg.badge;
+        buddy._badgeColor = cfg.col.slice();
+        if (cfg.badge !== "") {
+            buddy._startAnim("badgeS", [{ target: 1.0, duration: 260, ease: "back" }]);
+        } else {
+            buddy._startAnim("badgeS", [{ target: 0.0, duration: 120, ease: "inOut" }]);
+        }
+
+        if (st === "approval") {
+            buddy._startAnim("oy", [
+                { target: -0.20, duration: 150, ease: "out" },
+                { target:  0.0,  duration: 300, ease: "back" }
+            ]);
+            buddy._startAnim("hands", [{ target: 1.0, duration: 150, ease: "out" }]);
+        } else {
+            if (buddy._nowSec() >= buddy._waveUntil && buddy._hands > 0.01) {
+                buddy._startAnim("hands", [{ target: 0.0, duration: 180, ease: "inOut" }]);
+            }
+        }
+
         if (st === "done") {
-            buddy.squash(0.86, 1.18, 0);
-            doneNodAnim.restart();
+            buddy.doRoll(950, 1);
+            doneSparkTimer.restart();
+        } else if (st === "dizzy") {
+            buddy.doRoll(1300, 2);
         } else if (st === "error") {
-            buddy.squash(1.16, 0.86, 0);
-            errorShakeAnim.restart();
-        } else if (st === "approval") {
-            buddy.squash(0.90, 1.12, -5);
-        } else if (st === "sleeping") {
-            buddy.eyeOffsetX = 0;
-            buddy.eyeOffsetY = 0.8;
-            buddy.tiltDeg = -6;
-        } else if (st === "idle") {
-            buddy.tiltDeg = 0;
+            buddy._startAnim("ox", [
+                { target:  0.08, duration: 50, ease: "out" },
+                { target: -0.08, duration: 70, ease: "inOut" },
+                { target:  0.05, duration: 70, ease: "inOut" },
+                { target:  0.0,  duration: 90, ease: "out" }
+            ]);
+        } else if (st !== "idle") {
+            buddy.blink();
+        }
+        buddy._wakeEngine();
+    }
+
+    onLookXChanged: buddy._wakeEngine()
+    onLookYChanged: buddy._wakeEngine()
+    onPointerActiveChanged: buddy._wakeEngine()
+    onBusyLevelChanged: buddy._wakeEngine()
+    onVisibleChanged: {
+        if (visible && !reducedMotion) buddy._wakeEngine();
+    }
+    onReducedMotionChanged: {
+        if (reducedMotion) {
+            buddy._engineActive = false;
+            buddy._applyStaticState();
+        } else {
+            buddy._wakeEngine();
         }
         buddyCanvas.requestPaint();
     }
 
-    onReducedMotionChanged: buddyCanvas.requestPaint()
-    onStateTintChanged: buddyCanvas.requestPaint()
-    onToolNameChanged: buddyCanvas.requestPaint()
-    onEyeOverrideChanged: buddyCanvas.requestPaint()
-    onBusyLevelChanged: buddyCanvas.requestPaint()
+    Component.onCompleted: {
+        if (buddy.reducedMotion) {
+            buddy._applyStaticState();
+        } else {
+            buddy._applyStaticState();
+            buddy._scheduleNextBlink();
+        }
+        buddyCanvas.requestPaint();
+    }
 
     Timer {
-        id: squashRestoreTimer
-        interval: 130
+        id: blinkWakeTimer
+        running: false
         onTriggered: {
-            buddy.sx = 1.0;
-            buddy.sy = 1.0;
-            if (buddy.effectiveState === "idle" && Math.abs(buddy.lookX) < 0.05) {
-                buddy.tiltDeg = 0.0;
+            if (buddy.visible && !buddy.reducedMotion && buddy.effectiveState !== "sleeping" && buddy.effectiveState !== "dizzy") {
+                buddy.blink();
+                if (Math.random() < 0.22) {
+                    doubleBlinkTimer.restart();
+                }
+            }
+            buddy._scheduleNextBlink();
+        }
+    }
+
+    Timer {
+        id: doubleBlinkTimer
+        interval: 230
+        onTriggered: buddy.blink()
+    }
+
+    Timer {
+        id: doneSparkTimer
+        interval: 500
+        onTriggered: {
+            if (buddy.effectiveState === "done") buddy._emit("spark", 5);
+        }
+    }
+
+    Timer {
+        id: greetRetractTimer
+        interval: 1550
+        onTriggered: {
+            buddy._waveUntil = 0;
+            buddy._startAnim("hands", [{ target: 0.0, duration: 200, ease: "inOut" }]);
+            buddy._eyeOverride = "happy";
+            buddy._eyeOverrideUntil = buddy._nowSec() + 0.32;
+            buddy._wakeEngine();
+        }
+    }
+
+    Timer {
+        id: dizzyResetTimer
+        interval: 2100
+        onTriggered: {
+            buddy._dizzyActive = false;
+            buddy.squash();
+            buddy._wakeEngine();
+        }
+    }
+
+    // 60fps simulation timer active strictly while tweens, particles, pointer tracking,
+    // or non-idle animations are in flight; pauses automatically at idle rest.
+    Timer {
+        id: frameTimer
+        interval: 16
+        repeat: true
+        running: buddy.visible && !buddy.reducedMotion && buddy._engineActive
+        onTriggered: {
+            const now = buddy._nowSec();
+            const dt = Math.min(0.06, Math.max(0.008, now - buddy._lastTick));
+            buddy._lastTick = now;
+
+            const st = buddy.effectiveState;
+            const cfg = buddy._stateConfig(st);
+            const t = now - buddy._t0;
+
+            // Advance active keyframe tweens
+            const twMap = buddy._tweens;
+            const lkMap = buddy._locks;
+            const twKeys = Object.keys(twMap);
+            const nowMs = Date.now();
+            for (let i = 0; i < twKeys.length; i++) {
+                const prop = twKeys[i];
+                const tw = twMap[prop];
+                const k = tw.keys[tw.idx];
+                const elapsed = nowMs - tw.startMs;
+                const p = Math.min(1.0, Math.max(0.0, elapsed / Math.max(1, k.duration)));
+                buddy["_" + prop] = tw.from + (k.target - tw.from) * buddy._ease(k.ease, p);
+                if (p >= 1.0) {
+                    tw.from = k.target;
+                    tw.idx += 1;
+                    tw.startMs = nowMs;
+                    if (tw.idx >= tw.keys.length) {
+                        const doneCb = tw.onComplete;
+                        delete twMap[prop];
+                        delete lkMap[prop];
+                        if (doneCb) doneCb();
+                    }
+                }
+            }
+
+            // Expire temporary eye override
+            if (buddy._eyeOverride !== "" && now > buddy._eyeOverrideUntil) {
+                buddy._eyeOverride = "";
+            }
+
+            // Compute spherical look targets
+            let ty = buddy.lookX * 0.62;
+            let tp = buddy.lookY * 0.50;
+            if (cfg.look) {
+                ty = ty * 0.35 + cfg.look.x * 0.55;
+                tp = tp * 0.30 + cfg.look.y * 0.50;
+            }
+            if (cfg.scans) {
+                ty = Math.sin(t * 2.6) * 0.60;
+                tp = -0.06;
+            }
+            if (st === "sleeping") { ty = 0; tp = -0.14; }
+            if (st === "dizzy") { ty = Math.sin(t * 9.0) * 0.25; }
+
+            let tgTilt = cfg.tilt;
+            if (now >= buddy._waveStart && now < buddy._waveUntil) {
+                const wt = now - buddy._waveStart;
+                tgTilt = -0.06 + Math.sin(2 * Math.PI * 1.2 * wt) * 0.07;
+            }
+
+            const bounce = cfg.bounces ? -Math.abs(Math.sin(t * 5.2)) * 0.07 : 0.0;
+            if (!lkMap["oy"]) {
+                buddy._oy += (bounce - buddy._oy) * (1 - Math.pow(0.0008, dt));
+            }
+
+            let tgSy = 1.0;
+            let tgSx = 1.0;
+            if (cfg.breathes) {
+                tgSy = 1.0 + Math.sin(t * 1.8) * 0.035;
+                tgSx = 1.0 - Math.sin(t * 1.8) * 0.020;
+            }
+
+            const kLook = 1 - Math.pow(0.0025, dt);
+            const kGen  = 1 - Math.pow(0.0008, dt);
+            if (!lkMap["yaw"])   buddy._yaw   += (ty - buddy._yaw) * kLook;
+            if (!lkMap["pitch"]) buddy._pitch += (tp - buddy._pitch) * kLook;
+            if (!lkMap["tilt"])  buddy._tilt  += (tgTilt - buddy._tilt) * kGen;
+            if (!lkMap["sy"])    buddy._sy    += (tgSy - buddy._sy) * kGen;
+            if (!lkMap["sx"])    buddy._sx    += (tgSx - buddy._sx) * kGen;
+            buddy._tint += (buddy._tintT - buddy._tint) * kGen;
+
+            const kCol = 1 - Math.pow(0.002, dt);
+            buddy._col = [
+                buddy._col[0] + (buddy._colT[0] - buddy._col[0]) * kCol,
+                buddy._col[1] + (buddy._colT[1] - buddy._col[1]) * kCol,
+                buddy._col[2] + (buddy._colT[2] - buddy._col[2]) * kCol
+            ];
+
+            // Ambient particles (Zzz / busy sweat)
+            if (now - buddy._lastAmbient > 1.35) {
+                buddy._lastAmbient = now;
+                if (cfg.zz) buddy._emit("z", 1);
+                if (buddy.busyLevel > 0.65 && st !== "sleeping" && Math.random() < 0.55) {
+                    buddy._emit("sweat", 1);
+                }
+            }
+
+            // Advance particles
+            if (buddy._particles.length > 0) {
+                const kept = [];
+                for (let pi = 0; pi < buddy._particles.length; pi++) {
+                    const pt = buddy._particles[pi];
+                    pt.age += dt;
+                    if (pt.age < pt.life) kept.push(pt);
+                }
+                buddy._particles = kept;
+            }
+
+            buddyCanvas.requestPaint();
+
+            // Settle engine back to 0% CPU when strictly idle & at rest
+            const hasTw = Object.keys(buddy._tweens).length > 0;
+            const settled = !hasTw
+                && buddy._particles.length === 0
+                && buddy._eyeOverride === ""
+                && !buddy.pointerActive
+                && st === "idle"
+                && Math.abs(buddy._yaw - ty) < 0.004
+                && Math.abs(buddy._pitch - tp) < 0.004
+                && Math.abs(buddy._sx - 1.0) < 0.004
+                && Math.abs(buddy._sy - 1.0) < 0.004
+                && Math.abs(buddy._oy) < 0.004
+                && Math.abs(buddy._tint) < 0.01;
+            if (settled) {
+                buddy._engineActive = false;
             }
         }
     }
-
-    Timer {
-        id: eyeOverrideClearTimer
-        interval: 850
-        onTriggered: buddy.eyeOverride = ""
-    }
-
-    Timer {
-        id: dizzyRecoverTimer
-        interval: 2300
-        onTriggered: {
-            buddy.pokeDizzyActive = false;
-            buddy.tiltDeg = 0;
-            buddy.squash(1.12, 0.90, 0);
-        }
-    }
-
-    // Calm breathing in idle
-    SequentialAnimation {
-        running: buddy.visible && !buddy.reducedMotion && (buddy.effectiveState === "idle" || buddy.effectiveState === "sleeping")
-        loops: Animation.Infinite
-        NumberAnimation { target: buddy; property: "breatheScale"; to: 1.045; duration: 1550; easing.type: Easing.InOutSine }
-        NumberAnimation { target: buddy; property: "breatheScale"; to: 0.975; duration: 1550; easing.type: Easing.InOutSine }
-    }
-
-    // Periodic natural blink + occasional cheeky wink in idle
-    Timer {
-        interval: 3600
-        repeat: true
-        running: buddy.visible && !buddy.reducedMotion && buddy.effectiveState === "idle" && buddy.eyeOverride === ""
-        onTriggered: blinkAnim.restart()
-    }
-
-    SequentialAnimation {
-        id: blinkAnim
-        NumberAnimation { target: buddy; property: "blinkScale"; to: 0.12; duration: 85; easing.type: Easing.InQuad }
-        NumberAnimation { target: buddy; property: "blinkScale"; to: 1.0; duration: 110; easing.type: Easing.OutQuad }
-    }
-
-    // Greet hop (double click / drawer summon)
-    SequentialAnimation {
-        id: greetHopAnim
-        NumberAnimation { target: buddy; property: "bounceY"; to: -5.0; duration: 140; easing.type: Easing.OutQuad }
-        NumberAnimation { target: buddy; property: "bounceY"; to: 1.0; duration: 150; easing.type: Easing.InQuad }
-        NumberAnimation { target: buddy; property: "bounceY"; to: 0.0; duration: 140; easing.type: Easing.OutBack }
-    }
-
-    // Kinetic bouncing & eye scanning while thinking
-    SequentialAnimation {
-        running: buddy.visible && !buddy.reducedMotion && buddy.effectiveState === "thinking"
-        loops: Animation.Infinite
-        NumberAnimation { target: buddy; property: "bounceY"; to: -2.6; duration: 270; easing.type: Easing.OutQuad }
-        NumberAnimation { target: buddy; property: "bounceY"; to: 0.7; duration: 270; easing.type: Easing.InQuad }
-    }
-
-    SequentialAnimation {
-        running: buddy.visible && !buddy.reducedMotion && buddy.effectiveState === "thinking"
-        loops: Animation.Infinite
-        NumberAnimation { target: buddy; property: "eyeOffsetX"; to: -2.4; duration: 350; easing.type: Easing.InOutQuad }
-        NumberAnimation { target: buddy; property: "eyeOffsetX"; to: 2.4; duration: 350; easing.type: Easing.InOutQuad }
-    }
-
-    SequentialAnimation {
-        running: buddy.visible && !buddy.reducedMotion && buddy.effectiveState === "thinking"
-        loops: Animation.Infinite
-        NumberAnimation { target: buddy; property: "waveDotPhase"; from: 0.0; to: 3.0; duration: 900 }
-    }
-
-    // Focused visor shimmer in tool execution
-    SequentialAnimation {
-        running: buddy.visible && !buddy.reducedMotion && buddy.effectiveState === "tool"
-        loops: Animation.Infinite
-        NumberAnimation { target: buddy; property: "eyeOffsetX"; to: 1.8; duration: 300; easing.type: Easing.InOutSine }
-        NumberAnimation { target: buddy; property: "eyeOffsetX"; to: -1.8; duration: 300; easing.type: Easing.InOutSine }
-    }
-
-    // Waving alert arm & warm amber pulse in approval state
-    SequentialAnimation {
-        running: buddy.visible && !buddy.reducedMotion && buddy.effectiveState === "approval"
-        loops: Animation.Infinite
-        NumberAnimation { target: buddy; property: "waveAngle"; to: 1.05; duration: 250; easing.type: Easing.InOutSine }
-        NumberAnimation { target: buddy; property: "waveAngle"; to: -0.65; duration: 250; easing.type: Easing.InOutSine }
-    }
-
-    SequentialAnimation {
-        running: buddy.visible && !buddy.reducedMotion && buddy.effectiveState === "approval"
-        loops: Animation.Infinite
-        NumberAnimation { target: buddy; property: "auraPulse"; to: 0.80; duration: 480; easing.type: Easing.InOutSine }
-        NumberAnimation { target: buddy; property: "auraPulse"; to: 0.25; duration: 480; easing.type: Easing.InOutSine }
-    }
-
-    // Dizzy head swirl when poked rapidly
-    SequentialAnimation {
-        running: buddy.visible && !buddy.reducedMotion && buddy.effectiveState === "dizzy"
-        loops: Animation.Infinite
-        NumberAnimation { target: buddy; property: "dizzyPhase"; from: 0.0; to: 6.283; duration: 650 }
-    }
-
-    // Floating Zzz animation when sleeping
-    SequentialAnimation {
-        running: buddy.visible && !buddy.reducedMotion && buddy.effectiveState === "sleeping"
-        loops: Animation.Infinite
-        NumberAnimation { target: buddy; property: "zzzPhase"; from: 0.0; to: 1.0; duration: 1800 }
-    }
-
-    // Busy vitals sweat drop loop when CPU/system load is high
-    SequentialAnimation {
-        running: buddy.visible && !buddy.reducedMotion && buddy.busyLevel > 0.65 && buddy.effectiveState !== "sleeping"
-        loops: Animation.Infinite
-        NumberAnimation { target: buddy; property: "sweatPhase"; from: 0.0; to: 1.0; duration: 950 }
-    }
-
-    // Celebratory spring nod for "done"
-    SequentialAnimation {
-        id: doneNodAnim
-        NumberAnimation { target: buddy; property: "bounceY"; to: -4.2; duration: 150; easing.type: Easing.OutBack }
-        NumberAnimation { target: buddy; property: "bounceY"; to: 0.0; duration: 220; easing.type: Easing.OutBounce }
-    }
-
-    // Crisp horizontal shake for "error"
-    SequentialAnimation {
-        id: errorShakeAnim
-        NumberAnimation { target: buddy; property: "shakeX"; to: -3.5; duration: 60 }
-        NumberAnimation { target: buddy; property: "shakeX"; to: 3.5; duration: 60 }
-        NumberAnimation { target: buddy; property: "shakeX"; to: -2.0; duration: 55 }
-        NumberAnimation { target: buddy; property: "shakeX"; to: 0.0; duration: 75; easing.type: Easing.OutQuad }
-    }
-
-    onSxChanged: buddyCanvas.requestPaint()
-    onSyChanged: buddyCanvas.requestPaint()
-    onTiltDegChanged: buddyCanvas.requestPaint()
-    onBreatheScaleChanged: buddyCanvas.requestPaint()
-    onBounceYChanged: buddyCanvas.requestPaint()
-    onShakeXChanged: buddyCanvas.requestPaint()
-    onEyeOffsetXChanged: buddyCanvas.requestPaint()
-    onEyeOffsetYChanged: buddyCanvas.requestPaint()
-    onBlinkScaleChanged: buddyCanvas.requestPaint()
-    onWaveAngleChanged: buddyCanvas.requestPaint()
-    onWaveDotPhaseChanged: buddyCanvas.requestPaint()
-    onAuraPulseChanged: buddyCanvas.requestPaint()
-    onDizzyPhaseChanged: buddyCanvas.requestPaint()
-    onZzzPhaseChanged: buddyCanvas.requestPaint()
-    onSweatPhaseChanged: buddyCanvas.requestPaint()
 
     Canvas {
         id: buddyCanvas
@@ -356,217 +590,384 @@ Item {
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
 
+        function buildMochiPath(ctx, rx, ry) {
+            const n = 72;
+            const expN = 2.0 / 2.7;
+            ctx.beginPath();
+            for (let i = 0; i <= n; i++) {
+                const a = (i / n) * Math.PI * 2;
+                const ca = Math.cos(a);
+                const sa = Math.sin(a);
+                const px = rx * (ca >= 0 ? Math.pow(ca, expN) : -Math.pow(-ca, expN));
+                const py = ry * (sa >= 0 ? Math.pow(sa, expN) : -Math.pow(-sa, expN));
+                if (i === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+        }
+
+        function drawHeart(ctx, sz) {
+            ctx.beginPath();
+            ctx.moveTo(0, sz * 0.38);
+            ctx.bezierCurveTo(-sz * 1.05, -sz * 0.15, -sz * 0.5, -sz * 0.95, 0, -sz * 0.38);
+            ctx.bezierCurveTo(sz * 0.5, -sz * 0.95, sz * 1.05, -sz * 0.15, 0, sz * 0.38);
+            ctx.closePath();
+        }
+
+        function drawStar(ctx, outerR, innerR) {
+            ctx.beginPath();
+            for (let i = 0; i < 10; i++) {
+                const r = (i % 2 === 0) ? outerR : innerR;
+                const a = -Math.PI / 2 + i * (Math.PI / 5);
+                const x = Math.cos(a) * r;
+                const y = Math.sin(a) * r;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.closePath();
+        }
+
+        function fillRoundedPill(ctx, x, y, w, h, r) {
+            const cr = Math.min(w / 2, h / 2, r);
+            ctx.beginPath();
+            ctx.roundedRect(x, y, w, h, cr, cr);
+            ctx.fill();
+        }
+
+        function drawEyeShape(ctx, shape, w, h, open, sd, R, now) {
+            const ink = "#1A1412";
+            ctx.fillStyle = ink;
+            ctx.strokeStyle = ink;
+
+            if (shape === "wide") {
+                drawEyeShape(ctx, "pill", w * 1.16, h * 1.12, open, sd, R, now);
+                return;
+            }
+            if (shape === "pill") {
+                const hh = Math.max(h * open, w * 0.3);
+                fillRoundedPill(ctx, -w / 2, -hh / 2, w, hh, Math.min(w / 2, hh / 2));
+                return;
+            }
+            if (shape === "line") {
+                ctx.save();
+                ctx.rotate(-sd * 0.2);
+                fillRoundedPill(ctx, -w * 0.78, -w * 0.21, w * 1.56, w * 0.42, w * 0.21);
+                ctx.restore();
+                return;
+            }
+            if (shape === "flat") {
+                fillRoundedPill(ctx, -w * 0.72, -w * 0.2, w * 1.44, w * 0.4, w * 0.2);
+                return;
+            }
+            if (shape === "happy") {
+                ctx.beginPath();
+                ctx.arc(0, h * 0.18, w * 0.82, Math.PI + 0.21, -0.21, false);
+                ctx.lineWidth = Math.max(1.4, w * 0.5);
+                ctx.lineCap = "round";
+                ctx.stroke();
+                return;
+            }
+            if (shape === "closed") {
+                ctx.beginPath();
+                ctx.arc(0, h * 0.05, w * 0.5, 0.35, Math.PI - 0.35, false);
+                ctx.lineWidth = Math.max(1.2, w * 0.32);
+                ctx.lineCap = "round";
+                ctx.stroke();
+                return;
+            }
+            if (shape === "spiral") {
+                ctx.beginPath();
+                for (let a = 0; a < 4.4 * Math.PI; a += 0.25) {
+                    const r = w * 0.06 + a * w * 0.058;
+                    const aa = a + now * 9 * sd;
+                    const px = Math.cos(aa) * r;
+                    const py = Math.sin(aa) * r;
+                    if (a === 0) ctx.moveTo(px, py);
+                    else ctx.lineTo(px, py);
+                }
+                ctx.lineWidth = Math.max(1.1, w * 0.24);
+                ctx.lineCap = "round";
+                ctx.stroke();
+                return;
+            }
+            if (shape === "tired") {
+                fillRoundedPill(ctx, -w / 2, -h * 0.02, w, h * 0.38, w / 2);
+                fillRoundedPill(ctx, -w * 0.62, -h * 0.10, w * 1.24, w * 0.22, w * 0.11);
+                return;
+            }
+            if (shape === "heart") {
+                drawHeart(ctx, w * 1.2);
+                ctx.fillStyle = "#FF4D6D";
+                ctx.fill();
+                return;
+            }
+            if (shape === "star") {
+                drawStar(ctx, w * 1.05, w * 0.46);
+                ctx.fillStyle = "#F7B32B";
+                ctx.fill();
+                return;
+            }
+            // Fallback pill
+            const fhh = Math.max(h * open, w * 0.3);
+            fillRoundedPill(ctx, -w / 2, -fhh / 2, w, fhh, Math.min(w / 2, fhh / 2));
+        }
+
         onPaint: {
             const ctx = getContext("2d");
-            const w = width;
-            const h = height;
-            ctx.clearRect(0, 0, w, h);
-            if (w <= 4 || h <= 4) return;
+            const W = width;
+            const H = height;
+            ctx.clearRect(0, 0, W, H);
+            if (W <= 4 || H <= 4) return;
 
-            const st = buddy.effectiveState;
-            const tint = buddy.stateTint;
-            const cx = w / 2 + buddy.shakeX;
-            const cy = h / 2 + buddy.bounceY + 1;
-            const bScale = buddy.reducedMotion ? 1.0 : buddy.breatheScale;
-            const sx = buddy.reducedMotion ? 1.0 : buddy.sx * bScale;
-            const sy = buddy.reducedMotion ? 1.0 : buddy.sy * bScale;
+            const R = Math.min(W, H) * 0.32;
+            const rx = R * 1.14;
+            const ry = R * 0.88;
+            const cx = W / 2 + buddy._ox * R;
+            const cy = H / 2 + buddy._oy * R + R * 0.06;
+            const now = buddy._nowSec();
 
-            ctx.save();
-            ctx.translate(cx, cy);
-            if (!buddy.reducedMotion && buddy.tiltDeg !== 0.0) {
-                ctx.rotate(buddy.tiltDeg * Math.PI / 180.0);
-            }
-            ctx.scale(sx, sy);
+            // 1. Peeking oval hands behind body (when raised/waving)
+            if (buddy._hands > 0.01 && R > 8) {
+                const bodyH = 2 * ry;
+                const hew = 0.30 * ry * buddy._hands;
+                const heh = 0.26 * ry * buddy._hands;
+                const hwB = rx * buddy._sx;
+                const hhB = ry * buddy._sy;
+                const isWaving = now >= buddy._waveStart && buddy._waveStart > 0 && now < buddy._waveUntil;
 
-            const bodyW = w * 0.68;
-            const bodyH = h * 0.56;
-            const bx = -bodyW / 2;
-            const by = -bodyH / 2 + 1;
-            const rad = Math.max(4, bodyH * 0.34);
+                for (let hi = -1; hi <= 1; hi += 2) {
+                    let lx = hi * hwB * 1.06;
+                    let ly = hhB * 0.68;
+                    let hRot = 0;
 
-            // Outer ambient halo for approval / thinking / tool / dizzy
-            if (st === "approval" || st === "thinking" || st === "tool" || st === "dizzy") {
-                ctx.beginPath();
-                ctx.roundedRect(bx - 2, by - 2, bodyW + 4, bodyH + 4, rad + 2, rad + 2);
-                ctx.strokeStyle = Qt.rgba(tint.r, tint.g, tint.b, st === "approval" ? buddy.auraPulse : 0.42);
-                ctx.lineWidth = st === "approval" ? 2.0 : 1.3;
-                ctx.stroke();
-            }
-
-            // Little antenna stem + glowing bulb
-            ctx.beginPath();
-            ctx.moveTo(0, by);
-            ctx.lineTo(0, by - h * 0.12);
-            ctx.strokeStyle = Qt.rgba(tint.r, tint.g, tint.b, 0.85);
-            ctx.lineWidth = Math.max(1.4, w * 0.05);
-            ctx.stroke();
-
-            ctx.beginPath();
-            ctx.arc(0, by - h * 0.14, Math.max(1.8, w * 0.068), 0, Math.PI * 2);
-            ctx.fillStyle = tint;
-            ctx.fill();
-
-            // Waving arm on "approval" posture
-            if (st === "approval") {
-                ctx.save();
-                ctx.translate(bx + bodyW - 1, by + bodyH * 0.45);
-                ctx.rotate(-0.65 + buddy.waveAngle * 0.35);
-                ctx.beginPath();
-                ctx.moveTo(0, 0);
-                ctx.lineTo(w * 0.16, -h * 0.16);
-                ctx.strokeStyle = Tokens.yellow;
-                ctx.lineWidth = Math.max(2.0, w * 0.075);
-                ctx.lineCap = "round";
-                ctx.stroke();
-                ctx.restore();
-            } else {
-                // Cute side ear nubs
-                ctx.fillStyle = Qt.rgba(tint.r, tint.g, tint.b, 0.72);
-                ctx.beginPath();
-                ctx.roundedRect(bx - w * 0.07, by + bodyH * 0.30, w * 0.07, bodyH * 0.40, 2, 2);
-                ctx.roundedRect(bx + bodyW, by + bodyH * 0.30, w * 0.07, bodyH * 0.40, 2, 2);
-                ctx.fill();
-            }
-
-            // Frosted companion squircle shell
-            ctx.beginPath();
-            ctx.roundedRect(bx, by, bodyW, bodyH, rad, rad);
-            ctx.fillStyle = Qt.rgba(Tokens.surface0.r, Tokens.surface0.g, Tokens.surface0.b, 0.94);
-            ctx.fill();
-            ctx.strokeStyle = Qt.rgba(tint.r, tint.g, tint.b, 0.90);
-            ctx.lineWidth = Math.max(1.4, w * 0.05);
-            ctx.stroke();
-
-            // Dark inner visor cutout
-            const vx = bx + bodyW * 0.12;
-            const vy = by + bodyH * 0.17;
-            const vw = bodyW * 0.76;
-            const vh = bodyH * 0.66;
-            ctx.beginPath();
-            ctx.roundedRect(vx, vy, vw, vh, Math.max(3, rad * 0.55), Math.max(3, rad * 0.55));
-            ctx.fillStyle = "#11111b";
-            ctx.fill();
-
-            // Cursor-tracked pupil offset clamped inside visor
-            const ox = buddy.reducedMotion ? 0 : buddy.eyeOffsetX;
-            const oy = buddy.reducedMotion ? 0 : buddy.eyeOffsetY;
-            const exLeft = ox - vw * 0.21;
-            const exRight = ox + vw * 0.21;
-            const ey = vy + vh * 0.48 + oy;
-
-            const eyeMode = buddy.eyeOverride !== "" ? buddy.eyeOverride : st;
-
-            if (eyeMode === "done" || eyeMode === "happy") {
-                // Celebratory ^ ^ happy eyes
-                ctx.strokeStyle = Tokens.green;
-                ctx.lineWidth = Math.max(1.6, w * 0.06);
-                ctx.lineCap = "round";
-                ctx.beginPath();
-                ctx.moveTo(exLeft - vw * 0.11, ey + 1.2);
-                ctx.lineTo(exLeft, ey - 2.0);
-                ctx.lineTo(exLeft + vw * 0.11, ey + 1.2);
-                ctx.moveTo(exRight - vw * 0.11, ey + 1.2);
-                ctx.lineTo(exRight, ey - 2.0);
-                ctx.lineTo(exRight + vw * 0.11, ey + 1.2);
-                ctx.stroke();
-            } else if (eyeMode === "error") {
-                // Crisp X X eyes on error
-                ctx.strokeStyle = Tokens.red;
-                ctx.lineWidth = Math.max(1.5, w * 0.055);
-                ctx.lineCap = "round";
-                const xr = Math.max(1.8, vw * 0.09);
-                ctx.beginPath();
-                ctx.moveTo(exLeft - xr, ey - xr); ctx.lineTo(exLeft + xr, ey + xr);
-                ctx.moveTo(exLeft + xr, ey - xr); ctx.lineTo(exLeft - xr, ey + xr);
-                ctx.moveTo(exRight - xr, ey - xr); ctx.lineTo(exRight + xr, ey + xr);
-                ctx.moveTo(exRight + xr, ey - xr); ctx.lineTo(exRight - xr, ey + xr);
-                ctx.stroke();
-            } else if (eyeMode === "dizzy") {
-                // Rotating spiral/ring eyes when poked 3x quickly
-                const dOff = Math.cos(buddy.dizzyPhase) * 1.4;
-                const dOffY = Math.sin(buddy.dizzyPhase) * 1.4;
-                const dr = Math.max(1.6, vw * 0.09);
-                ctx.strokeStyle = Tokens.red;
-                ctx.lineWidth = Math.max(1.3, w * 0.045);
-                ctx.beginPath();
-                ctx.arc(exLeft + dOff, ey + dOffY, dr, 0, Math.PI * 1.5);
-                ctx.stroke();
-                ctx.beginPath();
-                ctx.arc(exRight - dOff, ey - dOffY, dr, 0, Math.PI * 1.5);
-                ctx.stroke();
-            } else if (eyeMode === "line" || eyeMode === "sleeping") {
-                // Annoyed flat line or cozy sleeping slit eyelids
-                ctx.strokeStyle = tint;
-                ctx.lineWidth = Math.max(1.6, w * 0.055);
-                ctx.lineCap = "round";
-                const lw = vw * 0.12;
-                ctx.beginPath();
-                ctx.moveTo(exLeft - lw, ey); ctx.lineTo(exLeft + lw, ey);
-                ctx.moveTo(exRight - lw, ey); ctx.lineTo(exRight + lw, ey);
-                ctx.stroke();
-            } else if (eyeMode === "tool") {
-                // Focused glowing visor bar + scanner dot
-                ctx.fillStyle = Qt.rgba(tint.r, tint.g, tint.b, 0.24);
-                ctx.fillRect(vx + 2, ey - vh * 0.18, vw - 4, vh * 0.36);
-                ctx.fillStyle = tint;
-                const ew = Math.max(2.6, vw * 0.18);
-                const eh = Math.max(2.2, vh * 0.22);
-                ctx.beginPath();
-                ctx.roundedRect(exLeft - ew / 2, ey - eh / 2, ew, eh, 1.5, 1.5);
-                ctx.roundedRect(exRight - ew / 2, ey - eh / 2, ew, eh, 1.5, 1.5);
-                ctx.fill();
-            } else {
-                // Idle / Thinking / Approval outer eye capsules + bright cursor-tracking pupils
-                const ew = Math.max(2.6, vw * 0.17);
-                const ehBase = Math.max(3.2, vh * 0.40);
-                const eh = Math.max(1.2, ehBase * (st === "idle" ? buddy.blinkScale : 1.0));
-                ctx.fillStyle = Qt.rgba(tint.r, tint.g, tint.b, 0.32);
-                ctx.beginPath();
-                ctx.roundedRect(exLeft - ew / 2, ey - eh / 2, ew, eh, ew / 2, ew / 2);
-                ctx.roundedRect(exRight - ew / 2, ey - eh / 2, ew, eh, ew / 2, ew / 2);
-                ctx.fill();
-
-                // Crisp bright pupil highlights inside eye capsules
-                const pw = Math.max(1.4, ew * 0.62);
-                const ph = Math.max(1.0, eh * 0.68);
-                ctx.fillStyle = tint;
-                ctx.beginPath();
-                ctx.roundedRect(exLeft - pw / 2 + ox * 0.25, ey - ph / 2 + oy * 0.25, pw, ph, pw / 2, pw / 2);
-                ctx.roundedRect(exRight - pw / 2 + ox * 0.25, ey - ph / 2 + oy * 0.25, pw, ph, pw / 2, pw / 2);
-                ctx.fill();
-
-                // Subtle thinking waveform dots under visor eyes
-                if (st === "thinking") {
-                    for (let d = 0; d < 3; d++) {
-                        const dx = (d - 1) * (vw * 0.18);
-                        const activeDot = !buddy.reducedMotion && Math.floor(buddy.waveDotPhase) === d;
-                        ctx.beginPath();
-                        ctx.arc(dx, vy + vh * 0.82, activeDot ? 1.5 : 1.0, 0, Math.PI * 2);
-                        ctx.fillStyle = activeDot ? tint : Qt.rgba(tint.r, tint.g, tint.b, 0.35);
-                        ctx.fill();
+                    if (hi > 0 && isWaving) {
+                        const wt = now - buddy._waveStart;
+                        const rise = Math.min(1.0, wt / 0.18);
+                        const easeR = 1 - Math.pow(1 - rise, 3);
+                        const wX = hwB * 1.08 + Math.cos(13 * wt) * 0.06 * bodyH;
+                        const wY = -hhB * 0.16 - Math.sin(13 * wt) * 0.14 * bodyH;
+                        lx = lx + (wX - lx) * easeR;
+                        ly = ly + (wY - ly) * easeR;
+                        hRot = (-0.5 + Math.sin(13 * wt) * 0.35) * easeR;
+                    } else if (hi > 0 && buddy.effectiveState === "approval") {
+                        const apT = (now - buddy._t0);
+                        lx = hwB * 1.05 + Math.cos(apT * 8) * 0.04 * bodyH;
+                        ly = -hhB * 0.22 - Math.sin(apT * 8) * 0.12 * bodyH;
+                        hRot = -0.45 + Math.sin(apT * 8) * 0.3;
                     }
+
+                    const cosT = Math.cos(buddy._tilt);
+                    const sinT = Math.sin(buddy._tilt);
+                    const wx = cx + cosT * lx - sinT * ly;
+                    const wy = cy + sinT * lx + cosT * ly;
+
+                    ctx.save();
+                    ctx.translate(wx, wy);
+                    if (hRot !== 0) ctx.rotate(hRot);
+                    ctx.beginPath();
+                    ctx.ellipse(-hew, -heh, hew * 2, heh * 2);
+                    const hg = ctx.createLinearGradient(hew * 0.7, -heh * 0.85, -hew * 0.8, heh * 0.9);
+                    hg.addColorStop(0, "#EDEDEF");
+                    hg.addColorStop(1, "#C4C5CA");
+                    ctx.fillStyle = hg;
+                    ctx.fill();
+                    ctx.strokeStyle = "rgba(0,0,0,0.12)";
+                    ctx.lineWidth = 1;
+                    ctx.stroke();
+                    ctx.restore();
                 }
             }
 
-            // Busy vitals sweat drop when load is high
-            if (!buddy.reducedMotion && buddy.busyLevel > 0.65 && st !== "sleeping") {
-                const dy = -bodyH * 0.35 + buddy.sweatPhase * (bodyH * 0.55);
-                const alpha = 1.0 - buddy.sweatPhase;
-                ctx.beginPath();
-                ctx.arc(bx - 1.5, dy, Math.max(1.2, w * 0.045), 0, Math.PI * 2);
-                ctx.fillStyle = Qt.rgba(Tokens.teal.r, Tokens.teal.g, Tokens.teal.b, alpha * 0.9);
+            // 2. Main 3D squircle body transform
+            ctx.save();
+            ctx.translate(cx, cy);
+            if (buddy._tilt !== 0) ctx.rotate(buddy._tilt);
+            ctx.scale(buddy._sx, buddy._sy);
+
+            buildMochiPath(ctx, rx, ry);
+
+            // Base pearl diagonal sphere gradient (#EDEDEF -> #C4C5CA)
+            const bgGrad = ctx.createLinearGradient(rx * 0.7, -ry * 0.85, -rx * 0.8, ry * 0.9);
+            bgGrad.addColorStop(0, "rgb(237, 237, 239)");
+            bgGrad.addColorStop(1, "rgb(196, 197, 202)");
+            ctx.fillStyle = bgGrad;
+            ctx.fill();
+
+            // Smooth bottom-up state color tint glow
+            if (buddy._tint > 0.01) {
+                const cr = Math.round(buddy._col[0] * 255);
+                const cg = Math.round(buddy._col[1] * 255);
+                const cb = Math.round(buddy._col[2] * 255);
+                const tGrad = ctx.createLinearGradient(0, ry, 0, -ry);
+                tGrad.addColorStop(0, "rgba(" + cr + "," + cg + "," + cb + "," + (0.72 * buddy._tint).toFixed(3) + ")");
+                tGrad.addColorStop(1, "rgba(" + cr + "," + cg + "," + cb + ",0)");
+                ctx.fillStyle = tGrad;
                 ctx.fill();
             }
 
-            // Floating Zzz when sleeping
-            if (st === "sleeping") {
-                const zp = buddy.reducedMotion ? 0.35 : buddy.zzzPhase;
-                ctx.fillStyle = Qt.rgba(Tokens.accentLavender.r, Tokens.accentLavender.g, Tokens.accentLavender.b, Math.max(0.15, 1.0 - zp * 0.8));
-                ctx.font = "bold " + Math.max(6, Math.round(w * 0.20)) + "px sans-serif";
-                ctx.fillText("z", bx + bodyW * 0.72, by - 1 - zp * 5);
+            // 3D sphere dark edge depth vignette
+            const rimGrad = ctx.createRadialGradient(0, 0, R * 0.15, 0, 0, R * 1.25);
+            rimGrad.addColorStop(0, "rgba(0,0,0,0)");
+            rimGrad.addColorStop(0.6, "rgba(0,0,0,0)");
+            rimGrad.addColorStop(1, "rgba(0,0,0,0.22)");
+            ctx.fillStyle = rimGrad;
+            ctx.fill();
+
+            // Glossy top-right highlight
+            const hlGrad = ctx.createRadialGradient(rx * 0.34, -ry * 0.46, 0, rx * 0.34, -ry * 0.46, R * 0.42);
+            hlGrad.addColorStop(0, "rgba(255,255,255,0.58)");
+            hlGrad.addColorStop(1, "rgba(255,255,255,0)");
+            ctx.fillStyle = hlGrad;
+            ctx.fill();
+
+            // Clip inner features (blush & projected 3D eyes) inside squircle contour
+            ctx.save();
+            ctx.clip();
+
+            // Cheek blush with 3D yaw shift
+            const blushVal = Math.max(buddy._blush, buddy._tint * 0.5);
+            if (blushVal > 0.01) {
+                const yawShift = Math.sin(buddy._yaw) * rx * 0.8;
+                ctx.fillStyle = "rgba(255, 120, 150, " + (0.5 * blushVal).toFixed(3) + ")";
+                for (let bsd = -1; bsd <= 1; bsd += 2) {
+                    const bx = bsd * rx * 0.55 + yawShift;
+                    const by = ry * 0.20;
+                    ctx.beginPath();
+                    ctx.ellipse(bx - R * 0.17, by - R * 0.10, R * 0.34, R * 0.20);
+                    ctx.fill();
+                }
             }
 
-            ctx.restore();
+            // 3D Spherical Eye Projection (`mEyeFrames` + `roll` pitch tumble!)
+            const cfg = buddy._stateConfig(buddy.effectiveState);
+            const eyeShape = buddy._eyeOverride !== "" ? buddy._eyeOverride : cfg.eye;
+            let rawPitch = -0.12 + buddy._pitch + buddy._roll;
+            rawPitch = ((((rawPitch + Math.PI) % (Math.PI * 2)) + (Math.PI * 2)) % (Math.PI * 2)) - Math.PI;
+            const cp = Math.cos(rawPitch);
+
+            for (let sd = -1; sd <= 1; sd += 2) {
+                const eyeYaw = sd * 0.37 + buddy._yaw;
+                if (Math.cos(eyeYaw) * cp <= 0.04) continue;
+
+                const ex = Math.sin(eyeYaw) * cp * rx;
+                const ey = -Math.sin(rawPitch) * ry;
+                const fx = Math.max(0.18, Math.cos(eyeYaw));
+                const fy = Math.max(0.18, cp);
+
+                const ew = R * 0.25 * buddy._es;
+                const eh = R * 0.27 * buddy._es;
+
+                ctx.save();
+                ctx.translate(ex, ey);
+                ctx.scale(fx, fy);
+                drawEyeShape(ctx, eyeShape, ew, eh, buddy._open, sd, R, now);
+                ctx.restore();
+            }
+
+            ctx.restore(); // end clip
+            ctx.restore(); // end main body transform
+
+            // 3. Corner status badge (top-left of squircle)
+            if (buddy._badgeKind !== "" && buddy._badgeS > 0.02) {
+                const bs = buddy._badgeS;
+                const bx = cx - R * 0.76 * buddy._sx;
+                const by = cy - R * 0.72 * buddy._sy;
+                const bcr = Math.round(buddy._badgeColor[0] * 255);
+                const bcg = Math.round(buddy._badgeColor[1] * 255);
+                const bcb = Math.round(buddy._badgeColor[2] * 255);
+                const bColCss = "rgb(" + bcr + "," + bcg + "," + bcb + ")";
+
+                ctx.save();
+                ctx.translate(bx, by);
+                ctx.scale(bs, bs);
+
+                if (buddy._badgeKind === "dots") {
+                    const pw = R * 0.74;
+                    const ph = R * 0.36;
+                    ctx.fillStyle = bColCss;
+                    fillRoundedPill(ctx, -pw / 2, -ph / 2, pw, ph, ph / 2);
+                    for (let d = 0; d < 3; d++) {
+                        const phase = ((now * 2.4 - d * 0.22) % 1 + 1) % 1;
+                        const dotR = Math.max(1.0, R * 0.06 * (1 + 0.4 * Math.max(0, Math.sin(phase * Math.PI * 2))));
+                        ctx.beginPath();
+                        ctx.arc((d - 1) * R * 0.18, 0, dotR, 0, Math.PI * 2);
+                        ctx.fillStyle = "#FFFFFF";
+                        ctx.fill();
+                    }
+                } else if (buddy._badgeKind === "bang" || buddy._badgeKind === "question") {
+                    ctx.beginPath();
+                    ctx.arc(0, 0, R * 0.33, 0, Math.PI * 2);
+                    ctx.fillStyle = "#11111B";
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(0, 0, R * 0.26, 0, Math.PI * 2);
+                    ctx.fillStyle = bColCss;
+                    ctx.fill();
+                    ctx.fillStyle = "#FFFFFF";
+                    ctx.font = "900 " + Math.max(8, Math.round(R * 0.40)) + "px sans-serif";
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+                    ctx.fillText(buddy._badgeKind === "bang" ? "!" : "?", 0, R * 0.03);
+                } else if (buddy._badgeKind === "dot") {
+                    ctx.beginPath();
+                    ctx.arc(0, 0, R * 0.20, 0, Math.PI * 2);
+                    ctx.fillStyle = "#11111B";
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(0, 0, R * 0.135, 0, Math.PI * 2);
+                    ctx.fillStyle = bColCss;
+                    ctx.fill();
+                }
+
+                ctx.restore();
+            }
+
+            // 4. Particles (sparks, hearts, stars, sweat drops, floating Zzz)
+            for (let pi = 0; pi < buddy._particles.length; pi++) {
+                const pt = buddy._particles[pi];
+                if (pt.age <= 0) continue;
+                const k = pt.age / pt.life;
+                const alpha = k < 0.2 ? k / 0.2 : Math.max(0, 1 - (k - 0.2) / 0.8);
+                const px = cx + (pt.x + pt.vx * pt.age) * R * 1.25;
+                const py = cy + (pt.y + pt.vy * pt.age) * R * 1.25;
+                const sz = Math.max(2.0, R * pt.size * (1 + k * 0.4));
+
+                ctx.save();
+                ctx.translate(px, py);
+                ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
+
+                if (pt.kind === "spark") {
+                    ctx.rotate(pt.rot);
+                    drawStar(ctx, sz * 0.9, sz * 0.22);
+                    ctx.fillStyle = "#FFFFFF";
+                    ctx.fill();
+                } else if (pt.kind === "star") {
+                    ctx.rotate(pt.rot + pt.age * 2);
+                    drawStar(ctx, sz, sz * 0.45);
+                    ctx.fillStyle = "#F7B32B";
+                    ctx.fill();
+                } else if (pt.kind === "heart") {
+                    ctx.rotate(Math.sin(pt.age * 6) * 0.3);
+                    drawHeart(ctx, sz);
+                    ctx.fillStyle = "#FF4D6D";
+                    ctx.fill();
+                } else if (pt.kind === "sweat") {
+                    ctx.beginPath();
+                    ctx.moveTo(0, -sz);
+                    ctx.quadraticCurveTo(sz * 0.8, sz * 0.2, 0, sz * 0.6);
+                    ctx.quadraticCurveTo(-sz * 0.8, sz * 0.2, 0, -sz);
+                    ctx.fillStyle = "#7CC7FF";
+                    ctx.fill();
+                } else if (pt.kind === "z") {
+                    ctx.fillStyle = "rgb(209, 219, 235)";
+                    ctx.font = "bold " + Math.max(7, Math.round(sz * 1.8)) + "px sans-serif";
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+                    ctx.fillText("z", 0, 0);
+                }
+
+                ctx.restore();
+            }
         }
     }
 }
