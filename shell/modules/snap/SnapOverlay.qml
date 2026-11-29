@@ -95,10 +95,14 @@ Item {
         const my = 0;
         const mw = snapRoot.screenW;
         const mh = snapRoot.screenH;
-        const barH = 34;
+        const panelH = (snapRoot.configStore && snapRoot.configStore.panelHeight) ? snapRoot.configStore.panelHeight : 38;
+        const floatBarH = panelH + 10;
+        const maxBarH = 34;
         const gap = 6;
-        const workY = my + (snapRoot.isBottomBar ? 0 : barH);
-        const workH = mh - barH;
+        const maxWorkY = my + (snapRoot.isBottomBar ? 0 : maxBarH);
+        const maxWorkH = mh - maxBarH;
+        const workY = my + (snapRoot.isBottomBar ? 0 : floatBarH);
+        const workH = mh - floatBarH;
         const halfW = Math.floor((mw - 3 * gap) / 2);
         const twoThirdW = Math.floor((mw - 3 * gap) * 2 / 3);
         const oneThirdW = (mw - 3 * gap) - twoThirdW;
@@ -116,7 +120,7 @@ Item {
         const yBot = workY + 2 * gap + halfH;
 
         const map = {
-            "max":     { x: xLeft,     y: yTop, w: mw - 2 * gap, h: fullH },
+            "max":     { x: xLeft,     y: maxWorkY + gap, w: mw - 2 * gap, h: maxWorkH - 2 * gap },
             "left":    { x: xLeft,     y: yTop, w: halfW,        h: fullH },
             "right":   { x: xRight,    y: yTop, w: halfW,        h: fullH },
             "top":     { x: xLeft,     y: yTop, w: mw - 2 * gap, h: halfH },
@@ -334,7 +338,7 @@ Item {
             width: Math.max(0, snapRoot.previewW)
             height: Math.max(0, snapRoot.previewH)
             radius: 16
-            color: "#2a89b4fa"
+            color: Qt.rgba(Tokens._glassTintBase.r, Tokens._glassTintBase.g, Tokens._glassTintBase.b, 0.36)
             border.width: 2
             border.color: Tokens.accentMauve
 
@@ -667,26 +671,39 @@ Item {
             }
 
             StyledRect {
-                id: assistCard
+                id: assistZoneSheet
                 readonly property var zr: snapRoot.activeAssistRect
-                variant: "popup"
-                radius: 18
-                width: Math.min(Math.max(260, zr.w - 28), 520)
-                implicitHeight: Math.min(Math.max(180, zr.h - 28), assistCol.implicitHeight + Tokens.spaceLg * 2)
-                x: Math.max(Tokens.spaceMd, Math.min(parent.width - width - Tokens.spaceMd, Math.round(zr.x + (zr.w - width) / 2)))
-                y: Math.max(Tokens.spaceMd, Math.min(parent.height - height - Tokens.spaceMd, Math.round(zr.y + (zr.h - height) / 2)))
+                readonly property int candCount: snapRoot.assistCandidates.length
+                readonly property int cols: Math.max(1, Math.min(assistZoneSheet.candCount, Math.floor(Math.max(220, zr.w - 48) / 248)))
+                readonly property int tileW: Math.min(276, Math.max(196, Math.floor((Math.max(240, zr.w - 56) - (assistZoneSheet.cols - 1) * 12) / assistZoneSheet.cols)))
 
+                x: zr.x
+                y: zr.y
+                width: Math.max(220, zr.w)
+                height: Math.max(180, zr.h)
+                variant: "bar"
+                radius: 16
+                shadowEnabled: true
+                color: Qt.rgba(Tokens._glassTintBase.r, Tokens._glassTintBase.g, Tokens._glassTintBase.b, 0.54)
+                border.width: 1
+                border.color: Tokens.rimHighlight
+
+                // Click empty space inside frosted zone skips Assist cleanly
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: function(mouse) { mouse.accepted = true; }
+                    onClicked: {
+                        snapRoot.assistOpen = false;
+                        snapRoot.pendingZones = [];
+                    }
                 }
 
                 ColumnLayout {
                     id: assistCol
-                    anchors.fill: parent
-                    anchors.margins: Tokens.spaceLg
+                    anchors.centerIn: parent
+                    width: Math.min(assistZoneSheet.width - 36, assistZoneSheet.cols * assistZoneSheet.tileW + (assistZoneSheet.cols - 1) * 12)
                     spacing: Tokens.spaceMd
 
+                    // Zone header pill
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: Tokens.spaceSm
@@ -701,105 +718,132 @@ Item {
 
                         Item { Layout.fillWidth: true }
 
-                        Text {
-                            text: "Esc to skip"
-                            font.family: Tokens.fontSans
-                            font.pixelSize: 10
-                            color: Tokens.overlay0
+                        StyledRect {
+                            variant: "pill"
+                            hovered: skipMouse.containsMouse
+                            implicitHeight: 22
+                            implicitWidth: skipTxt.implicitWidth + 16
+
+                            Text {
+                                id: skipTxt
+                                anchors.centerIn: parent
+                                text: "Esc to skip"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: 10
+                                font.weight: Font.Medium
+                                color: Tokens.subtext1
+                            }
+
+                            MouseArea {
+                                id: skipMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    snapRoot.assistOpen = false;
+                                    snapRoot.pendingZones = [];
+                                }
+                            }
                         }
                     }
 
-                    GridView {
+                    GridLayout {
                         id: assistGrid
+                        Layout.alignment: Qt.AlignHCenter
                         Layout.fillWidth: true
-                        Layout.preferredHeight: Math.min(340, Math.ceil(snapRoot.assistCandidates.length / Math.max(1, Math.floor(assistCard.width / 160))) * 108)
-                        clip: true
-                        cellWidth: Math.max(145, Math.floor((assistCard.width - Tokens.spaceLg * 2) / Math.max(1, Math.min(3, Math.floor((assistCard.width - Tokens.spaceLg * 2) / 145)))))
-                        cellHeight: 104
-                        model: snapRoot.assistCandidates
+                        columns: assistZoneSheet.cols
+                        columnSpacing: 12
+                        rowSpacing: 12
 
-                        delegate: Item {
-                            id: assistSlot
-                            required property var modelData
-                            width: assistGrid.cellWidth
-                            height: assistGrid.cellHeight
+                        Repeater {
+                            model: snapRoot.assistCandidates
 
-                            Rectangle {
-                                anchors.fill: parent
-                                anchors.margins: 4
-                                radius: 12
-                                color: assistMouse.containsMouse ? Tokens.surface0 : Tokens.glassRecessed
-                                border.width: 1
-                                border.color: assistMouse.containsMouse ? Tokens.accentMauve : Tokens.rimHighlight
+                            delegate: Item {
+                                id: assistSlot
+                                required property var modelData
+                                Layout.preferredWidth: assistZoneSheet.tileW
+                                Layout.preferredHeight: 118
 
-                                Behavior on color { ColorAnimation { duration: Tokens.animFast } }
-                                Behavior on border.color { ColorAnimation { duration: Tokens.animFast } }
-
-                                ColumnLayout {
+                                StyledRect {
                                     anchors.fill: parent
-                                    anchors.margins: Tokens.spaceSm
-                                    spacing: 6
+                                    variant: "popup"
+                                    radius: 14
+                                    hovered: assistMouse.containsMouse
+                                    color: assistMouse.containsMouse
+                                           ? Qt.rgba(Tokens.surface0.r, Tokens.surface0.g, Tokens.surface0.b, 0.88)
+                                           : Qt.rgba(Tokens._glassTintElev.r, Tokens._glassTintElev.g, Tokens._glassTintElev.b, 0.78)
+                                    border.width: 1
+                                    border.color: assistMouse.containsMouse ? Tokens.accentMauve : Tokens.rimHighlight
+                                    scale: (!Tokens.reducedMotion && assistMouse.containsMouse) ? 1.02 : 1.0
 
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 6
+                                    Behavior on scale { NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
-                                        IconImage {
-                                            id: candIcon
-                                            implicitSize: 22
-                                            asynchronous: false
-                                            source: (assistSlot.modelData.entry && assistSlot.modelData.entry.icon)
-                                                    ? Quickshell.iconPath(assistSlot.modelData.entry.icon, "application-x-executable")
-                                                    : Quickshell.iconPath(assistSlot.modelData.appId, "application-x-executable")
+                                    ColumnLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: Tokens.spaceMd
+                                        spacing: 8
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+
+                                            IconImage {
+                                                id: candIcon
+                                                implicitSize: 28
+                                                asynchronous: false
+                                                source: (assistSlot.modelData.entry && assistSlot.modelData.entry.icon)
+                                                        ? Quickshell.iconPath(assistSlot.modelData.entry.icon, "application-x-executable")
+                                                        : Quickshell.iconPath(assistSlot.modelData.appId, "application-x-executable")
+                                            }
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                elide: Text.ElideRight
+                                                text: assistSlot.modelData.displayName
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: Tokens.fontSizeSm
+                                                font.weight: Font.Bold
+                                                color: Tokens.text
+                                            }
+
+                                            Rectangle {
+                                                radius: 6
+                                                implicitHeight: 18
+                                                implicitWidth: wsBadgeTxt.implicitWidth + 10
+                                                color: assistSlot.modelData.minimized ? "#2af9e2af" : "#26cba6f7"
+
+                                                Text {
+                                                    id: wsBadgeTxt
+                                                    anchors.centerIn: parent
+                                                    text: assistSlot.modelData.minimized ? "MIN" : ("WS " + assistSlot.modelData.wsId)
+                                                    font.family: Tokens.fontMono
+                                                    font.pixelSize: 9
+                                                    font.weight: Font.Bold
+                                                    color: assistSlot.modelData.minimized ? Tokens.yellow : Tokens.accentMauve
+                                                }
+                                            }
                                         }
 
                                         Text {
                                             Layout.fillWidth: true
+                                            Layout.fillHeight: true
+                                            wrapMode: Text.WordWrap
+                                            maximumLineCount: 2
                                             elide: Text.ElideRight
-                                            text: assistSlot.modelData.displayName
+                                            text: assistSlot.modelData.title
                                             font.family: Tokens.fontSans
                                             font.pixelSize: Tokens.fontSizeXs
-                                            font.weight: Font.DemiBold
-                                            color: Tokens.text
-                                        }
-
-                                        Rectangle {
-                                            radius: 5
-                                            implicitHeight: 16
-                                            implicitWidth: wsBadgeTxt.implicitWidth + 8
-                                            color: assistSlot.modelData.minimized ? "#2af9e2af" : "#26cba6f7"
-
-                                            Text {
-                                                id: wsBadgeTxt
-                                                anchors.centerIn: parent
-                                                text: assistSlot.modelData.minimized ? "MIN" : ("WS " + assistSlot.modelData.wsId)
-                                                font.family: Tokens.fontMono
-                                                font.pixelSize: 9
-                                                font.weight: Font.Bold
-                                                color: assistSlot.modelData.minimized ? Tokens.yellow : Tokens.accentMauve
-                                            }
+                                            color: Tokens.subtext1
                                         }
                                     }
 
-                                    Text {
-                                        Layout.fillWidth: true
-                                        Layout.fillHeight: true
-                                        wrapMode: Text.WordWrap
-                                        maximumLineCount: 2
-                                        elide: Text.ElideRight
-                                        text: assistSlot.modelData.title
-                                        font.family: Tokens.fontSans
-                                        font.pixelSize: 11
-                                        color: Tokens.subtext1
+                                    MouseArea {
+                                        id: assistMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: snapRoot.chooseAssistCandidate(assistSlot.modelData.addr)
                                     }
-                                }
-
-                                MouseArea {
-                                    id: assistMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: snapRoot.chooseAssistCandidate(assistSlot.modelData.addr)
                                 }
                             }
                         }

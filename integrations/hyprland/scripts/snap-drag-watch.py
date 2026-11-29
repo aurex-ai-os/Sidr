@@ -77,16 +77,22 @@ def get_cursor_pos():
         return None
 
 
-def get_bar_position():
+def get_panel_config():
+    bar_pos = "top"
+    panel_h = 38
     if os.path.exists(CFG_PATH):
         try:
             with open(CFG_PATH, "r", encoding="utf-8") as fh:
-                bp = (json.load(fh).get("panel") or {}).get("bar_position")
+                p_cfg = json.load(fh).get("panel") or {}
+                bp = p_cfg.get("bar_position")
                 if bp in ("top", "bottom"):
-                    return bp
+                    bar_pos = bp
+                ph = int(p_cfg.get("height", 38) or 38)
+                if ph >= 24:
+                    panel_h = ph
         except Exception:
             pass
-    return "top"
+    return bar_pos, panel_h
 
 
 def monitor_for_cursor(monitors, cx, cy):
@@ -103,11 +109,14 @@ def monitor_for_cursor(monitors, cx, cy):
     return 0, 0, 1920, 1080
 
 
-def zone_rect(zone, mx, my, mw, mh, bar_pos):
-    bar_h = 34
+def zone_rect(zone, mx, my, mw, mh, bar_pos, panel_h=38):
+    max_bar_h = 34
+    float_bar_h = panel_h + 10
     gap = 6
-    work_y = my + (bar_h if bar_pos == "top" else 0)
-    work_h = mh - bar_h
+    max_work_y = my + (max_bar_h if bar_pos == "top" else 0)
+    max_work_h = mh - max_bar_h
+    work_y = my + (float_bar_h if bar_pos == "top" else 0)
+    work_h = mh - float_bar_h
     half_w = (mw - 3 * gap) // 2
     full_h = work_h - 2 * gap
     half_h = (work_h - 3 * gap) // 2
@@ -117,7 +126,7 @@ def zone_rect(zone, mx, my, mw, mh, bar_pos):
     y_bot = work_y + 2 * gap + half_h
 
     rects = {
-        "max":   (mx + gap, work_y + gap, mw - 2 * gap, work_h - 2 * gap),
+        "max":   (mx + gap, max_work_y + gap, mw - 2 * gap, max_work_h - 2 * gap),
         "left":  (x_left,  y_top, half_w, full_h),
         "right": (x_right, y_top, half_w, full_h),
         "tl":    (x_left,  y_top, half_w, half_h),
@@ -128,28 +137,27 @@ def zone_rect(zone, mx, my, mw, mh, bar_pos):
     return rects.get(zone)
 
 
-def detect_hot_zone(cx, cy, mx, my, mw, mh, bar_pos):
-    bar_h = 34
-    work_y = my + (bar_h if bar_pos == "top" else 0)
+def detect_hot_zone(cx, cy, mx, my, mw, mh, bar_pos, panel_h=38):
     corner_w = 64
-    corner_h = 52
+    corner_h = 48
 
+    # Corners (Quarter tiles)
     if cx <= mx + corner_w:
-        if cy <= work_y + corner_h:
+        if cy <= my + corner_h + 16:
             return "tl"
         if cy >= my + mh - corner_h:
             return "bl"
     if cx >= mx + mw - corner_w:
-        if cy <= work_y + corner_h:
+        if cy <= my + corner_h + 16:
             return "tr"
         if cy >= my + mh - corner_h:
             return "br"
 
-    if bar_pos == "top" and cy <= my + bar_h + 10 and (mx + corner_w) < cx < (mx + mw - corner_w):
-        return "max"
-    if bar_pos == "bottom" and cy <= my + 14 and (mx + corner_w) < cx < (mx + mw - corner_w):
+    # Top-most monitor edge -> auto-maximize
+    if cy <= my + 16 and (mx + corner_w) < cx < (mx + mw - corner_w):
         return "max"
 
+    # Left / Right halves
     if cx <= mx + 12:
         return "left"
     if cx >= mx + mw - 12:
@@ -158,7 +166,7 @@ def detect_hot_zone(cx, cy, mx, my, mw, mh, bar_pos):
     return ""
 
 
-def unsnap_under_cursor(win, cx, cy, mx, my, mw, mh, bar_pos):
+def unsnap_under_cursor(win, cx, cy, mx, my, mw, mh, bar_pos, panel_h=38):
     addr = win.get("address", "")
     sel = f"address:{addr}"
     geom_file = os.path.join(STATE_DIR, f"hypr-max-{addr}.json")
@@ -178,8 +186,8 @@ def unsnap_under_cursor(win, cx, cy, mx, my, mw, mh, bar_pos):
         else:
             rw, rh = int(mw * 0.60), int(mh * 0.66)
 
-    bar_h = 34
-    min_y = my + (bar_h + 28 if bar_pos == "top" else 0)
+    float_bar_h = panel_h + 10
+    min_y = my + (float_bar_h + 28 if bar_pos == "top" else 0)
     rx = max(mx, min(mx + mw - rw, cx - rw // 2))
     ry = max(min_y, min(my + mh - rh, cy - 12))
     subprocess.run(["hyprctl", "dispatch", f'hl.dsp.window.tag({{ tag = "-snapped", window = "{sel}" }})'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -210,6 +218,7 @@ def main():
     acquire_singleton()
     fds = find_pointer_fds()
     if not fds:
+        # Retry gently in case input device appears later
         while not fds:
             time.sleep(2)
             fds = find_pointer_fds()
@@ -234,6 +243,7 @@ def main():
     last_zone = ""
     last_mon = (0, 0, 1920, 1080)
     bar_pos = "top"
+    panel_h = 38
     monitors = hypr_json(["monitors"]) or []
 
     while True:
@@ -259,7 +269,7 @@ def main():
             resizing = False
             unsnapped = False
             last_zone = ""
-            bar_pos = get_bar_position()
+            bar_pos, panel_h = get_panel_config()
             monitors = hypr_json(["monitors"]) or monitors
             aw = hypr_json(["activewindow"])
             if aw and aw.get("address") and not (aw.get("workspace") or {}).get("name", "").startswith("special:"):
@@ -296,13 +306,13 @@ def main():
                         last_mon = (mx, my, mw, mh)
                         if "snapped" in press_tags and not unsnapped:
                             unsnapped = True
-                            press_sz = unsnap_under_cursor(aw, cx, cy, mx, my, mw, mh, bar_pos)
+                            press_sz = unsnap_under_cursor(aw, cx, cy, mx, my, mw, mh, bar_pos, panel_h)
                             continue
-                        zone = detect_hot_zone(cx, cy, mx, my, mw, mh, bar_pos)
+                        zone = detect_hot_zone(cx, cy, mx, my, mw, mh, bar_pos, panel_h)
                         if zone != last_zone:
                             last_zone = zone
                             if zone:
-                                r = zone_rect(zone, mx, my, mw, mh, bar_pos)
+                                r = zone_rect(zone, mx, my, mw, mh, bar_pos, panel_h)
                                 if r:
                                     emit({"type": "preview", "zone": zone, "x": r[0], "y": r[1], "w": r[2], "h": r[3]})
                             else:
@@ -326,7 +336,7 @@ def main():
                     subprocess.Popen([SNAP_SCRIPT, f"address:{snapped_addr}", snap_zone], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     if snap_zone in comp_map:
                         next_z = comp_map[snap_zone]
-                        r = zone_rect(next_z, mon_box[0], mon_box[1], mon_box[2], mon_box[3], bar_pos)
+                        r = zone_rect(next_z, mon_box[0], mon_box[1], mon_box[2], mon_box[3], bar_pos, panel_h)
                         if r:
                             emit({
                                 "type": "assist",

@@ -62,25 +62,33 @@ if mon is None:
     sys.exit(0)
 
 bar_pos = "top"
+panel_h = 38
 if os.path.exists(cfg_path):
     try:
         with open(cfg_path, "r", encoding="utf-8") as fh:
             cfg = json.load(fh)
-        bp = (cfg.get("panel") or {}).get("bar_position")
+        p_cfg = cfg.get("panel") or {}
+        bp = p_cfg.get("bar_position")
         if bp in ("top", "bottom"):
             bar_pos = bp
+        ph = int(p_cfg.get("height", 38) or 38)
+        if ph >= 24:
+            panel_h = ph
     except Exception:
         pass
 
-bar_h = 34
+max_bar_h = 34
+float_bar_h = panel_h + 10
 hyprbar_h = 28
 gap = 6
 mon_x = int(mon.get("x", 0))
 mon_y = int(mon.get("y", 0))
 mon_w = int(mon.get("width", 1920))
 mon_h = int(mon.get("height", 1080))
-work_y = mon_y + (bar_h if bar_pos == "top" else 0)
-work_h = mon_h - bar_h
+max_work_y = mon_y + (max_bar_h if bar_pos == "top" else 0)
+max_work_h = mon_h - max_bar_h
+work_y = mon_y + (float_bar_h if bar_pos == "top" else 0)
+work_h = mon_h - float_bar_h
 
 tags = win.get("tags") or []
 fs = int(win.get("fullscreen", 0) or 0)
@@ -111,8 +119,8 @@ if zone == "max":
     if "maximized" not in tags:
         dispatch(f'hl.dsp.window.tag({{ tag = "+maximized", window = "{sel}" }})')
     time.sleep(0.04)
-    dispatch(f'hl.dsp.window.resize({{ x = {mon_w}, y = {work_h}, relative = false, window = "{sel}" }})')
-    dispatch(f'hl.dsp.window.move({{ x = {mon_x}, y = {work_y}, relative = false, window = "{sel}" }})')
+    dispatch(f'hl.dsp.window.resize({{ x = {mon_w}, y = {max_work_h}, relative = false, window = "{sel}" }})')
+    dispatch(f'hl.dsp.window.move({{ x = {mon_x}, y = {max_work_y}, relative = false, window = "{sel}" }})')
     dispatch(f'hl.dsp.focus({{ window = "{sel}" }})')
     dispatch(f'hl.dsp.window.alter_zorder({{ mode = "top", window = "{sel}" }})')
     sys.exit(0)
