@@ -350,30 +350,6 @@ PanelWindow {
         }
         overviewWin.firstEmptyWsId = nextEmpty;
 
-        const stripList = [];
-        for (let i = 0; i < stripIds.length; i++) {
-            const id = stripIds[i];
-            const wins = wsWindowsMap[id] || [];
-            const miniRects = [];
-            const refW = Math.max(1, overviewWin.monW);
-            const refH = Math.max(1, overviewWin.monH);
-            for (let j = 0; j < wins.length; j++) {
-                const w = wins[j];
-                const relX = Math.max(0, Math.min(0.88, (w.winX - overviewWin.monX) / refW));
-                const relY = Math.max(0, Math.min(0.84, (w.winY - overviewWin.monY) / refH));
-                const relW = Math.max(0.12, Math.min(1.0 - relX, w.winW / refW));
-                const relH = Math.max(0.14, Math.min(1.0 - relY, w.winH / refH));
-                miniRects.push({ relX: relX, relY: relY, relW: relW, relH: relH });
-            }
-            stripList.push({
-                wsId: id,
-                active: id === overviewWin.activeWsId,
-                windowCount: wins.length,
-                miniRects: miniRects
-            });
-        }
-        overviewWin.workspaceStrip = stripList;
-
         // Pack window cards cleanly without overlap per occupied workspace (active workspace first)
         const groupIds = Object.keys(wsWindowsMap).map(function(k) { return parseInt(k, 10); }).sort(function(a, b) {
             if (a === overviewWin.activeWsId) return -1;
@@ -389,6 +365,7 @@ PanelWindow {
         const gap = 18;
 
         const groups = [];
+        const groupByWs = {};
         const flat = [];
         let flatCounter = 0;
 
@@ -445,15 +422,53 @@ PanelWindow {
                 curY += rowH + gap;
             }
 
-            groups.push({
+            const grpObj = {
                 wsId: wsId,
                 active: wsId === overviewWin.activeWsId,
                 windowCount: wins.length,
                 stageW: stageW,
                 stageH: Math.max(160, curY - gap),
                 cards: packedCards
+            };
+            groups.push(grpObj);
+            groupByWs[wsId] = grpObj;
+        }
+
+        // Build clean non-overlapping Space strip thumbnails directly from packed card geometry
+        const stripList = [];
+        for (let i = 0; i < stripIds.length; i++) {
+            const id = stripIds[i];
+            const grp = groupByWs[id];
+            const miniRects = [];
+            if (grp && grp.cards.length > 0) {
+                let minX = grp.stageW, minY = grp.stageH, maxX = 0, maxY = 0;
+                for (let j = 0; j < grp.cards.length; j++) {
+                    const c = grp.cards[j];
+                    if (c.x < minX) minX = c.x;
+                    if (c.y < minY) minY = c.y;
+                    if (c.x + c.cardW > maxX) maxX = c.x + c.cardW;
+                    if (c.y + c.cardH > maxY) maxY = c.y + c.cardH;
+                }
+                const spanW = Math.max(1, maxX - minX);
+                const spanH = Math.max(1, maxY - minY);
+                for (let j = 0; j < grp.cards.length; j++) {
+                    const c = grp.cards[j];
+                    miniRects.push({
+                        relX: (c.x - minX) / spanW,
+                        relY: (c.y - minY) / spanH,
+                        relW: c.cardW / spanW,
+                        relH: c.cardH / spanH
+                    });
+                }
+            }
+            stripList.push({
+                wsId: id,
+                active: id === overviewWin.activeWsId,
+                windowCount: grp ? grp.windowCount : 0,
+                miniRects: miniRects
             });
         }
+        overviewWin.workspaceStrip = stripList;
 
         overviewWin.workspaceGroups = groups;
         overviewWin.flatCards = flat;
@@ -691,14 +706,14 @@ PanelWindow {
 
                                             delegate: Rectangle {
                                                 required property var modelData
-                                                x: Math.round(modelData.relX * parent.width)
-                                                y: Math.round(modelData.relY * parent.height)
-                                                width: Math.max(10, Math.round(modelData.relW * parent.width))
-                                                height: Math.max(8, Math.round(modelData.relH * parent.height))
-                                                radius: 3
-                                                color: wsSlot.isActive ? "#55cba6f7" : "#40cdd6f4"
+                                                x: Math.round(modelData.relX * parent.width) + 1
+                                                y: Math.round(modelData.relY * parent.height) + 1
+                                                width: Math.max(8, Math.round(modelData.relW * parent.width) - 2)
+                                                height: Math.max(8, Math.round(modelData.relH * parent.height) - 2)
+                                                radius: 4
+                                                color: wsSlot.isActive ? Tokens.surface1 : Tokens.surface0
                                                 border.width: 1
-                                                border.color: wsSlot.isActive ? Tokens.accentLavender : Tokens.rimHighlight
+                                                border.color: wsSlot.isActive ? Tokens.accentMauve : Tokens.rimHighlight
                                             }
                                         }
 
@@ -763,17 +778,23 @@ PanelWindow {
                             }
                         }
 
-                        // '+' Jump to empty workspace button
+                        // '+' Jump to empty workspace button (also accepts drops)
                         Rectangle {
                             id: addWsBtn
+                            readonly property bool isDropTarget: overviewWin.isDraggingCard && overviewWin.hoveredDropWs === overviewWin.firstEmptyWsId
+                            objectName: "wsDropSlot_" + overviewWin.firstEmptyWsId
                             anchors.verticalCenter: parent.verticalCenter
                             implicitWidth: 44
                             implicitHeight: 88
                             radius: 12
-                            color: addWsMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
-                            border.width: 1
-                            border.color: addWsMouse.containsMouse ? Tokens.accentMauve : Tokens.rimHighlight
+                            color: addWsBtn.isDropTarget
+                                   ? "#44cba6f7"
+                                   : (addWsMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed)
+                            border.width: addWsBtn.isDropTarget ? 2 : 1
+                            border.color: (addWsBtn.isDropTarget || addWsMouse.containsMouse) ? Tokens.accentMauve : Tokens.rimHighlight
+                            scale: addWsBtn.isDropTarget ? 1.05 : 1.0
 
+                            Behavior on scale { NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
                             Behavior on color { ColorAnimation { duration: Tokens.animFast } }
 
                             Column {
@@ -820,6 +841,7 @@ PanelWindow {
                     anchors.bottom: presetsDock.top
                     anchors.bottomMargin: 18
                     clip: true
+                    interactive: !overviewWin.isDraggingCard && groupsCol.implicitHeight > stageFlick.height
                     contentWidth: width
                     contentHeight: groupsCol.implicitHeight + 24
 
@@ -1006,6 +1028,7 @@ PanelWindow {
                                                     id: cardMouse
                                                     anchors.fill: parent
                                                     hoverEnabled: true
+                                                    preventStealing: true
                                                     cursorShape: overviewWin.isDraggingCard ? Qt.ClosedHandCursor : Qt.PointingHandCursor
                                                     property real pressX: 0
                                                     property real pressY: 0
@@ -1034,19 +1057,25 @@ PanelWindow {
                                                             overviewWin.dragCurX = pt.x;
                                                             overviewWin.dragCurY = pt.y;
 
-                                                            // Hit-test top workspace strip slots
+                                                            // Hit-test top workspace strip slots (+10px generous edge margin)
                                                             let foundWs = -1;
                                                             for (let i = 0; i < stripRow.children.length; i++) {
                                                                 const child = stripRow.children[i];
                                                                 if (!child || !child.objectName || !child.objectName.startsWith("wsDropSlot_")) continue;
                                                                 const localPt = rootStage.mapToItem(child, pt.x, pt.y);
-                                                                if (localPt.x >= 0 && localPt.x <= child.width && localPt.y >= 0 && localPt.y <= child.height) {
+                                                                if (localPt.x >= -10 && localPt.x <= child.width + 10 && localPt.y >= -12 && localPt.y <= child.height + 14) {
                                                                     foundWs = parseInt(child.objectName.slice("wsDropSlot_".length), 10) || -1;
                                                                     break;
                                                                 }
                                                             }
                                                             overviewWin.hoveredDropWs = foundWs;
                                                         }
+                                                    }
+
+                                                    onCanceled: {
+                                                        overviewWin.draggingAddr = "";
+                                                        overviewWin.isDraggingCard = false;
+                                                        overviewWin.hoveredDropWs = -1;
                                                     }
 
                                                     onReleased: function(mouse) {

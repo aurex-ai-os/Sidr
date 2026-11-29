@@ -30,6 +30,7 @@ Item {
 
     // Snap Assist state
     property bool assistOpen: false
+    property int assistWorkspaceId: 1
     property var pendingZones: []
     property var usedAddrs: []
     property int _winTick: 0
@@ -53,6 +54,9 @@ Item {
 
     function toplevelAppId(tl) {
         if (!tl) return "";
+        if (tl.title === "Sidr Settings" || tl.title === "Shell Settings") {
+            return "sidr-settings";
+        }
         if (tl.wayland && tl.wayland.appId) {
             return snapRoot.normalizeAppId(tl.wayland.appId);
         }
@@ -156,9 +160,10 @@ Item {
             const aid = snapRoot.toplevelAppId(tl);
             const entry = snapRoot.lookupDesktopEntry(aid);
             const wsName = (ipc.workspace && ipc.workspace.name) ? String(ipc.workspace.name) : "";
-            const isMin = wsName === "special:minimized";
-            if (wsName.startsWith("special:") && !isMin) continue;
-            const wsId = (ipc.workspace && ipc.workspace.id) ? ipc.workspace.id : 1;
+            if (wsName.startsWith("special:")) continue;
+            const wsId = (ipc.workspace && ipc.workspace.id) ? ipc.workspace.id : 0;
+            if (wsId !== snapRoot.assistWorkspaceId) continue;
+            const isMin = false;
             items.push({
                 tl: tl,
                 addr: addr,
@@ -209,16 +214,34 @@ Item {
         snapRoot.usedAddrs = [];
     }
 
+    function workspaceForAddress(addr) {
+        const clean = snapRoot.normalizeAddr(addr);
+        if (clean !== "") {
+            const tls = Hyprland.toplevels ? Hyprland.toplevels.values : [];
+            for (let i = 0; i < tls.length; i++) {
+                const tl = tls[i];
+                if (!tl) continue;
+                if (snapRoot.normalizeAddr(tl.address) === clean && tl.lastIpcObject && tl.lastIpcObject.workspace) {
+                    const id = tl.lastIpcObject.workspace.id;
+                    if (id && id >= 1) return id;
+                }
+            }
+        }
+        return Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1;
+    }
+
     function snapFromLayout(zone, nextZones) {
         const target = snapRoot.layoutsTargetAddr !== ""
                        ? ("address:" + snapRoot.layoutsTargetAddr)
                        : (Hyprland.activeToplevel ? ("address:" + snapRoot.normalizeAddr(Hyprland.activeToplevel.address)) : "active");
         const cleanAddr = target.startsWith("address:") ? target.slice(8) : "";
+        snapRoot.assistWorkspaceId = snapRoot.workspaceForAddress(cleanAddr);
         snapRoot.layoutsOpen = false;
         Quickshell.execDetached([
             (Quickshell.env("HOME") || "") + "/.config/hypr/scripts/snap-window.sh",
             target,
-            zone
+            zone,
+            String(snapRoot.assistWorkspaceId)
         ]);
 
         if (nextZones && nextZones.length > 0 && zone !== "max") {
@@ -241,7 +264,8 @@ Item {
         Quickshell.execDetached([
             (Quickshell.env("HOME") || "") + "/.config/hypr/scripts/snap-window.sh",
             "address:" + addr,
-            z
+            z,
+            String(snapRoot.assistWorkspaceId)
         ]);
         const nextUsed = snapRoot.usedAddrs.slice();
         nextUsed.push(addr);
@@ -288,6 +312,7 @@ Item {
                     } else if (msg.type === "assist") {
                         Hyprland.refreshToplevels();
                         const src = snapRoot.normalizeAddr(msg.sourceAddr);
+                        snapRoot.assistWorkspaceId = snapRoot.workspaceForAddress(src);
                         snapRoot.usedAddrs = src !== "" ? [src] : [];
                         snapRoot.pendingZones = Array.isArray(msg.zones) ? msg.zones : (msg.zone ? [msg.zone] : []);
                         snapRoot.layoutsOpen = false;
