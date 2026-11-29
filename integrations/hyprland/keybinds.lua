@@ -161,9 +161,75 @@ hl.bind(mainMod .. " + M",         hl.dsp.workspace.toggle_special("minimized"),
 hl.bind(mainMod .. " + CTRL + M",  hl.dsp.exec_cmd(scriptsDir .. "/minimize-active.sh"),          { desc = "Minimize active window" })
 
 -- Mouse Workspace Scroll & Window Drag/Resize
+-- Dragging a maximized window restores its pre-maximize floating dimensions under the cursor and continues dragging smoothly.
+local function handleSuperDrag()
+    local win = hl.get_window and hl.get_window("active") or nil
+    if win then
+        local isMax = (win.fullscreen == 1)
+        if not isMax and win.tags then
+            for _, t in pairs(win.tags) do
+                if t == "maximized" then
+                    isMax = true
+                    break
+                end
+            end
+        end
+        if isMax then
+            local addr = tostring(win.address or "")
+            if addr ~= "" and not addr:match("^0x") then
+                addr = "0x" .. addr
+            end
+            local sel = addr ~= "" and ("address:" .. addr) or nil
+            if win.fullscreen == 1 then
+                hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized", action = "unset", window = sel }))
+            end
+            hl.dispatch(hl.dsp.window.tag({ tag = "-maximized", window = sel }))
+
+            local m = win.monitor or (hl.get_monitor and hl.get_monitor(0))
+            local mx = m and math.floor(m.x or 0) or 0
+            local my = m and math.floor(m.y or 0) or 0
+            local mw = m and math.floor(m.width or 1920) or 1920
+            local mh = m and math.floor(m.height or 1080) or 1080
+            local barH = 34
+            local hyprbarH = 28
+            local cls = tostring(win.class or ""):lower()
+            local isBrowser = (cls == "zen" or cls == "firefox" or cls == "chromium" or cls == "google-chrome")
+            local rw = isBrowser and math.floor(mw * 0.68) or math.floor(mw * 0.60)
+            local rh = isBrowser and math.floor(mh * 0.74) or math.floor(mh * 0.66)
+
+            local stateDir = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
+            if addr ~= "" then
+                local gf = stateDir .. "/hypr-max-" .. addr .. ".json"
+                local f = io.open(gf, "r")
+                if f then
+                    local content = f:read("*a") or ""
+                    f:close()
+                    local sw = tonumber(content:match('"w"%s*:%s*(%d+)'))
+                    local sh = tonumber(content:match('"h"%s*:%s*(%d+)'))
+                    if sw and sh and sw < mw - 40 and sh < mh - barH - 40 then
+                        rw, rh = sw, sh
+                    end
+                    os.remove(gf)
+                end
+            end
+
+            local cp = hl.get_cursor_pos and hl.get_cursor_pos() or { x = mx + mw / 2, y = my + mh / 2 }
+            local cx = math.floor(cp.x or (mx + mw / 2))
+            local cy = math.floor(cp.y or (my + mh / 2))
+            local rx = math.max(mx, math.min(mx + mw - rw, cx - math.floor(rw / 2)))
+            local ry = math.max(my + barH + hyprbarH, math.min(my + mh - rh, cy - 12))
+
+            hl.dispatch(hl.dsp.window.resize({ x = rw, y = rh, relative = false, window = sel }))
+            hl.dispatch(hl.dsp.window.move({ x = rx, y = ry, relative = false, window = sel }))
+            hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = sel }))
+        end
+    end
+    hl.dispatch(hl.dsp.window.drag())
+end
+
 hl.bind(mainMod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
 hl.bind(mainMod .. " + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
-hl.bind(mainMod .. " + mouse:272",  hl.dsp.window.drag(),   { mouse = true })
+hl.bind(mainMod .. " + mouse:272",  handleSuperDrag,        { mouse = true })
 hl.bind(mainMod .. " + mouse:273",  hl.dsp.window.resize(), { mouse = true })
 
 -- Screenshots, Recording, Grab Text (OCR), Google Lens & Session Safety

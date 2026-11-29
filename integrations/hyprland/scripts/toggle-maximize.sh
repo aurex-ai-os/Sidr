@@ -2,22 +2,34 @@
 # Toggle macOS-style edge-to-edge floating maximize using Hyprland window tags
 # instead of fullscreen:1 lock, so Alt+Tab and overlapping windows stack freely
 # without shrinking or click-through glitches.
+# Usage:
+#   toggle-maximize.sh [address:0x...]
+#   toggle-maximize.sh --snap [address:0x...]
+#   toggle-maximize.sh --drag-restore [address:0x...]
 set -euo pipefail
 
-python3 - "${1:-}" <<'PY'
+python3 - "$@" <<'PY'
 import json
 import os
 import subprocess
 import sys
 import time
 
-selector = sys.argv[1].strip() if len(sys.argv) > 1 else ""
+args = sys.argv[1:]
+mode = "toggle"
+selector = ""
+for a in args:
+    if a in ("--snap", "--drag-restore", "--toggle"):
+        mode = a.lstrip("-")
+    elif not selector:
+        selector = a.strip()
+
 state_dir = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
 cfg_path = os.path.expanduser("~/.config/ai-native-shell/config.json")
 
 
-def hypr_json(args):
-    out = subprocess.check_output(["hyprctl", *args, "-j"], text=True)
+def hypr_json(cmd_args):
+    out = subprocess.check_output(["hyprctl", *cmd_args, "-j"], text=True)
     return json.loads(out)
 
 
@@ -41,7 +53,7 @@ if not win or not win.get("address"):
 
 addr = win["address"]
 ws_name = (win.get("workspace") or {}).get("name", "")
-if ws_name.startswith("special:"):
+if ws_name.startswith("special:") and mode != "snap":
     sys.exit(0)
 
 monitors = hypr_json(["monitors"])
@@ -67,6 +79,7 @@ if os.path.exists(cfg_path):
         pass
 
 bar_h = 34
+hyprbar_h = 28
 mon_x = int(mon.get("x", 0))
 mon_y = int(mon.get("y", 0))
 mon_w = int(mon.get("width", 1920))
@@ -84,16 +97,21 @@ is_max = ("maximized" in tags) or (fs == 1)
 geom_file = os.path.join(state_dir, f"hypr-max-{addr}.json")
 sel = f"address:{addr}"
 
-if is_max:
-    if fs == 1:
-        dispatch(f'hl.dsp.window.fullscreen({{ mode = "maximized", action = "unset", window = "{sel}" }})')
-    elif fs == 2:
-        dispatch(f'hl.dsp.window.fullscreen({{ mode = "fullscreen", action = "unset", window = "{sel}" }})')
 
-    if "maximized" in tags:
-        dispatch(f'hl.dsp.window.tag({{ tag = "-maximized", window = "{sel}" }})')
+def apply_maximized_geometry():
+    if not win.get("floating", False):
+        dispatch(f'hl.dsp.window.float({{ action = "set", window = "{sel}" }})')
+        time.sleep(0.03)
+    if "maximized" not in tags:
+        dispatch(f'hl.dsp.window.tag({{ tag = "+maximized", window = "{sel}" }})')
+    time.sleep(0.04)
+    dispatch(f'hl.dsp.window.resize({{ x = {target_w}, y = {target_h}, relative = false, window = "{sel}" }})')
+    dispatch(f'hl.dsp.window.move({{ x = {target_x}, y = {target_y}, relative = false, window = "{sel}" }})')
+    dispatch(f'hl.dsp.window.alter_zorder({{ mode = "top", window = "{sel}" }})')
 
-    rx = ry = rw = rh = None
+
+def resolve_restored_size():
+    rw = rh = rx = ry = None
     if os.path.exists(geom_file):
         try:
             with open(geom_file, "r", encoding="utf-8") as fh:
@@ -112,8 +130,63 @@ if is_max:
             rw = int(mon_w * 0.60)
             rh = int(mon_h * 0.66)
         rx = mon_x + (mon_w - rw) // 2
-        ry = mon_y + bar_h + max(28, (target_h - rh) // 2)
+        ry = mon_y + bar_h + max(hyprbar_h + 4, (target_h - rh) // 2)
+    else:
+        min_y = mon_y + (bar_h + hyprbar_h if bar_pos == "top" else 0)
+        max_x = mon_x + max(0, mon_w - rw)
+        max_y = mon_y + max(0, mon_h - rh - (bar_h if bar_pos == "bottom" else 0))
+        rx = max(mon_x, min(max_x, rx))
+        ry = max(min_y, min(max_y, ry))
+    return rx, ry, rw, rh
 
+
+if mode == "snap":
+    if is_max:
+        apply_maximized_geometry()
+    sys.exit(0)
+
+if mode == "drag-restore":
+    if not is_max:
+        dispatch("hl.dsp.window.drag()")
+        sys.exit(0)
+    if fs == 1:
+        dispatch(f'hl.dsp.window.fullscreen({{ mode = "maximized", action = "unset", window = "{sel}" }})')
+    elif fs == 2:
+        dispatch(f'hl.dsp.window.fullscreen({{ mode = "fullscreen", action = "unset", window = "{sel}" }})')
+    if "maximized" in tags:
+        dispatch(f'hl.dsp.window.tag({{ tag = "-maximized", window = "{sel}" }})')
+
+    _, _, rw, rh = resolve_restored_size()
+    cx = mon_x + mon_w // 2
+    cy = mon_y + bar_h + hyprbar_h + 10
+    try:
+        cpos = subprocess.check_output(["hyprctl", "cursorpos"], text=True).strip()
+        parts = [int(float(p.strip())) for p in cpos.split(",")]
+        if len(parts) >= 2:
+            cx, cy = parts[0], parts[1]
+    except Exception:
+        pass
+
+    min_y = mon_y + (bar_h + hyprbar_h if bar_pos == "top" else 0)
+    rx = max(mon_x, min(mon_x + mon_w - rw, cx - rw // 2))
+    ry = max(min_y, min(mon_y + mon_h - rh, cy - 12))
+    time.sleep(0.03)
+    dispatch(f'hl.dsp.window.resize({{ x = {rw}, y = {rh}, relative = false, window = "{sel}" }})')
+    dispatch(f'hl.dsp.window.move({{ x = {rx}, y = {ry}, relative = false, window = "{sel}" }})')
+    dispatch(f'hl.dsp.window.alter_zorder({{ mode = "top", window = "{sel}" }})')
+    dispatch("hl.dsp.window.drag()")
+    sys.exit(0)
+
+if is_max:
+    if fs == 1:
+        dispatch(f'hl.dsp.window.fullscreen({{ mode = "maximized", action = "unset", window = "{sel}" }})')
+    elif fs == 2:
+        dispatch(f'hl.dsp.window.fullscreen({{ mode = "fullscreen", action = "unset", window = "{sel}" }})')
+
+    if "maximized" in tags:
+        dispatch(f'hl.dsp.window.tag({{ tag = "-maximized", window = "{sel}" }})')
+
+    rx, ry, rw, rh = resolve_restored_size()
     time.sleep(0.05)
     dispatch(f'hl.dsp.window.resize({{ x = {rw}, y = {rh}, relative = false, window = "{sel}" }})')
     dispatch(f'hl.dsp.window.move({{ x = {rx}, y = {ry}, relative = false, window = "{sel}" }})')
@@ -131,9 +204,5 @@ else:
     except Exception:
         pass
 
-    dispatch(f'hl.dsp.window.tag({{ tag = "+maximized", window = "{sel}" }})')
-    time.sleep(0.05)
-    dispatch(f'hl.dsp.window.resize({{ x = {target_w}, y = {target_h}, relative = false, window = "{sel}" }})')
-    dispatch(f'hl.dsp.window.move({{ x = {target_x}, y = {target_y}, relative = false, window = "{sel}" }})')
-    dispatch(f'hl.dsp.window.alter_zorder({{ mode = "top", window = "{sel}" }})')
+    apply_maximized_geometry()
 PY

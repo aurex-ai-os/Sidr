@@ -185,6 +185,7 @@ PanelWindow {
             const targetWs = rec.minimized
                              ? (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1)
                              : (rec.wsId || (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1));
+            const hasMaxTag = tl.lastIpcObject && Array.isArray(tl.lastIpcObject.tags) && tl.lastIpcObject.tags.indexOf("maximized") >= 0;
             if (rec.minimized) {
                 if (Hyprland.usingLua) {
                     Hyprland.dispatch("hl.dsp.window.move({ workspace = " + targetWs + ", window = \"address:" + addr + "\" })");
@@ -217,6 +218,9 @@ PanelWindow {
             } else {
                 Hyprland.dispatch("focuswindow address:" + addr);
                 Hyprland.dispatch("alterzorder top,address:" + addr);
+            }
+            if (rec.minimized && hasMaxTag) {
+                Quickshell.execDetached([(Quickshell.env("HOME") || "") + "/.config/hypr/scripts/toggle-maximize.sh", "--snap", "address:" + addr]);
             }
         } else if (tl.wayland) {
             tl.wayland.activate();

@@ -70,7 +70,7 @@ if hyprbars_path and hl.plugin and hl.plugin.load then
         -- Hide hyprbars ONLY on the maximized/fullscreen window itself (never sibling windows)
         hl.window_rule({
             name  = "no-bar-maximized-tag",
-            match = { tag = "maximized*" },
+            match = { tag = "maximized" },
             ["hyprbars:no_bar"] = true,
         })
         hl.window_rule({

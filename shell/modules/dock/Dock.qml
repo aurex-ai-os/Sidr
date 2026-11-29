@@ -243,7 +243,10 @@ PanelWindow {
             const targetWs = dock.isWindowMinimized(tl)
                              ? (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1)
                              : (dock.workspaceIdFor(tl) || (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1));
-            if (dock.isWindowMinimized(tl)) {
+            const wasMinimized = dock.isWindowMinimized(tl);
+            const ipcObj = tl.lastIpcObject;
+            const hasMaxTag = ipcObj && Array.isArray(ipcObj.tags) && ipcObj.tags.indexOf("maximized") >= 0;
+            if (wasMinimized) {
                 if (Hyprland.usingLua) {
                     Hyprland.dispatch("hl.dsp.window.move({ workspace = " + targetWs + ", window = \"address:" + addr + "\" })");
                 } else {
@@ -275,6 +278,9 @@ PanelWindow {
             } else {
                 Hyprland.dispatch("focuswindow address:" + addr);
                 Hyprland.dispatch("alterzorder top,address:" + addr);
+            }
+            if (wasMinimized && hasMaxTag) {
+                Quickshell.execDetached([(Quickshell.env("HOME") || "") + "/.config/hypr/scripts/toggle-maximize.sh", "--snap", "address:" + addr]);
             }
             dockRefreshTimer.restart();
             dockPostRefreshTimer.restart();

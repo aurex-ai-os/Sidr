@@ -214,6 +214,7 @@ PanelWindow {
             }
             if (n === "activewindow" || n === "activewindowv2"
                 || n === "fullscreen" || n === "changefloatingmode"
+                || n === "movewindow" || n === "movewindowv2"
                 || n === "openwindow" || n === "closewindow"
                 || n === "workspace" || n === "workspacev2") {
                 activeWinDebounce.restart();
@@ -450,6 +451,33 @@ PanelWindow {
                         font.pixelSize: Tokens.fontSizeSm
                         font.weight: Font.Medium
                         color: Tokens.text
+                    }
+
+                    // Dragging the active title from the merged bar restores pre-maximize size under cursor and keeps dragging
+                    MouseArea {
+                        id: mergedBarDragArea
+                        anchors.fill: parent
+                        enabled: panel.isWindowMaximized
+                        cursorShape: panel.isWindowMaximized ? Qt.OpenHandCursor : Qt.ArrowCursor
+                        property real pressX: 0
+                        property real pressY: 0
+                        property bool dragStarted: false
+
+                        onPressed: function(mouse) {
+                            pressX = mouse.x;
+                            pressY = mouse.y;
+                            dragStarted = false;
+                        }
+                        onPositionChanged: function(mouse) {
+                            if (!pressed || dragStarted) return;
+                            if (Math.abs(mouse.x - pressX) > 6 || Math.abs(mouse.y - pressY) > 6) {
+                                dragStarted = true;
+                                Quickshell.execDetached([
+                                    (Quickshell.env("HOME") || "") + "/.config/hypr/scripts/toggle-maximize.sh",
+                                    "--drag-restore"
+                                ]);
+                            }
+                        }
                     }
                 }
 

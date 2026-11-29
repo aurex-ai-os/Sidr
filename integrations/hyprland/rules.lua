@@ -34,7 +34,7 @@ hl.window_rule({
 -- Spacious floating geometry for browsers so they stack cleanly in the floating layer
 hl.window_rule({
     name   = "browser-spacious-floating",
-    match  = { class = "^(zen|firefox|chromium|google-chrome)$", fullscreen = false },
+    match  = { class = "^(zen|firefox|chromium|google-chrome)$", float = false, fullscreen = false },
     float  = true,
     size   = "86% 88%",
     center = true,
@@ -134,7 +134,7 @@ hl.window_rule({
 
 hl.window_rule({
     name        = "no-gaps-maximized-tag",
-    match       = { tag = "maximized*" },
+    match       = { tag = "maximized" },
     border_size = 0,
     rounding    = 0,
     no_shadow   = true,
