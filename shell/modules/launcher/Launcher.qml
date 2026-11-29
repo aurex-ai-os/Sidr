@@ -38,6 +38,9 @@ PanelWindow {
     property var fileResults: []
     property bool filesLoading: false
     property string filesBackend: ""
+    property var webResults: []
+    property bool webLoading: false
+    property string webResultsQuery: ""
     property var clipboardItems: []
     property var bookmarkItems: []
     property var keybindItems: []
@@ -337,20 +340,24 @@ PanelWindow {
         for (let i = 0; i < lim; i++) {
             const f = launcher.fileResults[i];
             const isImg = ["png", "jpg", "jpeg", "webp", "gif", "svg"].indexOf((f.ext || "").toLowerCase()) !== -1;
-            const badge = f.isDir ? "Folder" : (f.ext ? f.ext.toUpperCase() : "File");
+            const isContent = f.matchKind === "content" && f.snippet && f.snippet !== "";
+            const badge = f.isDir ? "Folder" : (isContent ? ("Match · " + (f.ext || "FILE").toUpperCase()) : (f.ext ? f.ext.toUpperCase() : "File"));
+            const sub = isContent
+                ? ((f.relDir || "") + "  ·  " + f.snippet)
+                : ((f.relDir || "") + (f.sizeStr && !f.isDir ? ("  ·  " + f.sizeStr) : "") + (f.mtimeStr ? ("  ·  " + f.mtimeStr) : ""));
             out.push({
                 kind: "file",
                 score: (Number(f.score) || 2) * 100 + 30,
                 title: f.name || "",
-                subtitle: (f.relDir || "") + (f.sizeStr && !f.isDir ? ("  ·  " + f.sizeStr) : "") + (f.mtimeStr ? ("  ·  " + f.mtimeStr) : ""),
-                detail: f.path || "",
+                subtitle: sub,
+                detail: (f.path || "") + (f.snippet ? ("\n" + f.snippet) : ""),
                 iconName: f.isDir ? "folder" : (isImg ? "image" : "search"),
                 iconSource: "",
                 path: f.path || "",
                 isDir: !!f.isDir,
                 ext: f.ext || "",
                 badge: badge,
-                badgeColor: f.isDir ? Tokens.accentBlue : (f.ext === "pdf" ? Tokens.peach : Tokens.subtext1),
+                badgeColor: f.isDir ? Tokens.accentBlue : (isContent ? Tokens.teal : (f.ext === "pdf" ? Tokens.peach : Tokens.subtext1)),
                 copyValue: f.path || ""
             });
         }
@@ -418,7 +425,7 @@ PanelWindow {
         return out;
     }
 
-    function buildWebSuggestions(rawQ) {
+    function buildWebSuggestions(rawQ, maxLive) {
         const q = rawQ.trim();
         if (q === "" || q.length < 2) return [];
         const enc = encodeURIComponent(q);
@@ -440,16 +447,41 @@ PanelWindow {
                 path: targetUrl
             });
         }
+        // Live clickable web results when fetched for this query
+        if (launcher.webResultsQuery.toLowerCase() === q.toLowerCase() && launcher.webResults.length > 0) {
+            const lim = Math.min(maxLive || 8, launcher.webResults.length);
+            for (let i = 0; i < lim; i++) {
+                const wr = launcher.webResults[i];
+                const urlText = wr.url || "";
+                const snip = wr.snippet ? (wr.snippet + "  ·  " + urlText) : urlText;
+                list.push({
+                    kind: "web",
+                    score: 50 + i,
+                    title: wr.title || urlText,
+                    subtitle: snip,
+                    detail: (wr.snippet ? (wr.snippet + "\n\n") : "") + urlText,
+                    url: urlText,
+                    iconName: "lens",
+                    iconSource: "",
+                    badge: wr.source || "Web",
+                    badgeColor: wr.source === "Wikipedia" ? Tokens.teal : Tokens.accentBlue,
+                    copyValue: urlText,
+                    path: urlText
+                });
+            }
+        }
         list.push({
             kind: "web",
             score: 120,
-            title: "Search Web for \"" + q + "\"",
-            subtitle: "DuckDuckGo Search Suggestion",
+            title: (launcher.webLoading && launcher.effectiveMode === "web")
+                   ? ("Searching web for \"" + q + "\"…")
+                   : ("Open DuckDuckGo Search for \"" + q + "\""),
+            subtitle: "https://duckduckgo.com/?q=" + enc,
             detail: "https://duckduckgo.com/?q=" + enc,
             url: "https://duckduckgo.com/?q=" + enc,
             iconName: "search",
             iconSource: "",
-            badge: "Web",
+            badge: "DuckDuckGo",
             badgeColor: Tokens.accentBlue,
             copyValue: q,
             path: ""
@@ -457,8 +489,8 @@ PanelWindow {
         list.push({
             kind: "web",
             score: 130,
-            title: "Search Google for \"" + q + "\"",
-            subtitle: "Google Search Suggestion",
+            title: "Open Google Search for \"" + q + "\"",
+            subtitle: "https://www.google.com/search?q=" + enc,
             detail: "https://www.google.com/search?q=" + enc,
             url: "https://www.google.com/search?q=" + enc,
             iconName: "lens",
@@ -629,17 +661,17 @@ PanelWindow {
             return launcher.tagSection(launcher.matchBookmarks(meta, 30), "Bookmarks");
         }
         if (mode === "web") {
-            return launcher.tagSection(launcher.buildWebSuggestions(meta.freeText || launcher.trimmedQuery), "Web Search");
+            return launcher.tagSection(launcher.buildWebSuggestions(meta.freeText || launcher.trimmedQuery, 8), "Web Results");
         }
 
         // Unified macOS Tahoe Mixed Search (active only while query/chips exist): Top Hit + Grouped Sections
         const appsList = launcher.cfgAppsEnabled ? launcher.matchApps(meta, 6, "All") : [];
         const actsList = launcher.cfgActionsEnabled ? launcher.matchActions(meta, 5) : [];
-        const filesList = launcher.cfgFilesEnabled ? launcher.matchFiles(7) : [];
+        const filesList = launcher.cfgFilesEnabled ? launcher.matchFiles(10) : [];
         const setsList = launcher.cfgSettingsEnabled ? launcher.matchSettings(meta, 3) : [];
         const bmsList = launcher.cfgBookmarksEnabled ? launcher.matchBookmarks(meta, 3) : [];
         const clipsList = (launcher.cfgClipboardEnabled && q.length >= 2) ? launcher.matchClipboard(meta, 3) : [];
-        const webList = (launcher.cfgWebEnabled && heroList.length === 0 && q.length >= 2) ? launcher.buildWebSuggestions(q) : [];
+        const webList = (launcher.cfgWebEnabled && heroList.length === 0 && q.length >= 2) ? launcher.buildWebSuggestions(q, 5) : [];
 
         let topHit = null;
         if (heroList.length > 0) {
@@ -699,7 +731,6 @@ PanelWindow {
     }
 
     function showWithQuery(initialQuery) {
-        launcher.query = initialQuery !== undefined ? String(initialQuery) : "";
         launcher.selectedIndex = 0;
         launcher.browseMode = ""; // Default collapsed floating Tahoe pill + orbs!
         launcher.activeScope = "";
@@ -707,7 +738,10 @@ PanelWindow {
         launcher.listNavigated = false;
         launcher.ctrlHeld = false;
         launcher.historyCursor = -1;
+        launcher.webResults = [];
+        launcher.webResultsQuery = "";
         launcher.open = true;
+        launcher.query = initialQuery !== undefined ? String(initialQuery) : "";
 
         stateFile.reload();
         if (launcher.cfgClipboardEnabled) {
@@ -721,6 +755,13 @@ PanelWindow {
         if (launcher.fxFetchedAt === 0 || (nowSec - launcher.fxFetchedAt) > 21600) {
             fxProc.running = true;
         }
+        if (launcher.trimmedQuery !== "") {
+            if (launcher.effectiveMode === "files" || launcher.cfgFilesEnabled) fileDebounce.restart();
+            if (launcher.effectiveMode === "web" || (launcher.effectiveMode === "" && launcher.cfgWebEnabled)) {
+                webDebounce.interval = launcher.effectiveMode === "web" ? 150 : 380;
+                webDebounce.restart();
+            }
+        }
 
         searchField.forceActiveFocus();
         searchField.selectAll();
@@ -732,6 +773,7 @@ PanelWindow {
 
     function hide() {
         fileDebounce.stop();
+        webDebounce.stop();
         launcher.open = false;
         launcher.quickLookOpen = false;
         launcher.ctrlHeld = false;
@@ -1033,6 +1075,38 @@ PanelWindow {
         fileSearchProc.running = true;
     }
 
+    function triggerWebSearch() {
+        if (!launcher.open || !launcher.expanded || !launcher.cfgWebEnabled) return;
+        const mode = launcher.effectiveMode;
+        if (mode !== "web" && mode !== "") {
+            launcher.webLoading = false;
+            return;
+        }
+        if (launcher.instantHero || launcher.dictLookupWord !== "" || launcher.parsedMeta.needsFiles) {
+            launcher.webLoading = false;
+            return;
+        }
+        const q = (launcher.parsedMeta.freeText || "").trim();
+        if (q.length < 2 || launcher.trimmedQuery.startsWith(">") || launcher.trimmedQuery.startsWith(":") || launcher.trimmedQuery.startsWith("<")) {
+            launcher.webResults = [];
+            launcher.webResultsQuery = "";
+            launcher.webLoading = false;
+            return;
+        }
+        if (launcher.webResultsQuery.toLowerCase() === q.toLowerCase() && launcher.webResults.length > 0)
+            return;
+        launcher.webLoading = true;
+        webSearchProc.command = [
+            "python3",
+            launcher.scriptsDir + "/spotlight-search.py",
+            "--web",
+            "--query", q,
+            "--limit", mode === "web" ? "8" : "5"
+        ];
+        webSearchProc.running = false;
+        webSearchProc.running = true;
+    }
+
     onQueryChanged: {
         launcher.selectedIndex = 0;
         launcher.listNavigated = false;
@@ -1051,6 +1125,10 @@ PanelWindow {
         if (launcher.effectiveMode === "files" || launcher.cfgFilesEnabled) {
             fileDebounce.restart();
         }
+        if (launcher.effectiveMode === "web" || (launcher.effectiveMode === "" && launcher.cfgWebEnabled)) {
+            webDebounce.interval = launcher.effectiveMode === "web" ? 180 : 420;
+            webDebounce.restart();
+        }
     }
 
     onFileSortByChanged: {
@@ -1066,6 +1144,13 @@ PanelWindow {
         interval: 100
         repeat: false
         onTriggered: launcher.triggerFileSearch()
+    }
+
+    Timer {
+        id: webDebounce
+        interval: 380
+        repeat: false
+        onTriggered: launcher.triggerWebSearch()
     }
 
     Timer {
@@ -1130,6 +1215,23 @@ PanelWindow {
                     launcher.fileResults = Array.isArray(obj.results) ? obj.results : [];
                 } catch (e) {
                     launcher.fileResults = [];
+                }
+            }
+        }
+    }
+
+    Process {
+        id: webSearchProc
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                launcher.webLoading = false;
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    launcher.webResultsQuery = String(obj.query || "");
+                    launcher.webResults = Array.isArray(obj.results) ? obj.results : [];
+                } catch (e) {
+                    launcher.webResults = [];
                 }
             }
         }

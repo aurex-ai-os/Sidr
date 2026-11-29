@@ -340,7 +340,13 @@ def match_author(path: Path, is_dir: bool, ext_l: str, needle: str) -> bool:
     return False
 
 
-def match_filters(path: Path, is_dir: bool, st: os.stat_result, parsed: dict[str, Any]) -> bool:
+def match_filters(
+    path: Path,
+    is_dir: bool,
+    st: os.stat_result,
+    parsed: dict[str, Any],
+    content_text: str | None = None,
+) -> bool:
     name_l = path.name.lower()
     ext_l = path.suffix.lower()
 
@@ -393,15 +399,16 @@ def match_filters(path: Path, is_dir: bool, st: os.stat_result, parsed: dict[str
             return False
 
     full_l = str(path).lower()
+    combined_l = (full_l + "\n" + content_text.lower()) if content_text else full_l
     for ex in parsed["exclude_terms"]:
-        if ex in full_l:
+        if ex in combined_l:
             return False
 
     or_groups = parsed["or_groups"]
     if or_groups:
         matched_any_group = False
         for grp in or_groups:
-            if all(term in full_l for term in grp):
+            if all(term in combined_l for term in grp):
                 matched_any_group = True
                 break
         if not matched_any_group:
@@ -444,40 +451,63 @@ def collect_paths_scandir(roots: list[Path], excludes: set[str], want_dirs: bool
     return out
 
 
+def run_content_search(needles: list[str], roots: list[Path], excludes: set[str], deadline: float) -> dict[str, str]:
+    hits: dict[str, str] = {}
+    if not needles:
+        return hits
+    root_strs = [str(r) for r in roots]
+    if shutil.which("rg"):
+        cmd = ["rg", "--no-heading", "--line-number", "--color", "never", "--max-count", "1", "--max-filesize", "2M", "-i", "-F"]
+        for ex in excludes:
+            cmd.extend(["--glob", f"!{ex}/**", "--glob", f"!**/{ex}/**"])
+        for n in needles[:4]:
+            cmd.extend(["-e", n])
+        cmd.extend(root_strs)
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=0.45)
+            for ln in res.stdout.splitlines():
+                if not ln.strip():
+                    continue
+                parts = ln.split(":", 2)
+                if len(parts) >= 3:
+                    p_str, lno, snip = parts[0], parts[1], parts[2].strip()
+                    if p_str not in hits:
+                        hits[p_str] = f"Line {lno}: {snip[:110]}"
+        except Exception:
+            pass
+    else:
+        for p, is_d in collect_paths_scandir(roots, excludes, False, deadline):
+            if is_d or p.suffix.lower() not in TEXT_PREVIEW_EXTS:
+                continue
+            try:
+                if p.stat().st_size <= 524288:
+                    txt = p.read_text(encoding="utf-8", errors="ignore")
+                    low = txt.lower()
+                    for n in needles:
+                        pos = low.find(n.lower())
+                        if pos != -1:
+                            line_num = txt.count("\n", 0, pos) + 1
+                            line_txt = txt.splitlines()[line_num - 1].strip() if line_num - 1 < len(txt.splitlines()) else ""
+                            hits[str(p)] = f"Line {line_num}: {line_txt[:110]}"
+                            break
+            except OSError:
+                continue
+    return hits
+
+
 def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "relevance") -> dict[str, Any]:
     parsed = parse_query(raw_query)
     excludes = {d.strip() for d in excludes_csv.split(",") if d.strip()} | {"__pycache__", ".venv", "target"}
     backend = detect_backend()
     roots = candidate_roots()
     root_strs = [str(r) for r in roots]
-    deadline = time.monotonic() + 0.45
+    deadline = time.monotonic() + 0.55
     candidates: list[tuple[Path, bool]] = []
+    content_hits: dict[str, str] = {}
 
     if parsed["contains"]:
-        needle = parsed["contains"]
-        if shutil.which("rg"):
-            cmd = ["rg", "-l", "--max-count", "1", "--max-filesize", "2M", "-i"]
-            for ex in excludes:
-                cmd.extend(["--glob", f"!{ex}/**", "--glob", f"!**/{ex}/**"])
-            cmd.extend([needle, *root_strs])
-            try:
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=0.6)
-                for ln in res.stdout.splitlines():
-                    if ln.strip():
-                        candidates.append((Path(ln.strip()), False))
-            except Exception:
-                pass
-        else:
-            for p, is_d in collect_paths_scandir(roots, excludes, False, deadline):
-                if is_d or p.suffix.lower() not in TEXT_PREVIEW_EXTS:
-                    continue
-                try:
-                    if p.stat().st_size <= 524288:
-                        txt = p.read_text(encoding="utf-8", errors="ignore")
-                        if needle.lower() in txt.lower():
-                            candidates.append((p, False))
-                except OSError:
-                    continue
+        content_hits = run_content_search([parsed["contains"]], roots, excludes, deadline)
+        candidates = [(Path(p), False) for p in content_hits.keys()]
     elif parsed["kind"] == "folder":
         if backend in ("fd", "fdfind"):
             cmd = [backend, "--type", "d", "--max-depth", "6"]
@@ -524,7 +554,6 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
         except Exception:
             candidates = collect_paths_scandir(roots, excludes, True, deadline)
     else:
-        # Use rg --files for fast file enumeration + scan top dirs cleanly
         if shutil.which("rg"):
             cmd = ["rg", "--files", "--max-depth", "6"]
             for ex in excludes:
@@ -540,7 +569,6 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
         if not candidates:
             candidates = collect_paths_scandir(roots, excludes, True, deadline)
         else:
-            # Also include top-level directories cleanly when not filtering out folders
             for r in roots:
                 try:
                     with os.scandir(r) as it:
@@ -550,9 +578,24 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
                 except OSError:
                     pass
 
+    # Automatic macOS-like content search on plain queries (>= 3 chars when not restricted to name:/folder)
+    if (
+        not parsed["contains"]
+        and not parsed["name"]
+        and parsed["kind"] != "folder"
+        and parsed["or_groups"]
+    ):
+        needles = list(dict.fromkeys([t for grp in parsed["or_groups"] for t in grp if len(t) >= 3]))
+        if needles:
+            content_hits = run_content_search(needles, roots, excludes, deadline)
+            for cp in content_hits.keys():
+                candidates.append((Path(cp), False))
+
     results: list[dict[str, Any]] = []
     home = Path.home()
     seen: set[str] = set()
+    need_full_text_verify = bool(parsed["exclude_terms"] or any(len(g) > 1 for g in parsed["or_groups"]))
+
     for p, is_d in candidates:
         sp = str(p)
         if sp in seen:
@@ -562,7 +605,20 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
             st = p.stat()
         except OSError:
             continue
-        if not match_filters(p, is_d, st, parsed):
+
+        snippet = content_hits.get(sp, "")
+        c_text: str | None = None
+        if sp in content_hits:
+            if need_full_text_verify and not is_d and st.st_size <= 524288:
+                try:
+                    c_text = p.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    c_text = snippet
+            else:
+                # Satisfies single-term OR group cleanly while preserving full snippet context
+                c_text = snippet + " " + " ".join(needles if not parsed["contains"] else [parsed["contains"]])
+
+        if not match_filters(p, is_d, st, parsed, content_text=c_text):
             continue
         try:
             rel_parent = str(p.parent.relative_to(home))
@@ -572,7 +628,7 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
 
         ext = "" if is_d else p.suffix.lower().lstrip(".")
         name_l = p.name.lower()
-        score = 2
+        score = 3 if sp in content_hits else 2
         if parsed["free"] and name_l.startswith(parsed["free"]):
             score = 0
         elif parsed["free"] and parsed["free"] in name_l:
@@ -588,6 +644,8 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
             "sizeStr": "Folder" if is_d else human_size(st.st_size),
             "mtime": st.st_mtime,
             "mtimeStr": format_mtime(st.st_mtime),
+            "snippet": snippet,
+            "matchKind": "content" if (score == 3 or parsed["contains"]) else "name",
             "score": score,
         })
 
@@ -887,6 +945,85 @@ def search_bookmarks(query: str, limit: int = 24) -> list[dict[str, str]]:
     return items[:limit]
 
 
+def search_web(raw_query: str, limit: int = 8) -> dict[str, Any]:
+    import html as _html
+    q = raw_query.strip()
+    if len(q) < 2:
+        return {"query": q, "source": "", "results": []}
+
+    results: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    enc = urllib.parse.quote_plus(q)
+    headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"}
+
+    def add_hit(title: str, url: str, snippet: str, src: str) -> None:
+        u = url.strip()
+        if not u.startswith(("http://", "https://")) or u in seen_urls:
+            return
+        seen_urls.add(u)
+        results.append({
+            "title": (title or u).strip(),
+            "url": u,
+            "snippet": snippet.strip(),
+            "source": src,
+        })
+
+    # 1. DuckDuckGo Lite HTML search (clean text results without JS)
+    try:
+        req = urllib.request.Request(f"https://lite.duckduckgo.com/lite/?q={enc}", headers=headers)
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
+            body = resp.read(250000).decode("utf-8", "ignore")
+        low = body.lower()
+        if "captcha" not in low and "anomaly" not in low:
+            links = re.findall(
+                r'<a[^>]*href=["\']([^"\']+)["\'][^>]*class=["\']result-link["\'][^>]*>(.*?)</a>',
+                body,
+                re.S | re.I,
+            )
+            snippets = re.findall(
+                r'<td[^>]*class=["\']result-snippet["\'][^>]*>(.*?)</td>',
+                body,
+                re.S | re.I,
+            )
+            for idx, (href, raw_t) in enumerate(links):
+                if len(results) >= limit:
+                    break
+                if "uddg=" in href:
+                    qs = urllib.parse.parse_qs(urllib.parse.urlparse(href).query)
+                    href = qs.get("uddg", [href])[0]
+                elif href.startswith("//"):
+                    href = "https:" + href
+                title = _html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", raw_t)))
+                snip = ""
+                if idx < len(snippets):
+                    snip = _html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", snippets[idx])))
+                add_hit(title, href, snip, "Web")
+    except Exception:
+        pass
+
+    # 2. Fallback to Wikipedia OpenSearch JSON if primary returns nothing (e.g. offline/rate-limited)
+    if not results:
+        try:
+            wiki_url = f"https://en.wikipedia.org/w/api.php?action=opensearch&search={urllib.parse.quote(q)}&limit={limit}&format=json"
+            req = urllib.request.Request(wiki_url, headers=headers)
+            with urllib.request.urlopen(req, timeout=2.0) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            if isinstance(data, list) and len(data) >= 4:
+                titles, descs, urls = data[1], data[2], data[3]
+                for t, d, u in zip(titles, descs, urls):
+                    if len(results) >= limit:
+                        break
+                    add_hit(str(t), str(u), str(d) or str(u), "Wikipedia")
+        except Exception:
+            pass
+
+    return {
+        "query": q,
+        "source": results[0]["source"] if results else "Fallback",
+        "results": results[:limit],
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Sidr Spotlight helper")
     parser.add_argument("--files", action="store_true")
@@ -899,6 +1036,7 @@ def main() -> int:
     parser.add_argument("--fx", action="store_true")
     parser.add_argument("--refresh", action="store_true")
     parser.add_argument("--bookmarks", action="store_true")
+    parser.add_argument("--web", action="store_true")
     args = parser.parse_args()
 
     if args.files:
@@ -911,6 +1049,8 @@ def main() -> int:
         print(json.dumps(fx_rates(args.refresh), ensure_ascii=False))
     elif args.bookmarks:
         print(json.dumps(search_bookmarks(args.query, args.limit), ensure_ascii=False))
+    elif args.web:
+        print(json.dumps(search_web(args.query, args.limit), ensure_ascii=False))
     else:
         print("{}")
     return 0
