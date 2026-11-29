@@ -30,6 +30,8 @@ PanelWindow {
     property int _geomTick: 0
     property int _lastMinimizedCount: 0
     property var ipcMinimizedClients: []
+    property var ipcNativeMinSet: ({})
+    property var ipcSpecialMinSet: ({})
 
     function toggleMusicPopup() {
         musicIsland.togglePopup();
@@ -46,6 +48,13 @@ PanelWindow {
         return "";
     }
 
+    function addressKey(tl) {
+        if (!tl || !tl.address) return "";
+        let a = String(tl.address).trim().toLowerCase();
+        if (a !== "" && !a.startsWith("0x")) a = "0x" + a;
+        return a;
+    }
+
     function hasSidrMinTag(tl) {
         if (!tl || !tl.lastIpcObject) return false;
         const tags = tl.lastIpcObject.tags;
@@ -58,11 +67,21 @@ PanelWindow {
     }
 
     function isNativeMinimized(tl) {
-        if (!tl || !tl.lastIpcObject) return false;
+        if (!tl) return false;
+        const key = dock.addressKey(tl);
+        if (key !== "" && dock.ipcNativeMinSet && dock.ipcNativeMinSet[key]) {
+            return true;
+        }
+        if (!tl.lastIpcObject) return false;
         return !!tl.lastIpcObject.hidden && dock.hasSidrMinTag(tl);
     }
 
     function isWindowMinimized(tl) {
+        if (!tl) return false;
+        const key = dock.addressKey(tl);
+        if (key !== "" && dock.ipcSpecialMinSet && dock.ipcSpecialMinSet[key]) {
+            return true;
+        }
         return dock.isNativeMinimized(tl) || dock.workspaceNameFor(tl) === "special:minimized";
     }
 
@@ -230,18 +249,29 @@ PanelWindow {
                 try {
                     const arr = JSON.parse(text.trim() || "[]");
                     const mins = [];
+                    const nativeSet = {};
+                    const specialSet = {};
                     if (Array.isArray(arr)) {
                         for (let i = 0; i < arr.length; i++) {
                             const c = arr[i];
-                            if (!c || c.mapped === false) continue;
+                            if (!c || c.mapped === false || !c.address) continue;
+                            let normAddr = String(c.address).trim().toLowerCase();
+                            if (normAddr !== "" && !normAddr.startsWith("0x")) normAddr = "0x" + normAddr;
                             const tags = Array.isArray(c.tags) ? c.tags : [];
                             const wsName = (c.workspace && c.workspace.name) ? String(c.workspace.name) : "";
                             const isNativeMin = !!c.hidden && (tags.indexOf("sidr-minimized") >= 0 || tags.indexOf("sidr-minimized*") >= 0);
-                            if (isNativeMin || wsName === "special:minimized") {
+                            const isSpecialMin = (wsName === "special:minimized");
+                            if (isNativeMin) {
+                                nativeSet[normAddr] = true;
+                                mins.push(c);
+                            } else if (isSpecialMin) {
+                                specialSet[normAddr] = true;
                                 mins.push(c);
                             }
                         }
                     }
+                    dock.ipcNativeMinSet = nativeSet;
+                    dock.ipcSpecialMinSet = specialSet;
                     dock.ipcMinimizedClients = mins;
                     dock._geomTick++;
                 } catch (e) {
@@ -314,14 +344,24 @@ PanelWindow {
             const cls = tl.lastIpcObject["initialClass"] || tl.lastIpcObject["class"] || "";
             if (cls !== "") return dock.normalizeAppId(cls);
         }
-        return dock.normalizeAppId(tl.title || "window");
+        return "";
     }
 
     function lookupDesktopEntry(appId) {
         if (!appId || appId === "") return null;
-        return DesktopEntries.byId(appId)
-               || DesktopEntries.byId(appId + ".desktop")
-               || DesktopEntries.heuristicLookup(appId);
+        const direct = DesktopEntries.byId(appId)
+                       || DesktopEntries.byId(appId + ".desktop")
+                       || DesktopEntries.heuristicLookup(appId);
+        if (direct) return direct;
+        if (appId.indexOf(".") >= 0) {
+            const shortId = appId.split(".").pop();
+            if (shortId && shortId !== "") {
+                return DesktopEntries.byId(shortId)
+                       || DesktopEntries.byId(shortId + ".desktop")
+                       || DesktopEntries.heuristicLookup(shortId);
+            }
+        }
+        return null;
     }
 
     function dockScreenPointForItem(slotItem) {
@@ -362,7 +402,14 @@ PanelWindow {
                 } else {
                     Quickshell.execDetached([(Quickshell.env("HOME") || "") + "/.config/hypr/scripts/restore-minimized.sh", restoreArg]);
                 }
-            } else if (wasMinimized) {
+                if (hasMaxTag) {
+                    Quickshell.execDetached([(Quickshell.env("HOME") || "") + "/.config/hypr/scripts/toggle-maximize.sh", "--snap", "address:" + addr]);
+                }
+                dockRefreshTimer.restart();
+                dockPostRefreshTimer.restart();
+                return;
+            }
+            if (wasMinimized) {
                 if (Hyprland.usingLua) {
                     Hyprland.dispatch("hl.dsp.window.move({ workspace = " + targetWs + ", window = \"address:" + addr + "\" })");
                 } else {
@@ -502,6 +549,7 @@ PanelWindow {
 
     // Unified grouped dock items: pinned apps first, then remaining running apps
     readonly property var dockItems: {
+        const _tick = dock._geomTick;
         const grouped = {};
         const order = [];
         const pins = dock.pinnedList || [];

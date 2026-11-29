@@ -64,7 +64,7 @@ Item {
             const cls = tl.lastIpcObject["initialClass"] || tl.lastIpcObject["class"] || "";
             if (cls !== "") return snapRoot.normalizeAppId(cls);
         }
-        return snapRoot.normalizeAppId(tl.title || "window");
+        return "";
     }
 
     function lookupDesktopEntry(appId) {

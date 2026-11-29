@@ -62,7 +62,7 @@ PanelWindow {
             const cls = tl.lastIpcObject["initialClass"] || tl.lastIpcObject["class"] || "";
             if (cls !== "") return switcher.normalizeAppId(cls);
         }
-        return switcher.normalizeAppId(tl.title || "window");
+        return "";
     }
 
     function lookupDesktopEntry(appId) {
