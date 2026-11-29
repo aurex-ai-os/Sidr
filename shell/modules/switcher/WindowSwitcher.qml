@@ -52,6 +52,9 @@ PanelWindow {
 
     function toplevelAppId(tl) {
         if (!tl) return "";
+        if (tl.title === "Sidr Settings" || tl.title === "Shell Settings") {
+            return "sidr-settings";
+        }
         if (tl.wayland && tl.wayland.appId) {
             return switcher.normalizeAppId(tl.wayland.appId);
         }

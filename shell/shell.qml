@@ -218,6 +218,12 @@ ShellRoot {
 
     CapturePanel {
         id: capturePanel
+        onScreenFrozen: {
+            launcher.hide();
+            quickSettings.hide();
+            notifCenter.hide();
+            soundPopover.hide();
+        }
     }
 
     WindowSwitcher {
@@ -285,14 +291,14 @@ ShellRoot {
         }
 
         function toggleCapture(): void {
-            quickSettings.hide();
-            notifCenter.hide();
-            capturePanel.toggle("screenshot");
+            if (capturePanel.open) {
+                capturePanel.hide();
+            } else {
+                capturePanel.toggle("screenshot");
+            }
         }
 
         function openCapture(mode: string): void {
-            quickSettings.hide();
-            notifCenter.hide();
             capturePanel.toggle(mode || "screenshot");
         }
 

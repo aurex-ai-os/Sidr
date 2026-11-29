@@ -277,7 +277,7 @@ FloatingWindow {
         }
     }
 
-    title: "Shell Settings"
+    title: "Sidr Settings"
     visible: win.open
     implicitWidth: 920
     implicitHeight: 640
@@ -327,14 +327,19 @@ FloatingWindow {
                     RowLayout {
                         spacing: Tokens.spaceSm
 
-                        MonoIcon {
-                            name: "settings"
-                            size: 18
-                            color: Tokens.accentMauve
+                        Image {
+                            width: 22
+                            height: 22
+                            sourceSize.width: 44
+                            sourceSize.height: 44
+                            source: "../../assets/icons/sidr-settings.svg"
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                            mipmap: true
                         }
 
                         Text {
-                            text: "Shell Settings"
+                            text: "Sidr Settings"
                             font.family: Tokens.fontSans
                             font.pixelSize: Tokens.fontSizeLg
                             font.weight: Font.Bold

@@ -15,6 +15,17 @@ Item {
     property string areaMode: "region"        // "region" | "window" | "screen"
     property string destMode: "clipboard"     // "clipboard" | "save"
 
+    property bool freezeEnabled: true
+    property string frozenImagePath: ""
+    property int frozenSeq: 0
+    property int frozenOffsetX: 0
+    property int frozenOffsetY: 0
+    property int frozenTotalW: 0
+    property int frozenTotalH: 0
+    property string preActiveWindowGeom: ""
+
+    signal screenFrozen()
+
     property bool isRecording: false
     property bool isPaused: false
     property int recSeconds: 0
@@ -33,6 +44,9 @@ Item {
     property real selH: 0
 
     readonly property string scriptsDir: (Quickshell.env("HOME") || "") + "/.config/hypr/scripts"
+    readonly property bool showFrozenBackdrop: captureRootWrapper.freezeEnabled
+                                               && captureRootWrapper.frozenImagePath !== ""
+                                               && captureRootWrapper.captureType !== "record"
     readonly property bool showSelectionCutout: captureRootWrapper.areaMode === "region"
                                                 && (captureRootWrapper.hasSelection || (captureRootWrapper.isDragging && captureRootWrapper.selW >= 6 && captureRootWrapper.selH >= 6))
 
@@ -46,7 +60,33 @@ Item {
         captureRootWrapper.pendingGeom = "";
     }
 
+    function openHudNow() {
+        captureRootWrapper.open = true;
+        Qt.callLater(function() {
+            captureFocusRoot.forceActiveFocus();
+        });
+    }
+
+    function captureFreezeFrame() {
+        if (freezeSnapProc.running) return;
+        captureRootWrapper.frozenSeq++;
+        const seq = captureRootWrapper.frozenSeq;
+        freezeSnapProc.command = [
+            "bash",
+            "-c",
+            "mkdir -p /tmp/sidr-capture && rm -f /tmp/sidr-capture/freeze-*.png && "
+            + "out=\"/tmp/sidr-capture/freeze-$1.png\"; "
+            + "win_geom=$(hyprctl activewindow -j 2>/dev/null | jq -r 'if .address then \"\\(.at[0]),\\(.at[1]) \\(.size[0])x\\(.size[1])\" else \"\" end' 2>/dev/null || true); "
+            + "bounds=$(hyprctl monitors -j 2>/dev/null | jq -r '[.[] | select(.disabled | not)] | if length == 0 then \"0,0,1920,1080\" else (map(.x) | min) as $minx | (map(.y) | min) as $miny | (map(.x + ((.width / (.scale // 1)) | round)) | max) as $maxx | (map(.y + ((.height / (.scale // 1)) | round)) | max) as $maxy | \"\\($minx),\\($miny),\\($maxx-$minx),\\($maxy-$miny)\" end' 2>/dev/null || echo \"0,0,1920,1080\"); "
+            + "grim -l 0 -t png \"$out\" && printf '%s|%s|%s\\n' \"$out\" \"$bounds\" \"$win_geom\"",
+            "bash",
+            String(seq)
+        ];
+        freezeSnapProc.running = true;
+    }
+
     function show(mode) {
+        if (freezeSnapProc.running) return;
         captureRootWrapper.refreshRecordingStatus();
         captureRootWrapper.resetSelection();
         if (!captureRootWrapper.isRecording && !captureRootWrapper.isPaused) {
@@ -59,10 +99,14 @@ Item {
             }
             captureRootWrapper.areaMode = "region";
         }
-        captureRootWrapper.open = true;
-        Qt.callLater(function() {
-            captureFocusRoot.forceActiveFocus();
-        });
+        if (captureRootWrapper.freezeEnabled && captureRootWrapper.captureType !== "record" && !captureRootWrapper.open) {
+            captureRootWrapper.captureFreezeFrame();
+            return;
+        }
+        if (captureRootWrapper.captureType === "record") {
+            captureRootWrapper.screenFrozen();
+        }
+        captureRootWrapper.openHudNow();
     }
 
     function hide() {
@@ -150,14 +194,37 @@ Item {
         } else if (captureRootWrapper.captureType === "lens") {
             scriptName = "lens.sh";
         }
-        const cmd = [
-            "bash",
-            captureRootWrapper.scriptsDir + "/" + scriptName,
-            captureRootWrapper.areaMode,
-            captureRootWrapper.destMode
-        ];
-        if (captureRootWrapper.areaMode === "region" && captureRootWrapper.pendingGeom !== "") {
-            cmd.push(captureRootWrapper.pendingGeom);
+        const useFrozen = captureRootWrapper.showFrozenBackdrop;
+        let geomArg = "";
+        if (captureRootWrapper.areaMode === "region") {
+            geomArg = captureRootWrapper.pendingGeom;
+        } else if (captureRootWrapper.areaMode === "window" && useFrozen && captureRootWrapper.preActiveWindowGeom !== "") {
+            geomArg = captureRootWrapper.preActiveWindowGeom;
+        } else if (captureRootWrapper.areaMode === "screen" && useFrozen && captureHudWin.screen) {
+            const mx = Math.round(captureHudWin.screen.x);
+            const my = Math.round(captureHudWin.screen.y);
+            const mw = Math.round(captureHudWin.screen.width);
+            const mh = Math.round(captureHudWin.screen.height);
+            geomArg = mx + "," + my + " " + mw + "x" + mh;
+        }
+        const cmd = useFrozen
+            ? [
+                "env",
+                "SIDR_FROZEN_IMG=" + captureRootWrapper.frozenImagePath,
+                "SIDR_FROZEN_OFFSET=" + captureRootWrapper.frozenOffsetX + "," + captureRootWrapper.frozenOffsetY,
+                "bash",
+                captureRootWrapper.scriptsDir + "/" + scriptName,
+                captureRootWrapper.areaMode,
+                captureRootWrapper.destMode
+            ]
+            : [
+                "bash",
+                captureRootWrapper.scriptsDir + "/" + scriptName,
+                captureRootWrapper.areaMode,
+                captureRootWrapper.destMode
+            ];
+        if (geomArg !== "") {
+            cmd.push(geomArg);
         }
         Quickshell.execDetached(cmd);
         captureRootWrapper.resetSelection();
@@ -169,12 +236,56 @@ Item {
             captureRootWrapper.hide();
             return;
         }
+        const canInstantFrozen = captureRootWrapper.showFrozenBackdrop && captureRootWrapper.captureType !== "record";
         captureRootWrapper.hide();
         if (captureRootWrapper.captureType === "record") {
             captureRootWrapper.startRecordFlow(captureRootWrapper.areaMode, captureRootWrapper.destMode);
+        } else if (canInstantFrozen) {
+            captureRootWrapper.runCaptureAction();
         } else {
             captureActionDelayTimer.restart();
         }
+    }
+
+    Process {
+        id: freezeSnapProc
+        command: ["true"]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const raw = (text || "").trim();
+                if (raw !== "") {
+                    const parts = raw.split("|");
+                    captureRootWrapper.frozenImagePath = parts[0] || "";
+                    const bParts = (parts[1] || "0,0,1920,1080").split(",");
+                    captureRootWrapper.frozenOffsetX = parseInt(bParts[0], 10) || 0;
+                    captureRootWrapper.frozenOffsetY = parseInt(bParts[1], 10) || 0;
+                    captureRootWrapper.frozenTotalW = parseInt(bParts[2], 10) || 1920;
+                    captureRootWrapper.frozenTotalH = parseInt(bParts[3], 10) || 1080;
+                    captureRootWrapper.preActiveWindowGeom = parts[2] || "";
+                } else {
+                    captureRootWrapper.frozenImagePath = "";
+                }
+                captureRootWrapper.screenFrozen();
+                captureRootWrapper.openHudNow();
+            }
+        }
+
+        onExited: function(exitCode) {
+            if (exitCode !== 0 && !captureRootWrapper.open) {
+                captureRootWrapper.frozenImagePath = "";
+                captureRootWrapper.screenFrozen();
+                captureRootWrapper.openHudNow();
+            }
+        }
+    }
+
+    Timer {
+        id: refreezeDelayTimer
+        interval: 90
+        repeat: false
+        onTriggered: captureRootWrapper.captureFreezeFrame()
     }
 
     Process {
@@ -322,6 +433,21 @@ Item {
                 captureRootWrapper.triggerShutter();
             }
 
+            // Frozen desktop snapshot (keeps tooltips, autohide panels & hover states intact while selecting)
+            Image {
+                id: frozenBackdrop
+                visible: captureRootWrapper.showFrozenBackdrop
+                x: captureRootWrapper.frozenOffsetX - (captureHudWin.screen ? captureHudWin.screen.x : 0)
+                y: captureRootWrapper.frozenOffsetY - (captureHudWin.screen ? captureHudWin.screen.y : 0)
+                width: captureRootWrapper.frozenTotalW > 0 ? captureRootWrapper.frozenTotalW : parent.width
+                height: captureRootWrapper.frozenTotalH > 0 ? captureRootWrapper.frozenTotalH : parent.height
+                source: captureRootWrapper.frozenImagePath !== "" ? ("file://" + captureRootWrapper.frozenImagePath) : ""
+                cache: false
+                asynchronous: false
+                fillMode: Image.PreserveAspectFit
+                smooth: false
+            }
+
             // Full-screen foggy ready scrim when no region cutout is active
             Rectangle {
                 anchors.fill: parent
@@ -462,7 +588,11 @@ Item {
                         // Auto-capture immediately after region selection for Shot, Grab Text, and Google Lens
                         if (captureRootWrapper.captureType !== "record") {
                             captureRootWrapper.hide();
-                            captureActionDelayTimer.restart();
+                            if (captureRootWrapper.showFrozenBackdrop) {
+                                captureRootWrapper.runCaptureAction();
+                            } else {
+                                captureActionDelayTimer.restart();
+                            }
                         }
                     } else {
                         if (captureRootWrapper.hasSelection) {
@@ -607,6 +737,12 @@ Item {
                                     onClicked: {
                                         captureRootWrapper.captureType = typeBtn.modelData.id;
                                         captureRootWrapper.resetSelection();
+                                        if (captureRootWrapper.freezeEnabled
+                                            && typeBtn.modelData.id !== "record"
+                                            && captureRootWrapper.frozenImagePath === "") {
+                                            captureRootWrapper.hide();
+                                            refreezeDelayTimer.restart();
+                                        }
                                     }
                                 }
                             }
@@ -750,6 +886,68 @@ Item {
                     }
 
                     Rectangle {
+                        Layout.preferredWidth: 1
+                        Layout.preferredHeight: 24
+                        color: Tokens.rimHighlight
+                    }
+
+                    // Screen Freeze Toggle (ON by default for Shot/Text/Lens)
+                    Rectangle {
+                        id: freezeBtn
+                        visible: captureRootWrapper.captureType !== "record"
+                        readonly property bool active: captureRootWrapper.freezeEnabled
+                        implicitHeight: 34
+                        implicitWidth: freezeRow.implicitWidth + Tokens.spaceMd
+                        radius: 12
+                        color: freezeBtn.active
+                               ? Tokens.pillHover
+                               : (freezeMouse.containsMouse ? Tokens.glassRecessed : "transparent")
+                        border.width: freezeBtn.active ? 1 : 0
+                        border.color: Tokens.accentBlue
+
+                        Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+
+                        Row {
+                            id: freezeRow
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            MonoIcon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "pause"
+                                size: 13
+                                color: freezeBtn.active ? Tokens.accentBlue : Tokens.subtext1
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Freeze"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeXs
+                                font.weight: freezeBtn.active ? Font.DemiBold : Font.Medium
+                                color: freezeBtn.active ? Tokens.text : Tokens.subtext1
+                            }
+                        }
+
+                        MouseArea {
+                            id: freezeMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (captureRootWrapper.freezeEnabled) {
+                                    captureRootWrapper.freezeEnabled = false;
+                                } else {
+                                    captureRootWrapper.freezeEnabled = true;
+                                    captureRootWrapper.hide();
+                                    refreezeDelayTimer.restart();
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        visible: captureRootWrapper.captureType !== "record"
                         Layout.preferredWidth: 1
                         Layout.preferredHeight: 24
                         color: Tokens.rimHighlight

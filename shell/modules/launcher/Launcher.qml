@@ -36,6 +36,26 @@ PanelWindow {
         return q.trim().toLowerCase();
     }
 
+    function isSidrApp(entry) {
+        if (!entry) return false;
+        const id = (entry.id || "").toLowerCase();
+        const name = (entry.name || "").toLowerCase();
+        return id === "sidr-settings" || id === "sidr-settings.desktop" || name === "sidr settings";
+    }
+
+    function appMatchScore(entry, q) {
+        const name = (entry.name || "").toLowerCase();
+        if (q.length >= 2 && launcher.isSidrApp(entry)) return -1;
+        if (name === q) return 0;
+        if (name.startsWith(q)) return 1;
+        const words = name.split(/[\s\-_]+/);
+        for (let i = 0; i < words.length; i++) {
+            if (words[i].startsWith(q)) return 2;
+        }
+        if (name.includes(q)) return 3;
+        return 4;
+    }
+
     readonly property var filteredApps: {
         if (launcher.activeMode !== "apps") return [];
         const raw = DesktopEntries.applications ? DesktopEntries.applications.values : [];
@@ -46,23 +66,25 @@ PanelWindow {
             const entry = raw[i];
             if (!entry || entry.noDisplay) continue;
 
+            const id = (entry.id || "").toLowerCase();
             const name = (entry.name || "").toLowerCase();
             const generic = (entry.genericName || "").toLowerCase();
             const comment = (entry.comment || "").toLowerCase();
+            const keywords = Array.isArray(entry.keywords) ? entry.keywords.join(" ").toLowerCase() : "";
 
-            if (q === "" || name.includes(q) || generic.includes(q) || comment.includes(q)) {
+            if (q === "" || name.includes(q) || generic.includes(q) || comment.includes(q) || keywords.includes(q) || id.includes(q)) {
                 matches.push(entry);
             }
         }
 
         matches.sort(function(a, b) {
+            if (q !== "") {
+                const sa = launcher.appMatchScore(a, q);
+                const sb = launcher.appMatchScore(b, q);
+                if (sa !== sb) return sa - sb;
+            }
             const an = (a.name || "").toLowerCase();
             const bn = (b.name || "").toLowerCase();
-            if (q !== "") {
-                const aStarts = an.startsWith(q);
-                const bStarts = bn.startsWith(q);
-                if (aStarts !== bStarts) return aStarts ? -1 : 1;
-            }
             return an.localeCompare(bn);
         });
 

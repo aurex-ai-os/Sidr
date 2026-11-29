@@ -14,7 +14,7 @@ fi
 existing_addr=$(hyprctl clients -j 2>/dev/null | python3 -c '
 import json, sys
 for c in json.load(sys.stdin):
-    if c.get("title") == "Shell Settings":
+    if c.get("title") in ("Sidr Settings", "Shell Settings"):
         print(c.get("address", ""))
         break
 ' 2>/dev/null || true)

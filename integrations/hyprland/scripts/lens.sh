@@ -6,8 +6,33 @@ DEST="${2:-clipboard}" # clipboard | save
 RAW_GEOM="${3:-}"
 OUT_DIR="${XDG_PICTURES_DIR:-$HOME/Pictures}/Screenshots"
 
+crop_from_frozen() {
+  local geom="$1"
+  local out_file="$2"
+  local off_x="${SIDR_FROZEN_OFFSET%%,*}"
+  local off_y="${SIDR_FROZEN_OFFSET##*,}"
+  off_x="${off_x%%.*}"; off_y="${off_y%%.*}"
+  off_x="${off_x:-0}"; off_y="${off_y:-0}"
+  local pos="${geom%% *}"
+  local size="${geom##* }"
+  local gx="${pos%%,*}"
+  local gy="${pos##*,}"
+  local w="${size%%x*}"
+  local h="${size##*x}"
+  gx="${gx%%.*}"; gy="${gy%%.*}"; w="${w%%.*}"; h="${h%%.*}"
+  local lx=$(( gx - off_x ))
+  local ly=$(( gy - off_y ))
+  [ "$lx" -lt 0 ] && lx=0
+  [ "$ly" -lt 0 ] && ly=0
+  magick "$SIDR_FROZEN_IMG" -crop "${w}x${h}+${lx}+${ly}" +repage "$out_file"
+}
+
 capture_to_file() {
   local out_file="$1"
+  local use_frozen=false
+  if [ -n "${SIDR_FROZEN_IMG:-}" ] && [ -s "${SIDR_FROZEN_IMG:-}" ] && command -v magick >/dev/null 2>&1; then
+    use_frozen=true
+  fi
   case "$MODE" in
     region)
       local geom="$RAW_GEOM"
@@ -15,16 +40,34 @@ capture_to_file() {
         geom=$(slurp -d -b "#11111b88" -c "#89b4faee" -s "#00000000" -B "#171724e6" -F "Inter" -w 2 </dev/null 2>/dev/null) || return 1
       fi
       [ -z "$geom" ] && return 1
-      grim -g "$geom" "$out_file"
+      if [ "$use_frozen" = true ]; then
+        crop_from_frozen "$geom" "$out_file"
+      else
+        grim -g "$geom" "$out_file"
+      fi
       ;;
     window)
-      local geom
-      geom=$(hyprctl activewindow -j | jq -r '"\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"')
+      local geom="$RAW_GEOM"
+      if [ -z "$geom" ]; then
+        geom=$(hyprctl activewindow -j | jq -r '"\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"')
+      fi
       [ -z "$geom" ] || [ "$geom" = "null,null nullxnull" ] && return 1
-      grim -g "$geom" "$out_file"
+      if [ "$use_frozen" = true ]; then
+        crop_from_frozen "$geom" "$out_file"
+      else
+        grim -g "$geom" "$out_file"
+      fi
       ;;
     screen)
-      grim "$out_file"
+      if [ "$use_frozen" = true ]; then
+        if [ -n "$RAW_GEOM" ]; then
+          crop_from_frozen "$RAW_GEOM" "$out_file"
+        else
+          cp "$SIDR_FROZEN_IMG" "$out_file"
+        fi
+      else
+        grim "$out_file"
+      fi
       ;;
     *)
       echo "Usage: $0 {region|window|screen} [clipboard|save] [geom]" >&2

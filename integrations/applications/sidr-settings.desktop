@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Sidr Settings
+GenericName=Sidr Desktop & Shell Settings
+Comment=Configure Sidr shell appearance, wallpapers, weather location, and Hyprland optics
+Exec=/home/hell/projects/ai-native-shell/scripts/open-settings.sh
+Icon=sidr-settings
+Terminal=false
+Categories=Settings;
+Keywords=sidr;settings;shell;wallpaper;background;theme;panel;notch;dock;weather;hyprland;preferences;config;appearance;shortcuts;
+StartupWMClass=org.quickshell
