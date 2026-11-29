@@ -1,7 +1,7 @@
 # Project Status
 
 **Last Updated**: 2026-11-29
-**Current Milestone**: Phase 3.5 (Modular Desktop Widget Stack, Brush-Script Media Card, SoundPopover Scroll & Live Video Wallpaper)
+**Current Milestone**: Phase 3.5 — Milestone 3.5A Complete (Media-Free Dynamic Notch: 3-Tab Clock, Calendar, Focus Timer & Scratchpad Command Hub)
 
 ---
 
@@ -72,6 +72,10 @@
   - Upgraded `DesktopWidgets.qml` to a configurable frosted-glass (`radius: 22`, `width: 316`) widget stack (`WlrLayer.Bottom`, interactive `Region` mask, Smart Window Dimming `0.78 <-> 1.0` when active workspace windows exist) below the editorial clock: `BrushMediaWidget.qml` (6 floating animated note particles during playback + organic brush scrubber + `playerctl` live timer for `length <= 0` streams), `WeatherWidget.qml` (Open-Meteo Jaipur `26.9124, 75.7873` cached JSON + Canvas WMO glyph), `ScratchpadWidget.qml` (debounced `FileView` sync with `~/.local/share/ai-native-shell/scratchpad.md`), and `RingsWidget.qml` (CPU / RAM / RTX 3050 GPU load & temp `Canvas` rings).
   - Added mouse-wheel `±5%` scroll volume/unmute support to `micPill` and `appPill` stream sliders in `SoundPopover.qml` and middle-click output mute toggle on the TopPanel volume button.
   - Added Live Video Wallpaper mode (`wallpaper_mode` `"static" | "live"`, `live_wallpaper_path`) and per-widget visibility flags to `ConfigStore.qml` and `services/src/ai_shell/config.py`, `~/.config/hypr/scripts/set-wallpaper.sh` (`integrations/hyprland/scripts/set-wallpaper.sh`, `autostart.lua --restore`), and Settings Hub `Background` tab controls with graceful `yay -S mpvpaper` notice when `mpvpaper` is absent.
+- **Phase 3.5 — Milestone 3.5A Complete (Media-Free Dynamic Notch Command Hub)**:
+  - Removed all MPRIS/media playback state and UI from `DynamicNotch.qml`; collapsed pill renders the live tabular `Inter` clock plus a compact focus countdown badge exclusively while a timer is running or paused.
+  - Upgraded the expanded Dynamic Notch header with a `32px` tabular clock, full date, 30-minute cached Open-Meteo **Jaipur Weather pill** (graceful offline `—°C` fallback), **Pin** toggle, and a `0ms`-`reducedMotion`-aware 3-tab selector (`Overview` | `Calendar` | `Focus`).
+  - Added `shell/modules/panel/notch/NotchOverviewTab.qml` (debounced `FileView` scratchpad synced to `~/.local/share/ai-native-shell/scratchpad.md` with char counter, **Clear**, **Send Note to AI** -> `openAiOverlayWith`, and **Ask AI**), `NotchCalendarTab.qml` (7-column `Mon–Sun` monthly calendar with `<`/`>`/`Today` + live tabular `UTC`, `London`, `New York`, and `Tokyo` world clocks), and `NotchFocusTab.qml` (`25m Focus`, `5m Break`, `15m Break`, `−1m`/`+1m`, progress ring, Start/Pause/Reset, and `notify-send` `"Focus Timer Complete"` alert).
 
 ---
 
@@ -80,7 +84,7 @@
 ### 1. Hyprland, QML, Live Layers & IPC
 - `Hyprland -c ~/.config/hypr/hyprland.lua --verify-config` -> **`config ok`**
 - `bash -n ~/.config/hypr/scripts/set-wallpaper.sh` -> **exit 0**
-- `qmllint` on `WeatherWidget.qml`, `ScratchpadWidget.qml`, `RingsWidget.qml`, `Tokens.qml`, `ConfigStore.qml` -> **0 warnings, 0 errors**; remaining `PanelWindow` / `Quickshell` modules exited `0` (expected offline `.qmltypes` notices only).
+- `qmllint` on `NotchOverviewTab.qml`, `NotchCalendarTab.qml`, `NotchFocusTab.qml` -> **0 warnings, 0 errors**; `DynamicNotch.qml` -> only expected offline `PanelWindow` `.qmltypes` notices.
 - Live reload (`./scripts/dev-shell.sh --replace`): `INFO: Configuration Loaded`, zero QML/JS runtime errors.
 
 ### 2. Python Service Checks (`services/`)

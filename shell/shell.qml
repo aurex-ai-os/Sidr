@@ -91,6 +91,14 @@ ShellRoot {
                 soundPopover.hide();
                 launcher.showWithQuery("ai: ");
             }
+            onSendNoteToAiRequested: function(noteText) {
+                quickSettings.hide();
+                notifCenter.hide();
+                settingsWin.hide();
+                soundPopover.hide();
+                const cleaned = (noteText || "").trim();
+                launcher.showWithQuery(cleaned !== "" ? ("ai: " + cleaned) : "ai: ");
+            }
             onSnapLayoutsRequested: function(anchorX, anchorY) {
                 quickSettings.hide();
                 notifCenter.hide();
@@ -275,6 +283,15 @@ ShellRoot {
             } else {
                 launcher.showWithQuery("ai: ");
             }
+        }
+
+        function openAiOverlayWith(noteText: string): void {
+            quickSettings.hide();
+            notifCenter.hide();
+            settingsWin.hide();
+            soundPopover.hide();
+            const cleaned = (noteText || "").trim();
+            launcher.showWithQuery(cleaned !== "" ? ("ai: " + cleaned) : "ai: ");
         }
 
         function altTabNext(): void {

@@ -2,10 +2,11 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
-import Quickshell.Services.Mpris
 import "../../themes"
 import "../../components"
+import "./notch"
 
 Item {
     id: notch
@@ -14,53 +15,218 @@ Item {
     property bool pinned: false
     property bool pillHovered: false
     property bool hubHovered: false
-    property int _posTick: 0
+    property bool _hoverBridge: false
+    property int activeTabIndex: 0 // 0: Overview, 1: Calendar, 2: Focus
+
+    // Focus timer state (shared with collapsed top-center pill)
+    property bool timerRunning: false
+    property bool timerPaused: false
+    property int timerTotalSecs: 1500
+    property int timerRemainingSecs: 1500
+    property string activePresetLabel: "Focus"
+
+    // Cached Jaipur weather header pill
+    readonly property string weatherCacheDir: (Quickshell.env("HOME") || "/home/hell") + "/.cache/ai-native-shell"
+    readonly property string weatherCachePath: notch.weatherCacheDir + "/notch-weather.json"
+    readonly property string weatherApiUrl: "https://api.open-meteo.com/v1/forecast?latitude=26.9124&longitude=75.7873&current=temperature_2m,weather_code&timezone=auto"
+    property real jaipurTempC: NaN
+    property int jaipurWmoCode: -1
 
     signal askAiRequested()
+    signal sendNoteToAiRequested(string noteText)
 
-    readonly property bool expanded: notch.pinned || notch.pillHovered || notch.hubHovered
+    readonly property bool expanded: notch.pinned || notch.pillHovered || notch.hubHovered || notch._hoverBridge
+    readonly property bool timerActiveOrPaused: notch.timerRunning || notch.timerPaused
 
-    readonly property var activePlayer: {
-        const list = Mpris.players ? Mpris.players.values : [];
-        for (let i = 0; i < list.length; i++) {
-            if (list[i] && list[i].isPlaying) return list[i];
-        }
-        return list.length > 0 ? list[0] : null;
+    readonly property string weatherBadgeText: {
+        const tempPart = isNaN(notch.jaipurTempC) ? "—°C" : (Math.round(notch.jaipurTempC) + "°C");
+        const c = notch.jaipurWmoCode;
+        let cond = "";
+        if (c === 0) cond = "Clear";
+        else if (c > 0 && c <= 2) cond = "Partly";
+        else if (c === 3) cond = "Cloudy";
+        else if (c === 45 || c === 48) cond = "Fog";
+        else if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82)) cond = "Rain";
+        else if (c >= 95) cond = "Storm";
+        return cond !== "" ? ("Jaipur · " + tempPart + " · " + cond) : ("Jaipur · " + tempPart);
     }
 
-    readonly property bool hasPlayer: notch.activePlayer !== null
-    readonly property bool isPlaying: notch.hasPlayer && notch.activePlayer.isPlaying
+    function formatTimerBadge(secs) {
+        const s = Math.max(0, Math.floor(secs));
+        const m = Math.floor(s / 60);
+        const rem = s % 60;
+        return (m < 10 ? "0" + m : "" + m) + ":" + (rem < 10 ? "0" + rem : "" + rem);
+    }
 
-    function formatTime(secs) {
-        if (!secs || secs < 0 || !isFinite(secs)) return "0:00";
-        const total = Math.floor(secs);
-        const m = Math.floor(total / 60);
-        const s = total % 60;
-        return m + ":" + (s < 10 ? "0" + s : s);
+    function selectPreset(label, secs) {
+        notch.timerRunning = false;
+        notch.timerPaused = false;
+        notch.activePresetLabel = label;
+        notch.timerTotalSecs = secs;
+        notch.timerRemainingSecs = secs;
+    }
+
+    function adjustTimerMinutes(deltaMins) {
+        if (notch.timerRunning) return;
+        const delta = deltaMins * 60;
+        const base = notch.timerPaused ? notch.timerRemainingSecs : notch.timerTotalSecs;
+        const nextSecs = Math.max(60, Math.min(5400, base + delta));
+        if (notch.timerPaused) {
+            notch.timerRemainingSecs = nextSecs;
+            if (nextSecs > notch.timerTotalSecs) {
+                notch.timerTotalSecs = nextSecs;
+            }
+        } else {
+            notch.timerTotalSecs = nextSecs;
+            notch.timerRemainingSecs = nextSecs;
+        }
+    }
+
+    function toggleTimerStartPause() {
+        if (notch.timerRunning) {
+            notch.timerRunning = false;
+            notch.timerPaused = true;
+        } else {
+            if (notch.timerRemainingSecs <= 0) {
+                notch.timerRemainingSecs = notch.timerTotalSecs;
+            }
+            notch.timerPaused = false;
+            notch.timerRunning = true;
+        }
+    }
+
+    function resetTimer() {
+        notch.timerRunning = false;
+        notch.timerPaused = false;
+        notch.timerRemainingSecs = notch.timerTotalSecs;
+    }
+
+    function collapseHub() {
+        notch.pinned = false;
+        notch.pillHovered = false;
+        notch.hubHovered = false;
+        notch._hoverBridge = false;
+    }
+
+    function applyWeatherJson(rawText, fromDisk) {
+        const s = (rawText || "").trim();
+        if (s === "") return false;
+        try {
+            const data = JSON.parse(s);
+            if (data && data.current) {
+                if (data.current.temperature_2m !== undefined) {
+                    notch.jaipurTempC = Number(data.current.temperature_2m);
+                }
+                if (data.current.weather_code !== undefined) {
+                    notch.jaipurWmoCode = Math.round(Number(data.current.weather_code));
+                }
+            }
+            if (fromDisk && data && data._cached_at_ms !== undefined) {
+                const age = Date.now() - Number(data._cached_at_ms);
+                return age >= 0 && age < 1800000;
+            }
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function fetchWeatherIfStale(force) {
+        if (weatherFetchProc.running) return;
+        if (!force) {
+            const fresh = notch.applyWeatherJson(weatherCacheFile.text(), true);
+            if (fresh) return;
+        }
+        weatherFetchProc.running = true;
     }
 
     implicitWidth: pillRect.implicitWidth
     implicitHeight: 26
+
+    Component.onCompleted: notch.fetchWeatherIfStale(false)
 
     SystemClock {
         id: clock
         precision: SystemClock.Minutes
     }
 
+    FileView {
+        id: weatherCacheFile
+        path: notch.weatherCachePath
+        watchChanges: false
+        printErrors: false
+        onLoaded: {
+            const fresh = notch.applyWeatherJson(weatherCacheFile.text(), true);
+            if (!fresh && !weatherFetchProc.running) {
+                weatherFetchProc.running = true;
+            }
+        }
+        onLoadFailed: {
+            if (!weatherFetchProc.running) {
+                weatherFetchProc.running = true;
+            }
+        }
+    }
+
+    Process {
+        id: weatherFetchProc
+        command: [
+            "sh",
+            "-c",
+            "mkdir -p \"$1\" && tmp=$(mktemp \"$1/.notch-weather.XXXXXX\") && if curl -fsSL --max-time 8 \"$2\" -o \"$tmp\"; then python3 -c 'import json,sys,time; d=json.load(open(sys.argv[1])); d[\"_cached_at_ms\"]=int(time.time()*1000); open(sys.argv[2],\"w\").write(json.dumps(d)); print(json.dumps(d))' \"$tmp\" \"$3\" && rm -f \"$tmp\"; else rm -f \"$tmp\"; fi",
+            "sh",
+            notch.weatherCacheDir,
+            notch.weatherApiUrl,
+            notch.weatherCachePath
+        ]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if ((text || "").trim() !== "") {
+                    notch.applyWeatherJson(text, false);
+                }
+            }
+        }
+    }
+
+    Timer {
+        interval: 1800000 // 30 minutes
+        running: true
+        repeat: true
+        onTriggered: notch.fetchWeatherIfStale(true)
+    }
+
     Timer {
         interval: 1000
-        running: notch.isPlaying && notch.expanded
+        running: notch.timerRunning
         repeat: true
-        onTriggered: notch._posTick++
+        onTriggered: {
+            if (notch.timerRemainingSecs > 1) {
+                notch.timerRemainingSecs--;
+            } else {
+                notch.timerRunning = false;
+                notch.timerPaused = false;
+                notch.timerRemainingSecs = notch.timerTotalSecs;
+                Quickshell.execDetached([
+                    "notify-send",
+                    "-a",
+                    "ai-native-shell",
+                    "Focus Timer Complete",
+                    notch.activePresetLabel + " session finished."
+                ]);
+            }
+        }
     }
 
     Timer {
         id: closeGraceTimer
-        interval: 240
+        interval: 220
         repeat: false
+        onTriggered: notch._hoverBridge = false
     }
 
-    // Compact Center Dynamic Island Pill (flush inside TopPanel center capsule)
+    // Compact Center Dynamic Island Pill (media-free: Clock + optional Focus countdown)
     Rectangle {
         id: pillRect
         anchors.centerIn: parent
@@ -72,10 +238,12 @@ Item {
         implicitWidth: pillRow.implicitWidth + Tokens.spaceMd * 2
 
         Behavior on color {
+            enabled: !Tokens.reducedMotion
             ColorAnimation { duration: Tokens.animFast }
         }
 
         Behavior on implicitWidth {
+            enabled: !Tokens.reducedMotion
             NumberAnimation { duration: Tokens.animFast }
         }
 
@@ -83,35 +251,6 @@ Item {
             id: pillRow
             anchors.centerIn: parent
             spacing: Tokens.spaceSm
-
-            // Live MPRIS audio visualizer bars when media is playing
-            Row {
-                visible: notch.isPlaying
-                spacing: 2
-                Layout.alignment: Qt.AlignVCenter
-
-                Repeater {
-                    model: 3
-
-                    delegate: Rectangle {
-                        id: eqBar
-                        required property int index
-                        width: 3
-                        height: Tokens.reducedMotion ? (eqBar.index === 1 ? 12 : 8) : 6
-                        radius: 1.5
-                        anchors.bottom: parent.bottom
-                        color: notch.pinned ? Tokens.accentText : Tokens.accentMauve
-
-                        SequentialAnimation on height {
-                            running: notch.isPlaying && !Tokens.reducedMotion
-                            loops: Animation.Infinite
-                            PauseAnimation { duration: eqBar.index * 110 }
-                            NumberAnimation { to: 13; duration: 280; easing.type: Easing.InOutQuad }
-                            NumberAnimation { to: 5; duration: 280; easing.type: Easing.InOutQuad }
-                        }
-                    }
-                }
-            }
 
             Text {
                 text: Qt.formatDateTime(clock.date, notch.clockFormat)
@@ -122,14 +261,40 @@ Item {
                 color: notch.pinned ? Tokens.accentText : Tokens.text
             }
 
-            Text {
-                visible: notch.isPlaying && notch.activePlayer.trackTitle !== ""
-                Layout.maximumWidth: 140
-                elide: Text.ElideRight
-                text: "· " + (notch.activePlayer ? notch.activePlayer.trackTitle : "")
-                font.family: Tokens.fontSans
-                font.pixelSize: Tokens.fontSizeXs
-                color: notch.pinned ? Tokens.accentText : Tokens.subtext1
+            Rectangle {
+                visible: notch.timerActiveOrPaused
+                Layout.preferredHeight: 18
+                Layout.preferredWidth: countdownRow.implicitWidth + 10
+                radius: 9
+                color: notch.pinned
+                       ? Qt.rgba(Tokens.accentText.r, Tokens.accentText.g, Tokens.accentText.b, 0.16)
+                       : Qt.rgba(Tokens.accentMauve.r, Tokens.accentMauve.g, Tokens.accentMauve.b, notch.timerRunning ? 0.22 : 0.12)
+
+                Row {
+                    id: countdownRow
+                    anchors.centerIn: parent
+                    spacing: 4
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 5
+                        height: 5
+                        radius: 2.5
+                        color: notch.pinned
+                               ? Tokens.accentText
+                               : (notch.timerRunning ? Tokens.green : Tokens.yellow)
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: notch.formatTimerBadge(notch.timerRemainingSecs)
+                        font.family: Tokens.fontSans
+                        font.pixelSize: 10
+                        font.weight: Font.Bold
+                        font.features: ({ "tnum": 1 })
+                        color: notch.pinned ? Tokens.accentText : Tokens.text
+                    }
+                }
             }
         }
 
@@ -137,7 +302,11 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onEntered: notch.pillHovered = true
+            onEntered: {
+                closeGraceTimer.stop();
+                notch.pillHovered = true;
+                notch._hoverBridge = true;
+            }
             onExited: {
                 notch.pillHovered = false;
                 closeGraceTimer.restart();
@@ -146,14 +315,14 @@ Item {
         }
     }
 
-    // Expanded Mini-Hub Overlay with smooth scale/opacity transition
+    // Expanded Mini-Hub Overlay
     PanelWindow {
         id: hubWindow
 
         visible: notch.expanded
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
-        implicitWidth: 380
+        implicitWidth: 400
         implicitHeight: Math.max(1, hubCard.implicitHeight)
 
         anchors {
@@ -166,7 +335,7 @@ Item {
 
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "ai-native-shell-notch"
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        WlrLayershell.keyboardFocus: notch.expanded ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
         StyledRect {
             id: hubCard
@@ -177,10 +346,12 @@ Item {
             scale: notch.expanded ? 1.0 : 0.96
 
             Behavior on opacity {
+                enabled: !Tokens.reducedMotion
                 NumberAnimation { duration: Tokens.animNormal }
             }
 
             Behavior on scale {
+                enabled: !Tokens.reducedMotion
                 NumberAnimation { duration: Tokens.animNormal }
             }
 
@@ -188,7 +359,11 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 acceptedButtons: Qt.NoButton
-                onEntered: notch.hubHovered = true
+                onEntered: {
+                    closeGraceTimer.stop();
+                    notch.hubHovered = true;
+                    notch._hoverBridge = true;
+                }
                 onExited: {
                     notch.hubHovered = false;
                     closeGraceTimer.restart();
@@ -201,19 +376,23 @@ Item {
                 anchors.margins: Tokens.spaceLg
                 spacing: Tokens.spaceMd
 
+                // Top Header Row: Large 32px Tabular Clock + Date + Jaipur Weather Pill + Pin
                 RowLayout {
                     Layout.fillWidth: true
+                    spacing: Tokens.spaceSm
 
                     ColumnLayout {
                         spacing: 1
+
                         Text {
-                            text: Qt.formatDateTime(clock.date, "HH:mm")
+                            text: Qt.formatDateTime(clock.date, notch.clockFormat)
                             font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXl
+                            font.pixelSize: 32
                             font.weight: Font.Light
                             font.features: ({ "tnum": 1 })
                             color: Tokens.text
                         }
+
                         Text {
                             text: Qt.formatDateTime(clock.date, "dddd, d MMMM yyyy")
                             font.family: Tokens.fontSans
@@ -224,276 +403,172 @@ Item {
 
                     Item { Layout.fillWidth: true }
 
-                    StyledRect {
-                        variant: notch.pinned ? "focus" : "internal"
-                        hovered: pinMouse.containsMouse
-                        implicitHeight: 26
-                        implicitWidth: pinLabel.implicitWidth + Tokens.spaceMd
+                    ColumnLayout {
+                        Layout.alignment: Qt.AlignTop | Qt.AlignRight
+                        spacing: 6
 
-                        Text {
-                            id: pinLabel
-                            anchors.centerIn: parent
-                            text: notch.pinned ? "󰐃 Pinned" : "󰐄 Pin"
-                            font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXs
-                            font.weight: Font.DemiBold
-                            color: notch.pinned ? Tokens.accentText : Tokens.subtext1
-                        }
+                        RowLayout {
+                            Layout.alignment: Qt.AlignRight
+                            spacing: 6
 
-                        MouseArea {
-                            id: pinMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: notch.pinned = !notch.pinned
+                            StyledRect {
+                                variant: "internal"
+                                hovered: weatherMouse.containsMouse
+                                implicitHeight: 26
+                                implicitWidth: weatherBadgeTxt.implicitWidth + 16
+                                radius: 13
+
+                                Text {
+                                    id: weatherBadgeTxt
+                                    anchors.centerIn: parent
+                                    text: notch.weatherBadgeText
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: 10
+                                    font.weight: Font.Medium
+                                    font.features: ({ "tnum": 1 })
+                                    color: Tokens.subtext1
+                                }
+
+                                MouseArea {
+                                    id: weatherMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: notch.fetchWeatherIfStale(true)
+                                }
+                            }
+
+                            StyledRect {
+                                variant: notch.pinned ? "focus" : "internal"
+                                hovered: pinMouse.containsMouse
+                                implicitHeight: 26
+                                implicitWidth: pinLabel.implicitWidth + 16
+                                radius: 13
+
+                                Text {
+                                    id: pinLabel
+                                    anchors.centerIn: parent
+                                    text: notch.pinned ? "Pinned" : "Pin"
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: Tokens.fontSizeXs
+                                    font.weight: Font.DemiBold
+                                    color: notch.pinned ? Tokens.accentText : Tokens.subtext1
+                                }
+
+                                MouseArea {
+                                    id: pinMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: notch.pinned = !notch.pinned
+                                }
+                            }
                         }
                     }
                 }
 
-                // MPRIS Media Card
+                // Segmented 3-Tab Bar: Overview | Calendar | Focus
                 StyledRect {
+                    id: tabBarBg
                     Layout.fillWidth: true
-                    implicitHeight: mediaCol.implicitHeight + Tokens.spaceMd * 2
+                    implicitHeight: 34
                     variant: "internal"
+                    radius: 11
 
-                    ColumnLayout {
-                        id: mediaCol
+                    readonly property real cellWidth: (tabBarBg.width - 8) / 3.0
+
+                    Rectangle {
+                        id: tabIndicator
+                        y: 4
+                        x: 4 + notch.activeTabIndex * tabBarBg.cellWidth
+                        width: tabBarBg.cellWidth
+                        height: tabBarBg.height - 8
+                        radius: 8
+                        color: Tokens.accentMauve
+
+                        Behavior on x {
+                            enabled: !Tokens.reducedMotion
+                            NumberAnimation {
+                                duration: Tokens.reducedMotion ? 0 : Tokens.animFast
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                    }
+
+                    RowLayout {
                         anchors.fill: parent
-                        anchors.margins: Tokens.spaceMd
-                        spacing: Tokens.spaceSm
+                        anchors.margins: 4
+                        spacing: 0
 
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: Tokens.spaceMd
+                        Repeater {
+                            model: [
+                                { idx: 0, label: "Overview" },
+                                { idx: 1, label: "Calendar" },
+                                { idx: 2, label: "Focus" }
+                            ]
 
-                            Rectangle {
-                                implicitWidth: 46
-                                implicitHeight: 46
-                                radius: Tokens.radiusMd
-                                color: Tokens.surface1
-                                clip: true
-
-                                Image {
-                                    id: artImg
-                                    anchors.fill: parent
-                                    fillMode: Image.PreserveAspectCrop
-                                    visible: notch.hasPlayer && notch.activePlayer.trackArtUrl !== ""
-                                    source: notch.hasPlayer ? notch.activePlayer.trackArtUrl : ""
-                                }
+                            delegate: Item {
+                                id: tabBtn
+                                required property var modelData
+                                readonly property bool selected: notch.activeTabIndex === tabBtn.modelData.idx
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
 
                                 Text {
                                     anchors.centerIn: parent
-                                    visible: !artImg.visible || artImg.status !== Image.Ready
-                                    text: "󰎈"
-                                    font.family: Tokens.fontMono
-                                    font.pixelSize: 20
-                                    color: Tokens.accentMauve
-                                }
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 2
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideRight
-                                    text: notch.hasPlayer
-                                          ? (notch.activePlayer.trackTitle || notch.activePlayer.identity || "Media Player")
-                                          : "No Active Media"
-                                    font.family: Tokens.fontSans
-                                    font.pixelSize: Tokens.fontSizeMd
-                                    font.weight: Font.Bold
-                                    color: Tokens.text
-                                }
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideRight
-                                    text: notch.hasPlayer
-                                          ? (notch.activePlayer.trackArtist || notch.activePlayer.identity || "Ready")
-                                          : "Play audio in browser or player to control"
+                                    text: tabBtn.modelData.label
                                     font.family: Tokens.fontSans
                                     font.pixelSize: Tokens.fontSizeXs
-                                    color: Tokens.subtext0
-                                }
-                            }
-                        }
-
-                        ColumnLayout {
-                            id: mediaProgressCol
-                            Layout.fillWidth: true
-                            visible: notch.hasPlayer
-                            spacing: Tokens.spaceXs
-
-                            readonly property real curPos: {
-                                void(notch._posTick);
-                                return notch.hasPlayer ? (notch.activePlayer.position || 0) : 0;
-                            }
-                            readonly property real totalLen: notch.hasPlayer ? (notch.activePlayer.length || 0) : 0
-                            readonly property real progress: totalLen > 0 ? Math.max(0, Math.min(1, curPos / totalLen)) : 0
-
-                            Rectangle {
-                                Layout.fillWidth: true
-                                implicitHeight: 5
-                                radius: Tokens.radiusPill
-                                color: Tokens.surface1
-
-                                Rectangle {
-                                    height: parent.height
-                                    width: mediaProgressCol.progress * parent.width
-                                    radius: Tokens.radiusPill
-                                    color: Tokens.accentMauve
-                                }
-                            }
-
-                            RowLayout {
-                                Layout.fillWidth: true
-
-                                Text {
-                                    text: notch.formatTime(mediaProgressCol.curPos)
-                                    font.family: Tokens.fontSans
-                                    font.pixelSize: 10
-                                    font.features: ({ "tnum": 1 })
-                                    color: Tokens.subtext0
+                                    font.weight: tabBtn.selected ? Font.Bold : Font.Medium
+                                    color: tabBtn.selected ? Tokens.accentText : Tokens.subtext1
                                 }
 
-                                Item { Layout.fillWidth: true }
-
-                                Row {
-                                    spacing: Tokens.spaceSm
-
-                                    StyledRect {
-                                        variant: "pill"
-                                        hovered: prevMouse.containsMouse
-                                        implicitWidth: 28
-                                        implicitHeight: 26
-
-                                        MonoIcon {
-                                            anchors.centerIn: parent
-                                            name: "prev"
-                                            size: 13
-                                            color: (notch.hasPlayer && notch.activePlayer.canGoPrevious) ? Tokens.text : Tokens.overlay0
-                                        }
-
-                                        MouseArea {
-                                            id: prevMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                if (notch.hasPlayer && notch.activePlayer.canGoPrevious) {
-                                                    notch.activePlayer.previous();
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    StyledRect {
-                                        variant: "focus"
-                                        hovered: playMouse.containsMouse
-                                        implicitWidth: 34
-                                        implicitHeight: 26
-
-                                        MonoIcon {
-                                            anchors.centerIn: parent
-                                            name: notch.isPlaying ? "pause" : "play"
-                                            size: 14
-                                            color: Tokens.accentText
-                                        }
-
-                                        MouseArea {
-                                            id: playMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                if (notch.hasPlayer && notch.activePlayer.canTogglePlaying) {
-                                                    notch.activePlayer.togglePlaying();
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    StyledRect {
-                                        variant: "pill"
-                                        hovered: nextMouse.containsMouse
-                                        implicitWidth: 28
-                                        implicitHeight: 26
-
-                                        MonoIcon {
-                                            anchors.centerIn: parent
-                                            name: "next"
-                                            size: 13
-                                            color: (notch.hasPlayer && notch.activePlayer.canGoNext) ? Tokens.text : Tokens.overlay0
-                                        }
-
-                                        MouseArea {
-                                            id: nextMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                if (notch.hasPlayer && notch.activePlayer.canGoNext) {
-                                                    notch.activePlayer.next();
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Item { Layout.fillWidth: true }
-
-                                Text {
-                                    text: notch.formatTime(mediaProgressCol.totalLen)
-                                    font.family: Tokens.fontSans
-                                    font.pixelSize: 10
-                                    font.features: ({ "tnum": 1 })
-                                    color: Tokens.subtext0
+                                MouseArea {
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: notch.activeTabIndex = tabBtn.modelData.idx
                                 }
                             }
                         }
                     }
                 }
 
-                StyledRect {
+                // Active Tab Body
+                NotchOverviewTab {
+                    visible: notch.activeTabIndex === 0
                     Layout.fillWidth: true
-                    variant: "pill"
-                    hovered: aiQuickMouse.containsMouse
-                    implicitHeight: 34
-
-                    Row {
-                        anchors.centerIn: parent
-                        spacing: Tokens.spaceSm
-
-                        MonoIcon {
-                            anchors.verticalCenter: parent.verticalCenter
-                            name: "sparkles"
-                            size: 14
-                            color: Tokens.accentMauve
-                        }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "Ask AI"
-                            font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeSm
-                            font.weight: Font.DemiBold
-                            color: Tokens.text
-                        }
+                    onAskAiClicked: {
+                        notch.collapseHub();
+                        notch.askAiRequested();
                     }
-
-                    MouseArea {
-                        id: aiQuickMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            notch.pinned = false;
-                            notch.pillHovered = false;
-                            notch.hubHovered = false;
-                            notch.askAiRequested();
-                        }
+                    onSendNoteToAiClicked: function(noteText) {
+                        notch.collapseHub();
+                        notch.sendNoteToAiRequested(noteText);
                     }
+                }
+
+                NotchCalendarTab {
+                    visible: notch.activeTabIndex === 1
+                    Layout.fillWidth: true
+                }
+
+                NotchFocusTab {
+                    visible: notch.activeTabIndex === 2
+                    Layout.fillWidth: true
+                    timerRunning: notch.timerRunning
+                    timerPaused: notch.timerPaused
+                    remainingSecs: notch.timerRemainingSecs
+                    totalSecs: notch.timerTotalSecs
+                    presetLabel: notch.activePresetLabel
+                    onSelectPresetRequested: function(label, secs) {
+                        notch.selectPreset(label, secs);
+                    }
+                    onAdjustMinutesRequested: function(deltaMins) {
+                        notch.adjustTimerMinutes(deltaMins);
+                    }
+                    onToggleStartPauseRequested: notch.toggleTimerStartPause()
+                    onResetRequested: notch.resetTimer()
                 }
             }
         }

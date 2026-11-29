@@ -19,6 +19,7 @@ PanelWindow {
     signal settingsRequested()
     signal wifiRequested()
     signal askAiRequested()
+    signal sendNoteToAiRequested(string noteText)
     signal snapLayoutsRequested(real anchorX, real anchorY)
     signal soundPopoverRequested(bool expandMic)
 
@@ -604,6 +605,9 @@ PanelWindow {
                              ? panel.configStore.clockFormat
                              : "HH:mm"
                 onAskAiRequested: panel.askAiRequested()
+                onSendNoteToAiRequested: function(noteText) {
+                    panel.sendNoteToAiRequested(noteText);
+                }
             }
         }
 

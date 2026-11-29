@@ -33,6 +33,7 @@
 | `shell` | `toggleNotifications(): void` | Toggles `NotificationCenter.qml` drawer and marks unread notifications read |
 | `shell` | `toggleQuickSettings(): void` | Toggles `QuickSettings.qml` top-right popover |
 | `shell` | `toggleAiOverlay(): void` | Toggles `Launcher.qml` directly in AI Command Center (`ai: `) mode |
+| `shell` | `openAiOverlayWith(noteText: string): void` | Opens `Launcher.qml` in AI mode pre-seeded with Dynamic Notch scratchpad text |
 
 Invocation examples:
 
@@ -86,7 +87,11 @@ ai-native-shell/
 │       │   └── VolumeOsd.qml
 │       ├── panel/
 │       │   ├── DynamicNotch.qml
-│       │   └── TopPanel.qml
+│       │   ├── TopPanel.qml
+│       │   └── notch/
+│       │       ├── NotchCalendarTab.qml
+│       │       ├── NotchFocusTab.qml
+│       │       └── NotchOverviewTab.qml
 │       ├── quicksettings/
 │       │   └── QuickSettings.qml
 │       └── widgets/
