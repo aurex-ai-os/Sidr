@@ -24,6 +24,12 @@ PanelWindow {
     property int _geomTick: 0
     property int _lastMinimizedCount: 0
 
+    signal askAiRequested()
+
+    function toggleMusicPopup() {
+        musicIsland.togglePopup();
+    }
+
     readonly property int iconPx: dock.configStore ? dock.configStore.dockIconSize : 32
 
     function workspaceNameFor(tl) {
@@ -117,6 +123,7 @@ PanelWindow {
                                        || edgeHover.hovered
                                        || dockHover.hovered
                                        || musicIsland.hovered
+                                       || musicIsland.popupVisible
                                        || dock.menuOpen
                                        || dock.hoveredItem !== null
                                        || dock.hoveredMinimized !== null
@@ -1236,5 +1243,6 @@ PanelWindow {
         revealed: dock.revealed
         iconPx: dock.iconPx
         dockCardWidth: dockCard.width
+        onAskAiRequested: dock.askAiRequested()
     }
 }

@@ -90,6 +90,12 @@ ShellRoot {
     Dock {
         id: dock
         configStore: cfgStore
+        onAskAiRequested: {
+            quickSettings.hide();
+            notifCenter.hide();
+            settingsWin.hide();
+            launcher.showWithQuery("ai: ");
+        }
     }
 
     Launcher {
@@ -199,6 +205,10 @@ ShellRoot {
 
         function toggleDockAutoHide(): void {
             cfgStore.setDockAutoHide(!cfgStore.dockAutoHide);
+        }
+
+        function toggleMusicPopup(): void {
+            dock.toggleMusicPopup();
         }
 
         function toggleCapture(): void {

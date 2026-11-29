@@ -16,10 +16,33 @@ PanelWindow {
     property bool revealed: true
     property int iconPx: 32
     property real dockCardWidth: 260
+    property bool expanded: false
+    property bool pinned: false
+    property int _posTick: 0
+
+    signal askAiRequested()
 
     readonly property bool enabled: islandWin.configStore ? islandWin.configStore.dockEnabled : true
-    readonly property bool hovered: islandHover.hovered || musicEdgeHover.hovered
+    readonly property bool popupVisible: islandWin.expanded || islandWin.pinned
+    readonly property bool hovered: islandHover.hovered || musicEdgeHover.hovered || popupHover.hovered
     readonly property real islandWidth: islandCard.width
+
+    function formatTime(secs) {
+        if (!secs || secs < 0 || !isFinite(secs)) return "0:00";
+        const total = Math.floor(secs);
+        const m = Math.floor(total / 60);
+        const s = total % 60;
+        return m + ":" + (s < 10 ? "0" + s : s);
+    }
+
+    function togglePopup() {
+        if (islandWin.popupVisible) {
+            islandWin.expanded = false;
+            islandWin.pinned = false;
+        } else {
+            islandWin.expanded = true;
+        }
+    }
 
     readonly property var activePlayer: {
         const list = Mpris.players ? Mpris.players.values : [];
@@ -67,6 +90,18 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "ai-native-shell-dock-music"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+    SystemClock {
+        id: islandClock
+        precision: SystemClock.Minutes
+    }
+
+    Timer {
+        interval: 1000
+        running: islandWin.isPlaying && islandWin.popupVisible
+        repeat: true
+        onTriggered: islandWin._posTick++
+    }
 
     Item {
         id: musicEdgeHotspot
@@ -128,6 +163,12 @@ PanelWindow {
 
             Behavior on opacity {
                 NumberAnimation { duration: Tokens.reducedMotion ? 0 : 180 }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: islandWin.togglePopup()
             }
 
             RowLayout {
@@ -224,17 +265,11 @@ PanelWindow {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (islandWin.hasPlayer && islandWin.activePlayer.canRaise) {
-                                islandWin.activePlayer.raise();
-                            } else if (islandWin.hasPlayer && islandWin.activePlayer.canTogglePlaying) {
-                                islandWin.activePlayer.togglePlaying();
-                            }
-                        }
+                        onClicked: islandWin.togglePopup()
                     }
                 }
 
-                // Track title & artist/player subtitle (click raises player or toggles play/pause)
+                // Track title & artist/player subtitle (click expands/collapses media hub)
                 Item {
                     Layout.alignment: Qt.AlignVCenter
                     implicitWidth: Math.min(islandWin.hasPlayer ? 148 : 88, Math.max(trackTitleTxt.implicitWidth, artistTxt.implicitWidth))
@@ -269,14 +304,8 @@ PanelWindow {
 
                     MouseArea {
                         anchors.fill: parent
-                        cursorShape: islandWin.hasPlayer ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: {
-                            if (islandWin.hasPlayer && islandWin.activePlayer.canRaise) {
-                                islandWin.activePlayer.raise();
-                            } else if (islandWin.hasPlayer && islandWin.activePlayer.canTogglePlaying) {
-                                islandWin.activePlayer.togglePlaying();
-                            }
-                        }
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: islandWin.togglePopup()
                     }
                 }
 
@@ -373,6 +402,420 @@ PanelWindow {
                                 if (islandWin.hasPlayer && islandWin.activePlayer.canGoNext) {
                                     islandWin.activePlayer.next();
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Expanded Mini-Hub Card above the Dock Music Island
+    PanelWindow {
+        id: popupWin
+
+        visible: islandWin.popupVisible
+        exclusionMode: ExclusionMode.Ignore
+        color: "transparent"
+
+        anchors {
+            top: true
+            bottom: true
+            left: true
+            right: true
+        }
+
+        // When pinned, only the popup card captures pointer events so desktop apps stay clickable.
+        mask: Region {
+            item: islandWin.pinned ? popupCard : popupBackdrop
+        }
+
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "ai-native-shell-dock-music-popup"
+        WlrLayershell.keyboardFocus: (islandWin.popupVisible && !islandWin.pinned)
+                                     ? WlrKeyboardFocus.OnDemand
+                                     : WlrKeyboardFocus.None
+
+        onVisibleChanged: {
+            if (visible && !islandWin.pinned) {
+                Qt.callLater(function() { popupFocusRoot.forceActiveFocus(); });
+            }
+        }
+
+        Item {
+            id: popupFocusRoot
+            anchors.fill: parent
+            focus: true
+
+            Keys.onEscapePressed: function(event) {
+                event.accepted = true;
+                islandWin.expanded = false;
+                islandWin.pinned = false;
+            }
+
+            MouseArea {
+                id: popupBackdrop
+                anchors.fill: parent
+                enabled: !islandWin.pinned
+                onClicked: islandWin.expanded = false
+            }
+
+            StyledRect {
+                id: popupCard
+                width: 380
+                implicitHeight: popupLayout.implicitHeight + Tokens.spaceLg * 2
+                variant: "popup"
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: islandWin.iconPx + 42
+                x: Math.max(Tokens.spaceLg, Math.min(parent.width - width - Tokens.spaceLg, Math.round(musicHitArea.x + musicHitArea.width / 2 - width / 2)))
+                opacity: islandWin.popupVisible ? 1.0 : 0.0
+                scale: islandWin.popupVisible ? 1.0 : 0.96
+                transformOrigin: Item.Bottom
+
+                Behavior on opacity {
+                    NumberAnimation { duration: Tokens.animNormal }
+                }
+
+                Behavior on scale {
+                    NumberAnimation { duration: Tokens.animNormal; easing.type: Easing.OutCubic }
+                }
+
+                HoverHandler {
+                    id: popupHover
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: function(mouse) { mouse.accepted = true; }
+                }
+
+                ColumnLayout {
+                    id: popupLayout
+                    anchors.fill: parent
+                    anchors.margins: Tokens.spaceLg
+                    spacing: Tokens.spaceMd
+
+                    // Header: Clock / Date + Pin button
+                    RowLayout {
+                        Layout.fillWidth: true
+
+                        ColumnLayout {
+                            spacing: 1
+                            Text {
+                                text: Qt.formatDateTime(islandClock.date, "HH:mm")
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeXl
+                                font.weight: Font.Light
+                                font.features: ({ "tnum": 1 })
+                                color: Tokens.text
+                            }
+                            Text {
+                                text: Qt.formatDateTime(islandClock.date, "dddd, d MMMM yyyy")
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeXs
+                                color: Tokens.subtext1
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        StyledRect {
+                            variant: islandWin.pinned ? "focus" : "internal"
+                            hovered: pinBtnMouse.containsMouse
+                            implicitHeight: 26
+                            implicitWidth: pinBtnLabel.implicitWidth + Tokens.spaceMd
+
+                            Text {
+                                id: pinBtnLabel
+                                anchors.centerIn: parent
+                                text: islandWin.pinned ? "󰐃 Pinned" : "󰐄 Pin"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeXs
+                                font.weight: Font.DemiBold
+                                color: islandWin.pinned ? Tokens.accentText : Tokens.subtext1
+                            }
+
+                            MouseArea {
+                                id: pinBtnMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    islandWin.pinned = !islandWin.pinned;
+                                    islandWin.expanded = islandWin.pinned;
+                                }
+                            }
+                        }
+                    }
+
+                    // MPRIS Media Card
+                    StyledRect {
+                        Layout.fillWidth: true
+                        implicitHeight: mediaCardCol.implicitHeight + Tokens.spaceMd * 2
+                        variant: "internal"
+
+                        ColumnLayout {
+                            id: mediaCardCol
+                            anchors.fill: parent
+                            anchors.margins: Tokens.spaceMd
+                            spacing: Tokens.spaceSm
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Tokens.spaceMd
+
+                                ClippingRectangle {
+                                    implicitWidth: 46
+                                    implicitHeight: 46
+                                    radius: Tokens.radiusMd
+                                    color: Tokens.surface1
+
+                                    Image {
+                                        id: popArtImg
+                                        anchors.fill: parent
+                                        fillMode: Image.PreserveAspectCrop
+                                        visible: islandWin.artUrl !== ""
+                                        source: islandWin.artUrl
+                                    }
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        visible: !popArtImg.visible || popArtImg.status !== Image.Ready
+                                        text: "󰎈"
+                                        font.family: Tokens.fontMono
+                                        font.pixelSize: 20
+                                        color: Tokens.accentMauve
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: (islandWin.hasPlayer && islandWin.activePlayer.canRaise)
+                                                     ? Qt.PointingHandCursor
+                                                     : Qt.ArrowCursor
+                                        onClicked: {
+                                            if (islandWin.hasPlayer && islandWin.activePlayer.canRaise) {
+                                                islandWin.activePlayer.raise();
+                                            }
+                                        }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        elide: Text.ElideRight
+                                        text: islandWin.hasPlayer ? islandWin.trackName : "No Active Media"
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: Tokens.fontSizeMd
+                                        font.weight: Font.Bold
+                                        color: Tokens.text
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        elide: Text.ElideRight
+                                        text: islandWin.hasPlayer
+                                              ? islandWin.artistName
+                                              : "Play audio in browser or player to control"
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: Tokens.fontSizeXs
+                                        color: Tokens.subtext0
+                                    }
+                                }
+                            }
+
+                            ColumnLayout {
+                                id: popProgressCol
+                                Layout.fillWidth: true
+                                visible: islandWin.hasPlayer
+                                spacing: Tokens.spaceXs
+
+                                readonly property real curPos: {
+                                    void(islandWin._posTick);
+                                    return islandWin.hasPlayer ? (islandWin.activePlayer.position || 0) : 0;
+                                }
+                                readonly property real totalLen: islandWin.hasPlayer ? (islandWin.activePlayer.length || 0) : 0
+                                readonly property real progress: totalLen > 0 ? Math.max(0, Math.min(1, curPos / totalLen)) : 0
+
+                                Rectangle {
+                                    id: seekTrack
+                                    Layout.fillWidth: true
+                                    implicitHeight: 5
+                                    radius: Tokens.radiusPill
+                                    color: Tokens.surface1
+
+                                    Rectangle {
+                                        height: parent.height
+                                        width: popProgressCol.progress * parent.width
+                                        radius: Tokens.radiusPill
+                                        color: Tokens.accentMauve
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        anchors.topMargin: -4
+                                        anchors.bottomMargin: -4
+                                        cursorShape: (islandWin.hasPlayer && islandWin.activePlayer.canSeek && popProgressCol.totalLen > 0)
+                                                     ? Qt.PointingHandCursor
+                                                     : Qt.ArrowCursor
+                                        onClicked: function(mouse) {
+                                            if (islandWin.hasPlayer && islandWin.activePlayer.canSeek && popProgressCol.totalLen > 0) {
+                                                const frac = Math.max(0, Math.min(1, mouse.x / Math.max(1, seekTrack.width)));
+                                                islandWin.activePlayer.position = frac * popProgressCol.totalLen;
+                                                islandWin._posTick++;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+
+                                    Text {
+                                        text: islandWin.formatTime(popProgressCol.curPos)
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 10
+                                        font.features: ({ "tnum": 1 })
+                                        color: Tokens.subtext0
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+
+                                    Row {
+                                        spacing: Tokens.spaceSm
+
+                                        StyledRect {
+                                            variant: "pill"
+                                            hovered: popPrevMouse.containsMouse
+                                            implicitWidth: 28
+                                            implicitHeight: 26
+
+                                            MonoIcon {
+                                                anchors.centerIn: parent
+                                                name: "prev"
+                                                size: 13
+                                                color: (islandWin.hasPlayer && islandWin.activePlayer.canGoPrevious) ? Tokens.text : Tokens.overlay0
+                                            }
+
+                                            MouseArea {
+                                                id: popPrevMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    if (islandWin.hasPlayer && islandWin.activePlayer.canGoPrevious) {
+                                                        islandWin.activePlayer.previous();
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        StyledRect {
+                                            variant: "focus"
+                                            hovered: popPlayMouse.containsMouse
+                                            implicitWidth: 34
+                                            implicitHeight: 26
+
+                                            MonoIcon {
+                                                anchors.centerIn: parent
+                                                name: islandWin.isPlaying ? "pause" : "play"
+                                                size: 14
+                                                color: Tokens.accentText
+                                            }
+
+                                            MouseArea {
+                                                id: popPlayMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    if (islandWin.hasPlayer && islandWin.activePlayer.canTogglePlaying) {
+                                                        islandWin.activePlayer.togglePlaying();
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        StyledRect {
+                                            variant: "pill"
+                                            hovered: popNextMouse.containsMouse
+                                            implicitWidth: 28
+                                            implicitHeight: 26
+
+                                            MonoIcon {
+                                                anchors.centerIn: parent
+                                                name: "next"
+                                                size: 13
+                                                color: (islandWin.hasPlayer && islandWin.activePlayer.canGoNext) ? Tokens.text : Tokens.overlay0
+                                            }
+
+                                            MouseArea {
+                                                id: popNextMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    if (islandWin.hasPlayer && islandWin.activePlayer.canGoNext) {
+                                                        islandWin.activePlayer.next();
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+
+                                    Text {
+                                        text: islandWin.formatTime(popProgressCol.totalLen)
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 10
+                                        font.features: ({ "tnum": 1 })
+                                        color: Tokens.subtext0
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Bottom Ask AI Button
+                    StyledRect {
+                        Layout.fillWidth: true
+                        variant: "pill"
+                        hovered: popAiMouse.containsMouse
+                        implicitHeight: 34
+
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: Tokens.spaceSm
+
+                            MonoIcon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "sparkles"
+                                size: 14
+                                color: Tokens.accentMauve
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Ask AI"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeSm
+                                font.weight: Font.DemiBold
+                                color: Tokens.text
+                            }
+                        }
+
+                        MouseArea {
+                            id: popAiMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                islandWin.expanded = false;
+                                islandWin.pinned = false;
+                                islandWin.askAiRequested();
                             }
                         }
                     }
