@@ -1,7 +1,7 @@
 # Project Status
 
 **Last Updated**: 2026-11-29
-**Current Milestone**: Phase 3.5 — Milestone 3.5A Complete (Media-Free Dynamic Notch: 3-Tab Clock, Calendar, Focus Timer & Scratchpad Command Hub)
+**Current Milestone**: Phase 3.5 — Milestone 3.5C Complete (macOS Sonoma/Sequoia WlSessionLock & PAM Lock Screen)
 
 ---
 
@@ -77,6 +77,10 @@
   - Upgraded the expanded Dynamic Notch header with a `32px` tabular clock, full date, 30-minute cached Open-Meteo **Jaipur Weather pill** (graceful offline `—°C` fallback), **Pin** toggle, and a `0ms`-`reducedMotion`-aware 3-tab selector (`Overview` | `Calendar` | `Focus`).
   - Added `shell/modules/panel/notch/NotchOverviewTab.qml` (debounced `FileView` scratchpad synced to `~/.local/share/ai-native-shell/scratchpad.md` with char counter, **Clear**, **Send Note to AI** -> `openAiOverlayWith`, and **Ask AI**), `NotchCalendarTab.qml` (7-column `Mon–Sun` monthly calendar with `<`/`>`/`Today` + live tabular `UTC`, `London`, `New York`, and `Tokyo` world clocks), and `NotchFocusTab.qml` (`25m Focus`, `5m Break`, `15m Break`, `−1m`/`+1m`, progress ring, Start/Pause/Reset, and `notify-send` `"Focus Timer Complete"` alert).
   - **Efficiency & Polish Pass**: Added click-away wallpaper blur + Escape/Done defocus for `ScratchpadWidget.qml` (via dynamic `Region` click-catcher in `DesktopWidgets.qml`) and `NotchOverviewTab.qml`; stripped user `mpv` scripts/OSC (`no-config load-scripts=no osc=no osd-level=0 no-osd-bar cursor-autohide=no no-input-default-bindings no-resume-playback loop-file=inf hwdec=auto-safe`) and enabled `-p -a MAX` auto-pause in `set-wallpaper.sh`; eliminated continuous background polling in `TopPanel.qml` (`8s` network safety tick), `TrafficLightsOverlay.qml` (`1.5s`), `RingsWidget.qml` (procfs `4s` / GPU `20s` paused when desktop is covered), and `BrushMediaWidget.qml` (particles & bar sync paused when covered), dropping Quickshell idle CPU usage from `14.0%` to `1.3%`.
+- **Phase 3.5 — Milestone 3.5C Complete (Native macOS Sonoma/Sequoia Lock Screen)**:
+  - Built `shell/modules/lockscreen/LockScreen.qml` using Quickshell `WlSessionLock` + per-screen `WlSessionLockSurface` (opaque dark base beneath blurred `ConfigStore.wallpaperPath` scrim) and `Quickshell.Services.Pam` (`PamContext` against `USER` / `login` PAM service) with masked `TextInput`, Enter & arrow submit, verification spinner state, and `reducedMotion`-aware horizontal shake + `"Incorrect password"` on failed attempts.
+  - Designed Sonoma/Sequoia layout: top-center `96px` light tabular `Inter` clock (`font.features: ({ "tnum": 1 })`), date, & cached Jaipur weather pill; top-right network/lock capsule; conditional bottom-center Now Playing `Mpris` mini-card, user avatar (`~/.face` / `~/.face.icon` or monogram), frosted password pill; and bottom-right **Sleep**, **Restart**, and **Shut Down** controls with 2-click confirmation.
+  - Registered `lockScreen()` on `IpcHandler`, wired `QuickSettings.qml` Lock button (`lockRequested`), updated `~/.config/hypr/lua/keybinds.lua` (`integrations/hyprland/keybinds.lua`) for `Super + L` / `Super + ALT + L`, and updated `~/.config/hypr/hypridle.conf` `lock_cmd` with `|| pidof hyprlock || hyprlock` fallback (backed up `.bak`).
 
 ---
 
@@ -85,8 +89,8 @@
 ### 1. Hyprland, QML, Live Layers & IPC
 - `Hyprland -c ~/.config/hypr/hyprland.lua --verify-config` -> **`config ok`**
 - `bash -n ~/.config/hypr/scripts/set-wallpaper.sh` -> **exit 0**
-- `qmllint` on `NotchOverviewTab.qml`, `NotchCalendarTab.qml`, `NotchFocusTab.qml` -> **0 warnings, 0 errors**; `DynamicNotch.qml` -> only expected offline `PanelWindow` `.qmltypes` notices.
-- Live reload (`./scripts/dev-shell.sh --replace`): `INFO: Configuration Loaded`, zero QML/JS runtime errors.
+- `qmllint` on `LockScreen.qml` and `shell.qml` -> exited `0` (only expected offline `WlSessionLock`/`PamResult`/`PanelWindow` `.qmltypes` notices).
+- Live reload (`hyprctl reload` + `./scripts/dev-shell.sh --replace`): `INFO: Configuration Loaded`, zero QML/JS runtime errors, `lockScreen(): void` registered on `quickshell ipc`.
 
 ### 2. Python Service Checks (`services/`)
 - `pytest` -> **`16 passed in 0.02s`**

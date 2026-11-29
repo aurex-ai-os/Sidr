@@ -115,11 +115,10 @@ if hl.define_submap then
     end)
 end
 
--- Focus Navigation (Vim H/J/K/L + Arrows)
+-- Focus Navigation (Vim H/J/K + Arrows; Super+L reserved for Lock Screen)
 hl.bind(mainMod .. " + H",     hl.dsp.focus({ direction = "left" }),  { desc = "Focus left" })
 hl.bind(mainMod .. " + J",     hl.dsp.focus({ direction = "down" }),  { desc = "Focus down" })
 hl.bind(mainMod .. " + K",     hl.dsp.focus({ direction = "up" }),    { desc = "Focus up" })
-hl.bind(mainMod .. " + L",     hl.dsp.focus({ direction = "right" }), { desc = "Focus right" })
 hl.bind(mainMod .. " + left",  hl.dsp.focus({ direction = "left" }),  { desc = "Focus left" })
 hl.bind(mainMod .. " + down",  hl.dsp.focus({ direction = "down" }),  { desc = "Focus down" })
 hl.bind(mainMod .. " + up",    hl.dsp.focus({ direction = "up" }),    { desc = "Focus up" })
@@ -250,7 +249,9 @@ hl.bind("CTRL + Print",            hl.dsp.exec_cmd(scriptsDir .. "/screenshot.sh
 hl.bind(mainMod .. " + SHIFT + V", hl.dsp.exec_cmd(qsIpc .. "startRecord region"),            { desc = "Record screen region (5s countdown)" })
 hl.bind(mainMod .. " + CTRL + V",  hl.dsp.exec_cmd(qsIpc .. "startRecord screen"),            { desc = "Record full screen (5s countdown)" })
 hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd("hyprpicker -a"),                       { desc = "Color picker (copy hex)" })
-hl.bind(mainMod .. " + ALT + L",   hl.dsp.exec_cmd("pidof hyprlock || hyprlock"),          { desc = "Lock screen" })
+local lockCmd = "sh -c '" .. qsIpc .. "lockScreen || pidof hyprlock || hyprlock'"
+hl.bind(mainMod .. " + L",         hl.dsp.exec_cmd(lockCmd),                       { desc = "Lock screen (Quickshell + hyprlock fallback)" })
+hl.bind(mainMod .. " + ALT + L",   hl.dsp.exec_cmd(lockCmd),                       { desc = "Lock screen (Quickshell + hyprlock fallback)" })
 hl.bind("CTRL + ALT + Delete",     hl.dsp.exec_cmd(scriptsDir .. "/powermenu.sh"),         { desc = "Power menu" })
 hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd(scriptsDir .. "/reload-shell.sh"),      { desc = "Reload Hyprland & shell" })
 hl.bind(mainMod .. " + SHIFT + M", hl.dsp.exit(),                                          { desc = "Exit Hyprland session" })

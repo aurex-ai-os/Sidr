@@ -29,6 +29,7 @@ PanelWindow {
 
     signal captureRequested()
     signal settingsRequested()
+    signal lockRequested()
 
     property string netStatusText: "Checking..."
     property string activeConnName: ""
@@ -423,7 +424,7 @@ PanelWindow {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 qs.hide();
-                                Quickshell.execDetached(["sh", "-c", "pidof hyprlock || hyprlock"]);
+                                qs.lockRequested();
                             }
                         }
                     }

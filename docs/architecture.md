@@ -34,6 +34,7 @@
 | `shell` | `toggleQuickSettings(): void` | Toggles `QuickSettings.qml` top-right popover |
 | `shell` | `toggleAiOverlay(): void` | Toggles `Launcher.qml` directly in AI Command Center (`ai: `) mode |
 | `shell` | `openAiOverlayWith(noteText: string): void` | Opens `Launcher.qml` in AI mode pre-seeded with Dynamic Notch scratchpad text |
+| `shell` | `lockScreen(): void` | Closes active overlays and engages native `WlSessionLock` + PAM `LockScreen.qml` |
 
 Invocation examples:
 
@@ -79,6 +80,8 @@ ai-native-shell/
 │       │   └── Dock.qml
 │       ├── launcher/
 │       │   └── Launcher.qml
+│       ├── lockscreen/
+│       │   └── LockScreen.qml
 │       ├── notifications/
 │       │   ├── NotificationCenter.qml
 │       │   ├── NotificationPopups.qml

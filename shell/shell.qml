@@ -17,6 +17,7 @@ import "./modules/window-controls"
 import "./modules/switcher"
 import "./modules/snap"
 import "./modules/sound"
+import "./modules/lockscreen"
 
 ShellRoot {
     id: root
@@ -151,6 +152,15 @@ ShellRoot {
             quickSettings.hide();
             settingsWin.show();
         }
+        onLockRequested: {
+            quickSettings.hide();
+            lockOverlay.lock();
+        }
+    }
+
+    LockScreen {
+        id: lockOverlay
+        configStore: cfgStore
     }
 
     SettingsWindow {
@@ -324,6 +334,17 @@ ShellRoot {
 
         function altTabCancel(): void {
             windowSwitcher.cancel(false);
+        }
+
+        function lockScreen(): void {
+            launcher.hide();
+            quickSettings.hide();
+            notifCenter.hide();
+            settingsWin.hide();
+            soundPopover.hide();
+            capturePanel.hide();
+            windowSwitcher.cancel(false);
+            lockOverlay.lock();
         }
     }
 }
