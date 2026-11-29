@@ -127,6 +127,7 @@ class DeferredToolRequest:
     pydantic_messages_json: str = ""
     provider: str = ""
     model: str = ""
+    conversation_id: str = ""
 
 
 @dataclass(slots=True)
@@ -188,6 +189,8 @@ class SafetyBroker:
                 return ActionTier.IMPACTFUL
             if first == "hyprctl" and "dispatch" in stripped:
                 return ActionTier.REVERSIBLE
+            if first == "quickshell" and "ipc" in stripped and "call" in stripped:
+                return ActionTier.REVERSIBLE
             return ActionTier.READ_ONLY
         return ActionTier.IMPACTFUL
 
@@ -241,6 +244,7 @@ class SafetyBroker:
         pydantic_messages_json: str = "",
         provider: str = "",
         model: str = "",
+        conversation_id: str = "",
     ) -> DeferredToolRequest:
         tier = self.classify_tool(tool_name, args)
         if tier >= ActionTier.DESTRUCTIVE_PRIVILEGED:
@@ -261,6 +265,7 @@ class SafetyBroker:
             pydantic_messages_json=pydantic_messages_json,
             provider=provider,
             model=model,
+            conversation_id=conversation_id,
         )
         self._save_request(req)
         self.append_audit(

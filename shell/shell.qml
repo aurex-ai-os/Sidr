@@ -423,6 +423,30 @@ ShellRoot {
             notifCenter.toggle();
         }
 
+        function setDoNotDisturb(enabled: bool): void {
+            const val = !!enabled;
+            if (cfgStore.loadedFromFile) {
+                cfgStore.setDoNotDisturb(val);
+            } else {
+                cfgStore.doNotDisturb = val;
+            }
+            if (notifService.dndEnabled !== val) {
+                notifService.dndEnabled = val;
+            }
+            if (val) {
+                notifService.activePopups = [];
+            }
+        }
+
+        function setNightLight(enabled: bool): void {
+            const val = !!enabled;
+            if (cfgStore.loadedFromFile) {
+                cfgStore.setNightLightEnabled(val);
+            } else {
+                cfgStore.nightLightEnabled = val;
+            }
+        }
+
         function toggleQuickSettings(): void {
             notifCenter.hide();
             quickSettings.toggle();

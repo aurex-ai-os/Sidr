@@ -13,6 +13,7 @@ from typing import Any
 
 from .agent import AgentRequest, SidrAgentRunner
 from .broker import SafetyBroker
+from .conversations import ConversationStore
 from .events import emit_event
 from .hooks import install_all_hooks
 from .omniroute import (
@@ -76,6 +77,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
         strictness=args.strictness,
         memory_paused=args.memory_paused,
         context=ctx,
+        conversation_id=getattr(args, "conversation", "") or "",
     )
     res = runner.run_turn(req, emit_stdout=True)
     return 0 if res.get("ok") else 1
@@ -87,10 +89,11 @@ def cmd_approve(args: argparse.Namespace) -> int:
     emit_event("thinking", provider="broker", model="4-tier-safety")
     res = runner.resume_deferred(args.request_id, approve=approve, emit_stdout=True)
     if res.get("ok"):
-        # Clear pending approval badge in Dock AI Pill
-        _dispatch_quickshell_event(
-            {"state": "idle", "source": "broker", "request_id": args.request_id}
-        )
+        if not res.get("deferred"):
+            # Clear pending approval badge in Dock AI Pill only once no chained approval remains
+            _dispatch_quickshell_event(
+                {"state": "idle", "source": "broker", "request_id": args.request_id}
+            )
         return 0
     return 1
 
@@ -272,6 +275,52 @@ def cmd_schedule_template(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_convo(args: argparse.Namespace) -> int:
+    store = ConversationStore()
+    act = args.convo_action
+    if act == "list":
+        active_id = store.get_active_id()
+        convos = store.list_conversations()
+        active_doc = store.load(active_id)
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "active_id": active_id,
+                    "active": active_doc,
+                    "conversations": convos,
+                },
+                ensure_ascii=False,
+            )
+        )
+        return 0
+    if act == "get":
+        cid = args.id or store.get_active_id()
+        store.set_active_id(cid)
+        print(json.dumps({"ok": True, "conversation": store.load(cid)}, ensure_ascii=False))
+        return 0
+    if act == "new":
+        convo = store.create_new()
+        print(json.dumps({"ok": True, "conversation": convo}, ensure_ascii=False))
+        return 0
+    if act == "delete":
+        removed = store.delete_conversation(args.id)
+        active_id = store.get_active_id()
+        print(
+            json.dumps(
+                {
+                    "ok": removed,
+                    "active_id": active_id,
+                    "active": store.load(active_id),
+                    "conversations": store.list_conversations(),
+                },
+                ensure_ascii=False,
+            )
+        )
+        return 0
+    return 1
+
+
 def cmd_omniroute(args: argparse.Namespace) -> int:
     act = args.omni_action
     if act == "status":
@@ -303,6 +352,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ask.add_argument("--strictness", default="balanced", choices=("balanced", "strict"))
     p_ask.add_argument("--memory-paused", action="store_true")
     p_ask.add_argument("--context-json", default="")
+    p_ask.add_argument("--conversation", default="")
 
     p_app = sub.add_parser("approve", help="Approve or deny a deferred Tier 1/2 tool request")
     p_app.add_argument("--request-id", required=True)
@@ -354,6 +404,15 @@ def build_parser() -> argparse.ArgumentParser:
     omni_sub.add_parser("start", help="Start & enable sidr-omniroute.service")
     omni_sub.add_parser("stop", help="Stop & disable sidr-omniroute.service")
 
+    p_convo = sub.add_parser("convo", help="Manage persistent Sidr AI conversations")
+    convo_sub = p_convo.add_subparsers(dest="convo_action", required=True)
+    convo_sub.add_parser("list", help="List saved conversations and return active thread")
+    p_c_get = convo_sub.add_parser("get", help="Load a specific conversation and set it active")
+    p_c_get.add_argument("--id", default="")
+    convo_sub.add_parser("new", help="Create a fresh saved conversation")
+    p_c_del = convo_sub.add_parser("delete", help="Delete a saved conversation")
+    p_c_del.add_argument("--id", required=True)
+
     return parser
 
 
@@ -374,6 +433,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_schedule_template(args)
     if args.command == "omniroute":
         return cmd_omniroute(args)
+    if args.command == "convo":
+        return cmd_convo(args)
     return 1
 
 

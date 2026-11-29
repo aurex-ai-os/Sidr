@@ -263,3 +263,109 @@ def test_omniroute_provider_validation_and_resolution(tmp_path: Path) -> None:
     assert resolved.api_key == "tok-123"
 
 
+def test_persistent_conversations_and_chained_deferred_tools(tmp_path: Path) -> None:
+    """Verify multi-turn conversation persistence (with secret redaction) & chained DeferredToolRequests."""
+    from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+    from pydantic_ai.models.function import AgentInfo, FunctionModel
+    from sidr_ai.conversations import ConversationStore
+
+    store = ConversationStore(data_dir=tmp_path)
+    convo = store.create_new()
+    cid = convo["id"]
+
+    target = tmp_path / "chained.txt"
+    target.write_text("old\n", encoding="utf-8")
+
+    # Model calls edit_file first -> after 1st tool return, calls run_shell -> after 2nd tool return, replies
+    def chained_model(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        returns = [
+            part
+            for msg in messages
+            for part in getattr(msg, "parts", [])
+            if getattr(part, "part_kind", "") == "tool-return"
+        ]
+        if len(returns) == 0:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="edit_file",
+                        args={"path": str(target), "target": "old", "replacement": "mid"},
+                        tool_call_id="call_chain_1",
+                    )
+                ]
+            )
+        if len(returns) == 1:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="run_shell",
+                        args={"command": f"cp {target} {target}.bak"},
+                        tool_call_id="call_chain_2",
+                    )
+                ]
+            )
+        return ModelResponse(parts=[TextPart(content="Both chained steps completed cleanly.")])
+
+    runner = SidrAgentRunner(data_dir=tmp_path, secrets_path=tmp_path / "missing.env")
+    t1 = runner.run_turn(
+        AgentRequest(
+            prompt="Run chained edit and backup with secret sk-abcdefghijklmnopqrstuvwxyz9999",
+            conversation_id=cid,
+            model_override=FunctionModel(chained_model),
+        ),
+        emit_stdout=False,
+    )
+    assert t1["ok"] is True
+    assert t1["deferred"] is True
+    req1 = str(t1["request_id"])
+
+    # Approving step 1 triggers step 2 ApprovalRequired rather than stringifying DeferredToolRequests
+    t2 = runner.resume_deferred(
+        req1,
+        approve=True,
+        model_override=FunctionModel(chained_model),
+        emit_stdout=False,
+    )
+    assert t2["ok"] is True
+    assert t2["deferred"] is True
+    req2 = str(t2["request_id"])
+    assert req2 != req1
+
+    # Approving step 2 finishes and saves assistant response into ConversationStore
+    t3 = runner.resume_deferred(
+        req2,
+        approve=True,
+        model_override=FunctionModel(chained_model),
+        emit_stdout=False,
+    )
+    assert t3["ok"] is True
+    assert t3.get("deferred") is not True
+    assert "Both chained steps completed" in str(t3["output"])
+    assert target.read_text(encoding="utf-8") == "mid\n"
+    assert (tmp_path / "chained.txt.bak").read_text(encoding="utf-8") == "mid\n"
+
+    # Verify fresh ConversationStore instance reloads redacted messages cleanly
+    reloaded = ConversationStore(data_dir=tmp_path).load(cid)
+    assert len(reloaded["messages"]) == 2
+    assert "[REDACTED_API_KEY]" in reloaded["messages"][0]["content"]
+    assert "sk-abcdef" not in reloaded["messages"][0]["content"]
+    assert "Both chained steps completed" in reloaded["messages"][1]["content"]
+
+
+def test_dnd_skill_match_and_quickshell_ipc_classification(tmp_path: Path) -> None:
+    """Verify 'set my system to dnd' matches sidr-shell-actions and classifies quickshell ipc call as Tier 1."""
+    from ai_shell.config import ActionTier
+
+    loader = SkillLoader(search_dirs=[tmp_path])
+    matched = loader.load_matched_bodies("set my system to dnd")
+    assert any(name == "sidr-shell-actions" and "setDoNotDisturb" in body for name, body in matched)
+
+    broker = SafetyBroker(data_dir=tmp_path, strictness="balanced")
+    tier = broker.classify_shell(
+        "quickshell ipc -p ~/projects/ai-native-shell/shell/shell.qml call shell setDoNotDisturb true"
+    )
+    assert tier == ActionTier.REVERSIBLE
+    assert broker.requires_approval(tier) is False
+
+
+

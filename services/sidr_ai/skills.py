@@ -19,12 +19,15 @@ BUILTIN_SKILLS_HEADER_ONLY: list[dict[str, str]] = [
     },
     {
         "name": "sidr-shell-actions",
-        "description": "Configure Sidr theme, dock, Spotlight, notifications, or Hyprland rules.",
-        "triggers": "config,theme,dock,spotlight,wallpaper,night light,potato,hyprland,settings",
+        "description": "Control Sidr DND, notifications, Night Light, theme, dock, Spotlight, or Hyprland.",
+        "triggers": "dnd,do not disturb,notifications,bell,mute,night light,config,theme,dock,spotlight,wallpaper,potato,hyprland,settings",
         "body": (
-            "# Sidr Shell Configuration Skill\n"
-            "- User config lives at ~/.config/ai-native-shell/config.json.\n"
-            "- Any edit to config.json or Hyprland Lua files is Tier 2 and must pause for approval."
+            "# Sidr Shell Configuration & Live IPC Skill\n"
+            "- Sidr runs its own Quickshell shell (NOT dunst/swaync/mako). Live IPC endpoint:\n"
+            "  `quickshell ipc -p ~/projects/ai-native-shell/shell/shell.qml call shell <method> [args]`\n"
+            "- Enable/disable Do Not Disturb: `quickshell ipc -p ~/projects/ai-native-shell/shell/shell.qml call shell setDoNotDisturb true` (or `false`).\n"
+            "- Toggle Notifications / QuickSettings / Night Light: `toggleNotifications`, `toggleQuickSettings`, `setNightLight true|false`.\n"
+            "- Persistent user config lives at `~/.config/ai-native-shell/config.json`."
         ),
     },
 ]

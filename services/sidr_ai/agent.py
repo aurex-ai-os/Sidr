@@ -12,6 +12,7 @@ from typing import Any
 
 from . import HAS_PYDANTIC_AI
 from .broker import SafetyBroker, build_unified_diff
+from .conversations import ConversationStore
 from .events import emit_event
 from .memory import MemoryStore
 from .router import ProviderRouter, ResolvedProvider, collect_offline_diagnostics
@@ -145,6 +146,7 @@ class AgentRequest:
     memory_paused: bool = False
     context: dict[str, Any] | None = None
     history: list[dict[str, str]] | None = None
+    conversation_id: str = ""
     model_override: Any = None
 
 
@@ -237,6 +239,7 @@ class SidrAgentRunner:
     ) -> None:
         self.broker = SafetyBroker(data_dir=data_dir, strictness=strictness)
         self.memory = MemoryStore(data_dir=data_dir, paused=memory_paused)
+        self.conversations = ConversationStore(data_dir=data_dir)
         self.skills = SkillLoader(search_dirs=skills_dirs)
         self.router = ProviderRouter(secrets_path=secrets_path)
         self.mcp_servers = load_mcp_servers(mcp_path)
@@ -364,9 +367,14 @@ class SidrAgentRunner:
     async def _run_pydantic_async(
         self,
         agent: Any,
-        user_prompt: str,
+        user_prompt: str | None,
         resolved: ResolvedProvider,
         emit: Any,
+        *,
+        message_history: Any = None,
+        deferred_tool_results: Any = None,
+        conversation_id: str = "",
+        prompt_context: str = "",
     ) -> dict[str, Any]:
         from pydantic_ai import AgentRunResultEvent, DeferredToolRequests
         from pydantic_ai.messages import (
@@ -383,10 +391,16 @@ class SidrAgentRunner:
             agent.model.__class__.__name__ == "FunctionModel"
             and getattr(agent.model, "stream_function", None) is None
         )
+        run_kwargs: dict[str, Any] = {"deps": self.broker}
+        if message_history is not None:
+            run_kwargs["message_history"] = message_history
+        if deferred_tool_results is not None:
+            run_kwargs["deferred_tool_results"] = deferred_tool_results
+
         if use_non_stream:
-            final_result = await agent.run(user_prompt, deps=self.broker)
+            final_result = await agent.run(user_prompt, **run_kwargs)
         else:
-            async with agent.run_stream_events(user_prompt, deps=self.broker) as events:
+            async with agent.run_stream_events(user_prompt, **run_kwargs) as events:
                 async for ev in events:
                     if isinstance(ev, PartStartEvent) and isinstance(ev.part, TextPart):
                         if ev.part.content:
@@ -415,11 +429,12 @@ class SidrAgentRunner:
                     args=args_dict,
                     summary=summary,
                     diff_preview=diff_preview,
-                    prompt_context=user_prompt,
+                    prompt_context=prompt_context or (user_prompt or ""),
                     tool_call_id=call.tool_call_id,
                     pydantic_messages_json=msg_json,
                     provider=resolved.provider,
                     model=resolved.model,
+                    conversation_id=conversation_id,
                 )
                 emit(
                     "approval_required",
@@ -496,11 +511,21 @@ class SidrAgentRunner:
                     agent = self.build_pydantic_agent(
                         p_model, self.build_system_prompt(req.prompt_context)
                     )
-                    res = asyncio.run(
-                        agent.run(
+                    emit(
+                        "tool_call",
+                        tool=req.tool_name,
+                        summary=("Approved: " if approve else "Denied: ") + req.request_id,
+                    )
+                    res_turn = asyncio.run(
+                        self._run_pydantic_async(
+                            agent,
+                            None,
+                            resolved,
+                            emit,
                             message_history=history,
                             deferred_tool_results=results,
-                            deps=self.broker,
+                            conversation_id=req.conversation_id,
+                            prompt_context=req.prompt_context,
                         )
                     )
                     req.status = "executed" if approve else "denied"
@@ -513,13 +538,25 @@ class SidrAgentRunner:
                             "via": "pydantic_ai",
                         }
                     )
-                    out_text = str(res.output)
-                    emit(
-                        "tool_call",
-                        tool=req.tool_name,
-                        summary=("Approved: " if approve else "Denied: ") + req.request_id,
-                    )
-                    emit("chunk", text=out_text)
+                    if res_turn.get("deferred"):
+                        return {
+                            "ok": True,
+                            "approved": approve,
+                            "deferred": True,
+                            "request_id": res_turn.get("request_id", ""),
+                            "tool": req.tool_name,
+                            "via": "pydantic_ai",
+                        }
+
+                    out_text = str(res_turn.get("text", "")).strip()
+                    if req.conversation_id and out_text:
+                        self.conversations.append_message(
+                            req.conversation_id,
+                            "assistant",
+                            out_text,
+                            provider=resolved.provider,
+                            model=resolved.model,
+                        )
                     emit("done", provider=resolved.provider, model=resolved.model, text=out_text)
                     return {
                         "ok": True,
@@ -529,23 +566,40 @@ class SidrAgentRunner:
                         "output": out_text,
                         "via": "pydantic_ai",
                     }
-                except Exception:
+                except Exception as exc:
+                    self.broker.append_audit(
+                        {
+                            "kind": "approval_resume_error",
+                            "request_id": req.request_id,
+                            "tool": req.tool_name,
+                            "error": str(exc),
+                        }
+                    )
                     # Fall back cleanly to local deterministic execution if remote model fails
                     pass
 
         res_dict = self.broker.resolve_approval(request_id, approve=approve)
         if res_dict.get("ok"):
+            out_txt = str(res_dict.get("output", ""))
+            if req and req.conversation_id and out_txt:
+                self.conversations.append_message(
+                    req.conversation_id,
+                    "assistant",
+                    out_txt,
+                    provider="broker",
+                    model="4-tier-safety",
+                )
             emit(
                 "tool_call",
                 tool=res_dict.get("tool", "action"),
                 summary=("Approved: " if approve else "Denied: ") + request_id,
             )
-            emit("chunk", text=str(res_dict.get("output", "")))
+            emit("chunk", text=out_txt)
             emit(
                 "done",
                 provider="broker",
                 model="4-tier-safety",
-                text=str(res_dict.get("output", "")),
+                text=out_txt,
             )
         else:
             emit("error", message=str(res_dict.get("error", "Approval failed")))
@@ -580,14 +634,26 @@ class SidrAgentRunner:
                 diag = collect_offline_diagnostics()
                 ctx_lines.append("System Telemetry: " + json.dumps(diag, ensure_ascii=False))
 
+        convo_id = (req.conversation_id or "").strip()
+        history_pairs = req.history
+        if convo_id and history_pairs is None:
+            history_pairs = self.conversations.get_history_pairs(convo_id)
+        if convo_id and req.prompt.strip():
+            self.conversations.append_message(convo_id, "user", req.prompt)
+
         # CodeMode quick expression evaluation (`py: ...`)
         if req.prompt.strip().lower().startswith("py:"):
             code_expr = req.prompt.strip()[3:].strip()
             emit("tool_call", tool="CodeMode", summary=code_expr)
             try:
                 val = safe_code_mode_eval(code_expr)
-                emit("chunk", text=f"CodeMode result: `{val}`\n")
-                emit("done", provider="local", model="CodeMode", text=f"CodeMode result: `{val}`")
+                out_code = f"CodeMode result: `{val}`"
+                if convo_id:
+                    self.conversations.append_message(
+                        convo_id, "assistant", out_code, provider="local", model="CodeMode"
+                    )
+                emit("chunk", text=out_code + "\n")
+                emit("done", provider="local", model="CodeMode", text=out_code)
                 return {"ok": True, "text": val, "provider": "local"}
             except Exception as exc:
                 emit("error", message=str(exc))
@@ -616,6 +682,9 @@ class SidrAgentRunner:
 
                 if tool_res.get("deferred"):
                     d_req = tool_res["request"]
+                    if convo_id:
+                        d_req.conversation_id = convo_id
+                        self.broker._save_request(d_req)
                     emit(
                         "approval_required",
                         request_id=d_req.request_id,
@@ -633,8 +702,8 @@ class SidrAgentRunner:
                     }
 
         sys_prompt = self.build_system_prompt(req.prompt)
-        if req.history:
-            compacted = summarizing_compaction(req.history)
+        if history_pairs:
+            compacted = summarizing_compaction(history_pairs)
             hist_str = "\n".join(f"{m['role']}: {m['content']}" for m in compacted)
             ctx_lines.append("Conversation Context:\n" + hist_str)
 
@@ -652,7 +721,14 @@ class SidrAgentRunner:
             try:
                 agent = self.build_pydantic_agent(pydantic_model, sys_prompt)
                 turn_res = asyncio.run(
-                    self._run_pydantic_async(agent, full_user_prompt, resolved, emit)
+                    self._run_pydantic_async(
+                        agent,
+                        full_user_prompt,
+                        resolved,
+                        emit,
+                        conversation_id=convo_id,
+                        prompt_context=full_user_prompt,
+                    )
                 )
                 if turn_res.get("deferred"):
                     return turn_res
@@ -661,6 +737,14 @@ class SidrAgentRunner:
                     note = req.prompt.split(":", 1)[1].strip()
                     if self.memory.remember(note):
                         emit("tool_call", tool="memory", summary="Saved redacted note to MEMORY.md")
+                if convo_id and full_text:
+                    self.conversations.append_message(
+                        convo_id,
+                        "assistant",
+                        full_text,
+                        provider=resolved.provider,
+                        model=resolved.model,
+                    )
                 emit("done", provider=resolved.provider, model=resolved.model, text=full_text)
                 return turn_res
             except Exception as exc:
@@ -693,6 +777,14 @@ class SidrAgentRunner:
             note = req.prompt.split(":", 1)[1].strip()
             if self.memory.remember(note):
                 emit("tool_call", tool="memory", summary="Saved redacted note to MEMORY.md")
+        if convo_id and full_text:
+            self.conversations.append_message(
+                convo_id,
+                "assistant",
+                full_text,
+                provider=resolved.provider,
+                model=resolved.model,
+            )
         emit("done", provider=resolved.provider, model=resolved.model, text=full_text)
         return {
             "ok": True,

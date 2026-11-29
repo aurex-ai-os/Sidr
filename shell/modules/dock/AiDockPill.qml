@@ -18,7 +18,7 @@ PanelWindow {
     property real dockCardWidth: 260
     property bool expanded: false
 
-    // Multi-session registry: { sessionId: { id, label, source, state, tool, summary, responseText, toolLog, pendingApproval, updatedAt } }
+    // Multi-session registry: { sessionId: { id, label, source, state, tool, summary, responseText, streamingText, messages, toolLog, pendingApproval, updatedAt } }
     property var sessions: ({
         "sidr": {
             id: "sidr",
@@ -28,12 +28,16 @@ PanelWindow {
             tool: "",
             summary: "",
             responseText: "",
+            streamingText: "",
+            messages: [],
             toolLog: [],
             pendingApproval: null,
             updatedAt: 0
         }
     })
     property string activeSessionId: "sidr"
+    property string activeConversationId: "default"
+    property var conversationList: []
     property int _rev: 0
     property string toastText: ""
     property string _pendingQuery: ""
@@ -141,6 +145,8 @@ PanelWindow {
             tool: "",
             summary: "",
             responseText: "",
+            streamingText: "",
+            messages: [],
             toolLog: [],
             pendingApproval: null,
             updatedAt: Date.now()
@@ -271,17 +277,84 @@ PanelWindow {
         }
     }
 
+    function _applyLoadedConversation(convoObj, onlyIfEmpty) {
+        if (!convoObj || typeof convoObj !== "object") return;
+        const cid = String(convoObj.id || "default");
+        const cur = aiWin.sessions["sidr"] || {};
+        const curMsgs = Array.isArray(cur.messages) ? cur.messages : [];
+        if (onlyIfEmpty && (curMsgs.length > 0 || aiProc.running || (cur.streamingText || "") !== "")) {
+            return;
+        }
+        const rawMsgs = Array.isArray(convoObj.messages) ? convoObj.messages : [];
+        const cleanMsgs = [];
+        let lastResp = "";
+        for (let i = 0; i < rawMsgs.length; i++) {
+            const m = rawMsgs[i];
+            if (m && m.content) {
+                const role = String(m.role || "user");
+                const content = String(m.content || "");
+                cleanMsgs.push({
+                    role: role,
+                    content: content,
+                    provider: String(m.provider || ""),
+                    model: String(m.model || "")
+                });
+                if (role === "assistant") lastResp = content;
+            }
+        }
+        aiWin.activeConversationId = cid;
+        aiWin._updateSession("sidr", {
+            state: cur.pendingApproval ? "approval" : "idle",
+            messages: cleanMsgs,
+            responseText: lastResp,
+            streamingText: ""
+        });
+    }
+
+    function refreshConversations() {
+        if (!convoListProc.running) {
+            convoListProc.running = true;
+        }
+    }
+
+    function startNewConversation() {
+        if (aiProc.running) return;
+        aiWin.activeSessionId = "sidr";
+        aiWin.expandedView = "prompt";
+        convoNewProc.running = true;
+        popupIsland.focusPrompt();
+    }
+
+    function loadConversation(cid) {
+        if (!cid || aiProc.running) return;
+        aiWin.activeSessionId = "sidr";
+        aiWin.expandedView = "prompt";
+        convoGetProc.command = [aiWin.sidrBin, "convo", "get", "--id", String(cid)];
+        convoGetProc.running = true;
+    }
+
+    function deleteConversation(cid) {
+        if (!cid || aiProc.running) return;
+        convoDelProc.command = [aiWin.sidrBin, "convo", "delete", "--id", String(cid)];
+        convoDelProc.running = true;
+    }
+
     function sendPrompt(textOverride) {
         const raw = (textOverride !== undefined ? String(textOverride) : popupIsland.promptText).trim();
         if (raw === "" || aiProc.running) return;
         popupIsland.promptText = "";
         aiWin.activeSessionId = "sidr";
         aiWin.expandedView = "prompt";
+        const cur = aiWin.sessions["sidr"] || {};
+        const nextMsgs = Array.isArray(cur.messages) ? cur.messages.slice(-40) : [];
+        nextMsgs.push({ role: "user", content: raw, provider: "", model: "" });
         aiWin._updateSession("sidr", {
             state: "thinking",
             tool: "",
             summary: "",
             responseText: "",
+            streamingText: "",
+            messages: nextMsgs,
             toolLog: [],
             pendingApproval: null
         });
@@ -305,7 +378,8 @@ PanelWindow {
             "ask",
             "--prompt", aiWin._pendingQuery,
             "--provider", aiWin.selectedProvider || "auto",
-            "--strictness", strict
+            "--strictness", strict,
+            "--conversation", aiWin.activeConversationId || "default"
         ];
         if (aiWin.selectedModel && aiWin.selectedModel !== "") {
             cmd.push("--model");
@@ -332,6 +406,7 @@ PanelWindow {
         aiWin._updateSession(sid, {
             pendingApproval: null,
             state: approve ? "thinking" : "idle",
+            streamingText: "",
             responseText: (cur.responseText || "")
         });
 
@@ -394,22 +469,42 @@ PanelWindow {
                 aiWin.activeSessionId = "sidr";
                 aiWin.expanded = true;
             } else if (t === "chunk") {
-                aiWin._updateSession("sidr", { responseText: (cur.responseText || "") + String(ev.text || "") });
+                const nextStream = (cur.streamingText || "") + String(ev.text || "");
+                aiWin._updateSession("sidr", { streamingText: nextStream, responseText: nextStream });
             } else if (t === "error") {
+                const errTxt = (cur.streamingText ? (cur.streamingText + "\n") : "") + "[Error] " + String(ev.message || "Execution failed");
+                const nextMsgs = Array.isArray(cur.messages) ? cur.messages.slice(-40) : [];
+                nextMsgs.push({ role: "assistant", content: errTxt, provider: "", model: "" });
                 aiWin._updateSession("sidr", {
                     state: "error",
-                    responseText: (cur.responseText || "") + "\n[Error] " + String(ev.message || "Execution failed")
+                    streamingText: "",
+                    messages: nextMsgs,
+                    responseText: errTxt
                 });
                 doneResetTimer.targetSid = "sidr";
                 doneResetTimer.restart();
             } else if (t === "done") {
                 const hasPend = !!cur.pendingApproval;
-                const finalResp = (cur.responseText || "").trim() === "" && ev.text ? String(ev.text) : (cur.responseText || "");
+                const finalResp = (cur.streamingText || "").trim() === "" && ev.text
+                                  ? String(ev.text)
+                                  : (cur.streamingText || cur.responseText || "");
+                const nextMsgs = Array.isArray(cur.messages) ? cur.messages.slice(-40) : [];
+                if (finalResp.trim() !== "") {
+                    nextMsgs.push({
+                        role: "assistant",
+                        content: finalResp,
+                        provider: String(ev.provider || ""),
+                        model: String(ev.model || "")
+                    });
+                }
                 aiWin._updateSession("sidr", {
                     state: hasPend ? "approval" : "done",
                     tool: "",
+                    streamingText: "",
+                    messages: nextMsgs,
                     responseText: finalResp
                 });
+                aiWin.refreshConversations();
                 if (!hasPend) {
                     doneResetTimer.targetSid = "sidr";
                     doneResetTimer.restart();
@@ -424,10 +519,17 @@ PanelWindow {
             if (!providerProbeProc.running && Object.keys(aiWin.probedInfo).length === 0) {
                 providerProbeProc.running = true;
             }
+            if (aiWin.conversationList.length === 0) {
+                aiWin.refreshConversations();
+            }
             if (aiWin.expandedView === "prompt") {
                 popupIsland.focusPrompt();
             }
         }
+    }
+
+    Component.onCompleted: {
+        convoListProc.running = true;
     }
 
     visible: aiWin.enabled
@@ -481,6 +583,75 @@ PanelWindow {
             onStreamFinished: {
                 try {
                     aiWin.probedInfo = JSON.parse((text || "").trim() || "{}");
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: convoListProc
+        command: [aiWin.sidrBin, "convo", "list"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    if (Array.isArray(obj.conversations)) {
+                        aiWin.conversationList = obj.conversations;
+                    }
+                    if (obj.active) {
+                        aiWin._applyLoadedConversation(obj.active, true);
+                    }
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: convoGetProc
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    if (obj.conversation) {
+                        aiWin._applyLoadedConversation(obj.conversation, false);
+                    }
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: convoNewProc
+        command: [aiWin.sidrBin, "convo", "new"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    if (obj.conversation) {
+                        aiWin._applyLoadedConversation(obj.conversation, false);
+                        aiWin.refreshConversations();
+                    }
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: convoDelProc
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    if (Array.isArray(obj.conversations)) {
+                        aiWin.conversationList = obj.conversations;
+                    }
+                    if (obj.active) {
+                        aiWin._applyLoadedConversation(obj.active, false);
+                    }
                 } catch (e) {}
             }
         }

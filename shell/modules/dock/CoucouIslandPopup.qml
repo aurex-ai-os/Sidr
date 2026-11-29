@@ -252,8 +252,9 @@ PanelWindow {
                     return hasDiff ? 236 : 184;
                 }
                 if (islandWin.aiWin.expandedView === "prompt") {
-                    const hasResp = (sess && (sess.responseText || "") !== "") || (sess && sess.state === "thinking");
-                    return hasResp ? 344 : 236;
+                    const hasMsgs = sess && Array.isArray(sess.messages) && sess.messages.length > 0;
+                    const hasResp = hasMsgs || (sess && ((sess.streamingText || "") !== "" || (sess.responseText || "") !== "")) || (sess && (sess.state === "thinking" || sess.state === "tool"));
+                    return hasResp || promptLayout.historyOpen ? 372 : 236;
                 }
                 return 176;
             }
@@ -995,14 +996,15 @@ PanelWindow {
                             }
                         }
 
-                        // C. PROMPT VIEW (Coucou Indigo Prompt Card with context capsules, streamed bubbles & white ↑ button)
+                        // C. PROMPT VIEW (Coucou Indigo Prompt Card with context capsules, persistent multi-turn thread & white ↑ button)
                         ColumnLayout {
                             id: promptLayout
+                            property bool historyOpen: false
                             anchors.fill: parent
                             visible: !islandContainer.isApproval && islandWin.aiWin.expandedView === "prompt"
                             spacing: 7
 
-                            // Context Chips + Copy/Scratchpad bar
+                            // Context Chips + History/New/Copy bar
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 5
@@ -1056,7 +1058,70 @@ PanelWindow {
 
                                 Item { Layout.fillWidth: true }
 
-                                // Copy & Scratchpad pills when response exists
+                                // Saved Conversations Toggle
+                                Rectangle {
+                                    Layout.preferredHeight: 22
+                                    Layout.preferredWidth: histBtnTxt.implicitWidth + 14
+                                    radius: 11
+                                    color: promptLayout.historyOpen
+                                           ? Qt.rgba(0.655, 0.545, 0.980, 0.24)
+                                           : (histBtnM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06))
+
+                                    Text {
+                                        id: histBtnTxt
+                                        anchors.centerIn: parent
+                                        text: {
+                                            const n = Array.isArray(islandWin.aiWin.conversationList) ? islandWin.aiWin.conversationList.length : 0;
+                                            return n > 0 ? ("Chats (" + n + ")") : "Chats";
+                                        }
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 11
+                                        color: promptLayout.historyOpen ? "#DDD6FE" : "#D0D4DC"
+                                    }
+
+                                    MouseArea {
+                                        id: histBtnM
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            promptLayout.historyOpen = !promptLayout.historyOpen;
+                                            if (promptLayout.historyOpen) {
+                                                islandWin.aiWin.refreshConversations();
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // New Chat Capsule
+                                Rectangle {
+                                    Layout.preferredHeight: 22
+                                    Layout.preferredWidth: newChatTxt.implicitWidth + 14
+                                    radius: 11
+                                    color: newChatM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
+
+                                    Text {
+                                        id: newChatTxt
+                                        anchors.centerIn: parent
+                                        text: "+ New"
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 11
+                                        color: "#D0D4DC"
+                                    }
+
+                                    MouseArea {
+                                        id: newChatM
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            promptLayout.historyOpen = false;
+                                            islandWin.aiWin.startNewConversation();
+                                        }
+                                    }
+                                }
+
+                                // Copy last reply
                                 Rectangle {
                                     visible: islandContainer.sess && (islandContainer.sess.responseText || "") !== ""
                                     Layout.preferredHeight: 22
@@ -1087,7 +1152,7 @@ PanelWindow {
                                 }
                             }
 
-                            // Response stream pane
+                            // Response thread OR Saved Conversations Drawer
                             Rectangle {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
@@ -1095,38 +1160,232 @@ PanelWindow {
                                 color: Qt.rgba(1, 1, 1, 0.04)
                                 clip: true
 
+                                // Saved Conversations List
                                 Flickable {
-                                    id: chatFlick
+                                    id: histFlick
+                                    visible: promptLayout.historyOpen
                                     anchors.fill: parent
                                     anchors.margins: 8
                                     contentWidth: width
-                                    contentHeight: Math.max(24, chatRespEdit.implicitHeight)
+                                    contentHeight: histCol.implicitHeight
+                                    clip: true
+
+                                    Column {
+                                        id: histCol
+                                        width: histFlick.width
+                                        spacing: 5
+
+                                        Text {
+                                            visible: !Array.isArray(islandWin.aiWin.conversationList) || islandWin.aiWin.conversationList.length === 0
+                                            width: histCol.width
+                                            text: "No saved conversations yet. Send a message to start saving automatically."
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: 12
+                                            color: "#7B8089"
+                                            wrapMode: Text.WordWrap
+                                        }
+
+                                        Repeater {
+                                            model: islandWin.aiWin.conversationList || []
+
+                                            delegate: Rectangle {
+                                                id: histRow
+                                                required property var modelData
+                                                readonly property bool isCur: String(histRow.modelData.id) === String(islandWin.aiWin.activeConversationId)
+                                                width: histCol.width
+                                                height: 40
+                                                radius: 9
+                                                color: isCur
+                                                       ? Qt.rgba(0.655, 0.545, 0.980, 0.16)
+                                                       : (histRowM.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.03))
+                                                border.color: isCur ? Qt.rgba(0.655, 0.545, 0.980, 0.45) : "transparent"
+                                                border.width: 1
+
+                                                RowLayout {
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: 10
+                                                    anchors.rightMargin: 8
+                                                    spacing: 8
+
+                                                    ColumnLayout {
+                                                        Layout.fillWidth: true
+                                                        spacing: 1
+
+                                                        Text {
+                                                            Layout.fillWidth: true
+                                                            text: String(histRow.modelData.title || "Untitled chat")
+                                                            font.family: Tokens.fontSans
+                                                            font.pixelSize: 12
+                                                            font.weight: isCur ? Font.DemiBold : Font.Medium
+                                                            color: "#F1F2F4"
+                                                            elide: Text.ElideRight
+                                                        }
+
+                                                        Text {
+                                                            Layout.fillWidth: true
+                                                            text: String(histRow.modelData.message_count || 0) + " msgs" + (histRow.modelData.preview ? (" · " + islandWin.stripMarkdownPlain(histRow.modelData.preview)) : "")
+                                                            font.family: Tokens.fontSans
+                                                            font.pixelSize: 10
+                                                            color: "#8E939C"
+                                                            elide: Text.ElideRight
+                                                        }
+                                                    }
+
+                                                    Rectangle {
+                                                        Layout.preferredWidth: 20
+                                                        Layout.preferredHeight: 20
+                                                        radius: 10
+                                                        color: delConvoM.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.25) : "transparent"
+
+                                                        Text {
+                                                            anchors.centerIn: parent
+                                                            text: "×"
+                                                            font.pixelSize: 13
+                                                            color: delConvoM.containsMouse ? "#FCA5A5" : "#7B8089"
+                                                        }
+
+                                                        MouseArea {
+                                                            id: delConvoM
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: islandWin.aiWin.deleteConversation(histRow.modelData.id)
+                                                        }
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    id: histRowM
+                                                    anchors.fill: parent
+                                                    anchors.rightMargin: 30
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: {
+                                                        promptLayout.historyOpen = false;
+                                                        islandWin.aiWin.loadConversation(histRow.modelData.id);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Multi-turn Streaming Thread
+                                Flickable {
+                                    id: chatFlick
+                                    visible: !promptLayout.historyOpen
+                                    anchors.fill: parent
+                                    anchors.margins: 8
+                                    contentWidth: width
+                                    contentHeight: Math.max(24, chatThreadCol.implicitHeight)
                                     clip: true
 
                                     onContentHeightChanged: {
                                         if (contentHeight > height) contentY = contentHeight - height;
                                     }
 
-                                    TextEdit {
-                                        id: chatRespEdit
+                                    Column {
+                                        id: chatThreadCol
                                         width: chatFlick.width
-                                        readOnly: true
-                                        selectByMouse: true
-                                        wrapMode: TextEdit.WordWrap
-                                        textFormat: (islandContainer.sess && (islandContainer.sess.responseText || "") !== "")
-                                                    ? TextEdit.RichText
-                                                    : TextEdit.PlainText
-                                        font.family: Tokens.fontSans
-                                        font.pixelSize: 12
-                                        color: (islandContainer.sess && (islandContainer.sess.responseText || "") !== "") ? "#F1F2F4" : "#7B8089"
-                                        onLinkActivated: function(url) {
-                                            Quickshell.execDetached(["xdg-open", url]);
+                                        spacing: 8
+
+                                        Text {
+                                            visible: {
+                                                const s = islandContainer.sess;
+                                                const hasM = s && Array.isArray(s.messages) && s.messages.length > 0;
+                                                const hasS = s && ((s.streamingText || "") !== "" || s.state === "thinking" || s.state === "tool");
+                                                return !hasM && !hasS;
+                                            }
+                                            width: chatThreadCol.width
+                                            text: "Ask anything — OmniRoute, Ollama, CodeMode, or desktop tools."
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: 12
+                                            color: "#7B8089"
+                                            wrapMode: Text.WordWrap
                                         }
-                                        text: {
-                                            const s = islandContainer.sess;
-                                            if (s && (s.responseText || "") !== "") return islandWin.markdownToRichHtml(s.responseText);
-                                            if (s && s.state === "thinking") return "Thinking on demand via Pydantic AI…";
-                                            return "Ask anything — OmniRoute, Ollama, CodeMode, or desktop tools.";
+
+                                        Repeater {
+                                            model: (islandContainer.sess && Array.isArray(islandContainer.sess.messages))
+                                                   ? islandContainer.sess.messages
+                                                   : []
+
+                                            delegate: Item {
+                                                id: msgWrap
+                                                required property var modelData
+                                                required property int index
+                                                readonly property bool isUser: msgWrap.modelData.role === "user"
+                                                width: chatThreadCol.width
+                                                implicitHeight: msgWrap.isUser ? userBubble.height : asstEdit.implicitHeight
+
+                                                Rectangle {
+                                                    id: userBubble
+                                                    visible: msgWrap.isUser
+                                                    anchors.right: parent.right
+                                                    width: Math.min(parent.width * 0.86, userBubbleTxt.implicitWidth + 20)
+                                                    height: userBubbleTxt.implicitHeight + 12
+                                                    radius: 11
+                                                    color: Qt.rgba(0.655, 0.545, 0.980, 0.18)
+                                                    border.color: Qt.rgba(0.655, 0.545, 0.980, 0.28)
+                                                    border.width: 1
+
+                                                    Text {
+                                                        id: userBubbleTxt
+                                                        width: Math.min(msgWrap.width * 0.86 - 20, implicitWidth)
+                                                        x: 10
+                                                        y: 6
+                                                        text: String(msgWrap.modelData.content || "")
+                                                        font.family: Tokens.fontSans
+                                                        font.pixelSize: 12
+                                                        color: "#F5F6F8"
+                                                        wrapMode: Text.WordWrap
+                                                    }
+                                                }
+
+                                                TextEdit {
+                                                    id: asstEdit
+                                                    visible: !msgWrap.isUser
+                                                    width: parent.width
+                                                    readOnly: true
+                                                    selectByMouse: true
+                                                    wrapMode: TextEdit.WordWrap
+                                                    textFormat: TextEdit.RichText
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: 12
+                                                    color: "#F1F2F4"
+                                                    onLinkActivated: function(url) {
+                                                        Quickshell.execDetached(["xdg-open", url]);
+                                                    }
+                                                    text: islandWin.markdownToRichHtml(String(msgWrap.modelData.content || ""))
+                                                }
+                                            }
+                                        }
+
+                                        // Live in-flight stream / thinking indicator
+                                        TextEdit {
+                                            id: liveStreamEdit
+                                            visible: {
+                                                const s = islandContainer.sess;
+                                                return !!(s && ((s.streamingText || "") !== "" || s.state === "thinking" || s.state === "tool"));
+                                            }
+                                            width: chatThreadCol.width
+                                            readOnly: true
+                                            selectByMouse: true
+                                            wrapMode: TextEdit.WordWrap
+                                            textFormat: (islandContainer.sess && (islandContainer.sess.streamingText || "") !== "")
+                                                        ? TextEdit.RichText
+                                                        : TextEdit.PlainText
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: 12
+                                            color: (islandContainer.sess && (islandContainer.sess.streamingText || "") !== "") ? "#F1F2F4" : "#9CA3AF"
+                                            onLinkActivated: function(url) {
+                                                Quickshell.execDetached(["xdg-open", url]);
+                                            }
+                                            text: {
+                                                const s = islandContainer.sess;
+                                                if (s && (s.streamingText || "") !== "") return islandWin.markdownToRichHtml(s.streamingText);
+                                                if (s && s.state === "tool" && s.tool) return "Running " + s.tool + "…";
+                                                return "Thinking on demand via Pydantic AI…";
+                                            }
                                         }
                                     }
                                 }
