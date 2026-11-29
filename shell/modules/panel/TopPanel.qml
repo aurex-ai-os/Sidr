@@ -650,11 +650,11 @@ PanelWindow {
                         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                         cursorShape: Qt.PointingHandCursor
                         onClicked: function(mouse) {
-                            if (mouse.button === Qt.RightButton) {
+                            if (mouse.button === Qt.MiddleButton) {
                                 if (panel.audioReady) {
                                     panel.audioSink.audio.muted = !panel.audioSink.audio.muted;
                                 }
-                            } else if (mouse.button === Qt.MiddleButton) {
+                            } else if (mouse.button === Qt.RightButton) {
                                 panel.quickSettingsRequested();
                             } else {
                                 panel.soundPopoverRequested(!!(mouse.modifiers & Qt.AltModifier));

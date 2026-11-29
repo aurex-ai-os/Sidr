@@ -18,6 +18,7 @@ _VALID_THEME_PRESETS = frozenset({"mokka", "ryoku-noir", "nord-slate"})
 _VALID_BAR_STYLES = frozenset({"minimal-pills", "liquid"})
 _VALID_BAR_POSITIONS = frozenset({"top", "bottom"})
 _VALID_CLOCK_POSITIONS = frozenset({"top-left", "top-center", "top-right"})
+_VALID_WALLPAPER_MODES = frozenset({"static", "live"})
 _DEFAULT_WALLPAPER = "/usr/share/wallpapers/Mokka-tree/contents/images/3840x2160.jpg"
 
 
@@ -53,6 +54,8 @@ class ThemeConfig:
     window_rounding: int = 13
     blur_size: int = 9
     wallpaper_path: str = _DEFAULT_WALLPAPER
+    wallpaper_mode: str = "static"
+    live_wallpaper_path: str = ""
 
     def validate(self) -> None:
         if not self.name.strip():
@@ -83,6 +86,13 @@ class ThemeConfig:
             )
         if not isinstance(self.wallpaper_path, str) or not self.wallpaper_path.strip():
             raise ConfigValidationError("theme.wallpaper_path must not be empty")
+        if self.wallpaper_mode not in _VALID_WALLPAPER_MODES:
+            valid_wp_modes = sorted(_VALID_WALLPAPER_MODES)
+            raise ConfigValidationError(
+                f"theme.wallpaper_mode must be one of {valid_wp_modes}, got {self.wallpaper_mode!r}"
+            )
+        if not isinstance(self.live_wallpaper_path, str):
+            raise ConfigValidationError("theme.live_wallpaper_path must be a string")
 
 
 @dataclass(slots=True)
@@ -101,6 +111,11 @@ class PanelConfig:
     show_ai_placeholder: bool = True
     show_desktop_widgets: bool = True
     desktop_clock_position: str = "top-left"
+    widget_clock_enabled: bool = True
+    widget_media_enabled: bool = True
+    widget_weather_enabled: bool = True
+    widget_scratchpad_enabled: bool = True
+    widget_rings_enabled: bool = True
     dock_enabled: bool = True
     dock_dodge_windows: bool = True
     dock_auto_hide: bool = True
@@ -145,6 +160,15 @@ class PanelConfig:
             raise ConfigValidationError("panel.show_ai_placeholder must be a boolean")
         if not isinstance(self.show_desktop_widgets, bool):
             raise ConfigValidationError("panel.show_desktop_widgets must be a boolean")
+        for flag_name in (
+            "widget_clock_enabled",
+            "widget_media_enabled",
+            "widget_weather_enabled",
+            "widget_scratchpad_enabled",
+            "widget_rings_enabled",
+        ):
+            if not isinstance(getattr(self, flag_name), bool):
+                raise ConfigValidationError(f"panel.{flag_name} must be a boolean")
         if self.desktop_clock_position not in _VALID_CLOCK_POSITIONS:
             valid_clk = sorted(_VALID_CLOCK_POSITIONS)
             raise ConfigValidationError(

@@ -19,6 +19,8 @@ Item {
     property int windowRounding: 13
     property int blurSize: 9
     property string wallpaperPath: store.defaultWallpaper
+    property string wallpaperMode: "static"          // "static" | "live"
+    property string liveWallpaperPath: ""
 
     property int panelHeight: 38
     property int workspaceCount: 10
@@ -32,6 +34,11 @@ Item {
     property bool showAiPlaceholder: true
     property bool showDesktopWidgets: true
     property string desktopClockPosition: "top-left" // "top-left" | "top-center" | "top-right"
+    property bool widgetClockEnabled: true
+    property bool widgetMediaEnabled: true
+    property bool widgetWeatherEnabled: true
+    property bool widgetScratchpadEnabled: true
+    property bool widgetRingsEnabled: true
     property bool dockEnabled: true
     property bool dockDodgeWindows: true
     property bool dockAutoHide: true
@@ -68,6 +75,10 @@ Item {
         return pos === "top-left" || pos === "top-center" || pos === "top-right";
     }
 
+    function isValidWallpaperMode(mode) {
+        return mode === "static" || mode === "live";
+    }
+
     function resetDefaults() {
         store.aiEnabled = false;
         store.themePreset = "mokka";
@@ -76,6 +87,8 @@ Item {
         store.windowRounding = 13;
         store.blurSize = 9;
         store.wallpaperPath = store.defaultWallpaper;
+        store.wallpaperMode = "static";
+        store.liveWallpaperPath = "";
 
         store.panelHeight = 38;
         store.workspaceCount = 10;
@@ -89,6 +102,11 @@ Item {
         store.showAiPlaceholder = true;
         store.showDesktopWidgets = true;
         store.desktopClockPosition = "top-left";
+        store.widgetClockEnabled = true;
+        store.widgetMediaEnabled = true;
+        store.widgetWeatherEnabled = true;
+        store.widgetScratchpadEnabled = true;
+        store.widgetRingsEnabled = true;
         store.dockEnabled = true;
         store.dockDodgeWindows = true;
         store.dockAutoHide = true;
@@ -143,6 +161,9 @@ Item {
             store.blurSize = (typeof bSize === "number" && Number.isInteger(bSize) && bSize >= 1 && bSize <= 20) ? bSize : 9;
             const wp = theme.wallpaper_path;
             store.wallpaperPath = (typeof wp === "string" && wp.trim() !== "") ? wp : store.defaultWallpaper;
+            store.wallpaperMode = store.isValidWallpaperMode(theme.wallpaper_mode) ? theme.wallpaper_mode : "static";
+            const lwp = theme.live_wallpaper_path;
+            store.liveWallpaperPath = (typeof lwp === "string") ? lwp : "";
 
             const panel = (typeof parsed.panel === "object" && parsed.panel !== null) ? parsed.panel : {};
             const h = panel.height;
@@ -167,6 +188,11 @@ Item {
             store.showDesktopWidgets = (typeof panel.show_desktop_widgets === "boolean") ? panel.show_desktop_widgets : true;
             store.desktopClockPosition = store.isValidClockPosition(panel.desktop_clock_position)
                                          ? panel.desktop_clock_position : "top-left";
+            store.widgetClockEnabled = (typeof panel.widget_clock_enabled === "boolean") ? panel.widget_clock_enabled : true;
+            store.widgetMediaEnabled = (typeof panel.widget_media_enabled === "boolean") ? panel.widget_media_enabled : true;
+            store.widgetWeatherEnabled = (typeof panel.widget_weather_enabled === "boolean") ? panel.widget_weather_enabled : true;
+            store.widgetScratchpadEnabled = (typeof panel.widget_scratchpad_enabled === "boolean") ? panel.widget_scratchpad_enabled : true;
+            store.widgetRingsEnabled = (typeof panel.widget_rings_enabled === "boolean") ? panel.widget_rings_enabled : true;
 
             store.dockEnabled = (typeof panel.dock_enabled === "boolean") ? panel.dock_enabled : true;
             const dodge = (typeof panel.dock_dodge_windows === "boolean")
@@ -227,6 +253,8 @@ Item {
         baseObj.theme.window_rounding = store.windowRounding;
         baseObj.theme.blur_size = store.blurSize;
         baseObj.theme.wallpaper_path = store.wallpaperPath;
+        baseObj.theme.wallpaper_mode = store.wallpaperMode;
+        baseObj.theme.live_wallpaper_path = store.liveWallpaperPath;
 
         baseObj.panel = (typeof baseObj.panel === "object" && baseObj.panel !== null) ? baseObj.panel : {};
         baseObj.panel.height = store.panelHeight;
@@ -241,6 +269,11 @@ Item {
         baseObj.panel.show_ai_placeholder = store.showAiPlaceholder;
         baseObj.panel.show_desktop_widgets = store.showDesktopWidgets;
         baseObj.panel.desktop_clock_position = store.desktopClockPosition;
+        baseObj.panel.widget_clock_enabled = store.widgetClockEnabled;
+        baseObj.panel.widget_media_enabled = store.widgetMediaEnabled;
+        baseObj.panel.widget_weather_enabled = store.widgetWeatherEnabled;
+        baseObj.panel.widget_scratchpad_enabled = store.widgetScratchpadEnabled;
+        baseObj.panel.widget_rings_enabled = store.widgetRingsEnabled;
         baseObj.panel.dock_enabled = store.dockEnabled;
         baseObj.panel.dock_dodge_windows = store.dockDodgeWindows;
         baseObj.panel.dock_auto_hide = store.dockDodgeWindows;
@@ -314,19 +347,42 @@ Item {
     function applyWallpaper(path) {
         if (!path || path.trim() === "") return;
         store.wallpaperPath = path;
+        store.wallpaperMode = "static";
         store.saveConfig();
-        const confPath = store.homeDir + "/.config/hypr/hyprpaper.conf";
-        const confBody = "splash = false\n\nwallpaper {\n    monitor =\n    path = " + path + "\n    fit_mode = cover\n}\n";
         wallpaperProc.command = [
-            "sh",
-            "-c",
-            "printf '%s' \"$2\" > \"$1\" && hyprctl hyprpaper wallpaper \",$3,cover\" >/dev/null 2>&1 || true",
-            "set-wallpaper",
-            confPath,
-            confBody,
+            store.homeDir + "/.config/hypr/scripts/set-wallpaper.sh",
+            "static",
             path
         ];
         wallpaperProc.running = true;
+    }
+
+    function applyLiveWallpaper(path) {
+        if (!path || path.trim() === "") return;
+        store.liveWallpaperPath = path;
+        store.wallpaperMode = "live";
+        store.saveConfig();
+        wallpaperProc.command = [
+            store.homeDir + "/.config/hypr/scripts/set-wallpaper.sh",
+            "live",
+            path
+        ];
+        wallpaperProc.running = true;
+    }
+
+    function setWallpaperMode(mode) {
+        if (!store.isValidWallpaperMode(mode)) return;
+        store.wallpaperMode = mode;
+        store.saveConfig();
+        const target = mode === "live" ? store.liveWallpaperPath : store.wallpaperPath;
+        if (target && target.trim() !== "") {
+            wallpaperProc.command = [
+                store.homeDir + "/.config/hypr/scripts/set-wallpaper.sh",
+                mode,
+                target
+            ];
+            wallpaperProc.running = true;
+        }
     }
 
     Timer {

@@ -83,6 +83,12 @@ QtObject {
     // Typography
     readonly property string fontSans: "Inter"
     readonly property string fontMono: "JetBrainsMono Nerd Font"
+    property FontLoader _brushFontLoader: FontLoader {
+        source: Qt.resolvedUrl("../assets/fonts/Caveat.ttf")
+    }
+    readonly property string fontBrushScript: _brushFontLoader.status === FontLoader.Ready
+                                              ? _brushFontLoader.name
+                                              : "cursive"
     readonly property int fontSizeXs: 11
     readonly property int fontSizeSm: 12
     readonly property int fontSizeMd: 13

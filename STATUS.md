@@ -1,7 +1,7 @@
 # Project Status
 
-**Last Updated**: 2026-11-27
-**Current Milestone**: Phase 3 Slice 8 (Universal Traffic-Light Window Controls, 9-Tab Settings Window & Extended Config Bridge)
+**Last Updated**: 2026-11-29
+**Current Milestone**: Phase 3.5 (Modular Desktop Widget Stack, Brush-Script Media Card, SoundPopover Scroll & Live Video Wallpaper)
 
 ---
 
@@ -67,6 +67,11 @@
   - Configured `~/.config/kdeglobals` (`[org.kde.kdecoration2]` `ButtonsOnLeft=XIA`, `ButtonsOnRight=`) and `~/.config/kitty/kitty.conf` (`hide_window_decorations yes`).
   - Built 9-tab `end4-pC`-style `SettingsWindow.qml` (`Quick`, `General`, `Bar`, `Background`, `Themes`, `Interface`, `Services & AI`, `Advanced`, `About`) + reusable `SettingsCard`, `SettingsToggleRow`, `SettingsSliderRow`, `SettingsSegmentedRow` controls, wallpaper picker (`hyprpaper`), and `.bak`-backed persistent JSON writes in `ConfigStore.qml` synced with `services/src/ai_shell/config.py`.
   - Split `Super + I` (`toggleSettings`) vs `Super + ,` (`toggleQuickSettings`) in keybinds, `TopPanel.qml` gear button, and `IpcHandler` (`toggleSettings`, `openSettings`, `closeSettings`).
+- **Phase 3.5 (Modular Desktop Widget Stack, Brush Media Card, SoundPopover Enhancements & Live Video Wallpaper)**:
+  - Bundled OFL dry-brush handwritten script font `Caveat` (`shell/assets/fonts/Caveat.ttf` via `FontLoader` -> `Tokens.fontBrushScript`) and 9 bespoke monochrome dry-brush SVGs (`shell/assets/icons/brush/brush-{prev,play,pause,next,scrubber-thumb,note-single,note-double,note-beamed,spark}.svg`).
+  - Upgraded `DesktopWidgets.qml` to a configurable frosted-glass (`radius: 22`, `width: 316`) widget stack (`WlrLayer.Bottom`, interactive `Region` mask, Smart Window Dimming `0.78 <-> 1.0` when active workspace windows exist) below the editorial clock: `BrushMediaWidget.qml` (6 floating animated note particles during playback + organic brush scrubber + `playerctl` live timer for `length <= 0` streams), `WeatherWidget.qml` (Open-Meteo Jaipur `26.9124, 75.7873` cached JSON + Canvas WMO glyph), `ScratchpadWidget.qml` (debounced `FileView` sync with `~/.local/share/ai-native-shell/scratchpad.md`), and `RingsWidget.qml` (CPU / RAM / RTX 3050 GPU load & temp `Canvas` rings).
+  - Added mouse-wheel `±5%` scroll volume/unmute support to `micPill` and `appPill` stream sliders in `SoundPopover.qml` and middle-click output mute toggle on the TopPanel volume button.
+  - Added Live Video Wallpaper mode (`wallpaper_mode` `"static" | "live"`, `live_wallpaper_path`) and per-widget visibility flags to `ConfigStore.qml` and `services/src/ai_shell/config.py`, `~/.config/hypr/scripts/set-wallpaper.sh` (`integrations/hyprland/scripts/set-wallpaper.sh`, `autostart.lua --restore`), and Settings Hub `Background` tab controls with graceful `yay -S mpvpaper` notice when `mpvpaper` is absent.
 
 ---
 
@@ -74,11 +79,11 @@
 
 ### 1. Hyprland, QML, Live Layers & IPC
 - `Hyprland -c ~/.config/hypr/hyprland.lua --verify-config` -> **`config ok`**
-- `bash -n ~/.config/hypr/scripts/screenshot.sh ~/.config/hypr/scripts/record.sh scripts/dev-shell.sh` -> **exit 0**
-- `qmllint` on `ConfigStore.qml`, `StyledRect.qml`, `NotificationService.qml`, `shell.qml` -> **0 warnings, 0 errors**; remaining `PanelWindow` modules exited `0` (expected `.qmltypes` metadata notices only).
-- Live reload (`hyprctl reload` + `./scripts/dev-shell.sh --replace`): `INFO: Configuration Loaded`, zero QML/JS runtime errors, `quickshell ipc show` lists all 8 IPC handlers (`toggleLauncher`, `openLauncher`, `openLauncherWith`, `closeLauncher`, `showVolumeOsd`, `toggleNotifications`, `toggleQuickSettings`, `toggleAiOverlay`).
+- `bash -n ~/.config/hypr/scripts/set-wallpaper.sh` -> **exit 0**
+- `qmllint` on `WeatherWidget.qml`, `ScratchpadWidget.qml`, `RingsWidget.qml`, `Tokens.qml`, `ConfigStore.qml` -> **0 warnings, 0 errors**; remaining `PanelWindow` / `Quickshell` modules exited `0` (expected offline `.qmltypes` notices only).
+- Live reload (`./scripts/dev-shell.sh --replace`): `INFO: Configuration Loaded`, zero QML/JS runtime errors.
 
 ### 2. Python Service Checks (`services/`)
-- `pytest` -> **`13 passed in 0.03s`**
+- `pytest` -> **`16 passed in 0.02s`**
 - `ruff check .` -> **`All checks passed!`**
-- `mypy` -> **`Success: no issues found in 3 source files`**
+- `mypy src` -> **`Success: no issues found in 2 source files`**

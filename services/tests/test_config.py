@@ -192,3 +192,38 @@ def test_extended_settings_schema_validation() -> None:
 
     with pytest.raises(ConfigValidationError, match="desktop_clock_position"):
         ShellConfig.from_dict({"panel": {"desktop_clock_position": "bottom-right"}})
+
+
+def test_phase35_wallpaper_mode_and_widget_toggles() -> None:
+    cfg = ShellConfig.from_dict({})
+    assert cfg.theme.wallpaper_mode == "static"
+    assert cfg.theme.live_wallpaper_path == ""
+    assert cfg.panel.widget_clock_enabled is True
+    assert cfg.panel.widget_media_enabled is True
+    assert cfg.panel.widget_weather_enabled is True
+    assert cfg.panel.widget_scratchpad_enabled is True
+    assert cfg.panel.widget_rings_enabled is True
+
+    live_cfg = ShellConfig.from_dict(
+        {
+            "theme": {
+                "wallpaper_mode": "live",
+                "live_wallpaper_path": "/home/hell/Videos/loop.mp4",
+            },
+            "panel": {
+                "widget_clock_enabled": True,
+                "widget_media_enabled": False,
+                "widget_weather_enabled": True,
+                "widget_scratchpad_enabled": False,
+                "widget_rings_enabled": True,
+            },
+        }
+    )
+    assert live_cfg.theme.wallpaper_mode == "live"
+    assert live_cfg.theme.live_wallpaper_path == "/home/hell/Videos/loop.mp4"
+    assert live_cfg.panel.widget_media_enabled is False
+    assert live_cfg.panel.widget_scratchpad_enabled is False
+
+    with pytest.raises(ConfigValidationError, match="wallpaper_mode"):
+        ShellConfig.from_dict({"theme": {"wallpaper_mode": "shader"}})
+

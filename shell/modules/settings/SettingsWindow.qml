@@ -17,6 +17,8 @@ PanelWindow {
     property string activeTab: "quick"
     property string searchQuery: ""
     property var wallpapers: []
+    property var videoWallpapers: []
+    property bool mpvpaperInstalled: true
     property bool hyprbarsLoaded: false
     property bool resetConfirmPending: false
 
@@ -47,6 +49,12 @@ PanelWindow {
         win.open = true;
         if (!wpScanProc.running && win.wallpapers.length === 0) {
             wpScanProc.running = true;
+        }
+        if (!videoScanProc.running && win.videoWallpapers.length === 0) {
+            videoScanProc.running = true;
+        }
+        if (!mpvpaperCheckProc.running) {
+            mpvpaperCheckProc.running = true;
         }
         if (!pluginCheckProc.running) {
             pluginCheckProc.running = true;
@@ -99,6 +107,44 @@ PanelWindow {
         stdout: StdioCollector {
             onStreamFinished: {
                 win.hyprbarsLoaded = text.toLowerCase().indexOf("hyprbars") >= 0;
+            }
+        }
+    }
+
+    Process {
+        id: videoScanProc
+        command: [
+            "sh",
+            "-c",
+            "find \"$HOME/Videos\" \"$HOME/Pictures/Wallpapers\" /usr/share/wallpapers -maxdepth 5 -type f \\( -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o -iname '*.gif' \\) 2>/dev/null | head -n 24"
+        ]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = text.trim().split("\n");
+                const list = [];
+                for (let i = 0; i < lines.length; i++) {
+                    const p = lines[i].trim();
+                    if (p !== "") {
+                        const slash = p.lastIndexOf("/");
+                        const base = slash >= 0 ? p.slice(slash + 1) : p;
+                        list.push({ path: p, name: base });
+                    }
+                }
+                win.videoWallpapers = list;
+            }
+        }
+    }
+
+    Process {
+        id: mpvpaperCheckProc
+        command: ["sh", "-c", "command -v mpvpaper >/dev/null 2>&1 && echo 1 || echo 0"]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                win.mpvpaperInstalled = text.trim() === "1";
             }
         }
     }
@@ -619,13 +665,188 @@ PanelWindow {
 
                             // 4. BACKGROUND TAB
                             SettingsCard {
-                                visible: win.matchesSearch("background", "background desktop clock widget position top left center right wallpaper")
-                                title: "Desktop Clock Overlay"
-                                subtitle: "Configure borderless editorial clock & date on wallpaper"
+                                visible: win.matchesSearch("background", "background wallpaper mode live video mpvpaper mp4 webm mkv static hyprpaper")
+                                title: "Wallpaper Mode & Live Video"
+                                subtitle: "Switch between static hyprpaper images and looping mpvpaper video backgrounds"
+
+                                SettingsSegmentedRow {
+                                    label: "Wallpaper Mode"
+                                    currentValue: win.configStore ? win.configStore.wallpaperMode : "static"
+                                    options: [
+                                        { value: "static", label: "Static Image" },
+                                        { value: "live", label: "Live Video" }
+                                    ]
+                                    onSelected: function(v) {
+                                        if (win.configStore) {
+                                            win.configStore.setWallpaperMode(v);
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    visible: !win.mpvpaperInstalled
+                                    Layout.fillWidth: true
+                                    implicitHeight: noticeCol.implicitHeight + 16
+                                    radius: 10
+                                    color: Qt.rgba(Tokens.yellow.r, Tokens.yellow.g, Tokens.yellow.b, 0.14)
+                                    border.width: 1
+                                    border.color: Qt.rgba(Tokens.yellow.r, Tokens.yellow.g, Tokens.yellow.b, 0.45)
+
+                                    ColumnLayout {
+                                        id: noticeCol
+                                        anchors.fill: parent
+                                        anchors.margins: 8
+                                        spacing: 2
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: "mpvpaper is not installed on this system"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.DemiBold
+                                            color: Tokens.yellow
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            wrapMode: Text.WordWrap
+                                            text: "Install with: yay -S mpvpaper (static wallpapers remain active until installed)."
+                                            font.family: Tokens.fontMono
+                                            font.pixelSize: 11
+                                            color: Tokens.subtext1
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    visible: win.videoWallpapers.length === 0
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    text: "No .mp4, .webm, or .mkv video loops found in ~/Videos, ~/Pictures/Wallpapers, or /usr/share/wallpapers. Paste a custom video path below."
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: Tokens.fontSizeXs
+                                    color: Tokens.subtext0
+                                }
+
+                                Flow {
+                                    visible: win.videoWallpapers.length > 0
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Repeater {
+                                        model: win.videoWallpapers
+
+                                        delegate: Rectangle {
+                                            id: vidChip
+                                            required property var modelData
+                                            readonly property bool isCurrent: win.configStore
+                                                                             && win.configStore.liveWallpaperPath === vidChip.modelData.path
+                                            width: vidChipRow.implicitWidth + 20
+                                            height: 30
+                                            radius: 10
+                                            color: vidChip.isCurrent ? Tokens.pillHover : Tokens.glassRecessed
+                                            border.width: 1
+                                            border.color: vidChip.isCurrent ? Tokens.accentMauve : Tokens.rimHighlight
+
+                                            RowLayout {
+                                                id: vidChipRow
+                                                anchors.centerIn: parent
+                                                spacing: 6
+
+                                                MonoIcon {
+                                                    name: "video"
+                                                    size: 13
+                                                    color: vidChip.isCurrent ? Tokens.accentMauve : Tokens.subtext1
+                                                }
+
+                                                Text {
+                                                    text: vidChip.modelData.name
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: Tokens.fontSizeXs
+                                                    color: vidChip.isCurrent ? Tokens.accentMauve : Tokens.text
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    livePathField.text = vidChip.modelData.path;
+                                                    if (win.configStore) {
+                                                        win.configStore.applyLiveWallpaper(vidChip.modelData.path);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Tokens.spaceSm
+
+                                    StyledRect {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 36
+                                        variant: "internal"
+                                        radius: 10
+
+                                        TextField {
+                                            id: livePathField
+                                            anchors.fill: parent
+                                            leftPadding: 10
+                                            rightPadding: 10
+                                            text: win.configStore ? win.configStore.liveWallpaperPath : ""
+                                            placeholderText: "/home/hell/Videos/wallpaper.mp4"
+                                            placeholderTextColor: Tokens.overlay0
+                                            color: Tokens.text
+                                            font.family: Tokens.fontMono
+                                            font.pixelSize: 11
+                                            background: Item {}
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        implicitWidth: applyLiveLabel.implicitWidth + 24
+                                        implicitHeight: 36
+                                        radius: 10
+                                        color: applyLiveMouse.containsMouse ? Tokens.accentMauve : Tokens.accentBlue
+                                        opacity: livePathField.text.trim() !== "" ? 1.0 : 0.5
+
+                                        Text {
+                                            id: applyLiveLabel
+                                            anchors.centerIn: parent
+                                            text: "Apply Live Wallpaper"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.DemiBold
+                                            color: Tokens.base
+                                        }
+
+                                        MouseArea {
+                                            id: applyLiveMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                const p = livePathField.text.trim();
+                                                if (p !== "" && win.configStore) {
+                                                    win.configStore.applyLiveWallpaper(p);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            SettingsCard {
+                                visible: win.matchesSearch("background", "background desktop clock widget position top left center right wallpaper brush media weather scratchpad rings")
+                                title: "Desktop Widget Stack"
+                                subtitle: "Configure borderless editorial clock and modular frosted-glass desktop cards"
 
                                 SettingsToggleRow {
-                                    label: "Show Desktop Clock"
-                                    description: "Display large borderless clock & date on the desktop layer"
+                                    label: "Show Desktop Widget Stack"
+                                    description: "Master toggle for desktop clock and stacked widget cards"
                                     checked: win.configStore ? win.configStore.showDesktopWidgets : true
                                     onToggled: function(val) {
                                         if (win.configStore) {
@@ -636,7 +857,7 @@ PanelWindow {
                                 }
 
                                 SettingsSegmentedRow {
-                                    label: "Clock Position"
+                                    label: "Stack Position"
                                     currentValue: win.configStore ? win.configStore.desktopClockPosition : "top-left"
                                     options: [
                                         { value: "top-left", label: "Top Left" },
@@ -646,6 +867,66 @@ PanelWindow {
                                     onSelected: function(v) {
                                         if (win.configStore) {
                                             win.configStore.desktopClockPosition = v;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Editorial Clock"
+                                    description: "Large translucent clock & date above the stack"
+                                    checked: win.configStore ? win.configStore.widgetClockEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.widgetClockEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Brush Media Card"
+                                    description: "Dry-brush typography player with floating music note particles"
+                                    checked: win.configStore ? win.configStore.widgetMediaEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.widgetMediaEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Weather"
+                                    description: "Jaipur current temperature, hi/low, wind and humidity"
+                                    checked: win.configStore ? win.configStore.widgetWeatherEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.widgetWeatherEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Scratchpad"
+                                    description: "Quick focus notes synced with scratchpad.md"
+                                    checked: win.configStore ? win.configStore.widgetScratchpadEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.widgetScratchpadEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Hardware Rings"
+                                    description: "Circular gauges for CPU, RAM, and RTX 3050 GPU load/temp"
+                                    checked: win.configStore ? win.configStore.widgetRingsEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.widgetRingsEnabled = val;
                                             win.configStore.saveConfig();
                                         }
                                     }

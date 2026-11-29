@@ -669,6 +669,16 @@ PanelWindow {
                                     onPositionChanged: function(mouse) { if (pressed) applyMicX(mouse.x); }
                                     onReleased: micPill.dragging = false
                                     onCanceled: micPill.dragging = false
+                                    onWheel: function(wheel) {
+                                        if (!soundWin.sourceReady) return;
+                                        const step = wheel.angleDelta.y > 0 ? 0.05 : (wheel.angleDelta.y < 0 ? -0.05 : 0);
+                                        if (step === 0) return;
+                                        if (soundWin.defaultSource.audio.muted && step > 0) {
+                                            soundWin.defaultSource.audio.muted = false;
+                                        }
+                                        soundWin.defaultSource.audio.volume = Math.max(0, Math.min(1.0, soundWin.sourceVol + step));
+                                        wheel.accepted = true;
+                                    }
                                 }
                             }
 
@@ -927,6 +937,16 @@ PanelWindow {
                                             onPositionChanged: function(mouse) { if (pressed) applyAppX(mouse.x); }
                                             onReleased: appPill.dragging = false
                                             onCanceled: appPill.dragging = false
+                                            onWheel: function(wheel) {
+                                                if (!appRow.modelData.audio) return;
+                                                const step = wheel.angleDelta.y > 0 ? 0.05 : (wheel.angleDelta.y < 0 ? -0.05 : 0);
+                                                if (step === 0) return;
+                                                if (appRow.modelData.audio.muted && step > 0) {
+                                                    appRow.modelData.audio.muted = false;
+                                                }
+                                                appRow.modelData.audio.volume = Math.max(0, Math.min(1.0, appRow.appVol + step));
+                                                wheel.accepted = true;
+                                            }
                                         }
                                     }
                                 }
