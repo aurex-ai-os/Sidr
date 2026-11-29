@@ -122,6 +122,15 @@ hl.layer_rule({
 })
 
 hl.layer_rule({
+    name         = "blur-sidr-launcher",
+    match        = { namespace = "^ai-native-shell-launcher$" },
+    blur         = true,
+    ignore_alpha = 0.25,
+    xray         = false,
+    no_anim      = true,
+})
+
+hl.layer_rule({
     name            = "hide-recording-indicator-from-recording",
     match           = { namespace = "^ai-native-shell-recording-indicator$" },
     no_screen_share = true,

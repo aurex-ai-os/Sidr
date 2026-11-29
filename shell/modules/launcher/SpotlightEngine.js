@@ -300,37 +300,173 @@ function evaluateConversion(raw, fxRatesObj, fxSource) {
     return null;
 }
 
+function tokenizeSpotlight(raw) {
+    var out = [];
+    var cur = "";
+    var inQ = false;
+    var s = String(raw || "").trim();
+    for (var i = 0; i < s.length; i++) {
+        var ch = s[i];
+        if (ch === '"') {
+            inQ = !inQ;
+            if (!inQ && cur !== "") { out.push('"' + cur + '"'); cur = ""; }
+        } else if (/\s/.test(ch) && !inQ) {
+            if (cur !== "") { out.push(cur); cur = ""; }
+        } else {
+            cur += ch;
+        }
+    }
+    if (cur !== "") out.push(inQ ? ('"' + cur + '"') : cur);
+    return out;
+}
+
+function formatKindChip(k) {
+    var m = {
+        "pdf": "PDF", "img": "Images", "image": "Images", "picture": "Images",
+        "doc": "Documents", "document": "Documents", "text": "Text",
+        "video": "Movies", "movie": "Movies", "audio": "Music", "music": "Music",
+        "folder": "Folders", "code": "Code", "archive": "Archives",
+        "app": "Apps", "application": "Apps"
+    };
+    return m[String(k || "").toLowerCase()] || String(k || "").toUpperCase();
+}
+
 function parseQueryMeta(rawQuery) {
-    var tokens = String(rawQuery || "").trim().split(/\s+/);
+    var tokens = tokenizeSpotlight(rawQuery);
     var chips = [];
     var slashShortcutMode = "";
+    var kindFilter = "";
     var needsFileBackend = false;
+    var excludeTerms = [];
+    var orBranches = [[]];
     var cleanTerms = [];
+    var negateNext = false;
 
     for (var i = 0; i < tokens.length; i++) {
         var tok = tokens[i];
         if (!tok) continue;
+        if (tok === "AND") {
+            chips.push({ label: "AND", kind: "bool" });
+            continue;
+        }
+        if (tok === "OR") {
+            chips.push({ label: "OR", kind: "bool" });
+            if (orBranches[orBranches.length - 1].length > 0) orBranches.push([]);
+            negateNext = false;
+            continue;
+        }
+        if (tok === "NOT") {
+            negateNext = true;
+            continue;
+        }
+
         var tl = tok.toLowerCase();
-        if (tl === "/settings") { slashShortcutMode = "settings"; continue; }
-        if (tl === "/clip") { slashShortcutMode = "clipboard"; continue; }
-        if (tl === "/web") { slashShortcutMode = "web"; continue; }
+        if (tl === "/settings") { slashShortcutMode = "settings"; chips.push({ label: "Scope: Settings", kind: "scope" }); continue; }
+        if (tl === "/clip") { slashShortcutMode = "clipboard"; chips.push({ label: "Scope: Clipboard", kind: "scope" }); continue; }
+        if (tl === "/web") { slashShortcutMode = "web"; chips.push({ label: "Scope: Web", kind: "scope" }); continue; }
         if (tl === "/pdf" || tl === "/img" || tl === "/doc" || tl === "/video" || tl === "/audio" || tl === "/folder") {
-            chips.push(tl);
+            var sk = tl.slice(1);
+            kindFilter = sk;
+            chips.push({ label: "Kind: " + formatKindChip(sk), kind: "filter" });
             needsFileBackend = true;
+            negateNext = false;
             continue;
         }
-        if (/^(kind|name|ext|contains|size|modified):.+/.test(tl)) {
-            chips.push(tok);
-            needsFileBackend = true;
+
+        var opMatch = tok.match(/^(kind|name|ext|contains|author|size|modified|created):(.+)$/i);
+        if (opMatch) {
+            var opKey = opMatch[1].toLowerCase();
+            var opVal = opMatch[2].replace(/^"|"$/g, "");
+            if (opKey === "kind") {
+                kindFilter = opVal.toLowerCase();
+                chips.push({ label: "Kind: " + formatKindChip(opVal), kind: "filter" });
+                if (kindFilter !== "app" && kindFilter !== "application") needsFileBackend = true;
+            } else {
+                var capKey = opKey.charAt(0).toUpperCase() + opKey.slice(1);
+                chips.push({ label: capKey + ": " + opVal, kind: "filter" });
+                needsFileBackend = true;
+            }
+            negateNext = false;
             continue;
         }
-        cleanTerms.push(tok);
+
+        var unquoted = tok.replace(/^"|"$/g, "");
+        if (negateNext || (tok.charAt(0) === "-" && tok.length > 1)) {
+            var exWord = unquoted.replace(/^-+/, "").toLowerCase();
+            if (exWord) {
+                excludeTerms.push(exWord);
+                chips.push({ label: "Exclude: " + exWord, kind: "exclude" });
+            }
+            negateNext = false;
+            continue;
+        }
+
+        if (tok.charAt(0) === '"' && tok.charAt(tok.length - 1) === '"') {
+            chips.push({ label: "Exact: \"" + unquoted + "\"", kind: "exact" });
+        }
+        orBranches[orBranches.length - 1].push(unquoted.toLowerCase());
+        cleanTerms.push(unquoted);
+    }
+
+    var activeBranches = [];
+    for (var b = 0; b < orBranches.length; b++) {
+        if (orBranches[b].length > 0) activeBranches.push(orBranches[b]);
     }
 
     return {
         chips: chips,
         shortcutMode: slashShortcutMode,
+        kindFilter: kindFilter,
         needsFiles: needsFileBackend,
+        excludeTerms: excludeTerms,
+        orBranches: activeBranches,
         freeText: cleanTerms.join(" ")
     };
+}
+
+function matchesBooleanHaystack(haystack, meta) {
+    var h = String(haystack || "").toLowerCase();
+    for (var i = 0; i < meta.excludeTerms.length; i++) {
+        if (h.indexOf(meta.excludeTerms[i]) !== -1) return false;
+    }
+    if (!meta.orBranches || meta.orBranches.length === 0) return true;
+    for (var b = 0; b < meta.orBranches.length; b++) {
+        var grp = meta.orBranches[b];
+        var ok = true;
+        for (var t = 0; t < grp.length; t++) {
+            if (h.indexOf(grp[t]) === -1) { ok = false; break; }
+        }
+        if (ok) return true;
+    }
+    return false;
+}
+
+function currentRoutineBucket() {
+    var hr = new Date().getHours();
+    if (hr >= 6 && hr < 12) return "morning";
+    if (hr >= 12 && hr < 18) return "afternoon";
+    return "evening";
+}
+
+function textMatchTier(title, query) {
+    var t = String(title || "").toLowerCase();
+    var q = String(query || "").toLowerCase();
+    if (!q) return 0;
+    if (t === q) return 0;
+    if (t.indexOf(q) === 0) return 1;
+    var words = t.split(/[\s\-_.]+/);
+    for (var i = 0; i < words.length; i++) {
+        if (words[i].indexOf(q) === 0) return 2;
+    }
+    if (t.indexOf(q) !== -1) return 3;
+    return 4;
+}
+
+function computeItemScore(title, hay, query, freqCount, routineCount, isQuickKeyExact) {
+    if (isQuickKeyExact) return -200;
+    var tier = textMatchTier(title, query);
+    var freqBoost = Math.min(Number(freqCount) || 0, 40) * 1.4;
+    var routineBoost = Math.min(Number(routineCount) || 0, 20) * 1.2;
+    var hayPenalty = (tier === 4 && query && hay.toLowerCase().indexOf(query.toLowerCase()) !== -1) ? 0 : 10;
+    return tier * 100 + hayPenalty - freqBoost - routineBoost;
 }

@@ -28,9 +28,14 @@ KIND_EXTS: dict[str, set[str]] = {
     "pdf": {".pdf"},
     "img": {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp", ".tiff", ".tif", ".avif"},
     "image": {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp", ".tiff", ".tif", ".avif"},
+    "picture": {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp", ".tiff", ".tif", ".avif"},
     "doc": {".md", ".txt", ".pdf", ".doc", ".docx", ".odt", ".rtf", ".csv", ".org", ".tex"},
+    "document": {".md", ".txt", ".pdf", ".doc", ".docx", ".odt", ".rtf", ".csv", ".org", ".tex"},
+    "text": {".txt", ".md", ".rtf", ".log", ".org", ".csv", ".tsv"},
     "video": {".mp4", ".webm", ".mkv", ".mov", ".avi", ".m4v"},
+    "movie": {".mp4", ".webm", ".mkv", ".mov", ".avi", ".m4v"},
     "audio": {".mp3", ".flac", ".ogg", ".wav", ".m4a", ".opus", ".aac"},
+    "music": {".mp3", ".flac", ".ogg", ".wav", ".m4a", ".opus", ".aac"},
     "code": {
         ".py", ".js", ".ts", ".tsx", ".jsx", ".qml", ".cpp", ".hpp", ".c", ".h",
         ".rs", ".go", ".lua", ".sh", ".bash", ".zsh", ".json", ".toml", ".yaml", ".yml",
@@ -112,32 +117,89 @@ def parse_size_filter(raw: str) -> tuple[str, int] | None:
     return (op, int(num * mult))
 
 
-def parse_modified_cutoff(raw: str) -> float | None:
-    s = raw.strip().lower()
+def parse_single_date(s: str) -> tuple[float, float] | None:
+    import datetime as _dt
+    now_dt = _dt.datetime.now()
+    today_start = now_dt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    sl = s.strip().lower().replace("_", " ")
     now = time.time()
-    if s in ("today", "1d", "24h"):
-        return now - 86400
-    if s in ("week", "7d", "thisweek"):
-        return now - 86400 * 7
-    if s in ("month", "30d", "thismonth"):
-        return now - 86400 * 30
-    m = re.match(r"^(\d+)([hdw])$", s)
+    if sl in ("today", "1d", "24h"):
+        return (today_start, now + 86400)
+    if sl == "yesterday":
+        return (today_start - 86400, today_start)
+    if sl in ("week", "this week", "thisweek", "7d"):
+        return (now - 86400 * 7, now + 86400)
+    if sl in ("month", "this month", "thismonth", "30d"):
+        return (now - 86400 * 30, now + 86400)
+    if sl in ("year", "this year", "thisyear", "365d"):
+        return (now - 86400 * 365, now + 86400)
+    m = re.match(r"^(\d+)([hdw])$", sl)
     if m:
         val = int(m.group(1))
         unit = {"h": 3600, "d": 86400, "w": 86400 * 7}[m.group(2)]
-        return now - val * unit
+        return (now - val * unit, now + 86400)
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y"):
+        try:
+            dt = _dt.datetime.strptime(s.strip(), fmt)
+            start = dt.timestamp()
+            return (start, start + 86400)
+        except ValueError:
+            continue
     return None
 
 
+def parse_date_filter(raw: str) -> tuple[float | None, float | None]:
+    s = raw.strip()
+    if s.startswith(">") or s.startswith("<"):
+        op = s[0]
+        parsed = parse_single_date(s[1:])
+        if not parsed:
+            return (None, None)
+        return (parsed[0], None) if op == ">" else (None, parsed[1])
+    if "-" in s and not re.match(r"^\d{4}-\d{2}-\d{2}$", s):
+        parts = s.split("-", 1)
+        left = parse_single_date(parts[0])
+        right = parse_single_date(parts[1])
+        if left and right:
+            return (left[0], right[1])
+    single = parse_single_date(s)
+    return single if single else (None, None)
+
+
+def tokenize_query(raw_query: str) -> list[str]:
+    tokens: list[str] = []
+    cur: list[str] = []
+    in_quote = False
+    for ch in raw_query.strip():
+        if ch == '"':
+            in_quote = not in_quote
+            if not in_quote and cur:
+                tokens.append('"' + "".join(cur) + '"')
+                cur = []
+        elif ch.isspace() and not in_quote:
+            if cur:
+                tokens.append("".join(cur))
+                cur = []
+        else:
+            cur.append(ch)
+    if cur:
+        val = "".join(cur)
+        tokens.append(('"' + val + '"') if in_quote else val)
+    return tokens
+
+
 def parse_query(raw_query: str) -> dict[str, Any]:
-    tokens = raw_query.strip().split()
-    free_terms: list[str] = []
+    tokens = tokenize_query(raw_query)
+    or_groups: list[list[str]] = [[]]
+    exclude_terms: list[str] = []
     kind: str | None = None
     ext: str | None = None
     name_term: str | None = None
     contains: str | None = None
+    author: str | None = None
     size_cond: tuple[str, int] | None = None
-    min_mtime: float | None = None
+    mod_range: tuple[float | None, float | None] = (None, None)
+    cre_range: tuple[float | None, float | None] = (None, None)
 
     slash_map = {
         "/pdf": "pdf",
@@ -148,41 +210,82 @@ def parse_query(raw_query: str) -> dict[str, Any]:
         "/folder": "folder",
     }
 
+    negate_next = False
     for tok in tokens:
+        if tok == "AND":
+            continue
+        if tok == "OR":
+            if or_groups[-1]:
+                or_groups.append([])
+            negate_next = False
+            continue
+        if tok == "NOT":
+            negate_next = True
+            continue
+
         tl = tok.lower()
         if tl in slash_map:
             kind = slash_map[tl]
+            negate_next = False
             continue
         if tl.startswith("kind:") and len(tok) > 5:
             kind = tl[5:]
+            negate_next = False
             continue
         if tl.startswith("ext:") and len(tok) > 4:
             e = tl[4:].lstrip(".")
             ext = "." + e
+            negate_next = False
             continue
         if tl.startswith("name:") and len(tok) > 5:
-            name_term = tl[5:]
+            name_term = tl[5:].strip('"')
+            negate_next = False
             continue
         if tl.startswith("contains:") and len(tok) > 9:
-            contains = tok[9:]
+            contains = tok[9:].strip('"')
+            negate_next = False
+            continue
+        if tl.startswith("author:") and len(tok) > 7:
+            author = tok[7:].strip('"').lower()
+            negate_next = False
             continue
         if tl.startswith("size:") and len(tok) > 5:
             size_cond = parse_size_filter(tok[5:])
+            negate_next = False
             continue
         if tl.startswith("modified:") and len(tok) > 9:
-            min_mtime = parse_modified_cutoff(tok[9:])
+            mod_range = parse_date_filter(tok[9:])
+            negate_next = False
             continue
-        free_terms.append(tok)
+        if tl.startswith("created:") and len(tok) > 8:
+            cre_range = parse_date_filter(tok[8:])
+            negate_next = False
+            continue
+
+        clean = tok.strip('"').lower()
+        if not clean:
+            continue
+        if negate_next or (tok.startswith("-") and len(tok) > 1):
+            exclude_terms.append(clean.lstrip("-"))
+            negate_next = False
+        else:
+            or_groups[-1].append(clean)
+
+    or_groups = [g for g in or_groups if g]
+    flat_terms = [t for g in or_groups for t in g]
 
     return {
-        "free": " ".join(free_terms).strip().lower(),
-        "free_terms": [t.lower() for t in free_terms],
+        "free": " ".join(flat_terms).strip(),
+        "or_groups": or_groups,
+        "exclude_terms": exclude_terms,
         "kind": kind,
         "ext": ext,
         "name": name_term,
         "contains": contains,
+        "author": author,
         "size": size_cond,
-        "min_mtime": min_mtime,
+        "mod_range": mod_range,
+        "cre_range": cre_range,
     }
 
 
@@ -217,6 +320,26 @@ def candidate_roots() -> list[Path]:
     return roots
 
 
+def match_author(path: Path, is_dir: bool, ext_l: str, needle: str) -> bool:
+    if is_dir:
+        return False
+    if ext_l == ".pdf" and shutil.which("pdfinfo"):
+        try:
+            res = subprocess.run(["pdfinfo", str(path)], capture_output=True, text=True, timeout=0.6)
+            for ln in res.stdout.splitlines():
+                if ln.lower().startswith("author:") and needle in ln.lower():
+                    return True
+        except Exception:
+            return False
+    if ext_l in TEXT_PREVIEW_EXTS:
+        try:
+            head = path.read_text(encoding="utf-8", errors="ignore")[:4096].lower()
+            return needle in head
+        except OSError:
+            return False
+    return False
+
+
 def match_filters(path: Path, is_dir: bool, st: os.stat_result, parsed: dict[str, Any]) -> bool:
     name_l = path.name.lower()
     ext_l = path.suffix.lower()
@@ -242,7 +365,17 @@ def match_filters(path: Path, is_dir: bool, st: os.stat_result, parsed: dict[str
     if parsed["name"] and parsed["name"] not in name_l:
         return False
 
-    if parsed["min_mtime"] and st.st_mtime < parsed["min_mtime"]:
+    mod_min, mod_max = parsed["mod_range"]
+    if mod_min is not None and st.st_mtime < mod_min:
+        return False
+    if mod_max is not None and st.st_mtime > mod_max:
+        return False
+
+    cre_ts = getattr(st, "st_birthtime", st.st_ctime)
+    cre_min, cre_max = parsed["cre_range"]
+    if cre_min is not None and cre_ts < cre_min:
+        return False
+    if cre_max is not None and cre_ts > cre_max:
         return False
 
     if parsed["size"] and not is_dir:
@@ -259,11 +392,23 @@ def match_filters(path: Path, is_dir: bool, st: os.stat_result, parsed: dict[str
         if op == "=" and not (sz == thresh):
             return False
 
-    if parsed["free_terms"]:
-        full_l = str(path).lower()
-        for t in parsed["free_terms"]:
-            if t not in full_l:
-                return False
+    full_l = str(path).lower()
+    for ex in parsed["exclude_terms"]:
+        if ex in full_l:
+            return False
+
+    or_groups = parsed["or_groups"]
+    if or_groups:
+        matched_any_group = False
+        for grp in or_groups:
+            if all(term in full_l for term in grp):
+                matched_any_group = True
+                break
+        if not matched_any_group:
+            return False
+
+    if parsed["author"] and not match_author(path, is_dir, ext_l, parsed["author"]):
+        return False
 
     return True
 
@@ -299,7 +444,7 @@ def collect_paths_scandir(roots: list[Path], excludes: set[str], want_dirs: bool
     return out
 
 
-def search_files(raw_query: str, excludes_csv: str, limit: int) -> dict[str, Any]:
+def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "relevance") -> dict[str, Any]:
     parsed = parse_query(raw_query)
     excludes = {d.strip() for d in excludes_csv.split(",") if d.strip()} | {"__pycache__", ".venv", "target"}
     backend = detect_backend()
@@ -439,13 +584,21 @@ def search_files(raw_query: str, excludes_csv: str, limit: int) -> dict[str, Any
             "relDir": rel_dir,
             "ext": "folder" if is_d else (ext or "file"),
             "isDir": is_d,
+            "sizeBytes": 0 if is_d else st.st_size,
             "sizeStr": "Folder" if is_d else human_size(st.st_size),
             "mtime": st.st_mtime,
             "mtimeStr": format_mtime(st.st_mtime),
             "score": score,
         })
 
-    results.sort(key=lambda r: (r["score"], -r["mtime"], r["name"].lower()))
+    if sort_by == "modified":
+        results.sort(key=lambda r: (-r["mtime"], r["name"].lower()))
+    elif sort_by == "name":
+        results.sort(key=lambda r: (r["name"].lower(), -r["mtime"]))
+    elif sort_by == "size":
+        results.sort(key=lambda r: (-r["sizeBytes"], r["name"].lower()))
+    else:
+        results.sort(key=lambda r: (r["score"], -r["mtime"], r["name"].lower()))
     return {
         "backend": backend,
         "results": results[:limit],
@@ -740,6 +893,7 @@ def main() -> int:
     parser.add_argument("--query", default="")
     parser.add_argument("--excludes", default=".git,node_modules,.cache,.ssh")
     parser.add_argument("--limit", type=int, default=36)
+    parser.add_argument("--sort", default="relevance", choices=("relevance", "modified", "name", "size"))
     parser.add_argument("--preview", default="")
     parser.add_argument("--define", default="")
     parser.add_argument("--fx", action="store_true")
@@ -748,7 +902,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.files:
-        print(json.dumps(search_files(args.query, args.excludes, args.limit), ensure_ascii=False))
+        print(json.dumps(search_files(args.query, args.excludes, args.limit, args.sort), ensure_ascii=False))
     elif args.preview:
         print(json.dumps(quicklook_preview(args.preview), ensure_ascii=False))
     elif args.define:
