@@ -67,12 +67,7 @@ if hyprbars_path and hl.plugin and hl.plugin.load then
             action   = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = \"maximized\" })'",
         })
 
-        -- Hide hyprbars when a window is maximized/fullscreen so TopPanel hosts the merged controls cleanly
-        hl.window_rule({
-            name  = "no-bar-maximized",
-            match = { workspace = "f[1]" },
-            ["hyprbars:no_bar"] = true,
-        })
+        -- Hide hyprbars ONLY on the maximized/fullscreen window itself (never sibling windows on f[1])
         hl.window_rule({
             name  = "no-bar-fullscreen",
             match = { fullscreen = true },

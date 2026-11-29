@@ -121,7 +121,7 @@ hl.workspace_rule({
 
 hl.window_rule({
     name        = "no-gaps-maximized",
-    match       = { workspace = "f[1]" },
+    match       = { fullscreen = true },
     border_size = 0,
     rounding    = 0,
 })
