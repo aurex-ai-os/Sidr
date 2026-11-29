@@ -106,22 +106,22 @@ if is_max:
     if rw is None or rh is None or rw >= target_w - 40 or rh >= target_h - 40:
         cls = (win.get("class") or "").lower()
         if cls in ("zen", "firefox", "chromium", "google-chrome"):
-            rw = int(mon_w * 0.84)
-            rh = int(mon_h * 0.85)
+            rw = int(mon_w * 0.68)
+            rh = int(mon_h * 0.74)
         else:
-            rw = int(mon_w * 0.65)
-            rh = int(mon_h * 0.70)
+            rw = int(mon_w * 0.60)
+            rh = int(mon_h * 0.66)
         rx = mon_x + (mon_w - rw) // 2
-        ry = mon_y + bar_h + max(16, (target_h - rh) // 2)
+        ry = mon_y + bar_h + max(28, (target_h - rh) // 2)
 
-    time.sleep(0.02)
-    dispatch(f'hl.dsp.window.resize({{ exact = true, x = {rw}, y = {rh}, window = "{sel}" }})')
-    dispatch(f'hl.dsp.window.move({{ exact = true, x = {rx}, y = {ry}, window = "{sel}" }})')
+    time.sleep(0.05)
+    dispatch(f'hl.dsp.window.resize({{ x = {rw}, y = {rh}, relative = false, window = "{sel}" }})')
+    dispatch(f'hl.dsp.window.move({{ x = {rx}, y = {ry}, relative = false, window = "{sel}" }})')
     dispatch(f'hl.dsp.window.alter_zorder({{ mode = "top", window = "{sel}" }})')
 else:
     if not win.get("floating", False):
         dispatch(f'hl.dsp.window.float({{ action = "set", window = "{sel}" }})')
-        time.sleep(0.02)
+        time.sleep(0.03)
 
     cur_at = win.get("at") or [mon_x + 120, mon_y + 80]
     cur_sz = win.get("size") or [1100, 680]
@@ -132,8 +132,8 @@ else:
         pass
 
     dispatch(f'hl.dsp.window.tag({{ tag = "+maximized", window = "{sel}" }})')
-    time.sleep(0.02)
-    dispatch(f'hl.dsp.window.resize({{ exact = true, x = {target_w}, y = {target_h}, window = "{sel}" }})')
-    dispatch(f'hl.dsp.window.move({{ exact = true, x = {target_x}, y = {target_y}, window = "{sel}" }})')
+    time.sleep(0.05)
+    dispatch(f'hl.dsp.window.resize({{ x = {target_w}, y = {target_h}, relative = false, window = "{sel}" }})')
+    dispatch(f'hl.dsp.window.move({{ x = {target_x}, y = {target_y}, relative = false, window = "{sel}" }})')
     dispatch(f'hl.dsp.window.alter_zorder({{ mode = "top", window = "{sel}" }})')
 PY
