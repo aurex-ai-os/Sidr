@@ -212,6 +212,7 @@ Item {
                 "env",
                 "SIDR_FROZEN_IMG=" + captureRootWrapper.frozenImagePath,
                 "SIDR_FROZEN_OFFSET=" + captureRootWrapper.frozenOffsetX + "," + captureRootWrapper.frozenOffsetY,
+                "SIDR_FROZEN_LOGICAL_SIZE=" + captureRootWrapper.frozenTotalW + "x" + captureRootWrapper.frozenTotalH,
                 "bash",
                 captureRootWrapper.scriptsDir + "/" + scriptName,
                 captureRootWrapper.areaMode,

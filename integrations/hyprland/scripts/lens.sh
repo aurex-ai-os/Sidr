@@ -24,7 +24,23 @@ crop_from_frozen() {
   local ly=$(( gy - off_y ))
   [ "$lx" -lt 0 ] && lx=0
   [ "$ly" -lt 0 ] && ly=0
-  magick "$SIDR_FROZEN_IMG" -crop "${w}x${h}+${lx}+${ly}" +repage "$out_file"
+  if [ -n "${SIDR_FROZEN_LOGICAL_SIZE:-}" ]; then
+    local log_w="${SIDR_FROZEN_LOGICAL_SIZE%%x*}"
+    local log_h="${SIDR_FROZEN_LOGICAL_SIZE##*x}"
+    local dims img_w img_h
+    dims="$(magick identify -format '%w %h' "$SIDR_FROZEN_IMG" 2>/dev/null || true)"
+    img_w="${dims%% *}"
+    img_h="${dims##* }"
+    if [ -n "$img_w" ] && [ -n "$log_w" ] && [ "$log_w" -gt 0 ] && [ "$img_w" -ne "$log_w" ]; then
+      lx=$(awk "BEGIN{printf \"%d\", ($lx * $img_w / $log_w) + 0.5}")
+      w=$(awk "BEGIN{printf \"%d\", ($w * $img_w / $log_w) + 0.5}")
+    fi
+    if [ -n "$img_h" ] && [ -n "$log_h" ] && [ "$log_h" -gt 0 ] && [ "$img_h" -ne "$log_h" ]; then
+      ly=$(awk "BEGIN{printf \"%d\", ($ly * $img_h / $log_h) + 0.5}")
+      h=$(awk "BEGIN{printf \"%d\", ($h * $img_h / $log_h) + 0.5}")
+    fi
+  fi
+  magick "$SIDR_FROZEN_IMG" -crop "${w}x${h}+${lx}+${ly}" +repage -depth 8 -define png:compression-level=6 "PNG24:$out_file"
 }
 
 capture_to_file() {
