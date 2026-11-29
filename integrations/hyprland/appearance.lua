@@ -3,12 +3,14 @@
 
 hl.config({
     general = {
-        gaps_in          = 5,
-        gaps_out         = 10,
-        border_size      = 1,
-        resize_on_border = true,
-        allow_tearing    = false,
-        layout           = "dwindle",
+        gaps_in                 = 5,
+        gaps_out                = 10,
+        border_size             = 2,
+        resize_on_border        = true,
+        extend_border_grab_area = 24,
+        hover_icon_on_border    = true,
+        allow_tearing           = false,
+        layout                  = "dwindle",
 
         col = {
             active_border   = "rgba(255, 255, 255, 0.09)",

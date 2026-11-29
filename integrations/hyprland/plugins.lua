@@ -36,7 +36,7 @@ if hyprbars_path and hl.plugin and hl.plugin.load then
                     bar_text_align             = "center",
                     bar_button_padding         = 8,
                     bar_padding                = 12,
-                    bar_precedence_over_border = true,
+                    bar_precedence_over_border = false,
                     bar_part_of_window         = true,
                     bar_buttons_alignment      = "left",
                     icon_on_hover              = true,
