@@ -74,7 +74,8 @@ PanelWindow {
         const q = launcher.modeQuery;
         if (q === "") return launcher.clipboardItems;
         return launcher.clipboardItems.filter(function(item) {
-            return item.preview.toLowerCase().includes(q);
+            const hay = (item.searchText !== undefined ? item.searchText : item.preview || "").toLowerCase();
+            return hay.includes(q);
         });
     }
 
@@ -184,13 +185,23 @@ PanelWindow {
             const list = launcher.filteredClipboard;
             if (list.length === 0) return;
             const idx = Math.max(0, Math.min(launcher.selectedIndex, list.length - 1));
-            const rawLine = list[idx].raw;
-            Quickshell.execDetached([
-                "sh", "-c",
-                "printf '%s\\n' \"$1\" | cliphist decode | wl-copy",
-                "cliphist-copy",
-                rawLine
-            ]);
+            const entry = list[idx];
+            if (entry.kind === "video" && entry.videoPath) {
+                Quickshell.execDetached([
+                    "sh", "-c",
+                    "wl-copy --type \"$2\" < \"$1\"",
+                    "cliphist-video-copy",
+                    entry.videoPath,
+                    entry.mimeType || "video/mp4"
+                ]);
+            } else {
+                Quickshell.execDetached([
+                    "sh", "-c",
+                    "printf '%s\\n' \"$1\" | cliphist decode | wl-copy",
+                    "cliphist-copy",
+                    entry.raw
+                ]);
+            }
             launcher.hide();
             return;
         }
@@ -218,21 +229,19 @@ PanelWindow {
 
     Process {
         id: clipListProc
-        command: ["cliphist", "list"]
+        command: ["python3", (Quickshell.env("HOME") || "") + "/.config/hypr/scripts/clip-media-index.py"]
         running: false
 
         stdout: StdioCollector {
             onStreamFinished: {
-                const lines = text.trim().split("\n");
-                const items = [];
-                for (let i = 0; i < lines.length; i++) {
-                    const line = lines[i];
-                    if (!line) continue;
-                    const tabIdx = line.indexOf("\t");
-                    const preview = tabIdx >= 0 ? line.slice(tabIdx + 1).trim() : line;
-                    items.push({ raw: line, preview: preview });
+                let parsed = [];
+                try {
+                    const raw = (text || "").trim();
+                    parsed = raw !== "" ? JSON.parse(raw) : [];
+                } catch (e) {
+                    parsed = [];
                 }
-                launcher.clipboardItems = items;
+                launcher.clipboardItems = Array.isArray(parsed) ? parsed : [];
             }
         }
     }
@@ -625,9 +634,12 @@ PanelWindow {
                         required property var modelData
                         required property int index
                         readonly property bool isSelected: clipRow.index === launcher.selectedIndex
+                        readonly property string itemKind: clipRow.modelData.kind || "text"
+                        readonly property bool isVideo: itemKind === "video" || itemKind === "file-video"
+                        readonly property bool isMedia: itemKind === "image" || itemKind === "file-image" || isVideo
 
                         width: clipList.width
-                        height: 40
+                        height: clipRow.isMedia ? 76 : 40
                         radius: Tokens.radiusMd
                         color: clipRow.isSelected ? Tokens.surface0 : (clipMouse.containsMouse ? "#66313244" : "transparent")
                         border.width: clipRow.isSelected ? 1 : 0
@@ -635,24 +647,137 @@ PanelWindow {
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: Tokens.spaceMd
+                            anchors.leftMargin: clipRow.isMedia ? Tokens.spaceSm : Tokens.spaceMd
                             anchors.rightMargin: Tokens.spaceMd
                             spacing: Tokens.spaceSm
 
+                            // Visual Thumbnail Card for Images & Videos
+                            ClippingRectangle {
+                                visible: clipRow.isMedia
+                                Layout.preferredWidth: 96
+                                Layout.preferredHeight: 58
+                                Layout.alignment: Qt.AlignVCenter
+                                radius: Tokens.radiusSm
+                                color: "#141620"
+                                border.width: 1
+                                border.color: clipRow.isSelected ? Tokens.accentMauve : Tokens.rimHighlight
+
+                                Image {
+                                    id: clipThumb
+                                    anchors.fill: parent
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    cache: true
+                                    sourceSize.width: 240
+                                    sourceSize.height: 160
+                                    visible: clipRow.isMedia && (clipRow.modelData.thumbPath || "") !== ""
+                                    source: (clipRow.isMedia && clipRow.modelData.thumbPath)
+                                            ? ("file://" + clipRow.modelData.thumbPath)
+                                            : ""
+                                }
+
+                                MonoIcon {
+                                    anchors.centerIn: parent
+                                    visible: !clipThumb.visible || clipThumb.status !== Image.Ready
+                                    name: clipRow.isVideo ? "video" : "image"
+                                    size: 20
+                                    color: Tokens.subtext0
+                                }
+
+                                // Centered play overlay on video entries
+                                Rectangle {
+                                    visible: clipRow.isVideo
+                                    anchors.centerIn: parent
+                                    width: 26
+                                    height: 26
+                                    radius: 13
+                                    color: "#cc11121b"
+                                    border.width: 1
+                                    border.color: "#88ffffff"
+
+                                    MonoIcon {
+                                        anchors.centerIn: parent
+                                        name: "play"
+                                        size: 11
+                                        color: Tokens.text
+                                    }
+                                }
+
+                                // Subtle media type tag in bottom-right of thumbnail
+                                Rectangle {
+                                    visible: clipRow.isMedia
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    anchors.margins: 4
+                                    height: 14
+                                    width: typeTagTxt.implicitWidth + 8
+                                    radius: 4
+                                    color: "#cc11121b"
+
+                                    Text {
+                                        id: typeTagTxt
+                                        anchors.centerIn: parent
+                                        text: clipRow.isVideo ? "VIDEO" : "IMG"
+                                        font.family: Tokens.fontMono
+                                        font.pixelSize: 8
+                                        font.weight: Font.Bold
+                                        color: clipRow.isVideo ? Tokens.accentBlue : Tokens.accentMauve
+                                    }
+                                }
+                            }
+
                             Text {
+                                visible: !clipRow.isMedia
                                 text: "󰅌"
                                 font.family: Tokens.fontMono
                                 font.pixelSize: Tokens.fontSizeSm
                                 color: clipRow.isSelected ? Tokens.accentMauve : Tokens.subtext0
                             }
 
-                            Text {
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                elide: Text.ElideRight
-                                text: clipRow.modelData.preview
-                                font.family: Tokens.fontSans
-                                font.pixelSize: Tokens.fontSizeSm
-                                color: Tokens.text
+                                Layout.alignment: Qt.AlignVCenter
+                                spacing: clipRow.isMedia ? 4 : 0
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                    text: clipRow.modelData.preview || ""
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: Tokens.fontSizeSm
+                                    font.weight: clipRow.isMedia ? Font.DemiBold : Font.Normal
+                                    color: Tokens.text
+                                }
+
+                                RowLayout {
+                                    visible: clipRow.isMedia && (clipRow.modelData.meta || "") !== ""
+                                    spacing: Tokens.spaceSm
+
+                                    Rectangle {
+                                        radius: 6
+                                        implicitHeight: 18
+                                        implicitWidth: metaTxt.implicitWidth + 12
+                                        color: clipRow.isVideo ? "#2689b4fa" : "#26cba6f7"
+
+                                        Text {
+                                            id: metaTxt
+                                            anchors.centerIn: parent
+                                            text: clipRow.modelData.meta || ""
+                                            font.family: Tokens.fontMono
+                                            font.pixelSize: 10
+                                            font.weight: Font.Medium
+                                            color: clipRow.isVideo ? Tokens.accentBlue : Tokens.accentMauve
+                                        }
+                                    }
+
+                                    Text {
+                                        visible: clipRow.isSelected
+                                        text: clipRow.isVideo ? "Enter to copy video" : "Enter to copy image"
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 10
+                                        color: Tokens.subtext0
+                                    }
+                                }
                             }
                         }
 

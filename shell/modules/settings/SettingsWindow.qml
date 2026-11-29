@@ -943,7 +943,7 @@ PanelWindow {
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: Quickshell.execDetached(["sh", "-c", "cliphist wipe && wl-copy -c"])
+                                            onClicked: Quickshell.execDetached(["sh", "-c", "cliphist wipe && wl-copy -c && rm -rf \"$HOME/.cache/ai-native-shell/clip-videos\" \"$HOME/.cache/ai-native-shell/clip-thumbs\""])
                                         }
                                     }
                                 }

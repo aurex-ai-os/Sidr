@@ -149,6 +149,9 @@ finalize_session() {
   fi
 
   if [ "$DEST_MODE" = "clipboard" ] && [ -s "$FINAL_FILE" ]; then
+    if [ -x "$HOME/.config/hypr/scripts/clip-video-store.sh" ]; then
+      "$HOME/.config/hypr/scripts/clip-video-store.sh" video/mp4 < "$FINAL_FILE" || true
+    fi
     wl-copy --type video/mp4 < "$FINAL_FILE"
     rm -rf "$SESSION_DIR"
     rm -f "$FINAL_FILE"
