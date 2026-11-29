@@ -78,5 +78,10 @@ if hyprbars_path and hl.plugin and hl.plugin.load then
             match = { fullscreen = true },
             ["hyprbars:no_bar"] = true,
         })
+        hl.window_rule({
+            name  = "no-bar-compact-tag",
+            match = { tag = "compact-bar" },
+            ["hyprbars:no_bar"] = true,
+        })
     end
 end

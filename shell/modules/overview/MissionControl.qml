@@ -236,6 +236,9 @@ PanelWindow {
             if (tags.indexOf("snapped") >= 0) {
                 Hyprland.dispatch("hl.dsp.window.tag({ tag = \"-snapped\", window = \"" + sel + "\" })");
             }
+            if (tags.indexOf("compact-bar") >= 0) {
+                Hyprland.dispatch("hl.dsp.window.tag({ tag = \"-compact-bar\", window = \"" + sel + "\" })");
+            }
 
             if (mode === "split") {
                 if (win.floating) {

@@ -116,6 +116,8 @@ if zone == "max":
             pass
     if "snapped" in tags:
         dispatch(f'hl.dsp.window.tag({{ tag = "-snapped", window = "{sel}" }})')
+    if "compact-bar" in tags:
+        dispatch(f'hl.dsp.window.tag({{ tag = "-compact-bar", window = "{sel}" }})')
     if fs == 1:
         dispatch(f'hl.dsp.window.fullscreen({{ mode = "maximized", action = "unset", window = "{sel}" }})')
     elif fs == 2:
@@ -148,6 +150,8 @@ elif fs == 2:
     dispatch(f'hl.dsp.window.fullscreen({{ mode = "fullscreen", action = "unset", window = "{sel}" }})')
 if "maximized" in tags:
     dispatch(f'hl.dsp.window.tag({{ tag = "-maximized", window = "{sel}" }})')
+if "compact-bar" in tags:
+    dispatch(f'hl.dsp.window.tag({{ tag = "-compact-bar", window = "{sel}" }})')
 if not win.get("floating", False):
     dispatch(f'hl.dsp.window.float({{ action = "set", window = "{sel}" }})')
 if "snapped" not in tags:
@@ -199,6 +203,23 @@ ch = max(180, int(vh - hyprbar_h - 2 * border_w))
 time.sleep(0.03)
 dispatch(f'hl.dsp.window.resize({{ x = {cw}, y = {ch}, relative = false, window = "{sel}" }})')
 dispatch(f'hl.dsp.window.move({{ x = {cx}, y = {cy}, relative = false, window = "{sel}" }})')
+
+# If client enforces an XDG min_height taller than ch (e.g., Zen Browser in quarter splits),
+# hide hyprbars via +compact-bar so all 28px of titlebar height stays inside the zone without overflow.
+if hyprbar_h > 0:
+    time.sleep(0.05)
+    for c in hypr_json(["clients"]):
+        if c.get("address") == addr:
+            act_h = int((c.get("size") or [0, ch])[1])
+            if act_h > ch:
+                dispatch(f'hl.dsp.window.tag({{ tag = "+compact-bar", window = "{sel}" }})')
+                no_bar_cy = int(vy + border_w)
+                no_bar_ch = max(ch, min(int(vh - 2 * border_w), act_h))
+                time.sleep(0.03)
+                dispatch(f'hl.dsp.window.resize({{ x = {cw}, y = {no_bar_ch}, relative = false, window = "{sel}" }})')
+                dispatch(f'hl.dsp.window.move({{ x = {cx}, y = {no_bar_cy}, relative = false, window = "{sel}" }})')
+            break
+
 dispatch(f'hl.dsp.focus({{ window = "{sel}" }})')
 dispatch(f'hl.dsp.window.alter_zorder({{ mode = "top", window = "{sel}" }})')
 subprocess.Popen(
