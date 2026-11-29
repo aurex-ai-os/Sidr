@@ -199,13 +199,12 @@ PanelWindow {
                 if (!other || other === tl || !other.lastIpcObject) continue;
                 const otherWs = switcher.workspaceIdFor(other);
                 const otherFs = other.lastIpcObject.fullscreen || 0;
-                if (otherWs === targetWs && otherFs > 0) {
+                if (otherWs === targetWs && otherFs === 2) {
                     let oAddr = other.address || "";
                     if (oAddr !== "") {
                         if (!oAddr.startsWith("0x")) oAddr = "0x" + oAddr;
                         if (Hyprland.usingLua) {
-                            const modeStr = (otherFs === 2) ? "fullscreen" : "maximized";
-                            Hyprland.dispatch("hl.dsp.window.fullscreen({ mode = \"" + modeStr + "\", action = \"unset\", window = \"address:" + oAddr + "\" })");
+                            Hyprland.dispatch("hl.dsp.window.fullscreen({ mode = \"fullscreen\", action = \"unset\", window = \"address:" + oAddr + "\" })");
                         } else {
                             Hyprland.dispatch("fullscreen 0");
                         }

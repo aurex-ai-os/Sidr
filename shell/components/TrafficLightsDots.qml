@@ -110,9 +110,13 @@ Item {
                 anchors.fill: parent
                 anchors.margins: -3
                 cursorShape: Qt.PointingHandCursor
-                onClicked: Hyprland.dispatch(Hyprland.usingLua
-                                             ? "hl.dsp.window.fullscreen({ mode = \"maximized\" })"
-                                             : "fullscreen 1")
+                onClicked: {
+                    if (Hyprland.usingLua) {
+                        Quickshell.execDetached([Quickshell.env("HOME") + "/.config/hypr/scripts/toggle-maximize.sh"]);
+                    } else {
+                        Hyprland.dispatch("fullscreen 1");
+                    }
+                }
             }
         }
     }

@@ -31,7 +31,7 @@ hl.bind(mainMod .. " + T",      hl.dsp.exec_cmd(terminal .. " -e btop"), { desc 
 hl.bind(mainMod .. " + Q",           hl.dsp.window.close(),                              { desc = "Close active window" })
 hl.bind(mainMod .. " + ALT + Space", hl.dsp.window.float({ action = "toggle" }),         { desc = "Toggle floating" })
 hl.bind(mainMod .. " + F",           hl.dsp.window.fullscreen({ mode = "fullscreen" }),  { desc = "Toggle fullscreen" })
-hl.bind(mainMod .. " + D",           hl.dsp.window.fullscreen({ mode = "maximized" }),   { desc = "Toggle maximize" })
+hl.bind(mainMod .. " + D",           hl.dsp.exec_cmd(scriptsDir .. "/toggle-maximize.sh"), { desc = "Toggle maximize" })
 hl.bind(mainMod .. " + P",           hl.dsp.window.pseudo(),                             { desc = "Toggle pseudo-tile" })
 hl.bind(mainMod .. " + backslash",   hl.dsp.layout("togglesplit"),                       { desc = "Toggle split direction" })
 

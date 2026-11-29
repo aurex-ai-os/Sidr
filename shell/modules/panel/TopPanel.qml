@@ -27,12 +27,13 @@ PanelWindow {
     property bool activeWinValid: false
     property bool activeWinFloating: true
     property int activeWinFullscreen: 0
+    property bool activeWinMaximizedTag: false
 
-    readonly property bool isWindowMaximized: panel.activeWinValid && panel.activeWinFullscreen === 1
+    readonly property bool isWindowMaximized: panel.activeWinValid && (panel.activeWinFullscreen === 1 || panel.activeWinMaximizedTag)
     readonly property bool isMergedBar: panel.isLiquid || panel.isWindowMaximized
     readonly property bool showBarTrafficLights: (!panel.configStore || panel.configStore.trafficLightsOverlayEnabled)
                                                  && panel.activeWinValid
-                                                 && (panel.activeWinFullscreen === 1 || (!panel.hyprbarsLoaded && !panel.activeWinFloating))
+                                                 && (panel.isWindowMaximized || (!panel.hyprbarsLoaded && !panel.activeWinFloating))
 
     anchors {
         top: !panel.isBottom
@@ -195,6 +196,7 @@ PanelWindow {
                     }
                     panel.activeWinFloating = !!obj.floating;
                     panel.activeWinFullscreen = obj.fullscreen || 0;
+                    panel.activeWinMaximizedTag = Array.isArray(obj.tags) && obj.tags.indexOf("maximized") >= 0;
                     panel.activeWinValid = true;
                 } catch (e) {
                     panel.activeWinValid = false;

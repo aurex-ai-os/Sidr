@@ -40,7 +40,7 @@ if hyprbars_path and hl.plugin and hl.plugin.load then
                     bar_part_of_window         = true,
                     bar_buttons_alignment      = "left",
                     icon_on_hover              = true,
-                    on_double_click            = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = \"maximized\" })'",
+                    on_double_click            = home .. "/.config/hypr/scripts/toggle-maximize.sh",
                 },
             },
         })
@@ -64,10 +64,15 @@ if hyprbars_path and hl.plugin and hl.plugin.load then
             fg_color = "rgb(003d0c)",
             size     = 13,
             icon     = "+",
-            action   = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = \"maximized\" })'",
+            action   = home .. "/.config/hypr/scripts/toggle-maximize.sh",
         })
 
-        -- Hide hyprbars ONLY on the maximized/fullscreen window itself (never sibling windows on f[1])
+        -- Hide hyprbars ONLY on the maximized/fullscreen window itself (never sibling windows)
+        hl.window_rule({
+            name  = "no-bar-maximized-tag",
+            match = { tag = "maximized*" },
+            ["hyprbars:no_bar"] = true,
+        })
         hl.window_rule({
             name  = "no-bar-fullscreen",
             match = { fullscreen = true },

@@ -126,6 +126,14 @@ hl.window_rule({
     rounding    = 0,
 })
 
+hl.window_rule({
+    name        = "no-gaps-maximized-tag",
+    match       = { tag = "maximized*" },
+    border_size = 0,
+    rounding    = 0,
+    no_shadow   = true,
+})
+
 -- Always bring newly activated floating windows to the top of the Z-stack (macOS stacking)
 if hl.on then
     hl.on("window.active", function()
