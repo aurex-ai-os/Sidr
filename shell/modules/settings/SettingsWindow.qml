@@ -4,15 +4,15 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
-import Quickshell.Wayland
 import "../../themes"
 import "../../components"
 import "./components"
 
-PanelWindow {
+FloatingWindow {
     id: win
 
     property var configStore: null
+    property bool standaloneApp: false
     property bool open: false
     property string activeTab: "quick"
     property string searchQuery: ""
@@ -22,10 +22,11 @@ PanelWindow {
     property bool citySearching: false
     property string browseKind: "" // "staticDir" | "staticFile" | "liveDir" | "liveFile"
     property bool mpvpaperInstalled: true
-    property bool hyprbarsLoaded: false
+    property bool hyprbarsLoaded: true
     property bool resetConfirmPending: false
 
     signal wifiRequested()
+    signal closedRequested()
 
     readonly property var categories: [
         { id: "quick",      label: "Quick",         icon: "sparkles" },
@@ -148,6 +149,9 @@ PanelWindow {
     function hide() {
         win.open = false;
         win.resetConfirmPending = false;
+        if (win.standaloneApp) {
+            win.closedRequested();
+        }
     }
 
     function toggle() {
@@ -273,20 +277,18 @@ PanelWindow {
         }
     }
 
+    title: "Shell Settings"
     visible: win.open
-    exclusionMode: ExclusionMode.Ignore
-    color: "transparent"
+    implicitWidth: 920
+    implicitHeight: 640
+    minimumSize: Qt.size(720, 500)
+    color: Tokens.base
 
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
+    onVisibleChanged: {
+        if (!visible && win.open) {
+            win.hide();
+        }
     }
-
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.namespace: "ai-native-shell-settings"
-    WlrLayershell.keyboardFocus: win.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     Item {
         id: rootFocus
@@ -297,48 +299,30 @@ PanelWindow {
             event.accepted = true;
             if (win.searchQuery !== "") {
                 win.searchQuery = "";
-            } else {
-                win.hide();
             }
         }
 
         Rectangle {
-            anchors.fill: parent
-            color: "#55090910"
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: win.hide()
-            }
-        }
-
-        StyledRect {
             id: windowCard
-            width: Math.min(920, parent.width - Tokens.spaceXl * 2)
-            height: Math.min(640, parent.height - Tokens.spaceXl * 3)
-            anchors.centerIn: parent
-            variant: "popup"
-            radius: 20
-            opacity: win.open ? 1.0 : 0.0
-            scale: win.open ? 1.0 : 0.97
-
-            Behavior on opacity { NumberAnimation { duration: Tokens.animFast } }
-            Behavior on scale { NumberAnimation { duration: Tokens.animFast } }
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: function(mouse) { mouse.accepted = true; }
-            }
+            anchors.fill: parent
+            color: Tokens.glassElevated
 
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: Tokens.spaceLg
                 spacing: Tokens.spaceMd
 
-                // Top Header + Search Bar
+                // Top Header + Search Bar (left clearance for TrafficLightsOverlay when hyprbars is unloaded; drag header to move)
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Tokens.spaceMd
+
+                    MouseArea {
+                        Layout.preferredWidth: win.hyprbarsLoaded ? 0 : 62
+                        Layout.preferredHeight: 28
+                        visible: !win.hyprbarsLoaded
+                        onPressed: win.startSystemMove()
+                    }
 
                     RowLayout {
                         spacing: Tokens.spaceSm
@@ -350,11 +334,17 @@ PanelWindow {
                         }
 
                         Text {
-                            text: "Settings"
+                            text: "Shell Settings"
                             font.family: Tokens.fontSans
                             font.pixelSize: Tokens.fontSizeLg
                             font.weight: Font.Bold
                             color: Tokens.text
+                        }
+
+                        MouseArea {
+                            Layout.fillHeight: true
+                            Layout.preferredWidth: 16
+                            onPressed: win.startSystemMove()
                         }
                     }
 
@@ -396,8 +386,8 @@ PanelWindow {
 
                             Rectangle {
                                 visible: win.searchQuery !== ""
-                                width: 20
-                                height: 20
+                                Layout.preferredWidth: 20
+                                Layout.preferredHeight: 20
                                 radius: 10
                                 color: clrSearchMouse.containsMouse ? Tokens.pillHover : "transparent"
 
@@ -419,11 +409,19 @@ PanelWindow {
                         }
                     }
 
-                    Item { Layout.fillWidth: true }
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 30
+
+                        MouseArea {
+                            anchors.fill: parent
+                            onPressed: win.startSystemMove()
+                        }
+                    }
 
                     Rectangle {
-                        width: 30
-                        height: 30
+                        Layout.preferredWidth: 30
+                        Layout.preferredHeight: 30
                         radius: 15
                         color: closeWinMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
 

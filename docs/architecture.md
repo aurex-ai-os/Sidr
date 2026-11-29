@@ -65,9 +65,11 @@ ai-native-shell/
 │   ├── roadmap.md
 │   └── threat-model.md
 ├── scripts/
-│   └── dev-shell.sh
+│   ├── dev-shell.sh
+│   └── open-settings.sh
 ├── shell/
 │   ├── shell.qml
+│   ├── settings-app.qml
 │   ├── components/
 │   │   └── StyledRect.qml
 │   ├── config/

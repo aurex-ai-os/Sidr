@@ -12,7 +12,6 @@ import "./modules/dock"
 import "./modules/quicksettings"
 import "./modules/widgets"
 import "./modules/capture"
-import "./modules/settings"
 import "./modules/window-controls"
 import "./modules/switcher"
 import "./modules/snap"
@@ -23,6 +22,15 @@ ShellRoot {
     id: root
 
     property int windowSyncRevision: 0
+
+    function launchSettingsApp(tabName) {
+        const script = (Quickshell.env("HOME") || "") + "/projects/ai-native-shell/scripts/open-settings.sh";
+        if (tabName && tabName !== "") {
+            Quickshell.execDetached([script, tabName]);
+        } else {
+            Quickshell.execDetached([script]);
+        }
+    }
 
     ConfigStore {
         id: cfgStore
@@ -83,13 +91,11 @@ ShellRoot {
             onLauncherRequested: launcher.toggle()
             onNotificationsRequested: {
                 quickSettings.hide();
-                settingsWin.hide();
                 soundPopover.hide();
                 notifCenter.toggle();
             }
             onQuickSettingsRequested: {
                 notifCenter.hide();
-                settingsWin.hide();
                 soundPopover.hide();
                 quickSettings.toggle();
             }
@@ -97,19 +103,18 @@ ShellRoot {
                 quickSettings.hide();
                 notifCenter.hide();
                 soundPopover.hide();
-                settingsWin.toggle();
+                root.launchSettingsApp("");
             }
             onSettingsBackgroundRequested: {
                 quickSettings.hide();
                 notifCenter.hide();
                 soundPopover.hide();
-                settingsWin.showTab("background");
+                root.launchSettingsApp("background");
             }
             onLockRequested: {
                 launcher.hide();
                 quickSettings.hide();
                 notifCenter.hide();
-                settingsWin.hide();
                 soundPopover.hide();
                 capturePanel.hide();
                 windowSwitcher.cancel(false);
@@ -117,21 +122,18 @@ ShellRoot {
             }
             onWifiRequested: {
                 notifCenter.hide();
-                settingsWin.hide();
                 soundPopover.hide();
                 quickSettings.showWifi();
             }
             onAskAiRequested: {
                 quickSettings.hide();
                 notifCenter.hide();
-                settingsWin.hide();
                 soundPopover.hide();
                 launcher.showWithQuery("ai: ");
             }
             onSendNoteToAiRequested: function(noteText) {
                 quickSettings.hide();
                 notifCenter.hide();
-                settingsWin.hide();
                 soundPopover.hide();
                 const cleaned = (noteText || "").trim();
                 launcher.showWithQuery(cleaned !== "" ? ("ai: " + cleaned) : "ai: ");
@@ -139,14 +141,12 @@ ShellRoot {
             onSnapLayoutsRequested: function(anchorX, anchorY) {
                 quickSettings.hide();
                 notifCenter.hide();
-                settingsWin.hide();
                 soundPopover.hide();
                 snapOverlay.toggleLayouts(anchorX, anchorY);
             }
             onSoundPopoverRequested: function(expandMic) {
                 quickSettings.hide();
                 notifCenter.hide();
-                settingsWin.hide();
                 soundPopover.toggle(expandMic);
             }
         }
@@ -186,7 +186,7 @@ ShellRoot {
         }
         onSettingsRequested: {
             quickSettings.hide();
-            settingsWin.show();
+            root.launchSettingsApp("");
         }
         onLockRequested: {
             quickSettings.hide();
@@ -199,12 +199,6 @@ ShellRoot {
         configStore: cfgStore
     }
 
-    SettingsWindow {
-        id: settingsWin
-        configStore: cfgStore
-        onWifiRequested: quickSettings.showWifi()
-    }
-
     SoundPopover {
         id: soundPopover
         configStore: cfgStore
@@ -214,7 +208,7 @@ ShellRoot {
         id: trafficLights
         configStore: cfgStore
         windowSyncRevision: root.windowSyncRevision
-        suppressed: settingsWin.open || quickSettings.open || notifCenter.open || launcher.open || capturePanel.open || soundPopover.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen
+        suppressed: quickSettings.open || notifCenter.open || launcher.open || capturePanel.open || soundPopover.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen
     }
 
     SnapOverlay {
@@ -256,30 +250,18 @@ ShellRoot {
 
         function toggleNotifications(): void {
             quickSettings.hide();
-            settingsWin.hide();
             notifCenter.toggle();
         }
 
         function toggleQuickSettings(): void {
             notifCenter.hide();
-            settingsWin.hide();
             quickSettings.toggle();
-        }
-
-        function toggleSettings(): void {
-            quickSettings.hide();
-            notifCenter.hide();
-            settingsWin.toggle();
         }
 
         function openSettings(): void {
             quickSettings.hide();
             notifCenter.hide();
-            settingsWin.show();
-        }
-
-        function closeSettings(): void {
-            settingsWin.hide();
+            root.launchSettingsApp("");
         }
 
         function toggleDockAutoHide(): void {
@@ -293,14 +275,12 @@ ShellRoot {
         function toggleSoundPopover(expandMic: bool): void {
             quickSettings.hide();
             notifCenter.hide();
-            settingsWin.hide();
             soundPopover.toggle(expandMic);
         }
 
         function toggleSnapLayouts(): void {
             quickSettings.hide();
             notifCenter.hide();
-            settingsWin.hide();
             snapOverlay.toggleLayouts();
         }
 
@@ -335,7 +315,6 @@ ShellRoot {
         function openAiOverlayWith(noteText: string): void {
             quickSettings.hide();
             notifCenter.hide();
-            settingsWin.hide();
             soundPopover.hide();
             const cleaned = (noteText || "").trim();
             launcher.showWithQuery(cleaned !== "" ? ("ai: " + cleaned) : "ai: ");
@@ -344,7 +323,6 @@ ShellRoot {
         function altTabNext(): void {
             quickSettings.hide();
             notifCenter.hide();
-            settingsWin.hide();
             launcher.hide();
             windowSwitcher.openOrStep(1);
         }
@@ -352,7 +330,6 @@ ShellRoot {
         function altTabPrev(): void {
             quickSettings.hide();
             notifCenter.hide();
-            settingsWin.hide();
             launcher.hide();
             windowSwitcher.openOrStep(-1);
         }
@@ -360,7 +337,6 @@ ShellRoot {
         function altTabStartPrev(): void {
             quickSettings.hide();
             notifCenter.hide();
-            settingsWin.hide();
             launcher.hide();
             windowSwitcher.startReverse();
         }
@@ -381,7 +357,6 @@ ShellRoot {
             launcher.hide();
             quickSettings.hide();
             notifCenter.hide();
-            settingsWin.hide();
             soundPopover.hide();
             capturePanel.hide();
             windowSwitcher.cancel(false);
