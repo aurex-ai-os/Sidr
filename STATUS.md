@@ -1,7 +1,7 @@
 # Project Status
 
 **Last Updated**: 2026-11-29
-**Current Milestone**: Phase 3.5 — Milestone 3.5D Complete (Mission Control Workspace & Window Overview) — Next: **Milestone 3.5F: Traffic-Light Window Controls & Settings Sync** (Omarchy Workflows moved to Optional Future Scrapbook)
+**Current Milestone**: Phase 4 Complete (macOS Tahoe Spotlight Replacement) — Next: **Phase 5 (Windows `.exe` Compatibility Layer)** & **Phase 6 (Ask AI Command Center)**
 
 ---
 
@@ -90,6 +90,13 @@
   - Implemented top Spaces strip (`1`–`5` + occupied extras, live mini proportional window rects, counts, `+` empty workspace jump), proportional overlap-free masonry grouping per workspace, bottom-left icon+title badges, hover close (`×`) button, pointer drag-and-drop reassignment (`movetoworkspacesilent`), full keyboard navigation (`Arrows`/`Tab`, `Enter`, `1`–`9` / `Shift+1`–`9`, `Del`/`Backspace`, `Esc`), and one-click layout presets (**Centered Float**, **Split View**, **Cascade**).
   - Updated `~/.config/hypr/lua/keybinds.lua` (`Super + Tab` -> `toggleOverview`, keeping `Super + A` for AI Command Center) and `~/.config/hypr/lua/rules.lua` (`ai-native-shell-overview` blur rule, synced in `integrations/hyprland/`).
   - Note: **Omarchy Workflows** moved to Optional Future Scrapbook; **Milestone 3.5F (Traffic-Light Window Controls & Settings Sync)** is queued next.
+- **Phase 4 Complete (Zero-Idle-RAM macOS Tahoe Spotlight Replacement)**:
+  - Upgraded `shell/modules/launcher/Launcher.qml` with unified mode switcher pills (`Ctrl+1` Apps, `Ctrl+2` Files, `Ctrl+3` Actions, `Ctrl+4` Clipboard + Ask AI Phase 6 handoff cue), app-scoped `Tab` locking (`Files`, `Settings`, `Bookmarks`, `Clipboard`, `Ask AI`), query recall (`Up` on empty), frequency ranking (`~/.local/share/sidr/launcher-state.json`), and Liquid Glass split-pane resizing.
+  - Built pure-JS `shell/modules/launcher/SpotlightEngine.js` (`.pragma library`) for <1ms math evaluation, unit conversions, currency conversions (backed by `~/.config/hypr/scripts/spotlight-search.py --fx` local FX cache & offline defaults), and slash/metadata filter parsing (`/pdf`, `/img`, `/doc`, `/video`, `/audio`, `/folder`, `/settings`, `/clip`, `/web`, `kind:`, `name:`, `ext:`, `contains:`, `size:`, `modified:`).
+  - Added distro-agnostic local search & dictionary backend `integrations/hyprland/scripts/spotlight-search.py` (auto-probing `rg`, `fd`/`fdfind`, `balooctl6`/`balooctl`, `tracker3`, and Python `os.scandir` fallback while respecting `spotlight.excluded_dirs`), browser bookmarks parsing, and `define <word>` dictionary lookup.
+  - Created `shell/modules/launcher/QuickLookPane.qml` (`Space` split-pane preview with image thumbnails, `pdftoppm` PDF page-1 renders, syntax-tinted code/text excerpts, directory listings, file metadata pills, `Ctrl` full-path footer, `Ctrl+R` FileManager1 reveal, and `Ctrl+C` `wl-copy`).
+  - Built Quick Actions library (Lock, Mission Control, Night Light toggle, Potato-PC Mode toggle, Reload Shell, `hyprpicker` Color Picker, Screenshot Region, OCR, Empty Trash + Clipboard text transforms `UPPERCASE`, `lowercase`, `Title Case`, `Base64 Encode/Decode`, `URL Encode/Decode`, `Word/Char Count`) and opt-in Wayland clipboard store (`integrations/hyprland/scripts/sidr-clipboard.py` + `sidr-clip-watch.sh` saving to `~/.local/share/sidr/clipboard.json` capped at 200 entries while ignoring `x-kde-passwordManagerHint`).
+  - Added **Spotlight & Search** category + Potato-PC Mode controls across `ConfigStore.qml`, `services/src/ai_shell/config.py`, `SettingsWindow.qml`, `scripts/doctor.sh`, and `tests/test_config.py`.
 - **Public Release Prep Complete (`LICENSE`, Installer, Doctor, Showcase, Docs)**:
   - Created strict proprietary personal-use `LICENSE` (`All Rights Reserved`), production cross-distro `install.sh` (`--deps-only`, `--config-only`, `--uninstall`, `--yes`, `--dry-run`, non-root guard, COPR/PPA/OBS/Nix support, timestamped backup manifests), `scripts/doctor.sh`, `scripts/capture-showcase.sh` + native showcase PNGs (`assets/screenshots/01..04.png`), `README.md`, and `CHANGELOG.md`.
   - Restricted `Alt + Tab` (`WindowSwitcher.qml`) strictly to open windows on the active workspace.
@@ -100,11 +107,12 @@
 
 ### 1. Hyprland, QML, Live Layers & IPC
 - `Hyprland -c ~/.config/hypr/hyprland.lua --verify-config` -> **`config ok`**
-- `bash -n ~/.config/hypr/scripts/set-wallpaper.sh` -> **exit 0**
-- `qmllint` on `LockScreen.qml`, `MissionControl.qml`, `TopPanel.qml`, and `shell.qml` -> exited `0` (only expected offline `WlSessionLock`/`PamResult`/`PanelWindow`/`Quickshell.Hyprland` `.qmltypes` notices).
-- Live reload (`hyprctl reload` + `./scripts/dev-shell.sh --replace`): `INFO: Configuration Loaded`, zero QML/JS runtime errors, `lockScreen()`, `toggleOverview()`, `openOverview()`, `closeOverview()` registered on `quickshell ipc`, `Super + Tab -> key:Tab mod:64`, and Quickshell logs confirmed `WlDmaBuffer` / GBM destruction on overview close.
+- `bash -n scripts/doctor.sh integrations/hyprland/scripts/sidr-clip-watch.sh` & `python3 -m py_compile integrations/hyprland/scripts/spotlight-search.py integrations/hyprland/scripts/sidr-clipboard.py` -> **exit 0**
+- `qmllint` on `QuickLookPane.qml`, `Launcher.qml`, `ConfigStore.qml`, `SettingsWindow.qml`, `settings-app.qml` -> exited `0` (zero warnings in new Spotlight code; only expected standalone `PanelWindow` notice).
+- `./scripts/doctor.sh` -> **`34 OK | 1 WARN | 0 FIX`** (`rg`, `pdftoppm`, `hyprpicker` all detected).
+- Live reload (`./scripts/dev-shell.sh --replace`): `INFO: Configuration Loaded`, Spotlight IPC verified (`openLauncherWith "15% of 85"`, `"100 USD in INR"`, `"define serendipity"`, `closeLauncher`), `wl-paste --watch python3 sidr-clipboard.py --record` running cleanly.
 
 ### 2. Python Service Checks (`services/`)
-- `pytest` -> **`16 passed in 0.02s`**
-- `ruff check .` -> **`All checks passed!`**
-- `mypy src` -> **`Success: no issues found in 2 source files`**
+- `.venv/bin/pytest -q` -> **`18 passed in 0.04s`**
+- `.venv/bin/ruff check src tests` -> **`All checks passed!`**
+- `.venv/bin/mypy src` -> **`Success: no issues found in 2 source files`**

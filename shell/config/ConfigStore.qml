@@ -15,6 +15,7 @@ Item {
     property bool aiEnabled: false
     property string themePreset: "mokka"             // "mokka" | "ryoku-noir" | "nord-slate"
     property bool reducedMotion: false
+    property bool potatoMode: false
     property real glassOpacity: 0.62
     property int windowRounding: 13
     property int blurSize: 9
@@ -52,9 +53,23 @@ Item {
     property bool osdEnabled: true
     property bool trafficLightsOverlayEnabled: true
     property bool doNotDisturb: false
+    property bool caffeineEnabled: false
+    property bool nightLightEnabled: false
     property int audioMaxPercent: 100
     property bool confirmSessionActions: true
     property var pinnedApps: ["kitty", "zen", "org.kde.dolphin", "btop"]
+
+    // Spotlight & Search configuration
+    property bool spotlightAppsEnabled: true
+    property bool spotlightFilesEnabled: true
+    property bool spotlightClipboardEnabled: true
+    property bool spotlightActionsEnabled: true
+    property bool spotlightSettingsEnabled: true
+    property bool spotlightBookmarksEnabled: true
+    property bool spotlightWebEnabled: true
+    property bool clipboardHistoryEnabled: true
+    property var spotlightExcludedDirs: [".git", "node_modules", ".cache", ".ssh"]
+    readonly property var defaultSpotlightExcludedDirs: [".git", "node_modules", ".cache", ".ssh"]
 
     property bool loadedFromFile: false
     property var _lastParsedRaw: ({})
@@ -89,6 +104,7 @@ Item {
         store.aiEnabled = false;
         store.themePreset = "mokka";
         store.reducedMotion = false;
+        store.potatoMode = false;
         store.glassOpacity = 0.62;
         store.windowRounding = 13;
         store.blurSize = 9;
@@ -125,9 +141,21 @@ Item {
         store.notificationTimeoutMs = 5500;
         store.osdEnabled = true;
         store.trafficLightsOverlayEnabled = true;
+        store.doNotDisturb = false;
+        store.caffeineEnabled = false;
+        store.nightLightEnabled = false;
         store.audioMaxPercent = 100;
         store.confirmSessionActions = true;
         store.pinnedApps = store.defaultPinnedApps.slice();
+        store.spotlightAppsEnabled = true;
+        store.spotlightFilesEnabled = true;
+        store.spotlightClipboardEnabled = true;
+        store.spotlightActionsEnabled = true;
+        store.spotlightSettingsEnabled = true;
+        store.spotlightBookmarksEnabled = true;
+        store.spotlightWebEnabled = true;
+        store.clipboardHistoryEnabled = true;
+        store.spotlightExcludedDirs = store.defaultSpotlightExcludedDirs.slice();
         store.loadedFromFile = false;
         store._lastParsedRaw = {};
     }
@@ -164,6 +192,7 @@ Item {
             const theme = (typeof parsed.theme === "object" && parsed.theme !== null) ? parsed.theme : {};
             store.themePreset = store.isValidTheme(theme.preset) ? theme.preset : "mokka";
             store.reducedMotion = (typeof theme.reduced_motion === "boolean") ? theme.reduced_motion : false;
+            store.potatoMode = (typeof theme.potato_mode === "boolean") ? theme.potato_mode : false;
             const gOp = theme.glass_opacity;
             store.glassOpacity = (typeof gOp === "number" && gOp >= 0.30 && gOp <= 0.95) ? gOp : 0.62;
             const wRnd = theme.window_rounding;
@@ -231,6 +260,9 @@ Item {
             store.osdEnabled = (typeof panel.osd_enabled === "boolean") ? panel.osd_enabled : true;
             store.trafficLightsOverlayEnabled = (typeof panel.traffic_lights_overlay_enabled === "boolean")
                                                 ? panel.traffic_lights_overlay_enabled : true;
+            store.doNotDisturb = (typeof panel.do_not_disturb === "boolean") ? panel.do_not_disturb : false;
+            store.caffeineEnabled = (typeof panel.caffeine_enabled === "boolean") ? panel.caffeine_enabled : false;
+            store.nightLightEnabled = (typeof panel.night_light_enabled === "boolean") ? panel.night_light_enabled : false;
 
             const maxAud = panel.audio_max_percent;
             store.audioMaxPercent = (typeof maxAud === "number" && Number.isInteger(maxAud) && maxAud >= 50 && maxAud <= 150)
@@ -251,6 +283,26 @@ Item {
                 store.pinnedApps = store.defaultPinnedApps.slice();
             }
 
+            const spot = (typeof parsed.spotlight === "object" && parsed.spotlight !== null) ? parsed.spotlight : {};
+            store.spotlightAppsEnabled = (typeof spot.enabled_apps === "boolean") ? spot.enabled_apps : true;
+            store.spotlightFilesEnabled = (typeof spot.enabled_files === "boolean") ? spot.enabled_files : true;
+            store.spotlightClipboardEnabled = (typeof spot.enabled_clipboard === "boolean") ? spot.enabled_clipboard : true;
+            store.spotlightActionsEnabled = (typeof spot.enabled_actions === "boolean") ? spot.enabled_actions : true;
+            store.spotlightSettingsEnabled = (typeof spot.enabled_settings === "boolean") ? spot.enabled_settings : true;
+            store.spotlightBookmarksEnabled = (typeof spot.enabled_bookmarks === "boolean") ? spot.enabled_bookmarks : true;
+            store.spotlightWebEnabled = (typeof spot.enabled_web === "boolean") ? spot.enabled_web : true;
+            store.clipboardHistoryEnabled = (typeof spot.clipboard_history_enabled === "boolean") ? spot.clipboard_history_enabled : true;
+            if (Array.isArray(spot.excluded_dirs)) {
+                const exCleaned = [];
+                for (let j = 0; j < spot.excluded_dirs.length; j++) {
+                    const d = String(spot.excluded_dirs[j] || "").trim();
+                    if (d !== "" && exCleaned.indexOf(d) < 0) exCleaned.push(d);
+                }
+                store.spotlightExcludedDirs = exCleaned;
+            } else {
+                store.spotlightExcludedDirs = store.defaultSpotlightExcludedDirs.slice();
+            }
+
             store.loadedFromFile = true;
         } catch (err) {
             console.warn("[ConfigStore] Malformed config.json (" + err + "); falling back to defaults.");
@@ -268,6 +320,7 @@ Item {
         baseObj.theme = (typeof baseObj.theme === "object" && baseObj.theme !== null) ? baseObj.theme : {};
         baseObj.theme.preset = store.themePreset;
         baseObj.theme.reduced_motion = store.reducedMotion;
+        baseObj.theme.potato_mode = store.potatoMode;
         baseObj.theme.glass_opacity = Math.round(store.glassOpacity * 100) / 100;
         baseObj.theme.window_rounding = store.windowRounding;
         baseObj.theme.blur_size = store.blurSize;
@@ -305,9 +358,23 @@ Item {
         baseObj.panel.notification_timeout_ms = store.notificationTimeoutMs;
         baseObj.panel.osd_enabled = store.osdEnabled;
         baseObj.panel.traffic_lights_overlay_enabled = store.trafficLightsOverlayEnabled;
+        baseObj.panel.do_not_disturb = store.doNotDisturb;
+        baseObj.panel.caffeine_enabled = store.caffeineEnabled;
+        baseObj.panel.night_light_enabled = store.nightLightEnabled;
         baseObj.panel.audio_max_percent = store.audioMaxPercent;
         baseObj.panel.confirm_session_actions = store.confirmSessionActions;
         baseObj.panel.pinned_apps = store.pinnedApps.slice();
+
+        baseObj.spotlight = (typeof baseObj.spotlight === "object" && baseObj.spotlight !== null) ? baseObj.spotlight : {};
+        baseObj.spotlight.enabled_apps = store.spotlightAppsEnabled;
+        baseObj.spotlight.enabled_files = store.spotlightFilesEnabled;
+        baseObj.spotlight.enabled_clipboard = store.spotlightClipboardEnabled;
+        baseObj.spotlight.enabled_actions = store.spotlightActionsEnabled;
+        baseObj.spotlight.enabled_settings = store.spotlightSettingsEnabled;
+        baseObj.spotlight.enabled_bookmarks = store.spotlightBookmarksEnabled;
+        baseObj.spotlight.enabled_web = store.spotlightWebEnabled;
+        baseObj.spotlight.clipboard_history_enabled = store.clipboardHistoryEnabled;
+        baseObj.spotlight.excluded_dirs = store.spotlightExcludedDirs.slice();
 
         baseObj.safety = (typeof baseObj.safety === "object" && baseObj.safety !== null) ? baseObj.safety : {
             local_only: true,
@@ -351,6 +418,62 @@ Item {
         store.dockAutoHide = val;
         store.dockDodgeWindows = val;
         store.saveConfig();
+    }
+
+    function setDoNotDisturb(enabled) {
+        const val = !!enabled;
+        if (store.doNotDisturb === val) return;
+        store.doNotDisturb = val;
+        store.scheduleSave();
+    }
+
+    function setCaffeineEnabled(enabled) {
+        const val = !!enabled;
+        if (store.caffeineEnabled === val) return;
+        store.caffeineEnabled = val;
+        store.scheduleSave();
+    }
+
+    function setNightLightEnabled(enabled) {
+        const val = !!enabled;
+        if (store.nightLightEnabled === val) return;
+        store.nightLightEnabled = val;
+        store.scheduleSave();
+    }
+
+    function setReducedMotion(enabled) {
+        const val = !!enabled;
+        if (store.reducedMotion === val) return;
+        store.reducedMotion = val;
+        store.scheduleSave();
+    }
+
+    function setPotatoMode(enabled) {
+        const val = !!enabled;
+        store.potatoMode = val;
+        if (val) {
+            store.reducedMotion = true;
+            if (store.blurSize > 3) store.blurSize = 3;
+            store.applyHyprDecoration();
+        }
+        store.saveConfig();
+    }
+
+    function setSpotlightExcludedDirs(dirs) {
+        const cleaned = [];
+        for (let i = 0; i < dirs.length; i++) {
+            const d = String(dirs[i] || "").trim();
+            if (d !== "" && cleaned.indexOf(d) < 0) cleaned.push(d);
+        }
+        store.spotlightExcludedDirs = cleaned;
+        store.saveConfig();
+    }
+
+    function setShowDesktopWidgets(enabled) {
+        const val = !!enabled;
+        if (store.showDesktopWidgets === val) return;
+        store.showDesktopWidgets = val;
+        store.scheduleSave();
     }
 
     function setClock24h(enabled) {

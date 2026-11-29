@@ -258,3 +258,30 @@ def test_weather_location_and_wallpaper_dirs() -> None:
         ShellConfig.from_dict({"panel": {"weather_lat": 120.0}})
 
 
+def test_spotlight_and_potato_config() -> None:
+    defaults = ShellConfig.from_dict({})
+    assert defaults.theme.potato_mode is False
+    assert defaults.spotlight.enabled_apps is True
+    assert defaults.spotlight.clipboard_history_enabled is True
+    assert ".git" in defaults.spotlight.excluded_dirs
+    assert "node_modules" in defaults.spotlight.excluded_dirs
+
+    custom = ShellConfig.from_dict(
+        {
+            "theme": {"potato_mode": True},
+            "spotlight": {
+                "enabled_files": False,
+                "enabled_web": False,
+                "clipboard_history_enabled": False,
+                "excluded_dirs": [".git", "target", "build"],
+            },
+        }
+    )
+    assert custom.theme.potato_mode is True
+    assert custom.spotlight.enabled_files is False
+    assert custom.spotlight.enabled_web is False
+    assert custom.spotlight.clipboard_history_enabled is False
+    assert custom.spotlight.excluded_dirs == [".git", "target", "build"]
+
+
+

@@ -1,0 +1,766 @@
+#!/usr/bin/env python3
+"""Zero-idle-RAM Spotlight search, Quick Look preview, dictionary, FX, and bookmark helper."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+CACHE_ROOT = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "sidr"
+QL_CACHE = CACHE_ROOT / "quicklook"
+FX_CACHE = CACHE_ROOT / "fx-rates.json"
+DICT_CACHE = CACHE_ROOT / "dict-cache.json"
+
+KIND_EXTS: dict[str, set[str]] = {
+    "pdf": {".pdf"},
+    "img": {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp", ".tiff", ".tif", ".avif"},
+    "image": {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp", ".tiff", ".tif", ".avif"},
+    "doc": {".md", ".txt", ".pdf", ".doc", ".docx", ".odt", ".rtf", ".csv", ".org", ".tex"},
+    "video": {".mp4", ".webm", ".mkv", ".mov", ".avi", ".m4v"},
+    "audio": {".mp3", ".flac", ".ogg", ".wav", ".m4a", ".opus", ".aac"},
+    "code": {
+        ".py", ".js", ".ts", ".tsx", ".jsx", ".qml", ".cpp", ".hpp", ".c", ".h",
+        ".rs", ".go", ".lua", ".sh", ".bash", ".zsh", ".json", ".toml", ".yaml", ".yml",
+        ".css", ".html", ".sql",
+    },
+    "archive": {".zip", ".tar", ".gz", ".xz", ".zst", ".7z", ".rar"},
+}
+
+TEXT_PREVIEW_EXTS = KIND_EXTS["code"] | {
+    ".txt", ".md", ".log", ".conf", ".ini", ".cfg", ".env", ".csv", ".tsv", ".xml", ".desktop",
+}
+
+DEFAULT_FX_RATES: dict[str, float] = {
+    "USD": 1.0,
+    "INR": 84.50,
+    "EUR": 0.92,
+    "GBP": 0.79,
+    "JPY": 152.0,
+    "CAD": 1.39,
+    "AUD": 1.53,
+    "CHF": 0.88,
+    "CNY": 7.24,
+    "SGD": 1.34,
+    "AED": 3.6725,
+    "KRW": 1390.0,
+    "BRL": 5.80,
+    "MXN": 20.30,
+}
+
+COMPACT_DICT: dict[str, dict[str, Any]] = {
+    "ephemeral": {"pos": "adjective", "defs": ["Lasting for a very short time; transitory."]},
+    "idempotent": {"pos": "adjective", "defs": ["Denoting an operation that produces the same result whether applied once or multiple times."]},
+    "compositor": {"pos": "noun", "defs": ["Display server subsystem that composites application buffers onto output surfaces."]},
+    "latency": {"pos": "noun", "defs": ["Time delay between an input trigger and the resulting system response."]},
+    "daemon": {"pos": "noun", "defs": ["Background service process running continuously without direct user interaction."]},
+    "heuristic": {"pos": "noun", "defs": ["Practical rule or approximation method enabling rapid problem-solving or ranking."]},
+    "sandbox": {"pos": "noun", "defs": ["Isolated execution environment restricting filesystem, network, and privilege access."]},
+    "wayland": {"pos": "noun", "defs": ["Modern Linux display protocol separating client buffer creation from compositor presentation."]},
+    "ubiquitous": {"pos": "adjective", "defs": ["Present, appearing, or found everywhere."]},
+    "pragmatic": {"pos": "adjective", "defs": ["Dealing with things sensibly and realistically in a practical way."]},
+    "resilient": {"pos": "adjective", "defs": ["Able to withstand or recover quickly from difficult conditions or failures."]},
+    "serendipity": {"pos": "noun", "defs": ["Occurrence of finding valuable or agreeable things by fortunate chance."]},
+    "lucid": {"pos": "adjective", "defs": ["Expressed clearly; easy to understand."]},
+    "bespoke": {"pos": "adjective", "defs": ["Made for a particular customer or purpose; custom-crafted."]},
+    "sidr": {"pos": "noun", "defs": ["Lote tree; also Sidr, the Wayland Liquid Glass desktop shell."]},
+}
+
+
+def human_size(num: int) -> str:
+    val = float(num)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if val < 1024.0 or unit == "TB":
+            return f"{int(val)} {unit}" if unit == "B" else f"{val:.1f} {unit}"
+        val /= 1024.0
+    return f"{num} B"
+
+
+def format_mtime(ts: float) -> str:
+    delta = max(0.0, time.time() - ts)
+    if delta < 60:
+        return "Just now"
+    if delta < 3600:
+        return f"{int(delta // 60)}m ago"
+    if delta < 86400:
+        return f"{int(delta // 3600)}h ago"
+    if delta < 86400 * 30:
+        return f"{int(delta // 86400)}d ago"
+    return time.strftime("%Y-%m-%d", time.localtime(ts))
+
+
+def parse_size_filter(raw: str) -> tuple[str, int] | None:
+    m = re.match(r"^\s*([<>]=?|=)?\s*(\d+(?:\.\d+)?)\s*(b|kb|k|mb|m|gb|g)?\s*$", raw, re.I)
+    if not m:
+        return None
+    op = m.group(1) or ">"
+    num = float(m.group(2))
+    unit = (m.group(3) or "b").lower()
+    mult = {"b": 1, "k": 1024, "kb": 1024, "m": 1024**2, "mb": 1024**2, "g": 1024**3, "gb": 1024**3}.get(unit, 1)
+    return (op, int(num * mult))
+
+
+def parse_modified_cutoff(raw: str) -> float | None:
+    s = raw.strip().lower()
+    now = time.time()
+    if s in ("today", "1d", "24h"):
+        return now - 86400
+    if s in ("week", "7d", "thisweek"):
+        return now - 86400 * 7
+    if s in ("month", "30d", "thismonth"):
+        return now - 86400 * 30
+    m = re.match(r"^(\d+)([hdw])$", s)
+    if m:
+        val = int(m.group(1))
+        unit = {"h": 3600, "d": 86400, "w": 86400 * 7}[m.group(2)]
+        return now - val * unit
+    return None
+
+
+def parse_query(raw_query: str) -> dict[str, Any]:
+    tokens = raw_query.strip().split()
+    free_terms: list[str] = []
+    kind: str | None = None
+    ext: str | None = None
+    name_term: str | None = None
+    contains: str | None = None
+    size_cond: tuple[str, int] | None = None
+    min_mtime: float | None = None
+
+    slash_map = {
+        "/pdf": "pdf",
+        "/img": "img",
+        "/doc": "doc",
+        "/video": "video",
+        "/audio": "audio",
+        "/folder": "folder",
+    }
+
+    for tok in tokens:
+        tl = tok.lower()
+        if tl in slash_map:
+            kind = slash_map[tl]
+            continue
+        if tl.startswith("kind:") and len(tok) > 5:
+            kind = tl[5:]
+            continue
+        if tl.startswith("ext:") and len(tok) > 4:
+            e = tl[4:].lstrip(".")
+            ext = "." + e
+            continue
+        if tl.startswith("name:") and len(tok) > 5:
+            name_term = tl[5:]
+            continue
+        if tl.startswith("contains:") and len(tok) > 9:
+            contains = tok[9:]
+            continue
+        if tl.startswith("size:") and len(tok) > 5:
+            size_cond = parse_size_filter(tok[5:])
+            continue
+        if tl.startswith("modified:") and len(tok) > 9:
+            min_mtime = parse_modified_cutoff(tok[9:])
+            continue
+        free_terms.append(tok)
+
+    return {
+        "free": " ".join(free_terms).strip().lower(),
+        "free_terms": [t.lower() for t in free_terms],
+        "kind": kind,
+        "ext": ext,
+        "name": name_term,
+        "contains": contains,
+        "size": size_cond,
+        "min_mtime": min_mtime,
+    }
+
+
+def detect_backend() -> str:
+    if shutil.which("fd"):
+        return "fd"
+    if shutil.which("fdfind"):
+        return "fdfind"
+    if shutil.which("rg"):
+        return "rg"
+    if shutil.which("balooctl6"):
+        return "balooctl6"
+    if shutil.which("balooctl"):
+        return "balooctl"
+    if shutil.which("tracker3"):
+        return "tracker3"
+    return "scandir"
+
+
+def candidate_roots() -> list[Path]:
+    home = Path.home()
+    roots: list[Path] = []
+    for name in ("Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music", "projects"):
+        p = home / name
+        if p.is_dir():
+            roots.append(p)
+    cfg = home / ".config" / "ai-native-shell"
+    if cfg.is_dir():
+        roots.append(cfg)
+    if not roots:
+        roots.append(home)
+    return roots
+
+
+def match_filters(path: Path, is_dir: bool, st: os.stat_result, parsed: dict[str, Any]) -> bool:
+    name_l = path.name.lower()
+    ext_l = path.suffix.lower()
+
+    if parsed["kind"]:
+        k = parsed["kind"]
+        if k == "folder":
+            if not is_dir:
+                return False
+        else:
+            if is_dir:
+                return False
+            allowed = KIND_EXTS.get(k)
+            if allowed and ext_l not in allowed:
+                return False
+            if not allowed and ext_l != ("." + k.lstrip(".")):
+                return False
+
+    if parsed["ext"]:
+        if is_dir or ext_l != parsed["ext"]:
+            return False
+
+    if parsed["name"] and parsed["name"] not in name_l:
+        return False
+
+    if parsed["min_mtime"] and st.st_mtime < parsed["min_mtime"]:
+        return False
+
+    if parsed["size"] and not is_dir:
+        op, thresh = parsed["size"]
+        sz = st.st_size
+        if op == ">" and not (sz > thresh):
+            return False
+        if op == ">=" and not (sz >= thresh):
+            return False
+        if op == "<" and not (sz < thresh):
+            return False
+        if op == "<=" and not (sz <= thresh):
+            return False
+        if op == "=" and not (sz == thresh):
+            return False
+
+    if parsed["free_terms"]:
+        full_l = str(path).lower()
+        for t in parsed["free_terms"]:
+            if t not in full_l:
+                return False
+
+    return True
+
+
+def collect_paths_scandir(roots: list[Path], excludes: set[str], want_dirs: bool, deadline: float, max_scan: int = 4000) -> list[tuple[Path, bool]]:
+    out: list[tuple[Path, bool]] = []
+    queue: list[tuple[Path, int]] = [(r, 0) for r in roots]
+    while queue and len(out) < max_scan and time.monotonic() < deadline:
+        cur, depth = queue.pop(0)
+        if depth > 6:
+            continue
+        try:
+            with os.scandir(cur) as it:
+                for entry in it:
+                    if time.monotonic() >= deadline or len(out) >= max_scan:
+                        break
+                    name = entry.name
+                    if name in excludes or name.startswith(".") and name not in (".config", ".zshrc", ".bashrc"):
+                        continue
+                    try:
+                        is_d = entry.is_dir(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    p = Path(entry.path)
+                    if is_d:
+                        if want_dirs:
+                            out.append((p, True))
+                        queue.append((p, depth + 1))
+                    elif not want_dirs or want_dirs:
+                        out.append((p, False))
+        except OSError:
+            continue
+    return out
+
+
+def search_files(raw_query: str, excludes_csv: str, limit: int) -> dict[str, Any]:
+    parsed = parse_query(raw_query)
+    excludes = {d.strip() for d in excludes_csv.split(",") if d.strip()} | {"__pycache__", ".venv", "target"}
+    backend = detect_backend()
+    roots = candidate_roots()
+    root_strs = [str(r) for r in roots]
+    deadline = time.monotonic() + 0.45
+    candidates: list[tuple[Path, bool]] = []
+
+    if parsed["contains"]:
+        needle = parsed["contains"]
+        if shutil.which("rg"):
+            cmd = ["rg", "-l", "--max-count", "1", "--max-filesize", "2M", "-i"]
+            for ex in excludes:
+                cmd.extend(["--glob", f"!{ex}/**", "--glob", f"!**/{ex}/**"])
+            cmd.extend([needle, *root_strs])
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=0.6)
+                for ln in res.stdout.splitlines():
+                    if ln.strip():
+                        candidates.append((Path(ln.strip()), False))
+            except Exception:
+                pass
+        else:
+            for p, is_d in collect_paths_scandir(roots, excludes, False, deadline):
+                if is_d or p.suffix.lower() not in TEXT_PREVIEW_EXTS:
+                    continue
+                try:
+                    if p.stat().st_size <= 524288:
+                        txt = p.read_text(encoding="utf-8", errors="ignore")
+                        if needle.lower() in txt.lower():
+                            candidates.append((p, False))
+                except OSError:
+                    continue
+    elif parsed["kind"] == "folder":
+        if backend in ("fd", "fdfind"):
+            cmd = [backend, "--type", "d", "--max-depth", "6"]
+            for ex in excludes:
+                cmd.extend(["-E", ex])
+            if parsed["name"] or parsed["free"]:
+                cmd.append(parsed["name"] or parsed["free"])
+            else:
+                cmd.append(".")
+            cmd.extend(root_strs)
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=0.45)
+                for ln in res.stdout.splitlines():
+                    if ln.strip():
+                        candidates.append((Path(ln.strip()), True))
+            except Exception:
+                pass
+        if not candidates:
+            candidates = [x for x in collect_paths_scandir(roots, excludes, True, deadline) if x[1]]
+    elif backend in ("fd", "fdfind"):
+        cmd = [backend, "--max-depth", "6", "--type", "f", "--type", "d"]
+        for ex in excludes:
+            cmd.extend(["-E", ex])
+        cmd.append(parsed["name"] or parsed["free"] or ".")
+        cmd.extend(root_strs)
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=0.45)
+            for ln in res.stdout.splitlines():
+                if ln.strip():
+                    p = Path(ln.strip())
+                    candidates.append((p, p.is_dir()))
+        except Exception:
+            candidates = collect_paths_scandir(roots, excludes, True, deadline)
+    elif backend == "rg" and not parsed["free"] and not parsed["name"]:
+        cmd = ["rg", "--files", "--max-depth", "5"]
+        for ex in excludes:
+            cmd.extend(["--glob", f"!{ex}/**", "--glob", f"!**/{ex}/**"])
+        cmd.extend(root_strs)
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=0.4)
+            for ln in res.stdout.splitlines()[:250]:
+                if ln.strip():
+                    candidates.append((Path(ln.strip()), False))
+        except Exception:
+            candidates = collect_paths_scandir(roots, excludes, True, deadline)
+    else:
+        # Use rg --files for fast file enumeration + scan top dirs cleanly
+        if shutil.which("rg"):
+            cmd = ["rg", "--files", "--max-depth", "6"]
+            for ex in excludes:
+                cmd.extend(["--glob", f"!{ex}/**", "--glob", f"!**/{ex}/**"])
+            cmd.extend(root_strs)
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=0.45)
+                for ln in res.stdout.splitlines():
+                    if ln.strip():
+                        candidates.append((Path(ln.strip()), False))
+            except Exception:
+                pass
+        if not candidates:
+            candidates = collect_paths_scandir(roots, excludes, True, deadline)
+        else:
+            # Also include top-level directories cleanly when not filtering out folders
+            for r in roots:
+                try:
+                    with os.scandir(r) as it:
+                        for entry in it:
+                            if entry.name not in excludes and not entry.name.startswith(".") and entry.is_dir(follow_symlinks=False):
+                                candidates.append((Path(entry.path), True))
+                except OSError:
+                    pass
+
+    results: list[dict[str, Any]] = []
+    home = Path.home()
+    seen: set[str] = set()
+    for p, is_d in candidates:
+        sp = str(p)
+        if sp in seen:
+            continue
+        seen.add(sp)
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        if not match_filters(p, is_d, st, parsed):
+            continue
+        try:
+            rel_parent = str(p.parent.relative_to(home))
+            rel_dir = "~" if rel_parent == "." else f"~/{rel_parent}"
+        except ValueError:
+            rel_dir = str(p.parent)
+
+        ext = "" if is_d else p.suffix.lower().lstrip(".")
+        name_l = p.name.lower()
+        score = 2
+        if parsed["free"] and name_l.startswith(parsed["free"]):
+            score = 0
+        elif parsed["free"] and parsed["free"] in name_l:
+            score = 1
+
+        results.append({
+            "path": sp,
+            "name": p.name,
+            "relDir": rel_dir,
+            "ext": "folder" if is_d else (ext or "file"),
+            "isDir": is_d,
+            "sizeStr": "Folder" if is_d else human_size(st.st_size),
+            "mtime": st.st_mtime,
+            "mtimeStr": format_mtime(st.st_mtime),
+            "score": score,
+        })
+
+    results.sort(key=lambda r: (r["score"], -r["mtime"], r["name"].lower()))
+    return {
+        "backend": backend,
+        "results": results[:limit],
+    }
+
+
+def render_pdf_preview(path: Path, st: os.stat_result) -> tuple[str, int]:
+    QL_CACHE.mkdir(parents=True, exist_ok=True)
+    sig = hashlib.sha1(f"{path}:{st.st_mtime_ns}".encode()).hexdigest()[:16]
+    out_prefix = QL_CACHE / f"pdf_{sig}"
+    out_png = QL_CACHE / f"pdf_{sig}.png"
+    pages = 0
+
+    if shutil.which("pdfinfo"):
+        try:
+            res = subprocess.run(["pdfinfo", str(path)], capture_output=True, text=True, timeout=1.5)
+            for ln in res.stdout.splitlines():
+                if ln.startswith("Pages:"):
+                    pages = int(ln.split(":", 1)[1].strip())
+                    break
+        except Exception:
+            pass
+
+    if out_png.is_file() and out_png.stat().st_size > 0:
+        return (str(out_png), pages)
+
+    if shutil.which("pdftoppm"):
+        try:
+            subprocess.run(
+                ["pdftoppm", "-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", "880", str(path), str(out_prefix)],
+                check=True,
+                timeout=3,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except Exception:
+            pass
+
+    return (str(out_png) if out_png.is_file() else "", pages)
+
+
+def quicklook_preview(target: str) -> dict[str, Any]:
+    p = Path(os.path.expanduser(target))
+    if not p.exists():
+        return {"ok": False, "error": "File not found", "path": str(p)}
+
+    try:
+        st = p.stat()
+    except OSError as exc:
+        return {"ok": False, "error": str(exc), "path": str(p)}
+
+    perms = oct(st.st_mode & 0o777)[2:]
+    mtime_str = time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime))
+    base = {
+        "ok": True,
+        "name": p.name or str(p),
+        "path": str(p),
+        "sizeStr": human_size(st.st_size),
+        "perms": perms,
+        "mtimeStr": mtime_str,
+        "thumbPath": "",
+        "previewText": "",
+        "dirEntries": [],
+        "lineCount": 0,
+        "pageCount": 0,
+        "dimensions": "",
+    }
+
+    if p.is_dir():
+        entries = []
+        try:
+            items = sorted(os.scandir(p), key=lambda e: (not e.is_dir(follow_symlinks=False), e.name.lower()))
+            for e in items[:40]:
+                entries.append({"name": e.name, "isDir": e.is_dir(follow_symlinks=False)})
+        except OSError:
+            pass
+        return {**base, "kind": "dir", "sizeStr": f"{len(entries)} items", "dirEntries": entries}
+
+    ext = p.suffix.lower()
+    if ext in KIND_EXTS["img"]:
+        dims = ""
+        if shutil.which("magick"):
+            try:
+                res = subprocess.run(["magick", "identify", "-format", "%wx%h", f"{p}[0]"], capture_output=True, text=True, timeout=1.5)
+                if res.returncode == 0:
+                    dims = res.stdout.strip()
+            except Exception:
+                pass
+        return {**base, "kind": "image", "thumbPath": str(p), "dimensions": dims}
+
+    if ext == ".pdf":
+        thumb, pages = render_pdf_preview(p, st)
+        return {**base, "kind": "pdf", "thumbPath": thumb, "pageCount": pages}
+
+    # Attempt clean text/code inspection (even extensionless config scripts)
+    try:
+        raw_bytes = p.read_bytes()[:12288]
+        if b"\x00" not in raw_bytes:
+            text = raw_bytes.decode("utf-8", errors="replace")
+            lines = text.splitlines()
+            excerpt = "\n".join(lines[:90])
+            return {
+                **base,
+                "kind": "text",
+                "ext": ext.lstrip(".") or "text",
+                "previewText": excerpt,
+                "lineCount": len(lines),
+            }
+    except OSError:
+        pass
+
+    return {**base, "kind": "binary", "ext": ext.lstrip(".") or "bin"}
+
+
+def lookup_word(word: str) -> dict[str, Any]:
+    w = re.sub(r"[^a-zA-Z\-]", "", word.strip()).lower()
+    if not w:
+        return {"found": False, "word": word}
+
+    DICT_CACHE.parent.mkdir(parents=True, exist_ok=True)
+    cache: dict[str, Any] = {}
+    if DICT_CACHE.is_file():
+        try:
+            cache = json.loads(DICT_CACHE.read_text(encoding="utf-8"))
+        except Exception:
+            cache = {}
+
+    if w in cache:
+        return cache[w]
+
+    if w in COMPACT_DICT:
+        entry = {
+            "found": True,
+            "word": w,
+            "phonetic": "",
+            "partOfSpeech": COMPACT_DICT[w]["pos"],
+            "definitions": COMPACT_DICT[w]["defs"],
+            "source": "Sidr Offline Dictionary",
+        }
+        return entry
+
+    if shutil.which("wn"):
+        try:
+            res = subprocess.run(["wn", w, "-over"], capture_output=True, text=True, timeout=2)
+            lines = [ln.strip() for ln in res.stdout.splitlines() if re.match(r"^\d+\.\s", ln.strip())]
+            if lines:
+                return {
+                    "found": True,
+                    "word": w,
+                    "phonetic": "",
+                    "partOfSpeech": "wordnet",
+                    "definitions": [re.sub(r"^\d+\.\s*", "", ln) for ln in lines[:3]],
+                    "source": "WordNet",
+                }
+        except Exception:
+            pass
+
+    if shutil.which("dict"):
+        try:
+            res = subprocess.run(["dict", "-f", w], capture_output=True, text=True, timeout=2)
+            if res.returncode == 0 and res.stdout.strip():
+                defs = [ln.strip() for ln in res.stdout.splitlines() if ln.strip() and not ln.startswith("From ")][:4]
+                if defs:
+                    return {"found": True, "word": w, "phonetic": "", "partOfSpeech": "", "definitions": defs, "source": "dictd"}
+        except Exception:
+            pass
+
+    # Online fallback (cached locally for future offline hits)
+    try:
+        url = f"https://api.dictionaryapi.dev/api/v2/entries/en/{urllib.parse.quote(w)}"
+        req = urllib.request.Request(url, headers={"User-Agent": "Sidr-Spotlight/1.0"})
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if isinstance(data, list) and data:
+            first = data[0]
+            phonetic = first.get("phonetic") or ""
+            meanings = first.get("meanings") or []
+            pos = meanings[0].get("partOfSpeech", "") if meanings else ""
+            defs: list[str] = []
+            for m in meanings[:2]:
+                for d in (m.get("definitions") or [])[:2]:
+                    df = d.get("definition")
+                    if df:
+                        defs.append(df)
+            if defs:
+                out = {
+                    "found": True,
+                    "word": w,
+                    "phonetic": phonetic,
+                    "partOfSpeech": pos,
+                    "definitions": defs[:3],
+                    "source": "DictionaryAPI (cached)",
+                }
+                cache[w] = out
+                DICT_CACHE.write_text(json.dumps(cache, indent=2), encoding="utf-8")
+                return out
+    except Exception:
+        pass
+
+    return {"found": False, "word": w}
+
+
+def fx_rates(refresh: bool) -> dict[str, Any]:
+    CACHE_ROOT.mkdir(parents=True, exist_ok=True)
+    cached: dict[str, Any] = {}
+    if FX_CACHE.is_file():
+        try:
+            cached = json.loads(FX_CACHE.read_text(encoding="utf-8"))
+        except Exception:
+            cached = {}
+
+    age = time.time() - float(cached.get("fetched_at", 0))
+    if refresh and (age > 43200 or not cached.get("rates")):
+        try:
+            req = urllib.request.Request("https://open.er-api.com/v6/latest/USD", headers={"User-Agent": "Sidr-Spotlight/1.0"})
+            with urllib.request.urlopen(req, timeout=3.0) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            if payload.get("result") == "success" and isinstance(payload.get("rates"), dict):
+                cached = {
+                    "fetched_at": time.time(),
+                    "source": "open.er-api.com (cached)",
+                    "rates": payload["rates"],
+                }
+                FX_CACHE.write_text(json.dumps(cached), encoding="utf-8")
+        except Exception:
+            pass
+
+    if not cached.get("rates"):
+        return {"fetched_at": 0, "source": "Offline defaults", "rates": DEFAULT_FX_RATES}
+    return cached
+
+
+def search_bookmarks(query: str, limit: int = 24) -> list[dict[str, str]]:
+    ql = query.strip().lower()
+    items: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+
+    def add_bm(title: str, url: str, source: str) -> None:
+        if not url or url in seen_urls or not url.startswith(("http://", "https://")):
+            return
+        t = (title or url).strip()
+        if ql and ql not in t.lower() and ql not in url.lower():
+            return
+        seen_urls.add(url)
+        items.append({"title": t, "url": url, "source": source})
+
+    # Chromium / Chrome / Brave JSON bookmarks
+    for browser, path in (
+        ("Chrome", Path.home() / ".config/google-chrome/Default/Bookmarks"),
+        ("Chromium", Path.home() / ".config/chromium/Default/Bookmarks"),
+        ("Brave", Path.home() / ".config/BraveSoftware/Brave-Browser/Default/Bookmarks"),
+    ):
+        if path.is_file():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                stack = list((data.get("roots") or {}).values())
+                while stack:
+                    node = stack.pop()
+                    if not isinstance(node, dict):
+                        continue
+                    if node.get("type") == "url":
+                        add_bm(node.get("name", ""), node.get("url", ""), browser)
+                    for child in node.get("children") or []:
+                        stack.append(child)
+            except Exception:
+                pass
+
+    # Firefox / Zen places.sqlite (read via temporary copy so running browser never locks)
+    for browser, glob_pat in (("Zen", ".zen/*/places.sqlite"), ("Firefox", ".mozilla/firefox/*/places.sqlite")):
+        for db_path in Path.home().glob(glob_pat):
+            if not db_path.is_file():
+                continue
+            try:
+                with tempfile.NamedTemporaryFile(suffix=".sqlite", delete=True) as tmp:
+                    shutil.copy2(db_path, tmp.name)
+                    conn = sqlite3.connect(f"file:{tmp.name}?mode=ro", uri=True, timeout=1.0)
+                    rows = conn.execute(
+                        "SELECT b.title, p.url FROM moz_bookmarks b JOIN moz_places p ON b.fk = p.id WHERE b.type = 1 ORDER BY p.visit_count DESC LIMIT 200"
+                    ).fetchall()
+                    conn.close()
+                    for title, url in rows:
+                        add_bm(title or "", url or "", browser)
+            except Exception:
+                pass
+
+    return items[:limit]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Sidr Spotlight helper")
+    parser.add_argument("--files", action="store_true")
+    parser.add_argument("--query", default="")
+    parser.add_argument("--excludes", default=".git,node_modules,.cache,.ssh")
+    parser.add_argument("--limit", type=int, default=36)
+    parser.add_argument("--preview", default="")
+    parser.add_argument("--define", default="")
+    parser.add_argument("--fx", action="store_true")
+    parser.add_argument("--refresh", action="store_true")
+    parser.add_argument("--bookmarks", action="store_true")
+    args = parser.parse_args()
+
+    if args.files:
+        print(json.dumps(search_files(args.query, args.excludes, args.limit), ensure_ascii=False))
+    elif args.preview:
+        print(json.dumps(quicklook_preview(args.preview), ensure_ascii=False))
+    elif args.define:
+        print(json.dumps(lookup_word(args.define), ensure_ascii=False))
+    elif args.fx:
+        print(json.dumps(fx_rates(args.refresh), ensure_ascii=False))
+    elif args.bookmarks:
+        print(json.dumps(search_bookmarks(args.query, args.limit), ensure_ascii=False))
+    else:
+        print("{}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

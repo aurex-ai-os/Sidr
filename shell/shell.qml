@@ -81,7 +81,7 @@ ShellRoot {
     Binding {
         target: Tokens
         property: "reducedMotion"
-        value: cfgStore.reducedMotion
+        value: cfgStore.reducedMotion || cfgStore.potatoMode
     }
 
     Binding {
@@ -123,7 +123,15 @@ ShellRoot {
                 if (notifService.dndEnabled !== cfgStore.doNotDisturb) {
                     notifService.dndEnabled = cfgStore.doNotDisturb;
                 }
+                if (cfgStore.clipboardHistoryEnabled) {
+                    Quickshell.execDetached(["sh", "-c", "\"$HOME/.config/hypr/scripts/sidr-clip-watch.sh\""]);
+                }
                 root.syncRuntimeStateAfterReload();
+            }
+        }
+        function onClipboardHistoryEnabledChanged() {
+            if (cfgStore.loadedFromFile && cfgStore.clipboardHistoryEnabled) {
+                Quickshell.execDetached(["sh", "-c", "\"$HOME/.config/hypr/scripts/sidr-clip-watch.sh\""]);
             }
         }
         function onNightLightEnabledChanged() {
@@ -287,6 +295,18 @@ ShellRoot {
 
     Launcher {
         id: launcher
+        configStore: cfgStore
+        onLockRequested: lockOverlay.lock()
+        onOverviewRequested: missionControl.toggle()
+        onSettingsTabRequested: function(tabId) { root.launchSettingsApp(tabId); }
+        onCaptureRegionRequested: {
+            capturePanel.captureType = "screenshot";
+            capturePanel.show();
+        }
+        onOcrRequested: {
+            capturePanel.captureType = "ocr";
+            capturePanel.show();
+        }
     }
 
     VolumeOsd {

@@ -19,7 +19,7 @@ ShellRoot {
     Binding {
         target: Tokens
         property: "reducedMotion"
-        value: cfgStore.reducedMotion
+        value: cfgStore.reducedMotion || cfgStore.potatoMode
     }
 
     Binding {

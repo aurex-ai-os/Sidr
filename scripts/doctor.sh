@@ -136,6 +136,9 @@ check_bin "Live Video Wallpapers" "mpvpaper"  "mpvpaper"        false
 check_bin "Night Light (LUT)"  "hyprsunset"   "hyprsunset"      false
 check_bin "Brightness Control" "brightnessctl" "brightnessctl"  false
 check_bin "Bluetooth CLI"      "bluetoothctl" "bluez-utils"     false
+check_bin "Spotlight (ripgrep)" "rg"          "ripgrep"         false
+check_bin "Spotlight PDF Preview" "pdftoppm"  "poppler"         false
+check_bin "Color Picker"       "hyprpicker"   "hyprpicker"      false
 
 echo
 echo "${C_BOLD}4. Typography & Shell Files${C_RESET}"

@@ -35,6 +35,7 @@ FloatingWindow {
         { id: "background", label: "Background",    icon: "image" },
         { id: "themes",     label: "Themes",        icon: "palette" },
         { id: "interface",  label: "Interface",     icon: "sliders" },
+        { id: "spotlight",  label: "Spotlight",     icon: "search" },
         { id: "ai",         label: "Services & AI", icon: "cpu" },
         { id: "advanced",   label: "Advanced",      icon: "lock" },
         { id: "about",      label: "About",         icon: "info" }
@@ -1631,6 +1632,288 @@ FloatingWindow {
                                 }
                             }
 
+                            // 6B. SPOTLIGHT & SEARCH TAB
+                            SettingsCard {
+                                visible: win.matchesSearch("spotlight", "spotlight search launcher apps files actions settings bookmarks web suggestions excluded folders clipboard history")
+                                title: "Spotlight & Search"
+                                subtitle: "Control result categories, privacy exclusions, and Wayland clipboard indexing"
+
+                                SettingsToggleRow {
+                                    label: "Apps & Web Apps"
+                                    description: "Include frequency-ranked desktop applications in unified Spotlight search"
+                                    checked: win.configStore ? win.configStore.spotlightAppsEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.spotlightAppsEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Local Files & Content Search"
+                                    description: "Search files, /pdf /img filters, and text via rg/fd/baloo/tracker3"
+                                    checked: win.configStore ? win.configStore.spotlightFilesEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.spotlightFilesEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Quick Actions Library"
+                                    description: "Include lock, color picker, screenshot, OCR & clipboard transforms"
+                                    checked: win.configStore ? win.configStore.spotlightActionsEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.spotlightActionsEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Settings Pages"
+                                    description: "Jump straight to Sidr Settings categories from Spotlight"
+                                    checked: win.configStore ? win.configStore.spotlightSettingsEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.spotlightSettingsEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Browser Bookmarks"
+                                    description: "Surface local Chromium/Firefox/Zen bookmarks when searching"
+                                    checked: win.configStore ? win.configStore.spotlightBookmarksEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.spotlightBookmarksEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Web Search Suggestions"
+                                    description: "Offer direct URL launch & web search fallback rows"
+                                    checked: win.configStore ? win.configStore.spotlightWebEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.spotlightWebEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Clipboard History & Searchable Store"
+                                    description: "Show clipboard items in Spotlight (Ctrl+4) and record copies while skipping passwords"
+                                    checked: win.configStore ? win.configStore.clipboardHistoryEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.spotlightClipboardEnabled = val;
+                                            win.configStore.clipboardHistoryEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                        if (val) {
+                                            Quickshell.execDetached(["sh", "-c", "\"$HOME/.config/hypr/scripts/sidr-clip-watch.sh\""]);
+                                        }
+                                    }
+                                }
+
+                                // Excluded Directories Manager
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    Text {
+                                        text: "Excluded Folders"
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: Tokens.fontSizeSm
+                                        font.weight: Font.Medium
+                                        color: Tokens.text
+                                    }
+
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+
+                                        Repeater {
+                                            model: win.configStore ? win.configStore.spotlightExcludedDirs : [".git", "node_modules", ".cache", ".ssh"]
+
+                                            delegate: Rectangle {
+                                                id: exChip
+                                                required property string modelData
+                                                implicitHeight: 24
+                                                implicitWidth: exChipRow.implicitWidth + 14
+                                                radius: 8
+                                                color: Tokens.glassRecessed
+                                                border.color: Tokens.borderSubtle
+                                                border.width: 1
+
+                                                Row {
+                                                    id: exChipRow
+                                                    anchors.centerIn: parent
+                                                    spacing: 6
+
+                                                    Text {
+                                                        text: exChip.modelData
+                                                        font.family: Tokens.fontMono
+                                                        font.pixelSize: 11
+                                                        color: Tokens.text
+                                                    }
+
+                                                    Text {
+                                                        text: "×"
+                                                        font.family: Tokens.fontMono
+                                                        font.pixelSize: 12
+                                                        color: Tokens.red
+
+                                                        MouseArea {
+                                                            anchors.fill: parent
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: {
+                                                                if (!win.configStore) return;
+                                                                const cur = (win.configStore.spotlightExcludedDirs || []).slice();
+                                                                const next = cur.filter(function(item) { return item !== exChip.modelData; });
+                                                                win.configStore.setSpotlightExcludedDirs(next);
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: Tokens.spaceXs
+
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            implicitHeight: 32
+                                            radius: 8
+                                            color: Tokens.base
+                                            border.color: Tokens.borderSubtle
+                                            border.width: 1
+
+                                            TextInput {
+                                                id: excludeDirInput
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 10
+                                                anchors.rightMargin: 10
+                                                verticalAlignment: Text.AlignVCenter
+                                                font.family: Tokens.fontMono
+                                                font.pixelSize: 11
+                                                color: Tokens.text
+                                                clip: true
+
+                                                Text {
+                                                    anchors.fill: parent
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    visible: excludeDirInput.text === ""
+                                                    text: "Add folder name (e.g. dist, target, .venv)"
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: 11
+                                                    color: Tokens.overlay0
+                                                }
+
+                                                Keys.onReturnPressed: excludeAddBtn.triggerAdd()
+                                                Keys.onEnterPressed: excludeAddBtn.triggerAdd()
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            id: excludeAddBtn
+                                            implicitHeight: 32
+                                            implicitWidth: 64
+                                            radius: 8
+                                            color: addExMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+
+                                            function triggerAdd() {
+                                                if (!win.configStore) return;
+                                                const v = excludeDirInput.text.trim();
+                                                if (v === "") return;
+                                                const cur = (win.configStore.spotlightExcludedDirs || []).slice();
+                                                if (cur.indexOf(v) === -1) cur.push(v);
+                                                win.configStore.setSpotlightExcludedDirs(cur);
+                                                excludeDirInput.text = "";
+                                            }
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: "Add"
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: 11
+                                                font.weight: Font.Medium
+                                                color: Tokens.text
+                                            }
+
+                                            MouseArea {
+                                                id: addExMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: excludeAddBtn.triggerAdd()
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            implicitHeight: 32
+                                            implicitWidth: 96
+                                            radius: 8
+                                            color: resetExMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: "Reset Defaults"
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: 11
+                                                color: Tokens.subtext1
+                                            }
+
+                                            MouseArea {
+                                                id: resetExMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    if (win.configStore)
+                                                        win.configStore.setSpotlightExcludedDirs([".git", "node_modules", ".cache", ".ssh"]);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: 34
+                                    radius: 10
+                                    color: spotClipClearMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+
+                                    Row {
+                                        anchors.centerIn: parent
+                                        spacing: 6
+                                        MonoIcon { anchors.verticalCenter: parent.verticalCenter; name: "clipboard"; size: 14; color: Tokens.text }
+                                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Clear Spotlight & Wayland Clipboard History"; font.family: Tokens.fontSans; font.pixelSize: Tokens.fontSizeXs; font.weight: Font.Medium; color: Tokens.text }
+                                    }
+
+                                    MouseArea {
+                                        id: spotClipClearMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Quickshell.execDetached(["sh", "-c", "python3 \"$HOME/.config/hypr/scripts/sidr-clipboard.py\" --clear; cliphist wipe && wl-copy -c && rm -rf \"$HOME/.cache/ai-native-shell/clip-videos\" \"$HOME/.cache/ai-native-shell/clip-thumbs\""])
+                                    }
+                                }
+                            }
+
                             // 7. SERVICES & AI TAB
                             SettingsCard {
                                 visible: win.matchesSearch("ai", "services ai assistant privacy tier security wifi clipboard")
@@ -1727,7 +2010,7 @@ FloatingWindow {
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: Quickshell.execDetached(["sh", "-c", "cliphist wipe && wl-copy -c && rm -rf \"$HOME/.cache/ai-native-shell/clip-videos\" \"$HOME/.cache/ai-native-shell/clip-thumbs\""])
+                                            onClicked: Quickshell.execDetached(["sh", "-c", "python3 \"$HOME/.config/hypr/scripts/sidr-clipboard.py\" --clear; cliphist wipe && wl-copy -c && rm -rf \"$HOME/.cache/ai-native-shell/clip-videos\" \"$HOME/.cache/ai-native-shell/clip-thumbs\""])
                                         }
                                     }
                                 }
@@ -1735,9 +2018,9 @@ FloatingWindow {
 
                             // 8. ADVANCED TAB
                             SettingsCard {
-                                visible: win.matchesSearch("advanced", "advanced reduced motion reload quickshell hyprland reset defaults backup")
+                                visible: win.matchesSearch("advanced", "advanced potato reduced motion reload quickshell hyprland reset defaults backup")
                                 title: "Accessibility & System Actions"
-                                subtitle: "Motion accessibility, live reloads, and safe config reset"
+                                subtitle: "Motion accessibility, low-spec performance, live reloads, and safe config reset"
 
                                 SettingsToggleRow {
                                     label: "Reduced Motion"
@@ -1749,6 +2032,17 @@ FloatingWindow {
                                             win.configStore.saveConfig();
                                         } else {
                                             Tokens.reducedMotion = val;
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Potato-PC Mode"
+                                    description: "Force zero animations and zero-overhead rendering across Sidr"
+                                    checked: win.configStore ? win.configStore.potatoMode : false
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.setPotatoMode(val);
                                         }
                                     }
                                 }

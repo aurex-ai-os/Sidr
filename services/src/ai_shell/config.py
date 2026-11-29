@@ -50,6 +50,7 @@ class ThemeConfig:
     font_sans: str = "Inter"
     font_mono: str = "JetBrainsMono Nerd Font"
     reduced_motion: bool = False
+    potato_mode: bool = False
     glass_opacity: float = 0.62
     window_rounding: int = 13
     blur_size: int = 9
@@ -74,6 +75,8 @@ class ThemeConfig:
             raise ConfigValidationError("theme fonts must not be empty")
         if not isinstance(self.reduced_motion, bool):
             raise ConfigValidationError("theme.reduced_motion must be a boolean")
+        if not isinstance(self.potato_mode, bool):
+            raise ConfigValidationError("theme.potato_mode must be a boolean")
         if isinstance(self.glass_opacity, bool) or not 0.30 <= float(self.glass_opacity) <= 0.95:
             raise ConfigValidationError(
                 f"theme.glass_opacity must be in 0.30..0.95, got {self.glass_opacity}"
@@ -132,6 +135,9 @@ class PanelConfig:
     notification_timeout_ms: int = 5500
     osd_enabled: bool = True
     traffic_lights_overlay_enabled: bool = True
+    do_not_disturb: bool = False
+    caffeine_enabled: bool = False
+    night_light_enabled: bool = False
     audio_max_percent: int = 100
     confirm_session_actions: bool = True
     pinned_apps: list[str] = field(
@@ -216,6 +222,9 @@ class PanelConfig:
             raise ConfigValidationError("panel.osd_enabled must be a boolean")
         if not isinstance(self.traffic_lights_overlay_enabled, bool):
             raise ConfigValidationError("panel.traffic_lights_overlay_enabled must be a boolean")
+        for toggle_name in ("do_not_disturb", "caffeine_enabled", "night_light_enabled"):
+            if not isinstance(getattr(self, toggle_name), bool):
+                raise ConfigValidationError(f"panel.{toggle_name} must be a boolean")
         if isinstance(self.audio_max_percent, bool) or not 50 <= self.audio_max_percent <= 150:
             raise ConfigValidationError(
                 f"panel.audio_max_percent must be in 50..150, got {self.audio_max_percent}"
@@ -262,6 +271,44 @@ class SafetyPolicyConfig:
 
 
 @dataclass(slots=True)
+class SpotlightConfig:
+    """Spotlight launcher categories, exclusions, and clipboard tracking policy."""
+
+    enabled_apps: bool = True
+    enabled_files: bool = True
+    enabled_clipboard: bool = True
+    enabled_actions: bool = True
+    enabled_settings: bool = True
+    enabled_bookmarks: bool = True
+    enabled_web: bool = True
+    clipboard_history_enabled: bool = True
+    excluded_dirs: list[str] = field(
+        default_factory=lambda: [".git", "node_modules", ".cache", ".ssh"]
+    )
+
+    def validate(self) -> None:
+        for flag in (
+            "enabled_apps",
+            "enabled_files",
+            "enabled_clipboard",
+            "enabled_actions",
+            "enabled_settings",
+            "enabled_bookmarks",
+            "enabled_web",
+            "clipboard_history_enabled",
+        ):
+            if not isinstance(getattr(self, flag), bool):
+                raise ConfigValidationError(f"spotlight.{flag} must be a boolean")
+        if not isinstance(self.excluded_dirs, list) or any(
+            not isinstance(d, str) or not d.strip() for d in self.excluded_dirs
+        ):
+            raise ConfigValidationError(
+                "spotlight.excluded_dirs must be a list of non-empty strings"
+            )
+        self.excluded_dirs = [d.strip() for d in self.excluded_dirs]
+
+
+@dataclass(slots=True)
 class ShellConfig:
     """Root validated configuration for ai-native-shell."""
 
@@ -269,6 +316,7 @@ class ShellConfig:
     ai_enabled: bool = False
     theme: ThemeConfig = field(default_factory=ThemeConfig)
     panel: PanelConfig = field(default_factory=PanelConfig)
+    spotlight: SpotlightConfig = field(default_factory=SpotlightConfig)
     safety: SafetyPolicyConfig = field(default_factory=SafetyPolicyConfig)
 
     def validate(self) -> None:
@@ -280,6 +328,7 @@ class ShellConfig:
             raise ConfigValidationError("ai_enabled must be a boolean")
         self.theme.validate()
         self.panel.validate()
+        self.spotlight.validate()
         self.safety.validate()
 
     def to_dict(self) -> dict[str, Any]:
@@ -298,13 +347,14 @@ class ShellConfig:
         if not isinstance(data, dict):
             raise ConfigValidationError("Root config must be a JSON/TOML object")
 
-        allowed_top = {"schema_version", "ai_enabled", "theme", "panel", "safety"}
+        allowed_top = {"schema_version", "ai_enabled", "theme", "panel", "spotlight", "safety"}
         unknown = set(data.keys()) - allowed_top
         if unknown:
             raise ConfigValidationError(f"Unknown top-level config keys: {sorted(unknown)}")
 
         theme_raw = _expect_mapping(data.get("theme", {}), "theme")
         panel_raw = _expect_mapping(data.get("panel", {}), "panel")
+        spotlight_raw = _expect_mapping(data.get("spotlight", {}), "spotlight")
         safety_raw = _expect_mapping(data.get("safety", {}), "safety")
 
         if "max_autonomous_tier" in safety_raw:
@@ -337,6 +387,7 @@ class ShellConfig:
                 ai_enabled=ai_enabled,
                 theme=ThemeConfig(**theme_raw),
                 panel=PanelConfig(**panel_raw),
+                spotlight=SpotlightConfig(**spotlight_raw),
                 safety=SafetyPolicyConfig(**safety_raw),
             )
         except TypeError as exc:
