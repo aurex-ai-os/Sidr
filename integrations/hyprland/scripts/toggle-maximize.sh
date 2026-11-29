@@ -98,16 +98,32 @@ geom_file = os.path.join(state_dir, f"hypr-max-{addr}.json")
 sel = f"address:{addr}"
 
 
+def sync_quickshell():
+    subprocess.Popen(
+        [
+            "quickshell",
+            "ipc",
+            "-p",
+            os.path.expanduser("~/projects/ai-native-shell/shell/shell.qml"),
+            "call",
+            "shell",
+            "syncWindowState",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
 def apply_maximized_geometry():
-    if not win.get("floating", False):
-        dispatch(f'hl.dsp.window.float({{ action = "set", window = "{sel}" }})')
-        time.sleep(0.03)
     if "maximized" not in tags:
         dispatch(f'hl.dsp.window.tag({{ tag = "+maximized", window = "{sel}" }})')
-    time.sleep(0.04)
+    if not win.get("floating", False):
+        dispatch(f'hl.dsp.window.float({{ action = "set", window = "{sel}" }})')
+        time.sleep(0.02)
     dispatch(f'hl.dsp.window.resize({{ x = {target_w}, y = {target_h}, relative = false, window = "{sel}" }})')
     dispatch(f'hl.dsp.window.move({{ x = {target_x}, y = {target_y}, relative = false, window = "{sel}" }})')
     dispatch(f'hl.dsp.window.alter_zorder({{ mode = "top", window = "{sel}" }})')
+    sync_quickshell()
 
 
 def resolve_restored_size():
@@ -174,6 +190,7 @@ if mode == "drag-restore":
     dispatch(f'hl.dsp.window.resize({{ x = {rw}, y = {rh}, relative = false, window = "{sel}" }})')
     dispatch(f'hl.dsp.window.move({{ x = {rx}, y = {ry}, relative = false, window = "{sel}" }})')
     dispatch(f'hl.dsp.window.alter_zorder({{ mode = "top", window = "{sel}" }})')
+    sync_quickshell()
     dispatch("hl.dsp.window.drag()")
     sys.exit(0)
 
@@ -187,10 +204,11 @@ if is_max:
         dispatch(f'hl.dsp.window.tag({{ tag = "-maximized", window = "{sel}" }})')
 
     rx, ry, rw, rh = resolve_restored_size()
-    time.sleep(0.05)
+    time.sleep(0.03)
     dispatch(f'hl.dsp.window.resize({{ x = {rw}, y = {rh}, relative = false, window = "{sel}" }})')
     dispatch(f'hl.dsp.window.move({{ x = {rx}, y = {ry}, relative = false, window = "{sel}" }})')
     dispatch(f'hl.dsp.window.alter_zorder({{ mode = "top", window = "{sel}" }})')
+    sync_quickshell()
 else:
     if not win.get("floating", False):
         dispatch(f'hl.dsp.window.float({{ action = "set", window = "{sel}" }})')

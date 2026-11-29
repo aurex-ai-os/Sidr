@@ -12,11 +12,13 @@ PanelWindow {
 
     property var configStore: null
     property bool suppressed: false
+    property int windowSyncRevision: 0
 
     property bool hyprbarsLoaded: false
     property bool winValid: false
     property bool winFloating: false
     property int winFullscreen: 0
+    property bool winMaximizedTag: false
     property real winX: 0
     property real winY: 0
     property real winW: 0
@@ -31,9 +33,12 @@ PanelWindow {
                                        && !overlay.suppressed
                                        && overlay.winValid
                                        && overlay.winFloating
+                                       && !overlay.winMaximizedTag
                                        && overlay.winFullscreen === 0
                                        && overlay.winW > 120
                                        && overlay.winH > 80
+
+    onWindowSyncRevisionChanged: overlay.refreshActiveWindow()
 
     function refreshActiveWindow() {
         if (!activeWinProc.running) {
@@ -63,16 +68,22 @@ PanelWindow {
                 const raw = text.trim();
                 if (!raw || raw === "{}") {
                     overlay.winValid = false;
+                    overlay.winFullscreen = 0;
+                    overlay.winMaximizedTag = false;
                     return;
                 }
                 try {
                     const obj = JSON.parse(raw);
-                    if (!obj || !obj.address || !obj.at || !obj.size || obj.mapped === false || obj.hidden) {
+                    const wsName = (obj && obj.workspace && obj.workspace.name) ? String(obj.workspace.name) : "";
+                    if (!obj || !obj.address || !obj.at || !obj.size || obj.mapped === false || obj.hidden || wsName.indexOf("special:minimized") === 0) {
                         overlay.winValid = false;
+                        overlay.winFullscreen = 0;
+                        overlay.winMaximizedTag = false;
                         return;
                     }
                     overlay.winFloating = !!obj.floating;
                     overlay.winFullscreen = obj.fullscreen || 0;
+                    overlay.winMaximizedTag = Array.isArray(obj.tags) && obj.tags.indexOf("maximized") >= 0;
                     overlay.winX = obj.at[0] || 0;
                     overlay.winY = obj.at[1] || 0;
                     overlay.winW = obj.size[0] || 0;
@@ -80,6 +91,8 @@ PanelWindow {
                     overlay.winValid = true;
                 } catch (e) {
                     overlay.winValid = false;
+                    overlay.winFullscreen = 0;
+                    overlay.winMaximizedTag = false;
                 }
             }
         }
@@ -87,13 +100,25 @@ PanelWindow {
 
     Connections {
         target: Hyprland
+        function onActiveToplevelChanged() {
+            if (!Hyprland.activeToplevel) {
+                overlay.winValid = false;
+                overlay.winFullscreen = 0;
+                overlay.winMaximizedTag = false;
+                return;
+            }
+            pollDebounce.restart();
+        }
         function onRawEvent(event) {
             const n = event ? event.name : "";
             if (n === "activewindow" || n === "activewindowv2"
                 || n === "movewindow" || n === "movewindowv2"
                 || n === "resizewindow" || n === "changefloatingmode"
                 || n === "fullscreen" || n === "openwindow"
-                || n === "closewindow" || n === "workspace" || n === "workspacev2") {
+                || n === "closewindow" || n === "workspace" || n === "workspacev2"
+                || n === "activespecial" || n === "activespecialv2"
+                || n === "createworkspace" || n === "destroyworkspace" || n === "destroyworkspacev2"
+                || n.indexOf("tag") >= 0) {
                 pollDebounce.restart();
             }
         }
@@ -101,7 +126,7 @@ PanelWindow {
 
     Timer {
         id: pollDebounce
-        interval: 25
+        interval: 12
         repeat: false
         onTriggered: overlay.refreshActiveWindow()
     }

@@ -195,4 +195,17 @@ dispatch(f'hl.dsp.window.resize({{ x = {cw}, y = {ch}, relative = false, window 
 dispatch(f'hl.dsp.window.move({{ x = {cx}, y = {cy}, relative = false, window = "{sel}" }})')
 dispatch(f'hl.dsp.focus({{ window = "{sel}" }})')
 dispatch(f'hl.dsp.window.alter_zorder({{ mode = "top", window = "{sel}" }})')
+subprocess.Popen(
+    [
+        "quickshell",
+        "ipc",
+        "-p",
+        os.path.expanduser("~/projects/ai-native-shell/shell/shell.qml"),
+        "call",
+        "shell",
+        "syncWindowState",
+    ],
+    stdout=subprocess.DEVNULL,
+    stderr=subprocess.DEVNULL,
+)
 PY

@@ -11,3 +11,5 @@ hyprctl dispatch 'hl.dsp.window.move({ workspace = "special:minimized", silent =
 if hyprctl monitors -j 2>/dev/null | grep -q '"name": "special:minimized"'; then
     hyprctl dispatch 'hl.dsp.workspace.toggle_special("minimized")' >/dev/null 2>&1 || true
 fi
+
+quickshell ipc -p "$HOME/projects/ai-native-shell/shell/shell.qml" call shell syncWindowState >/dev/null 2>&1 &

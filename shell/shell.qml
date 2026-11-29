@@ -22,6 +22,8 @@ import "./modules/lockscreen"
 ShellRoot {
     id: root
 
+    property int windowSyncRevision: 0
+
     ConfigStore {
         id: cfgStore
     }
@@ -77,6 +79,7 @@ ShellRoot {
             screen: modelData
             configStore: cfgStore
             notificationService: notifService
+            windowSyncRevision: root.windowSyncRevision
             onLauncherRequested: launcher.toggle()
             onNotificationsRequested: {
                 quickSettings.hide();
@@ -210,6 +213,7 @@ ShellRoot {
     TrafficLightsOverlay {
         id: trafficLights
         configStore: cfgStore
+        windowSyncRevision: root.windowSyncRevision
         suppressed: settingsWin.open || quickSettings.open || notifCenter.open || launcher.open || capturePanel.open || soundPopover.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen
     }
 
@@ -367,6 +371,10 @@ ShellRoot {
 
         function altTabCancel(): void {
             windowSwitcher.cancel(false);
+        }
+
+        function syncWindowState(): void {
+            root.windowSyncRevision++;
         }
 
         function lockScreen(): void {

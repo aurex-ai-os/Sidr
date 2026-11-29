@@ -13,6 +13,7 @@ PanelWindow {
 
     property var configStore: null
     property var notificationService: null
+    property int windowSyncRevision: 0
     signal launcherRequested()
     signal notificationsRequested()
     signal quickSettingsRequested()
@@ -181,6 +182,17 @@ PanelWindow {
         }
     }
 
+    function refreshWindowState() {
+        activeWinDebounce.stop();
+        if (!activeWinPoll.running) {
+            activeWinPoll.running = true;
+        } else {
+            activeWinDebounce.restart();
+        }
+    }
+
+    onWindowSyncRevisionChanged: panel.refreshWindowState()
+
     Process {
         id: activeWinPoll
         command: ["hyprctl", "activewindow", "-j"]
@@ -191,12 +203,17 @@ PanelWindow {
                 const raw = text.trim();
                 if (!raw || raw === "{}") {
                     panel.activeWinValid = false;
+                    panel.activeWinFullscreen = 0;
+                    panel.activeWinMaximizedTag = false;
                     return;
                 }
                 try {
                     const obj = JSON.parse(raw);
-                    if (!obj || !obj.address || obj.mapped === false || obj.hidden) {
+                    const wsName = (obj && obj.workspace && obj.workspace.name) ? String(obj.workspace.name) : "";
+                    if (!obj || !obj.address || obj.mapped === false || obj.hidden || wsName.indexOf("special:minimized") === 0) {
                         panel.activeWinValid = false;
+                        panel.activeWinFullscreen = 0;
+                        panel.activeWinMaximizedTag = false;
                         return;
                     }
                     panel.activeWinFloating = !!obj.floating;
@@ -205,6 +222,8 @@ PanelWindow {
                     panel.activeWinValid = true;
                 } catch (e) {
                     panel.activeWinValid = false;
+                    panel.activeWinFullscreen = 0;
+                    panel.activeWinMaximizedTag = false;
                 }
             }
         }
@@ -212,6 +231,15 @@ PanelWindow {
 
     Connections {
         target: Hyprland
+        function onActiveToplevelChanged() {
+            if (!Hyprland.activeToplevel) {
+                panel.activeWinValid = false;
+                panel.activeWinFullscreen = 0;
+                panel.activeWinMaximizedTag = false;
+                return;
+            }
+            activeWinDebounce.restart();
+        }
         function onRawEvent(event) {
             const n = event ? event.name : "";
             if (n === "configreloaded") {
@@ -222,6 +250,8 @@ PanelWindow {
                 || n === "movewindow" || n === "movewindowv2"
                 || n === "openwindow" || n === "closewindow"
                 || n === "workspace" || n === "workspacev2"
+                || n === "activespecial" || n === "activespecialv2"
+                || n === "createworkspace" || n === "destroyworkspace" || n === "destroyworkspacev2"
                 || n.indexOf("tag") >= 0) {
                 activeWinDebounce.restart();
             }
@@ -230,11 +260,9 @@ PanelWindow {
 
     Timer {
         id: activeWinDebounce
-        interval: 25
+        interval: 12
         repeat: false
-        onTriggered: {
-            if (!activeWinPoll.running) activeWinPoll.running = true;
-        }
+        onTriggered: panel.refreshWindowState()
     }
 
     Timer {
@@ -244,8 +272,15 @@ PanelWindow {
         triggeredOnStart: true
         onTriggered: {
             if (!nmProcess.running) nmProcess.running = true;
-            if (!activeWinPoll.running) activeWinPoll.running = true;
         }
+    }
+
+    Timer {
+        interval: 1500
+        running: panel.activeWinValid || Hyprland.activeToplevel !== null
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: panel.refreshWindowState()
     }
 
     // Unified merged bar backdrop when barStyle === "liquid" OR active window is maximized
