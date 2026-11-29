@@ -48,10 +48,10 @@ Item {
     property string wifiSubtext: "Checking"
     property bool bluetoothAvailable: false
     property bool bluetoothEnabled: false
-    property bool caffeineActive: false
+    readonly property bool caffeineActive: notch.configStore ? notch.configStore.caffeineEnabled : false
     property bool nightLightAvailable: true
     property bool nightLightUseHyprsunset: false
-    property bool nightLightActive: false
+    readonly property bool nightLightActive: notch.configStore ? notch.configStore.nightLightEnabled : false
 
     // Cached Weather (configured from ConfigStore: default Udaipur)
     readonly property string homeDir: Quickshell.env("HOME") || "/home/hell"
@@ -227,29 +227,15 @@ Item {
     }
 
     function toggleCaffeine() {
-        notch.caffeineActive = !notch.caffeineActive;
+        if (notch.configStore) {
+            notch.configStore.setCaffeineEnabled(!notch.configStore.caffeineEnabled);
+        }
     }
 
     function toggleNightLight() {
-        const next = !notch.nightLightActive;
-        notch.nightLightActive = next;
-        if (notch.nightLightUseHyprsunset) {
-            if (next) {
-                Quickshell.execDetached(["hyprsunset", "-t", "4200"]);
-            } else {
-                toggleActionProc.command = ["pkill", "-x", "hyprsunset"];
-                toggleActionProc.running = true;
-            }
-        } else {
-            const shaderVal = next
-                ? (notch.homeDir + "/.config/hypr/shaders/nightlight.glsl")
-                : "[[EMPTY]]";
-            toggleActionProc.command = [
-                "hyprctl",
-                "eval",
-                "hl.config({ decoration = { screen_shader = \"" + shaderVal + "\" } })"
-            ];
-            toggleActionProc.running = true;
+        if (notch.configStore) {
+            notch.configStore.setNightLightEnabled(!notch.configStore.nightLightEnabled);
+            togglesRefreshTimer.restart();
         }
     }
 
@@ -257,10 +243,10 @@ Item {
         if (notch.notificationService) {
             notch.notificationService.toggleDnd();
             if (notch.configStore) {
-                notch.configStore.doNotDisturb = notch.notificationService.dndEnabled;
+                notch.configStore.setDoNotDisturb(notch.notificationService.dndEnabled);
             }
         } else if (notch.configStore) {
-            notch.configStore.doNotDisturb = !notch.configStore.doNotDisturb;
+            notch.configStore.setDoNotDisturb(!notch.configStore.doNotDisturb);
         }
     }
 
@@ -429,7 +415,6 @@ Item {
                 notch.bluetoothEnabled = (lines.length >= 4 && lines[3].trim() === "1");
                 notch.nightLightUseHyprsunset = (lines.length >= 5 && lines[4].trim() === "1");
                 notch.nightLightAvailable = true;
-                notch.nightLightActive = (lines.length >= 6 && lines[5].trim() === "1");
             }
         }
     }
@@ -448,20 +433,6 @@ Item {
         onTriggered: {
             if (!togglesPollProc.running) togglesPollProc.running = true;
         }
-    }
-
-    // Native Caffeine keep-awake inhibitor process
-    Process {
-        id: caffeineProc
-        command: [
-            "systemd-inhibit",
-            "--what=idle:sleep",
-            "--who=ai-native-shell",
-            "--why=Caffeine Keep-Awake",
-            "sleep",
-            "infinity"
-        ]
-        running: notch.caffeineActive
     }
 
     FileView {
@@ -590,8 +561,8 @@ Item {
         anchors.centerIn: parent
         radius: 12
         color: notch.pinned
-               ? Tokens.accentMauve
-               : (notch.pillHovered ? Tokens.pillHover : "transparent")
+               ? "#F5F6F8"
+               : (notch.pillHovered ? Qt.rgba(1, 1, 1, 0.12) : "transparent")
         implicitHeight: 24
         implicitWidth: pillRow.implicitWidth + Tokens.spaceMd * 2
 
@@ -616,7 +587,7 @@ Item {
                 font.pixelSize: Tokens.fontSizeSm
                 font.weight: Font.DemiBold
                 font.features: ({ "tnum": 1 })
-                color: notch.pinned ? Tokens.accentText : Tokens.text
+                color: notch.pinned ? "#0B0C0E" : "#F5F6F8"
             }
 
             Rectangle {
@@ -625,8 +596,8 @@ Item {
                 Layout.preferredWidth: countdownRow.implicitWidth + 10
                 radius: 9
                 color: notch.pinned
-                       ? Qt.rgba(Tokens.accentText.r, Tokens.accentText.g, Tokens.accentText.b, 0.16)
-                       : Qt.rgba(Tokens.accentMauve.r, Tokens.accentMauve.g, Tokens.accentMauve.b, notch.timerRunning ? 0.22 : 0.12)
+                       ? Qt.rgba(0, 0, 0, 0.12)
+                       : Qt.rgba(1, 1, 1, notch.timerRunning ? 0.16 : 0.08)
 
                 Row {
                     id: countdownRow
@@ -639,8 +610,8 @@ Item {
                         height: 5
                         radius: 2.5
                         color: notch.pinned
-                               ? Tokens.accentText
-                               : (notch.timerRunning ? Tokens.green : Tokens.yellow)
+                               ? "#0B0C0E"
+                               : (notch.timerRunning ? "#34D399" : "#F5A524")
                     }
 
                     Text {
@@ -650,7 +621,7 @@ Item {
                         font.pixelSize: 10
                         font.weight: Font.Bold
                         font.features: ({ "tnum": 1 })
-                        color: notch.pinned ? Tokens.accentText : Tokens.text
+                        color: notch.pinned ? "#0B0C0E" : "#F5F6F8"
                     }
                 }
             }
@@ -676,15 +647,27 @@ Item {
         }
     }
 
-    // Expanded Noctalia-Style Bento Control Center (~700 x 430)
+    // Expanded Obsidian Bento Control Center (morphs cleanly per active tab with zero dead space)
     PanelWindow {
         id: hubWindow
+
+        readonly property int targetTabHeight: {
+            if (notch.activeTabIndex === 0) return 408;
+            if (notch.activeTabIndex === 1) return 372;
+            if (notch.activeTabIndex === 2) return 244;
+            return 286;
+        }
 
         visible: notch.expanded
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
-        implicitWidth: 704
-        implicitHeight: Math.max(430, hubLayout.implicitHeight + 28)
+        implicitWidth: 684
+        implicitHeight: targetTabHeight
+
+        Behavior on implicitHeight {
+            enabled: !Tokens.reducedMotion
+            NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 0.4 }
+        }
 
         anchors {
             top: true
@@ -698,14 +681,17 @@ Item {
         WlrLayershell.namespace: "ai-native-shell-notch"
         WlrLayershell.keyboardFocus: notch.expanded ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
-        StyledRect {
+        Rectangle {
             id: hubCard
             width: hubWindow.implicitWidth
             height: hubWindow.implicitHeight
-            variant: "popup"
+            color: Qt.rgba(0.035, 0.039, 0.051, 0.96)
             radius: 22
+            border.color: Qt.rgba(1, 1, 1, 0.11)
+            border.width: 1
             opacity: notch.expanded ? 1.0 : 0.0
-            scale: notch.expanded ? 1.0 : 0.96
+            scale: notch.expanded ? 1.0 : 0.95
+            transformOrigin: Item.Top
 
             Behavior on opacity {
                 enabled: !Tokens.reducedMotion
@@ -714,7 +700,7 @@ Item {
 
             Behavior on scale {
                 enabled: !Tokens.reducedMotion
-                NumberAnimation { duration: Tokens.animNormal }
+                NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 0.55 }
             }
 
             HoverHandler {
@@ -733,14 +719,16 @@ Item {
             RowLayout {
                 id: hubLayout
                 anchors.fill: parent
-                anchors.margins: 14
-                spacing: 14
+                anchors.margins: 12
+                spacing: 12
 
-                // LEFT VERTICAL ICON RAIL (52px wide)
-                StyledRect {
-                    Layout.preferredWidth: 52
+                // LEFT VERTICAL ICON RAIL (50px wide obsidian inset)
+                Rectangle {
+                    Layout.preferredWidth: 50
                     Layout.fillHeight: true
-                    variant: "internal"
+                    color: "#141518"
+                    border.color: Qt.rgba(1, 1, 1, 0.06)
+                    border.width: 1
                     radius: 16
 
                     ColumnLayout {
@@ -762,15 +750,15 @@ Item {
                                 required property var modelData
                                 readonly property bool selected: notch.activeTabIndex === railBtn.modelData.idx
                                 Layout.alignment: Qt.AlignHCenter
-                                Layout.preferredWidth: 38
-                                Layout.preferredHeight: 38
+                                Layout.preferredWidth: 36
+                                Layout.preferredHeight: 36
 
                                 Rectangle {
                                     anchors.fill: parent
-                                    radius: 12
+                                    radius: 11
                                     color: railBtn.selected
-                                           ? Tokens.accentMauve
-                                           : (railMouse.containsMouse ? Tokens.pillHover : "transparent")
+                                           ? "#F5F6F8"
+                                           : (railMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.09) : "transparent")
 
                                     Behavior on color {
                                         enabled: !Tokens.reducedMotion
@@ -781,10 +769,10 @@ Item {
                                 MonoIcon {
                                     anchors.centerIn: parent
                                     name: railBtn.modelData.icon
-                                    size: 17
+                                    size: 16
                                     color: railBtn.selected
-                                           ? Tokens.accentText
-                                           : (railMouse.containsMouse ? Tokens.text : Tokens.subtext1)
+                                           ? "#0B0C0E"
+                                           : (railMouse.containsMouse ? "#F5F6F8" : "#8E939C")
                                 }
 
                                 MouseArea {
@@ -806,7 +794,7 @@ Item {
                             Layout.preferredWidth: 32
                             Layout.preferredHeight: 20
                             radius: 10
-                            color: Qt.rgba(Tokens.accentMauve.r, Tokens.accentMauve.g, Tokens.accentMauve.b, 0.18)
+                            color: Qt.rgba(1, 1, 1, 0.10)
 
                             Text {
                                 anchors.centerIn: parent
@@ -815,7 +803,7 @@ Item {
                                 font.pixelSize: 9
                                 font.weight: Font.Bold
                                 font.features: ({ "tnum": 1 })
-                                color: notch.timerRunning ? Tokens.green : Tokens.yellow
+                                color: notch.timerRunning ? "#34D399" : "#F5A524"
                             }
                         }
                     }
@@ -825,36 +813,37 @@ Item {
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    spacing: 12
+                    spacing: 10
 
                     // Top Header Bar
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 8
+                        spacing: 7
 
                         Text {
                             text: notch.activeSectionTitle
                             font.family: Tokens.fontSans
-                            font.pixelSize: 16
+                            font.pixelSize: 15
                             font.weight: Font.Bold
-                            color: Tokens.text
+                            color: "#F5F6F8"
                         }
 
                         Item { Layout.fillWidth: true }
 
                         // Pin toggle
-                        StyledRect {
-                            variant: notch.pinned ? "focus" : "internal"
-                            hovered: pinMouse.containsMouse
-                            implicitWidth: 28
-                            implicitHeight: 28
-                            radius: 14
+                        Rectangle {
+                            implicitWidth: 26
+                            implicitHeight: 26
+                            radius: 13
+                            color: notch.pinned
+                                   ? "#F5F6F8"
+                                   : (pinMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06))
 
                             MonoIcon {
                                 anchors.centerIn: parent
                                 name: "pin"
-                                size: 13
-                                color: notch.pinned ? Tokens.accentText : Tokens.subtext1
+                                size: 12
+                                color: notch.pinned ? "#0B0C0E" : "#9EA4AE"
                             }
 
                             MouseArea {
@@ -867,18 +856,17 @@ Item {
                         }
 
                         // Settings Gear
-                        StyledRect {
-                            variant: "internal"
-                            hovered: gearMouse.containsMouse
-                            implicitWidth: 28
-                            implicitHeight: 28
-                            radius: 14
+                        Rectangle {
+                            implicitWidth: 26
+                            implicitHeight: 26
+                            radius: 13
+                            color: gearMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06)
 
                             MonoIcon {
                                 anchors.centerIn: parent
                                 name: "settings"
-                                size: 13
-                                color: gearMouse.containsMouse ? Tokens.text : Tokens.subtext1
+                                size: 12
+                                color: gearMouse.containsMouse ? "#F5F6F8" : "#9EA4AE"
                             }
 
                             MouseArea {
@@ -894,18 +882,17 @@ Item {
                         }
 
                         // Lock Trigger
-                        StyledRect {
-                            variant: "internal"
-                            hovered: lockBtnMouse.containsMouse
-                            implicitWidth: 28
-                            implicitHeight: 28
-                            radius: 14
+                        Rectangle {
+                            implicitWidth: 26
+                            implicitHeight: 26
+                            radius: 13
+                            color: lockBtnMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06)
 
                             MonoIcon {
                                 anchors.centerIn: parent
                                 name: "lock"
-                                size: 13
-                                color: lockBtnMouse.containsMouse ? Tokens.accentMauve : Tokens.subtext1
+                                size: 12
+                                color: lockBtnMouse.containsMouse ? "#F5F6F8" : "#9EA4AE"
                             }
 
                             MouseArea {
@@ -921,18 +908,17 @@ Item {
                         }
 
                         // Close Button
-                        StyledRect {
-                            variant: "internal"
-                            hovered: closeBtnMouse.containsMouse
-                            implicitWidth: 28
-                            implicitHeight: 28
-                            radius: 14
+                        Rectangle {
+                            implicitWidth: 26
+                            implicitHeight: 26
+                            radius: 13
+                            color: closeBtnMouse.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.20) : Qt.rgba(1, 1, 1, 0.06)
 
                             MonoIcon {
                                 anchors.centerIn: parent
                                 name: "close"
-                                size: 12
-                                color: closeBtnMouse.containsMouse ? Tokens.red : Tokens.subtext1
+                                size: 11
+                                color: closeBtnMouse.containsMouse ? "#F4505E" : "#9EA4AE"
                             }
 
                             MouseArea {

@@ -272,6 +272,7 @@ PanelWindow {
                                 radius: 3
                                 color: {
                                     const p = islandWin.aiWin.selectedProvider || "auto";
+                                    if (p === "omniroute") return "#34D399";
                                     if (p === "ollama") return "#FACC15";
                                     if (p === "gemini") return "#4285F4";
                                     if (p === "anthropic") return "#E07950";
@@ -547,8 +548,8 @@ PanelWindow {
                                                 height: cDiffTxt.implicitHeight + 2
                                                 radius: 3
                                                 color: cDiffRow.isAdd
-                                                       ? "rgba(34, 197, 94, 0.14)"
-                                                       : (cDiffRow.isRem ? "rgba(244, 80, 94, 0.14)" : "transparent")
+                                                       ? Qt.rgba(0.133, 0.773, 0.369, 0.14)
+                                                       : (cDiffRow.isRem ? Qt.rgba(0.957, 0.314, 0.369, 0.14) : "transparent")
 
                                                 Text {
                                                     id: cDiffTxt

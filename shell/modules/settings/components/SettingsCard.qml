@@ -1,9 +1,8 @@
 import QtQuick
 import QtQuick.Layouts
 import "../../../themes"
-import "../../../components"
 
-StyledRect {
+Rectangle {
     id: card
 
     property string title: ""
@@ -12,8 +11,10 @@ StyledRect {
 
     Layout.fillWidth: true
     implicitHeight: innerCol.implicitHeight + (headerCol.visible ? headerCol.implicitHeight + Tokens.spaceSm : 0) + Tokens.spaceMd * 2
-    variant: "internal"
-    radius: 14
+    radius: 16
+    color: "#141518"
+    border.color: Qt.rgba(1, 1, 1, 0.065)
+    border.width: 1
 
     ColumnLayout {
         anchors.fill: parent
@@ -30,9 +31,9 @@ StyledRect {
                 visible: card.title !== ""
                 text: card.title
                 font.family: Tokens.fontSans
-                font.pixelSize: Tokens.fontSizeSm
+                font.pixelSize: 13
                 font.weight: Font.DemiBold
-                color: Tokens.text
+                color: "#F5F6F8"
             }
 
             Text {
@@ -40,7 +41,7 @@ StyledRect {
                 text: card.subtitle
                 font.family: Tokens.fontSans
                 font.pixelSize: Tokens.fontSizeXs
-                color: Tokens.subtext0
+                color: "#8E939C"
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }

@@ -34,6 +34,12 @@ FloatingWindow {
     property string aiKeyOpenRouter: ""
     property string aiOllamaHost: "http://127.0.0.1:11434"
     property string aiLlamaCppUrl: ""
+    property string aiOmnirouteUrl: "http://127.0.0.1:20128/v1"
+    property string aiKeyOmniroute: ""
+    property bool omnirouteInstalled: false
+    property bool omnirouteRunning: false
+    property string omnirouteVersion: ""
+    property bool omnirouteBusy: false
     property string aiProbeSummary: "Not probed yet (click Save & Test)"
 
     signal wifiRequested()
@@ -302,6 +308,8 @@ FloatingWindow {
                     win.aiKeyOpenRouter = obj.OPENROUTER_API_KEY || "";
                     win.aiOllamaHost = obj.OLLAMA_HOST || "http://127.0.0.1:11434";
                     win.aiLlamaCppUrl = obj.LLAMACPP_URL || "";
+                    win.aiOmnirouteUrl = obj.OMNIROUTE_URL || "http://127.0.0.1:20128/v1";
+                    win.aiKeyOmniroute = obj.OMNIROUTE_API_KEY || "";
                     win._aiSecretsLoadedRev += 1;
                 } catch (e) {}
             }
@@ -327,9 +335,15 @@ FloatingWindow {
             onStreamFinished: {
                 try {
                     const obj = JSON.parse((text || "").trim() || "{}");
+                    win.omnirouteInstalled = !!obj.omniroute_installed;
+                    win.omnirouteRunning = !!obj.omniroute_running;
+                    win.omnirouteVersion = obj.omniroute_version || "";
                     const parts = [];
+                    parts.push(obj.omniroute_running
+                               ? ("OmniRoute: Online" + (obj.omniroute_version ? (" (" + obj.omniroute_version + ")") : ""))
+                               : (obj.omniroute_installed ? "OmniRoute: Stopped" : "OmniRoute: Not installed"));
                     parts.push(obj.ollama_running
-                               ? ("Ollama: Ready (" + (obj.ollama_models || []).length + " models)")
+                               ? ("Ollama: Ready (" + (obj.ollama_models || []).length + ")")
                                : "Ollama: Offline");
                     const clouds = [];
                     if (obj.cloud) {
@@ -338,7 +352,7 @@ FloatingWindow {
                         if (obj.cloud.openai) clouds.push("OpenAI");
                         if (obj.cloud.openrouter) clouds.push("OpenRouter");
                     }
-                    parts.push("Cloud keys: " + (clouds.length > 0 ? clouds.join(", ") : "None"));
+                    parts.push("Cloud: " + (clouds.length > 0 ? clouds.join(", ") : "None"));
                     if (obj.llamacpp_configured) parts.push("llama.cpp: Configured");
                     win.aiProbeSummary = parts.join(" · ");
                 } catch (e) {
@@ -346,6 +360,27 @@ FloatingWindow {
                 }
             }
         }
+    }
+
+    Process {
+        id: omniActionProc
+        command: ["true"]
+        running: false
+        onExited: {
+            win.omnirouteBusy = false;
+            aiProbeProc.running = false;
+            aiProbeProc.running = true;
+            aiSecretsLoadProc.running = false;
+            aiSecretsLoadProc.running = true;
+        }
+    }
+
+    function runOmnirouteAction(subcmd) {
+        if (win.omnirouteBusy) return;
+        win.omnirouteBusy = true;
+        omniActionProc.command = ["sh", "-c", "\"$HOME/projects/ai-native-shell/scripts/sidr\" omniroute " + subcmd];
+        omniActionProc.running = false;
+        omniActionProc.running = true;
     }
 
     function loadAiSecretsAndProbe() {
@@ -361,6 +396,8 @@ FloatingWindow {
             ANTHROPIC_API_KEY: win.aiKeyAnthropic.trim(),
             OPENAI_API_KEY: win.aiKeyOpenAI.trim(),
             OPENROUTER_API_KEY: win.aiKeyOpenRouter.trim(),
+            OMNIROUTE_URL: win.aiOmnirouteUrl.trim(),
+            OMNIROUTE_API_KEY: win.aiKeyOmniroute.trim(),
             OLLAMA_HOST: win.aiOllamaHost.trim(),
             LLAMACPP_URL: win.aiLlamaCppUrl.trim()
         });
@@ -398,10 +435,10 @@ FloatingWindow {
 
     title: "Sidr Settings"
     visible: win.open
-    implicitWidth: 920
-    implicitHeight: 640
-    minimumSize: Qt.size(720, 500)
-    color: Tokens.base
+    implicitWidth: 880
+    implicitHeight: 580
+    minimumSize: Qt.size(720, 480)
+    color: "#0A0B0E"
 
     onVisibleChanged: {
         if (!visible && win.open) {
@@ -424,14 +461,14 @@ FloatingWindow {
         Rectangle {
             id: windowCard
             anchors.fill: parent
-            color: Tokens.glassElevated
+            color: "#0A0B0E"
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: Tokens.spaceLg
-                spacing: Tokens.spaceMd
+                anchors.margins: 16
+                spacing: 12
 
-                // Top Header + Search Bar (left clearance for TrafficLightsOverlay when hyprbars is unloaded; drag header to move)
+                // Top Header + Search Bar (unified single-line titlebar)
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Tokens.spaceMd
@@ -447,10 +484,10 @@ FloatingWindow {
                         spacing: Tokens.spaceSm
 
                         Image {
-                            width: 22
-                            height: 22
-                            sourceSize.width: 44
-                            sourceSize.height: 44
+                            Layout.preferredWidth: 20
+                            Layout.preferredHeight: 20
+                            sourceSize.width: 40
+                            sourceSize.height: 40
                             source: "../../assets/icons/sidr-settings.svg"
                             fillMode: Image.PreserveAspectFit
                             smooth: true
@@ -460,27 +497,27 @@ FloatingWindow {
                         Text {
                             text: "Sidr Settings"
                             font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeLg
+                            font.pixelSize: 15
                             font.weight: Font.Bold
-                            color: Tokens.text
+                            color: "#F5F6F8"
                         }
 
                         MouseArea {
                             Layout.fillHeight: true
-                            Layout.preferredWidth: 16
+                            Layout.preferredWidth: 14
                             onPressed: win.startSystemMove()
                         }
                     }
 
-                    // Search Filter Input
-                    StyledRect {
+                    // Clean Obsidian Search Filter Input
+                    Rectangle {
                         Layout.fillWidth: true
-                        Layout.maximumWidth: 360
-                        implicitHeight: 34
-                        variant: "internal"
-                        radius: 12
+                        Layout.maximumWidth: 340
+                        implicitHeight: 32
+                        color: "#141518"
+                        radius: 16
                         border.width: 1
-                        border.color: searchInput.activeFocus ? Tokens.accentMauve : Tokens.rimHighlight
+                        border.color: searchInput.activeFocus ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(1, 1, 1, 0.08)
 
                         RowLayout {
                             anchors.fill: parent
@@ -490,8 +527,8 @@ FloatingWindow {
 
                             MonoIcon {
                                 name: "search"
-                                size: 14
-                                color: Tokens.subtext0
+                                size: 13
+                                color: "#8E939C"
                             }
 
                             TextField {
@@ -500,8 +537,8 @@ FloatingWindow {
                                 placeholderText: "Search settings..."
                                 text: win.searchQuery
                                 onTextChanged: win.searchQuery = text
-                                color: Tokens.text
-                                placeholderTextColor: Tokens.overlay0
+                                color: "#F5F6F8"
+                                placeholderTextColor: "#6B7079"
                                 font.family: Tokens.fontSans
                                 font.pixelSize: Tokens.fontSizeSm
                                 background: Item {}
@@ -513,13 +550,13 @@ FloatingWindow {
                                 Layout.preferredWidth: 20
                                 Layout.preferredHeight: 20
                                 radius: 10
-                                color: clrSearchMouse.containsMouse ? Tokens.pillHover : "transparent"
+                                color: clrSearchMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
 
                                 MonoIcon {
                                     anchors.centerIn: parent
                                     name: "close"
                                     size: 11
-                                    color: Tokens.subtext1
+                                    color: "#D0D4DC"
                                 }
 
                                 MouseArea {
@@ -535,7 +572,7 @@ FloatingWindow {
 
                     Item {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 30
+                        Layout.preferredHeight: 28
 
                         MouseArea {
                             anchors.fill: parent
@@ -544,16 +581,16 @@ FloatingWindow {
                     }
 
                     Rectangle {
-                        Layout.preferredWidth: 30
-                        Layout.preferredHeight: 30
-                        radius: 15
-                        color: closeWinMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+                        Layout.preferredWidth: 28
+                        Layout.preferredHeight: 28
+                        radius: 14
+                        color: closeWinMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
 
                         MonoIcon {
                             anchors.centerIn: parent
                             name: "close"
-                            size: 14
-                            color: Tokens.subtext1
+                            size: 12
+                            color: closeWinMouse.containsMouse ? "#F5F6F8" : "#8E939C"
                         }
 
                         MouseArea {
@@ -569,25 +606,27 @@ FloatingWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: 1
-                    color: Tokens.rimHighlight
+                    color: Qt.rgba(1, 1, 1, 0.065)
                 }
 
-                // Two-Pane Body: Left Rail (210px) + Right Content Pane
+                // Two-Pane Body: Left Rail (200px Obsidian) + Right Content Pane
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    spacing: Tokens.spaceMd
+                    spacing: 14
 
                     // Left Navigation Rail
-                    StyledRect {
-                        Layout.preferredWidth: 210
+                    Rectangle {
+                        Layout.preferredWidth: 200
                         Layout.fillHeight: true
-                        variant: "internal"
-                        radius: 14
+                        color: "#121318"
+                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                        border.width: 1
+                        radius: 16
 
                         ListView {
                             anchors.fill: parent
-                            anchors.margins: Tokens.spaceXs
+                            anchors.margins: 8
                             spacing: 3
                             clip: true
                             model: win.categories
@@ -597,11 +636,13 @@ FloatingWindow {
                                 required property var modelData
                                 readonly property bool selected: !win.searching && win.activeTab === navItem.modelData.id
                                 width: ListView.view.width
-                                height: 36
+                                height: 35
                                 radius: 10
                                 color: navItem.selected
-                                       ? Tokens.accentMauve
-                                       : (navMouse.containsMouse ? Tokens.pillHover : "transparent")
+                                       ? "#20232C"
+                                       : (navMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent")
+                                border.color: navItem.selected ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
+                                border.width: 1
 
                                 Behavior on color { ColorAnimation { duration: Tokens.animFast } }
 
@@ -611,10 +652,18 @@ FloatingWindow {
                                     anchors.rightMargin: Tokens.spaceSm
                                     spacing: Tokens.spaceSm
 
+                                    Rectangle {
+                                        Layout.preferredWidth: 3
+                                        Layout.preferredHeight: 14
+                                        radius: 1.5
+                                        visible: navItem.selected
+                                        color: "#F5F6F8"
+                                    }
+
                                     MonoIcon {
                                         name: navItem.modelData.icon
                                         size: 15
-                                        color: navItem.selected ? Tokens.accentText : Tokens.subtext1
+                                        color: navItem.selected ? "#F5F6F8" : "#8E939C"
                                     }
 
                                     Text {
@@ -623,7 +672,8 @@ FloatingWindow {
                                         font.family: Tokens.fontSans
                                         font.pixelSize: Tokens.fontSizeSm
                                         font.weight: navItem.selected ? Font.DemiBold : Font.Medium
-                                        color: navItem.selected ? Tokens.accentText : Tokens.text
+                                        color: navItem.selected ? "#F5F6F8" : "#B4B9C4"
+                                        elide: Text.ElideRight
                                     }
                                 }
 
@@ -2066,9 +2116,10 @@ FloatingWindow {
 
                                 SettingsSegmentedRow {
                                     label: "Default AI Provider"
-                                    description: "Auto probes local Ollama -> configured secrets.env cloud keys -> Offline Diagnostics"
+                                    description: "Auto probes OmniRoute (port 20128) -> Ollama -> secrets.env keys -> Offline Diagnostics"
                                     options: [
                                         { value: "auto",       label: "Auto" },
+                                        { value: "omniroute",  label: "OmniRoute" },
                                         { value: "ollama",     label: "Ollama" },
                                         { value: "llamacpp",   label: "llama.cpp" },
                                         { value: "gemini",     label: "Gemini" },
@@ -2232,8 +2283,155 @@ FloatingWindow {
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: Quickshell.execDetached([
                                                 "sh", "-c",
-                                                "\"$HOME/projects/ai-native-shell/scripts/sidr\" schedule-template --name daily-brief --calendar daily --prompt \"system status\" >/dev/null && notify-send \"Sidr AI\" \"Generated sidr-ai-daily-brief.timer in ~/.config/systemd/user\""
+                                                "\"$HOME/projects/ai-native-shell/scripts/sidr\" schedule-template --name daily-brief --calendar daily --prompt \"system status\" --enable >/dev/null && notify-send \"Sidr AI\" \"Enabled sidr-ai-daily-brief.timer via systemd --user\""
                                             ])
+                                        }
+                                    }
+                                }
+
+                                // OmniRoute Local AI Gateway Manager (Install / Start / Dashboard)
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: omniCol.implicitHeight + Tokens.spaceMd * 2
+                                    radius: 12
+                                    color: Qt.rgba(1, 1, 1, 0.04)
+                                    border.color: win.omnirouteRunning ? Qt.rgba(0.204, 0.831, 0.600, 0.35) : Qt.rgba(1, 1, 1, 0.06)
+                                    border.width: 1
+
+                                    ColumnLayout {
+                                        id: omniCol
+                                        anchors.fill: parent
+                                        anchors.margins: Tokens.spaceMd
+                                        spacing: Tokens.spaceXs + 2
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+
+                                            Rectangle {
+                                                Layout.preferredWidth: 8
+                                                Layout.preferredHeight: 8
+                                                radius: 4
+                                                color: win.omnirouteRunning ? "#34D399" : (win.omnirouteInstalled ? "#F5A524" : "#6B7079")
+                                            }
+
+                                            Text {
+                                                text: "OmniRoute Gateway (localhost:20128)"
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: Tokens.fontSizeSm
+                                                font.weight: Font.DemiBold
+                                                color: "#F5F6F8"
+                                                Layout.fillWidth: true
+                                            }
+
+                                            Text {
+                                                text: win.omnirouteBusy
+                                                      ? "Working…"
+                                                      : (win.omnirouteRunning
+                                                         ? ("Running" + (win.omnirouteVersion ? (" · v" + win.omnirouteVersion) : ""))
+                                                         : (win.omnirouteInstalled
+                                                            ? ("Installed" + (win.omnirouteVersion ? (" · v" + win.omnirouteVersion) : "") + " (Stopped)")
+                                                            : "Not Installed"))
+                                                font.family: Tokens.fontMono
+                                                font.pixelSize: 10
+                                                color: win.omnirouteRunning ? "#34D399" : "#9EA4AE"
+                                            }
+                                        }
+
+                                        Text {
+                                            text: "Unified multi-provider OpenAI gateway & dashboard at http://127.0.0.1:20128/v1"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            color: "#8E939C"
+                                            Layout.fillWidth: true
+                                            wrapMode: Text.WordWrap
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+
+                                            Rectangle {
+                                                Layout.preferredHeight: 28
+                                                Layout.preferredWidth: omniInstLbl.implicitWidth + 20
+                                                radius: 14
+                                                color: win.omnirouteInstalled
+                                                       ? (omniInstMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.07))
+                                                       : (omniInstMouse.containsMouse ? "#FFFFFF" : "#F5F6F8")
+
+                                                Text {
+                                                    id: omniInstLbl
+                                                    anchors.centerIn: parent
+                                                    text: win.omnirouteInstalled ? "Re-Setup / Update" : "Install & Set Up OmniRoute"
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.DemiBold
+                                                    color: win.omnirouteInstalled ? "#F5F6F8" : "#0B0C0E"
+                                                }
+
+                                                MouseArea {
+                                                    id: omniInstMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: win.runOmnirouteAction("install")
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                visible: win.omnirouteInstalled
+                                                Layout.preferredHeight: 28
+                                                Layout.preferredWidth: omniSvcLbl.implicitWidth + 20
+                                                radius: 14
+                                                color: win.omnirouteRunning
+                                                       ? (omniSvcMouse.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.25) : Qt.rgba(0.957, 0.314, 0.369, 0.15))
+                                                       : (omniSvcMouse.containsMouse ? "#FFFFFF" : "#F5F6F8")
+
+                                                Text {
+                                                    id: omniSvcLbl
+                                                    anchors.centerIn: parent
+                                                    text: win.omnirouteRunning ? "Stop Service" : "Start Service"
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.DemiBold
+                                                    color: win.omnirouteRunning ? "#FCA5A5" : "#0B0C0E"
+                                                }
+
+                                                MouseArea {
+                                                    id: omniSvcMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: win.runOmnirouteAction(win.omnirouteRunning ? "stop" : "start")
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                visible: win.omnirouteRunning
+                                                Layout.preferredHeight: 28
+                                                Layout.preferredWidth: omniDashLbl.implicitWidth + 18
+                                                radius: 14
+                                                color: omniDashMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.07)
+
+                                                Text {
+                                                    id: omniDashLbl
+                                                    anchors.centerIn: parent
+                                                    text: "Open Dashboard ↗"
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: 11
+                                                    color: "#F5F6F8"
+                                                }
+
+                                                MouseArea {
+                                                    id: omniDashMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: Quickshell.execDetached(["xdg-open", "http://127.0.0.1:20128"])
+                                                }
+                                            }
+
+                                            Item { Layout.fillWidth: true }
                                         }
                                     }
                                 }
@@ -2296,12 +2494,14 @@ FloatingWindow {
 
                                             Repeater {
                                                 model: [
-                                                    { key: "gemini",     label: "Gemini API Key",       secret: true,  ph: "AIza..." },
-                                                    { key: "anthropic",  label: "Anthropic API Key",    secret: true,  ph: "sk-ant-..." },
-                                                    { key: "openai",     label: "OpenAI API Key",       secret: true,  ph: "sk-..." },
-                                                    { key: "openrouter", label: "OpenRouter API Key",   secret: true,  ph: "sk-or-..." },
-                                                    { key: "ollama",     label: "Ollama Host URL",      secret: false, ph: "http://127.0.0.1:11434" },
-                                                    { key: "llamacpp",   label: "llama.cpp Server URL", secret: false, ph: "http://127.0.0.1:8080/v1" }
+                                                    { key: "gemini",        label: "Gemini API Key",       secret: true,  ph: "AIza..." },
+                                                    { key: "anthropic",     label: "Anthropic API Key",    secret: true,  ph: "sk-ant-..." },
+                                                    { key: "openai",        label: "OpenAI API Key",       secret: true,  ph: "sk-..." },
+                                                    { key: "openrouter",    label: "OpenRouter API Key",   secret: true,  ph: "sk-or-..." },
+                                                    { key: "omniroute_url", label: "OmniRoute Base URL",   secret: false, ph: "http://127.0.0.1:20128/v1" },
+                                                    { key: "omniroute_key", label: "OmniRoute API Key",    secret: true,  ph: "auto or token" },
+                                                    { key: "ollama",        label: "Ollama Host URL",      secret: false, ph: "http://127.0.0.1:11434" },
+                                                    { key: "llamacpp",      label: "llama.cpp Server URL", secret: false, ph: "http://127.0.0.1:8080/v1" }
                                                 ]
 
                                                 delegate: ColumnLayout {
@@ -2345,6 +2545,8 @@ FloatingWindow {
                                                                 else if (k === "anthropic") text = win.aiKeyAnthropic;
                                                                 else if (k === "openai") text = win.aiKeyOpenAI;
                                                                 else if (k === "openrouter") text = win.aiKeyOpenRouter;
+                                                                else if (k === "omniroute_url") text = win.aiOmnirouteUrl;
+                                                                else if (k === "omniroute_key") text = win.aiKeyOmniroute;
                                                                 else if (k === "ollama") text = win.aiOllamaHost;
                                                                 else if (k === "llamacpp") text = win.aiLlamaCppUrl;
                                                             }
@@ -2364,6 +2566,8 @@ FloatingWindow {
                                                                 else if (k === "anthropic") win.aiKeyAnthropic = text;
                                                                 else if (k === "openai") win.aiKeyOpenAI = text;
                                                                 else if (k === "openrouter") win.aiKeyOpenRouter = text;
+                                                                else if (k === "omniroute_url") win.aiOmnirouteUrl = text;
+                                                                else if (k === "omniroute_key") win.aiKeyOmniroute = text;
                                                                 else if (k === "ollama") win.aiOllamaHost = text;
                                                                 else if (k === "llamacpp") win.aiLlamaCppUrl = text;
                                                             }
@@ -2543,7 +2747,9 @@ FloatingWindow {
                                         Layout.fillWidth: true
                                         implicitHeight: 34
                                         radius: 10
-                                        color: reloadQsMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+                                        color: reloadQsMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.06)
+                                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                                        border.width: 1
 
                                         Text {
                                             anchors.centerIn: parent
@@ -2551,7 +2757,7 @@ FloatingWindow {
                                             font.family: Tokens.fontSans
                                             font.pixelSize: Tokens.fontSizeXs
                                             font.weight: Font.Medium
-                                            color: Tokens.text
+                                            color: "#F5F6F8"
                                         }
 
                                         MouseArea {
@@ -2570,7 +2776,9 @@ FloatingWindow {
                                         Layout.fillWidth: true
                                         implicitHeight: 34
                                         radius: 10
-                                        color: reloadHyprMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+                                        color: reloadHyprMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.06)
+                                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                                        border.width: 1
 
                                         Text {
                                             anchors.centerIn: parent
@@ -2578,7 +2786,7 @@ FloatingWindow {
                                             font.family: Tokens.fontSans
                                             font.pixelSize: Tokens.fontSizeXs
                                             font.weight: Font.Medium
-                                            color: Tokens.text
+                                            color: "#F5F6F8"
                                         }
 
                                         MouseArea {
@@ -2595,8 +2803,10 @@ FloatingWindow {
                                         implicitHeight: 34
                                         radius: 10
                                         color: win.resetConfirmPending
-                                               ? "#55f38ba8"
-                                               : (resetMouse.containsMouse ? "#38f38ba8" : "#22f38ba8")
+                                               ? Qt.rgba(0.957, 0.314, 0.369, 0.34)
+                                               : (resetMouse.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.24) : Qt.rgba(0.957, 0.314, 0.369, 0.14))
+                                        border.color: Qt.rgba(0.957, 0.314, 0.369, 0.28)
+                                        border.width: 1
 
                                         Text {
                                             anchors.centerIn: parent
@@ -2604,7 +2814,7 @@ FloatingWindow {
                                             font.family: Tokens.fontSans
                                             font.pixelSize: Tokens.fontSizeXs
                                             font.weight: Font.DemiBold
-                                            color: Tokens.red
+                                            color: "#FCA5A5"
                                         }
 
                                         MouseArea {
@@ -2623,6 +2833,84 @@ FloatingWindow {
                                                     win.configStore.resetAllToDefaults();
                                                 }
                                             }
+                                        }
+                                    }
+                                }
+                            }
+
+                            SettingsCard {
+                                visible: win.matchesSearch("advanced", "advanced doctor cache maintenance paths logs config audit")
+                                title: "Maintenance, Cache & Config Paths"
+                                subtitle: "Clear cached wallpaper thumbnails and inspect configuration locations"
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+
+                                    Text { text: "Shell Config: ~/.config/ai-native-shell/config.json"; font.family: Tokens.fontMono; font.pixelSize: 11; color: "#9EA4AE" }
+                                    Text { text: "AI Audit Log: ~/.local/share/sidr/audit.jsonl"; font.family: Tokens.fontMono; font.pixelSize: 11; color: "#9EA4AE" }
+                                    Text { text: "Secrets File: ~/.config/sidr/secrets.env (chmod 600)"; font.family: Tokens.fontMono; font.pixelSize: 11; color: "#9EA4AE" }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Tokens.spaceSm
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 32
+                                        radius: 10
+                                        color: doctorMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.06)
+                                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "Run Doctor Check"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.Medium
+                                            color: "#F5F6F8"
+                                        }
+
+                                        MouseArea {
+                                            id: doctorMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: Quickshell.execDetached([
+                                                "kitty", "--title", "Sidr Doctor", "-e", "bash", "-c",
+                                                "bash \"$HOME/projects/ai-native-shell/scripts/doctor.sh\"; echo; read -n 1 -s -r -p 'Press any key to close...'"
+                                            ])
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 32
+                                        radius: 10
+                                        color: cacheClrMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.06)
+                                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "Clear Preview Cache"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.Medium
+                                            color: "#F5F6F8"
+                                        }
+
+                                        MouseArea {
+                                            id: cacheClrMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: Quickshell.execDetached([
+                                                "sh", "-c",
+                                                "rm -rf \"$HOME/.cache/ai-native-shell/video-thumbs\" \"$HOME/.cache/ai-native-shell/spotlight-thumbs\" && notify-send \"Sidr\" \"Cleared preview caches\""
+                                            ])
                                         }
                                     }
                                 }

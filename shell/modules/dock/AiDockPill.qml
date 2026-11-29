@@ -51,7 +51,7 @@ PanelWindow {
     property bool ctxSystemStatus: false
 
     // Provider discovery & selection
-    property var availableProviders: ["auto", "ollama", "gemini", "anthropic", "openai", "openrouter", "offline"]
+    property var availableProviders: ["auto", "omniroute", "ollama", "gemini", "anthropic", "openai", "openrouter", "offline"]
     property string selectedProvider: aiWin.configStore ? aiWin.configStore.aiProvider : "auto"
     property string selectedModel: aiWin.configStore ? aiWin.configStore.aiModel : ""
     property var probedInfo: ({})

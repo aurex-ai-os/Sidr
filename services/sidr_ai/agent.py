@@ -172,6 +172,14 @@ def build_pydantic_model(resolved: ResolvedProvider) -> Any | None:
             resolved.model or "local-model",
             provider=OpenAIProvider(base_url=base, api_key="llamacpp"),
         )
+    if prov == "omniroute":
+        base = (resolved.endpoint or "http://127.0.0.1:20128/v1").rstrip("/")
+        if not base.endswith("/v1"):
+            base = base + "/v1"
+        return OpenAIChatModel(
+            resolved.model or "auto",
+            provider=OpenAIProvider(base_url=base, api_key=resolved.api_key or "auto"),
+        )
     if prov == "openrouter":
         return OpenAIChatModel(
             resolved.model,

@@ -243,3 +243,23 @@ def test_real_pydantic_ai_v2_deferred_tool_pause_and_resume(tmp_path: Path) -> N
     assert target.read_text(encoding="utf-8") == "line1\nnew_line\n"
     assert any(tmp_path.joinpath("snapshots").iterdir())
 
+
+def test_omniroute_provider_validation_and_resolution(tmp_path: Path) -> None:
+    from sidr_ai.router import ProviderRouter
+
+    cfg = ShellConfig.from_dict({"ai": {"provider": "omniroute"}})
+    assert cfg.ai.provider == "omniroute"
+
+    secrets_file = tmp_path / "secrets.env"
+    secrets_file.write_text(
+        'OMNIROUTE_URL="http://127.0.0.1:20128/v1"\nOMNIROUTE_API_KEY="tok-123"\n',
+        encoding="utf-8",
+    )
+    router = ProviderRouter(secrets_path=secrets_file)
+    resolved = router.resolve(preferred_provider="omniroute", preferred_model="gpt-4o-mini")
+    assert resolved.provider == "omniroute"
+    assert resolved.model == "gpt-4o-mini"
+    assert resolved.endpoint == "http://127.0.0.1:20128/v1"
+    assert resolved.api_key == "tok-123"
+
+

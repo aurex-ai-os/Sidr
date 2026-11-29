@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import "../../../themes"
-import "../../../components"
 
 ColumnLayout {
     id: root
@@ -49,15 +48,18 @@ ColumnLayout {
                 { label: "Long Break", secs: 900, text: "15m Break" }
             ]
 
-            delegate: StyledRect {
+            delegate: Rectangle {
                 id: presetChip
                 required property var modelData
                 readonly property bool selected: root.presetLabel === presetChip.modelData.label && root.totalSecs === presetChip.modelData.secs
                 Layout.fillWidth: true
-                variant: presetChip.selected ? "focus" : "internal"
-                hovered: chipMouse.containsMouse
                 implicitHeight: 28
-                radius: 10
+                radius: 14
+                color: presetChip.selected
+                       ? "#F5F6F8"
+                       : (chipMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.11) : Qt.rgba(1, 1, 1, 0.06))
+                border.color: presetChip.selected ? "transparent" : Qt.rgba(1, 1, 1, 0.06)
+                border.width: 1
 
                 Text {
                     anchors.centerIn: parent
@@ -66,7 +68,7 @@ ColumnLayout {
                     font.pixelSize: 11
                     font.weight: Font.DemiBold
                     font.features: ({ "tnum": 1 })
-                    color: presetChip.selected ? Tokens.accentText : Tokens.text
+                    color: presetChip.selected ? "#0B0C0E" : "#D0D4DC"
                 }
 
                 MouseArea {
@@ -80,12 +82,14 @@ ColumnLayout {
         }
     }
 
-    // Countdown Ring Card
-    StyledRect {
+    // Countdown Ring Card (#141518 Obsidian Bento)
+    Rectangle {
         Layout.fillWidth: true
-        implicitHeight: 146
-        variant: "internal"
-        radius: 14
+        implicitHeight: 142
+        radius: 16
+        color: "#141518"
+        border.color: Qt.rgba(1, 1, 1, 0.06)
+        border.width: 1
 
         RowLayout {
             anchors.fill: parent
@@ -161,21 +165,20 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 6
 
-                    StyledRect {
+                    Rectangle {
                         Layout.fillWidth: true
-                        variant: "pill"
-                        hovered: minusMouse.containsMouse
-                        implicitHeight: 28
-                        radius: 9
+                        implicitHeight: 26
+                        radius: 13
+                        color: minusMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.07)
 
                         Text {
                             anchors.centerIn: parent
                             text: "−1m"
                             font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXs
+                            font.pixelSize: 11
                             font.weight: Font.DemiBold
                             font.features: ({ "tnum": 1 })
-                            color: Tokens.text
+                            color: "#D0D4DC"
                         }
 
                         MouseArea {
@@ -187,21 +190,20 @@ ColumnLayout {
                         }
                     }
 
-                    StyledRect {
+                    Rectangle {
                         Layout.fillWidth: true
-                        variant: "pill"
-                        hovered: plusMouse.containsMouse
-                        implicitHeight: 28
-                        radius: 9
+                        implicitHeight: 26
+                        radius: 13
+                        color: plusMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.07)
 
                         Text {
                             anchors.centerIn: parent
                             text: "+1m"
                             font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXs
+                            font.pixelSize: 11
                             font.weight: Font.DemiBold
                             font.features: ({ "tnum": 1 })
-                            color: Tokens.text
+                            color: "#D0D4DC"
                         }
 
                         MouseArea {
@@ -218,20 +220,21 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 6
 
-                    StyledRect {
+                    Rectangle {
                         Layout.fillWidth: true
-                        variant: "focus"
-                        hovered: startPauseMouse.containsMouse
-                        implicitHeight: 34
-                        radius: 10
+                        implicitHeight: 32
+                        radius: 16
+                        color: root.timerRunning
+                               ? "#F5A524"
+                               : (startPauseMouse.containsMouse ? "#FFFFFF" : "#F5F6F8")
 
                         Text {
                             anchors.centerIn: parent
                             text: root.timerRunning ? "Pause" : (root.timerPaused ? "Resume" : "Start")
                             font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeSm
+                            font.pixelSize: 12
                             font.weight: Font.DemiBold
-                            color: Tokens.accentText
+                            color: "#0B0C0E"
                         }
 
                         MouseArea {
@@ -243,21 +246,20 @@ ColumnLayout {
                         }
                     }
 
-                    StyledRect {
-                        Layout.preferredWidth: resetLabel.implicitWidth + 20
-                        variant: "pill"
-                        hovered: resetMouse.containsMouse
-                        implicitHeight: 34
-                        radius: 10
+                    Rectangle {
+                        Layout.preferredWidth: resetLabel.implicitWidth + 22
+                        implicitHeight: 32
+                        radius: 16
+                        color: resetMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.07)
 
                         Text {
                             id: resetLabel
                             anchors.centerIn: parent
                             text: "Reset"
                             font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXs
-                            font.weight: Font.DemiBold
-                            color: Tokens.subtext1
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            color: "#D0D4DC"
                         }
 
                         MouseArea {
@@ -270,22 +272,34 @@ ColumnLayout {
                     }
                 }
 
-                StyledRect {
+                Rectangle {
                     Layout.fillWidth: true
-                    variant: root.autoCycleRounds ? "pill" : "bar"
-                    hovered: autoLoopMouse.containsMouse
                     implicitHeight: 26
-                    radius: 8
+                    radius: 13
+                    color: autoLoopMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.05)
                     border.width: 1
-                    border.color: root.autoCycleRounds ? Tokens.accentMauve : Tokens.rimHighlight
+                    border.color: Qt.rgba(1, 1, 1, 0.06)
 
-                    Text {
+                    Row {
                         anchors.centerIn: parent
-                        text: root.autoCycleRounds ? "Auto-Loop Rounds: On (Chime Every Round)" : "Auto-Loop Rounds: Off"
-                        font.family: Tokens.fontSans
-                        font.pixelSize: 10
-                        font.weight: Font.Medium
-                        color: root.autoCycleRounds ? Tokens.accentMauve : Tokens.subtext0
+                        spacing: 6
+
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 6
+                            height: 6
+                            radius: 3
+                            color: root.autoCycleRounds ? "#34D399" : "#5F646D"
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.autoCycleRounds ? "Auto-Loop: On" : "Auto-Loop: Off"
+                            font.family: Tokens.fontSans
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            color: root.autoCycleRounds ? "#F5F6F8" : "#8E939C"
+                        }
                     }
 
                     MouseArea {

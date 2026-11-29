@@ -325,6 +325,7 @@ class AiConfig:
             "auto",
             "ollama",
             "llamacpp",
+            "omniroute",
             "gemini",
             "anthropic",
             "openai",

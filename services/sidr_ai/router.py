@@ -13,6 +13,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .omniroute import (
+    DEFAULT_OMNIROUTE_URL,
+    find_omniroute_bin,
+    get_omniroute_version,
+    is_omniroute_reachable,
+    probe_omniroute_models,
+)
+
 SECRETS_ENV_PATH = Path.home() / ".config" / "sidr" / "secrets.env"
 
 
@@ -35,6 +43,8 @@ def load_secrets_env(path: Path | None = None) -> dict[str, str]:
     for k in (
         "OLLAMA_HOST",
         "LLAMACPP_URL",
+        "OMNIROUTE_URL",
+        "OMNIROUTE_API_KEY",
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
         "ANTHROPIC_API_KEY",
@@ -157,6 +167,10 @@ class ProviderRouter:
         ollama_host = self.secrets.get("OLLAMA_HOST", "http://127.0.0.1:11434")
         ollama_models = probe_ollama_models(ollama_host)
         llamacpp_url = self.secrets.get("LLAMACPP_URL", "")
+        omni_url = self.secrets.get("OMNIROUTE_URL", DEFAULT_OMNIROUTE_URL)
+        omni_bin = find_omniroute_bin()
+        omni_running = is_omniroute_reachable(omni_url)
+        omni_models = probe_omniroute_models(omni_url) if omni_running else []
         cloud = {
             "gemini": bool(
                 self.secrets.get("GEMINI_API_KEY") or self.secrets.get("GOOGLE_API_KEY")
@@ -169,6 +183,11 @@ class ProviderRouter:
             "ollama_running": len(ollama_models) > 0,
             "ollama_models": ollama_models,
             "llamacpp_configured": bool(llamacpp_url),
+            "omniroute_installed": omni_bin is not None,
+            "omniroute_version": get_omniroute_version(omni_bin) if omni_bin else "",
+            "omniroute_running": omni_running,
+            "omniroute_url": omni_url,
+            "omniroute_models": omni_models,
             "cloud": cloud,
             "offline_available": True,
         }
@@ -178,8 +197,17 @@ class ProviderRouter:
     ) -> ResolvedProvider:
         prov = (preferred_provider or "auto").lower().strip()
         ollama_host = self.secrets.get("OLLAMA_HOST", "http://127.0.0.1:11434")
+        omni_url = self.secrets.get("OMNIROUTE_URL", DEFAULT_OMNIROUTE_URL)
 
         if prov == "auto":
+            if is_omniroute_reachable(omni_url):
+                omni_mods = probe_omniroute_models(omni_url)
+                return ResolvedProvider(
+                    provider="omniroute",
+                    model=preferred_model or (omni_mods[0] if omni_mods else "auto"),
+                    endpoint=omni_url,
+                    api_key=self.secrets.get("OMNIROUTE_API_KEY", "auto"),
+                )
             om = probe_ollama_models(ollama_host)
             if om:
                 return ResolvedProvider(
@@ -237,6 +265,17 @@ class ProviderRouter:
                 ),
             )
 
+        if prov == "omniroute":
+            omni_mods = probe_omniroute_models(omni_url)
+            if omni_mods or is_omniroute_reachable(omni_url) or preferred_model:
+                return ResolvedProvider(
+                    provider="omniroute",
+                    model=preferred_model or (omni_mods[0] if omni_mods else "auto"),
+                    endpoint=omni_url,
+                    api_key=self.secrets.get("OMNIROUTE_API_KEY", "auto"),
+                )
+            return ResolvedProvider(provider="offline", model="sidr-offline-diagnostics")
+
         if prov == "gemini":
             key = self.secrets.get("GEMINI_API_KEY") or self.secrets.get("GOOGLE_API_KEY", "")
             if not key:
@@ -285,8 +324,24 @@ class ProviderRouter:
         if resolved.provider == "ollama":
             yield from self._stream_ollama(resolved, system_prompt, user_prompt)
             return
-        if resolved.provider in ("openai", "openrouter", "llamacpp"):
-            yield from self._call_openai_compat(resolved, system_prompt, user_prompt)
+        if resolved.provider in ("openai", "openrouter", "llamacpp", "omniroute"):
+            ep = resolved.endpoint
+            if resolved.provider == "omniroute" and not ep.endswith("/chat/completions"):
+                base = ep.rstrip("/")
+                if not base.endswith("/v1"):
+                    base += "/v1"
+                ep = base + "/chat/completions"
+            chat_res = (
+                resolved
+                if ep == resolved.endpoint
+                else ResolvedProvider(
+                    provider=resolved.provider,
+                    model=resolved.model,
+                    endpoint=ep,
+                    api_key=resolved.api_key,
+                )
+            )
+            yield from self._call_openai_compat(chat_res, system_prompt, user_prompt)
             return
         if resolved.provider == "anthropic":
             yield from self._call_anthropic(resolved, system_prompt, user_prompt)

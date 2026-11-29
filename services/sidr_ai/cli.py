@@ -15,6 +15,18 @@ from .agent import AgentRequest, SidrAgentRunner
 from .broker import SafetyBroker
 from .events import emit_event
 from .hooks import install_all_hooks
+from .omniroute import (
+    get_status as omniroute_status,
+)
+from .omniroute import (
+    install_and_setup as omniroute_install,
+)
+from .omniroute import (
+    start_service as omniroute_start,
+)
+from .omniroute import (
+    stop_service as omniroute_stop,
+)
 from .router import ProviderRouter
 
 AGENT_STATE_PATH = Path.home() / ".local" / "share" / "sidr" / "agent-state.json"
@@ -209,14 +221,16 @@ def cmd_schedule_template(args: argparse.Namespace) -> int:
     service_path = unit_dir / f"sidr-ai-{safe_name}.service"
     timer_path = unit_dir / f"sidr-ai-{safe_name}.timer"
     repo_services = Path(__file__).resolve().parents[1]
+    venv_py = repo_services / ".venv" / "bin" / "python"
+    py_exec = str(venv_py) if venv_py.is_file() else "/usr/bin/python3"
 
     service_txt = (
         "[Unit]\n"
         f"Description=Sidr Zero-RAM Scheduled AI Task ({safe_name})\n\n"
         "[Service]\n"
         "Type=oneshot\n"
-        f"Environment=PYTHONPATH={repo_services}\n"
-        f"ExecStart=/usr/bin/python3 -m sidr_ai ask --prompt {json.dumps(args.prompt)}\n"
+        f"Environment=PYTHONPATH={repo_services}:{repo_services / 'src'}\n"
+        f"ExecStart={py_exec} -m sidr_ai ask --prompt {json.dumps(args.prompt)}\n"
     )
     timer_txt = (
         "[Unit]\n"
@@ -229,18 +243,53 @@ def cmd_schedule_template(args: argparse.Namespace) -> int:
     )
     service_path.write_text(service_txt, encoding="utf-8")
     timer_path.write_text(timer_txt, encoding="utf-8")
+    enabled = False
+    enable_err = ""
+    if getattr(args, "enable", False):
+        subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True, check=False)
+        res = subprocess.run(
+            ["systemctl", "--user", "enable", "--now", timer_path.name],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        enabled = res.returncode == 0
+        enable_err = res.stderr.strip()
+
     print(
         json.dumps(
             {
                 "ok": True,
                 "service": str(service_path),
                 "timer": str(timer_path),
+                "enabled": enabled,
+                "error": enable_err,
                 "enable_cmd": f"systemctl --user enable --now {timer_path.name}",
             },
             ensure_ascii=False,
         )
     )
     return 0
+
+
+def cmd_omniroute(args: argparse.Namespace) -> int:
+    act = args.omni_action
+    if act == "status":
+        print(json.dumps(omniroute_status(), ensure_ascii=False))
+        return 0
+    if act == "install":
+        res = omniroute_install()
+        print(json.dumps(res, ensure_ascii=False))
+        return 0 if res.get("ok") else 1
+    if act == "start":
+        res = omniroute_start()
+        print(json.dumps(res, ensure_ascii=False))
+        return 0 if res.get("ok") else 1
+    if act == "stop":
+        res = omniroute_stop()
+        print(json.dumps(res, ensure_ascii=False))
+        return 0 if res.get("ok") else 1
+    return 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -296,6 +345,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_sch.add_argument("--name", required=True)
     p_sch.add_argument("--calendar", default="daily")
     p_sch.add_argument("--prompt", required=True)
+    p_sch.add_argument("--enable", action="store_true", help="Reload & enable systemd user timer")
+
+    p_omni = sub.add_parser("omniroute", help="Manage user-local OmniRoute AI gateway")
+    omni_sub = p_omni.add_subparsers(dest="omni_action", required=True)
+    omni_sub.add_parser("status", help="Inspect OmniRoute install and port status")
+    omni_sub.add_parser("install", help="Install Node v22 + OmniRoute + systemd user unit")
+    omni_sub.add_parser("start", help="Start & enable sidr-omniroute.service")
+    omni_sub.add_parser("stop", help="Stop & disable sidr-omniroute.service")
 
     return parser
 
@@ -315,6 +372,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_providers(args)
     if args.command == "schedule-template":
         return cmd_schedule_template(args)
+    if args.command == "omniroute":
+        return cmd_omniroute(args)
     return 1
 
 

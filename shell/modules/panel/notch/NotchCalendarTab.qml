@@ -197,7 +197,7 @@ ColumnLayout {
                         font.family: Tokens.fontSans
                         font.pixelSize: 10
                         font.weight: Font.DemiBold
-                        color: Tokens.accentMauve
+                        color: "#F5F6F8"
                     }
 
                     MouseArea {
@@ -272,8 +272,8 @@ ColumnLayout {
                         required property var modelData
                         Layout.fillWidth: true
                         implicitHeight: 24
-                        radius: 8
-                        color: dayCell.modelData.isToday ? Tokens.accentMauve : "transparent"
+                        radius: 12
+                        color: dayCell.modelData.isToday ? "#F5F6F8" : "transparent"
 
                         Text {
                             anchors.centerIn: parent
@@ -283,8 +283,8 @@ ColumnLayout {
                             font.weight: dayCell.modelData.isToday ? Font.Bold : Font.Medium
                             font.features: ({ "tnum": 1 })
                             color: dayCell.modelData.isToday
-                                   ? Tokens.accentText
-                                   : (dayCell.modelData.inMonth ? Tokens.text : Tokens.overlay0)
+                                   ? "#0B0C0E"
+                                   : (dayCell.modelData.inMonth ? "#F5F6F8" : "#5F646D")
                         }
                     }
                 }

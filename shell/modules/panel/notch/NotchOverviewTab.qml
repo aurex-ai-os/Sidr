@@ -186,12 +186,11 @@ ColumnLayout {
             }
         }
 
-        StyledRect {
+        Rectangle {
             Layout.preferredWidth: askAiRow.implicitWidth + 24
-            variant: "focus"
-            hovered: askAiMouse.containsMouse
+            color: askAiMouse.containsMouse ? "#FFFFFF" : "#F5F6F8"
             implicitHeight: 34
-            radius: 12
+            radius: 17
 
             Row {
                 id: askAiRow
@@ -202,7 +201,7 @@ ColumnLayout {
                     anchors.verticalCenter: parent.verticalCenter
                     name: "sparkles"
                     size: 13
-                    color: Tokens.accentText
+                    color: "#0B0C0E"
                 }
 
                 Text {
@@ -211,7 +210,7 @@ ColumnLayout {
                     font.family: Tokens.fontSans
                     font.pixelSize: Tokens.fontSizeXs
                     font.weight: Font.DemiBold
-                    color: Tokens.accentText
+                    color: "#0B0C0E"
                 }
             }
 
