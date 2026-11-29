@@ -25,6 +25,17 @@ FloatingWindow {
     property bool hyprbarsLoaded: true
     property bool resetConfirmPending: false
 
+    // AI Secrets & Probe state (loaded lazily on Services & AI tab)
+    property bool showAiSecrets: false
+    property int _aiSecretsLoadedRev: 0
+    property string aiKeyGemini: ""
+    property string aiKeyAnthropic: ""
+    property string aiKeyOpenAI: ""
+    property string aiKeyOpenRouter: ""
+    property string aiOllamaHost: "http://127.0.0.1:11434"
+    property string aiLlamaCppUrl: ""
+    property string aiProbeSummary: "Not probed yet (click Save & Test)"
+
     signal wifiRequested()
     signal closedRequested()
 
@@ -264,6 +275,113 @@ FloatingWindow {
         }
 
         onExited: win.citySearching = false
+    }
+
+    Process {
+        id: aiSecretsLoadProc
+        command: [
+            "python3", "-c",
+            "import json,os; from pathlib import Path\n"
+            + "p=Path.home()/'.config'/'sidr'/'secrets.env'; d={}\n"
+            + "if p.is_file():\n"
+            + "  for l in p.read_text(errors='ignore').splitlines():\n"
+            + "    s=l.strip()\n"
+            + "    if s and not s.startswith('#') and '=' in s:\n"
+            + "      k,v=s.split('=',1); d[k.strip()]=v.strip().strip('\"\\'')\n"
+            + "print(json.dumps(d))"
+        ]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    win.aiKeyGemini = obj.GEMINI_API_KEY || obj.GOOGLE_API_KEY || "";
+                    win.aiKeyAnthropic = obj.ANTHROPIC_API_KEY || "";
+                    win.aiKeyOpenAI = obj.OPENAI_API_KEY || "";
+                    win.aiKeyOpenRouter = obj.OPENROUTER_API_KEY || "";
+                    win.aiOllamaHost = obj.OLLAMA_HOST || "http://127.0.0.1:11434";
+                    win.aiLlamaCppUrl = obj.LLAMACPP_URL || "";
+                    win._aiSecretsLoadedRev += 1;
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: aiSecretsSaveProc
+        command: ["true"]
+        running: false
+        onExited: {
+            aiProbeProc.running = false;
+            aiProbeProc.running = true;
+        }
+    }
+
+    Process {
+        id: aiProbeProc
+        command: ["sh", "-c", "\"$HOME/projects/ai-native-shell/scripts/sidr\" providers"]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    const parts = [];
+                    parts.push(obj.ollama_running
+                               ? ("Ollama: Ready (" + (obj.ollama_models || []).length + " models)")
+                               : "Ollama: Offline");
+                    const clouds = [];
+                    if (obj.cloud) {
+                        if (obj.cloud.gemini) clouds.push("Gemini");
+                        if (obj.cloud.anthropic) clouds.push("Claude");
+                        if (obj.cloud.openai) clouds.push("OpenAI");
+                        if (obj.cloud.openrouter) clouds.push("OpenRouter");
+                    }
+                    parts.push("Cloud keys: " + (clouds.length > 0 ? clouds.join(", ") : "None"));
+                    if (obj.llamacpp_configured) parts.push("llama.cpp: Configured");
+                    win.aiProbeSummary = parts.join(" · ");
+                } catch (e) {
+                    win.aiProbeSummary = "Probe failed (check Python/sidr CLI)";
+                }
+            }
+        }
+    }
+
+    function loadAiSecretsAndProbe() {
+        aiSecretsLoadProc.running = false;
+        aiSecretsLoadProc.running = true;
+        aiProbeProc.running = false;
+        aiProbeProc.running = true;
+    }
+
+    function saveAiSecretsAndProbe() {
+        const payload = JSON.stringify({
+            GEMINI_API_KEY: win.aiKeyGemini.trim(),
+            ANTHROPIC_API_KEY: win.aiKeyAnthropic.trim(),
+            OPENAI_API_KEY: win.aiKeyOpenAI.trim(),
+            OPENROUTER_API_KEY: win.aiKeyOpenRouter.trim(),
+            OLLAMA_HOST: win.aiOllamaHost.trim(),
+            LLAMACPP_URL: win.aiLlamaCppUrl.trim()
+        });
+        aiSecretsSaveProc.command = [
+            "python3", "-c",
+            "import json,os,sys; from pathlib import Path\n"
+            + "data=json.loads(sys.argv[1]); p=Path.home()/'.config'/'sidr'/'secrets.env'\n"
+            + "p.parent.mkdir(parents=True, exist_ok=True)\n"
+            + "lines=['# Sidr AI Provider Secrets & Local Endpoints (chmod 600)']\n"
+            + "for k,v in data.items():\n"
+            + "  if v: lines.append(f'{k}={json.dumps(v)}')\n"
+            + "tmp=p.with_suffix('.tmp'); tmp.write_text('\\n'.join(lines)+'\\n', encoding='utf-8')\n"
+            + "os.chmod(tmp, 0o600); os.replace(tmp, p)",
+            payload
+        ];
+        aiSecretsSaveProc.running = false;
+        aiSecretsSaveProc.running = true;
+    }
+
+    onActiveTabChanged: {
+        if (activeTab === "ai") win.loadAiSecretsAndProbe();
     }
 
     Process {
@@ -1952,9 +2070,11 @@ FloatingWindow {
                                     options: [
                                         { value: "auto",       label: "Auto" },
                                         { value: "ollama",     label: "Ollama" },
+                                        { value: "llamacpp",   label: "llama.cpp" },
                                         { value: "gemini",     label: "Gemini" },
                                         { value: "anthropic",  label: "Claude" },
                                         { value: "openai",     label: "OpenAI" },
+                                        { value: "openrouter", label: "OpenRouter" },
                                         { value: "offline",    label: "Offline" }
                                     ]
                                     currentValue: win.configStore ? win.configStore.aiProvider : "auto"
@@ -2114,6 +2234,219 @@ FloatingWindow {
                                                 "sh", "-c",
                                                 "\"$HOME/projects/ai-native-shell/scripts/sidr\" schedule-template --name daily-brief --calendar daily --prompt \"system status\" >/dev/null && notify-send \"Sidr AI\" \"Generated sidr-ai-daily-brief.timer in ~/.config/systemd/user\""
                                             ])
+                                        }
+                                    }
+                                }
+
+                                // Provider API Keys & Local Endpoints (~/.config/sidr/secrets.env, chmod 600)
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: secretsCol.implicitHeight + Tokens.spaceMd * 2
+                                    radius: 12
+                                    color: Tokens.glassRecessed
+
+                                    ColumnLayout {
+                                        id: secretsCol
+                                        anchors.fill: parent
+                                        anchors.margins: Tokens.spaceMd
+                                        spacing: Tokens.spaceSm
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+
+                                            Text {
+                                                text: "API Keys & Local Endpoints (~/.config/sidr/secrets.env)"
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: Tokens.fontSizeSm
+                                                font.weight: Font.DemiBold
+                                                color: Tokens.text
+                                                Layout.fillWidth: true
+                                            }
+
+                                            Rectangle {
+                                                implicitHeight: 24
+                                                implicitWidth: showKeyLbl.implicitWidth + 16
+                                                radius: 8
+                                                color: showKeyMouse.containsMouse ? Tokens.pillHover : Tokens.base
+
+                                                Text {
+                                                    id: showKeyLbl
+                                                    anchors.centerIn: parent
+                                                    text: win.showAiSecrets ? "Hide Keys" : "Show Keys"
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: Tokens.fontSizeXs
+                                                    color: Tokens.subtext1
+                                                }
+
+                                                MouseArea {
+                                                    id: showKeyMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: win.showAiSecrets = !win.showAiSecrets
+                                                }
+                                            }
+                                        }
+
+                                        GridLayout {
+                                            Layout.fillWidth: true
+                                            columns: 2
+                                            rowSpacing: 6
+                                            columnSpacing: 10
+
+                                            Repeater {
+                                                model: [
+                                                    { key: "gemini",     label: "Gemini API Key",       secret: true,  ph: "AIza..." },
+                                                    { key: "anthropic",  label: "Anthropic API Key",    secret: true,  ph: "sk-ant-..." },
+                                                    { key: "openai",     label: "OpenAI API Key",       secret: true,  ph: "sk-..." },
+                                                    { key: "openrouter", label: "OpenRouter API Key",   secret: true,  ph: "sk-or-..." },
+                                                    { key: "ollama",     label: "Ollama Host URL",      secret: false, ph: "http://127.0.0.1:11434" },
+                                                    { key: "llamacpp",   label: "llama.cpp Server URL", secret: false, ph: "http://127.0.0.1:8080/v1" }
+                                                ]
+
+                                                delegate: ColumnLayout {
+                                                    id: secretFieldItem
+                                                    required property var modelData
+                                                    Layout.fillWidth: true
+                                                    spacing: 3
+
+                                                    Text {
+                                                        text: secretFieldItem.modelData.label
+                                                        font.family: Tokens.fontSans
+                                                        font.pixelSize: 11
+                                                        color: Tokens.subtext0
+                                                    }
+
+                                                    Rectangle {
+                                                        Layout.fillWidth: true
+                                                        implicitHeight: 30
+                                                        radius: 8
+                                                        color: Tokens.base
+                                                        border.color: secretInput.activeFocus ? Tokens.accentMauve : Tokens.borderSubtle
+                                                        border.width: 1
+
+                                                        TextInput {
+                                                            id: secretInput
+                                                            anchors.fill: parent
+                                                            anchors.leftMargin: 8
+                                                            anchors.rightMargin: 8
+                                                            verticalAlignment: Text.AlignVCenter
+                                                            font.family: Tokens.fontMono
+                                                            font.pixelSize: 11
+                                                            color: Tokens.text
+                                                            clip: true
+                                                            echoMode: (secretFieldItem.modelData.secret && !win.showAiSecrets)
+                                                                      ? TextInput.Password
+                                                                      : TextInput.Normal
+
+                                                            function syncFromLoad() {
+                                                                const k = secretFieldItem.modelData.key;
+                                                                if (k === "gemini") text = win.aiKeyGemini;
+                                                                else if (k === "anthropic") text = win.aiKeyAnthropic;
+                                                                else if (k === "openai") text = win.aiKeyOpenAI;
+                                                                else if (k === "openrouter") text = win.aiKeyOpenRouter;
+                                                                else if (k === "ollama") text = win.aiOllamaHost;
+                                                                else if (k === "llamacpp") text = win.aiLlamaCppUrl;
+                                                            }
+
+                                                            Connections {
+                                                                target: win
+                                                                function on_AiSecretsLoadedRevChanged() {
+                                                                    secretInput.syncFromLoad();
+                                                                }
+                                                            }
+
+                                                            Component.onCompleted: syncFromLoad()
+
+                                                            onTextChanged: {
+                                                                const k = secretFieldItem.modelData.key;
+                                                                if (k === "gemini") win.aiKeyGemini = text;
+                                                                else if (k === "anthropic") win.aiKeyAnthropic = text;
+                                                                else if (k === "openai") win.aiKeyOpenAI = text;
+                                                                else if (k === "openrouter") win.aiKeyOpenRouter = text;
+                                                                else if (k === "ollama") win.aiOllamaHost = text;
+                                                                else if (k === "llamacpp") win.aiLlamaCppUrl = text;
+                                                            }
+
+                                                            Text {
+                                                                anchors.fill: parent
+                                                                verticalAlignment: Text.AlignVCenter
+                                                                visible: secretInput.text === ""
+                                                                text: secretFieldItem.modelData.ph
+                                                                font.family: Tokens.fontMono
+                                                                font.pixelSize: 10
+                                                                color: Tokens.overlay0
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: Tokens.spaceSm
+
+                                            Rectangle {
+                                                implicitHeight: 30
+                                                implicitWidth: saveKeysLbl.implicitWidth + 20
+                                                radius: 8
+                                                color: saveKeysMouse.containsMouse ? Tokens.accentLavender : Tokens.accentMauve
+
+                                                Text {
+                                                    id: saveKeysLbl
+                                                    anchors.centerIn: parent
+                                                    text: "Save Keys & Test Providers"
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: Tokens.fontSizeXs
+                                                    font.weight: Font.DemiBold
+                                                    color: Tokens.accentText
+                                                }
+
+                                                MouseArea {
+                                                    id: saveKeysMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: win.saveAiSecretsAndProbe()
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                implicitHeight: 30
+                                                implicitWidth: clearMemLbl.implicitWidth + 16
+                                                radius: 8
+                                                color: clearMemMouse.containsMouse ? Tokens.pillHover : Tokens.base
+
+                                                Text {
+                                                    id: clearMemLbl
+                                                    anchors.centerIn: parent
+                                                    text: "Clear Memory"
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: Tokens.fontSizeXs
+                                                    color: Tokens.red
+                                                }
+
+                                                MouseArea {
+                                                    id: clearMemMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: Quickshell.execDetached([
+                                                        "sh", "-c",
+                                                        "rm -f \"$HOME/.local/share/sidr/MEMORY.md\" && notify-send \"Sidr AI\" \"Cleared ~/.local/share/sidr/MEMORY.md\""
+                                                    ])
+                                                }
+                                            }
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: win.aiProbeSummary
+                                                font.family: Tokens.fontMono
+                                                font.pixelSize: 10
+                                                color: Tokens.subtext1
+                                                elide: Text.ElideRight
+                                            }
                                         }
                                     }
                                 }
