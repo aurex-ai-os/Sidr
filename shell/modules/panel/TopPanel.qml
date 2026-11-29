@@ -20,6 +20,7 @@ PanelWindow {
     signal wifiRequested()
     signal askAiRequested()
     signal snapLayoutsRequested(real anchorX, real anchorY)
+    signal soundPopoverRequested(bool expandMic)
 
     readonly property bool isLiquid: panel.configStore && panel.configStore.barStyle === "liquid"
     readonly property bool isBottom: panel.configStore && panel.configStore.barPosition === "bottom"
@@ -624,7 +625,7 @@ PanelWindow {
                 anchors.centerIn: parent
                 spacing: 2
 
-                // Volume Icon Trigger (click mute, right-click QuickSettings, wheel ±5%)
+                // Volume Icon Trigger (Left-click Sound popover, Alt+Left-click with Mic, Right-click Mute, Middle-click QuickSettings, Wheel ±5%)
                 Rectangle {
                     implicitHeight: 22
                     implicitWidth: 26
@@ -646,13 +647,17 @@ PanelWindow {
                         id: audioMouse
                         anchors.fill: parent
                         hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                         cursorShape: Qt.PointingHandCursor
                         onClicked: function(mouse) {
                             if (mouse.button === Qt.RightButton) {
+                                if (panel.audioReady) {
+                                    panel.audioSink.audio.muted = !panel.audioSink.audio.muted;
+                                }
+                            } else if (mouse.button === Qt.MiddleButton) {
                                 panel.quickSettingsRequested();
-                            } else if (panel.audioReady) {
-                                panel.audioSink.audio.muted = !panel.audioSink.audio.muted;
+                            } else {
+                                panel.soundPopoverRequested(!!(mouse.modifiers & Qt.AltModifier));
                             }
                         }
                         onWheel: function(wheel) {

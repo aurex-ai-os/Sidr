@@ -16,6 +16,7 @@ import "./modules/settings"
 import "./modules/window-controls"
 import "./modules/switcher"
 import "./modules/snap"
+import "./modules/sound"
 
 ShellRoot {
     id: root
@@ -62,34 +63,46 @@ ShellRoot {
             onNotificationsRequested: {
                 quickSettings.hide();
                 settingsWin.hide();
+                soundPopover.hide();
                 notifCenter.toggle();
             }
             onQuickSettingsRequested: {
                 notifCenter.hide();
                 settingsWin.hide();
+                soundPopover.hide();
                 quickSettings.toggle();
             }
             onSettingsRequested: {
                 quickSettings.hide();
                 notifCenter.hide();
+                soundPopover.hide();
                 settingsWin.toggle();
             }
             onWifiRequested: {
                 notifCenter.hide();
                 settingsWin.hide();
+                soundPopover.hide();
                 quickSettings.showWifi();
             }
             onAskAiRequested: {
                 quickSettings.hide();
                 notifCenter.hide();
                 settingsWin.hide();
+                soundPopover.hide();
                 launcher.showWithQuery("ai: ");
             }
             onSnapLayoutsRequested: function(anchorX, anchorY) {
                 quickSettings.hide();
                 notifCenter.hide();
                 settingsWin.hide();
+                soundPopover.hide();
                 snapOverlay.toggleLayouts(anchorX, anchorY);
+            }
+            onSoundPopoverRequested: function(expandMic) {
+                quickSettings.hide();
+                notifCenter.hide();
+                settingsWin.hide();
+                soundPopover.toggle(expandMic);
             }
         }
     }
@@ -138,10 +151,15 @@ ShellRoot {
         onWifiRequested: quickSettings.showWifi()
     }
 
+    SoundPopover {
+        id: soundPopover
+        configStore: cfgStore
+    }
+
     TrafficLightsOverlay {
         id: trafficLights
         configStore: cfgStore
-        suppressed: settingsWin.open || quickSettings.open || notifCenter.open || launcher.open || capturePanel.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen
+        suppressed: settingsWin.open || quickSettings.open || notifCenter.open || launcher.open || capturePanel.open || soundPopover.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen
     }
 
     SnapOverlay {
@@ -215,6 +233,13 @@ ShellRoot {
 
         function toggleMusicPopup(): void {
             dock.toggleMusicPopup();
+        }
+
+        function toggleSoundPopover(expandMic: bool): void {
+            quickSettings.hide();
+            notifCenter.hide();
+            settingsWin.hide();
+            soundPopover.toggle(expandMic);
         }
 
         function toggleSnapLayouts(): void {
