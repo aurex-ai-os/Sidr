@@ -51,6 +51,9 @@ PanelWindow {
     }
 
     readonly property bool aiPendingApproval: aiIsland.hasPendingApproval
+    readonly property int aiPendingApprovalCount: aiIsland.pendingApprovalCount
+    readonly property string aiBuddyState: aiIsland.buddyState
+    readonly property string aiBuddyTool: aiIsland.buddyTool
     readonly property bool aiPopupOpen: aiIsland.popupVisible
 
     function toggleMusicPopup() {
@@ -1528,7 +1531,7 @@ PanelWindow {
         dockCardWidth: dockCard.width
     }
 
-    DockAiIsland {
+    AiDockPill {
         id: aiIsland
         screen: dock.screen
         configStore: dock.configStore

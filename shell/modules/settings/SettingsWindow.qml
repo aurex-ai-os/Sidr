@@ -2063,28 +2063,58 @@ FloatingWindow {
                                     }
                                 }
 
-                                Rectangle {
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    implicitHeight: 34
-                                    radius: 10
-                                    color: schedMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+                                    spacing: Tokens.spaceSm
 
-                                    Row {
-                                        anchors.centerIn: parent
-                                        spacing: 6
-                                        MonoIcon { anchors.verticalCenter: parent.verticalCenter; name: "timer"; size: 14; color: Tokens.accentMauve }
-                                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Generate 0-RAM Daily System Brief Timer (~/.config/systemd/user)"; font.family: Tokens.fontSans; font.pixelSize: Tokens.fontSizeXs; font.weight: Font.Medium; color: Tokens.text }
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 34
+                                        radius: 10
+                                        color: hooksInstallMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+
+                                        Row {
+                                            anchors.centerIn: parent
+                                            spacing: 6
+                                            MonoIcon { anchors.verticalCenter: parent.verticalCenter; name: "robot"; size: 14; color: Tokens.accentBlue }
+                                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Install CLI Agent Hooks"; font.family: Tokens.fontSans; font.pixelSize: Tokens.fontSizeXs; font.weight: Font.Medium; color: Tokens.text }
+                                        }
+
+                                        MouseArea {
+                                            id: hooksInstallMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: Quickshell.execDetached([
+                                                "sh", "-c",
+                                                "\"$HOME/projects/ai-native-shell/scripts/sidr\" hooks install >/dev/null && notify-send \"Sidr AI\" \"Installed Claude Code, Gemini CLI, OpenCode & Shell hooks\""
+                                            ])
+                                        }
                                     }
 
-                                    MouseArea {
-                                        id: schedMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: Quickshell.execDetached([
-                                            "sh", "-c",
-                                            "\"$HOME/projects/ai-native-shell/scripts/sidr\" schedule-template --name daily-brief --calendar daily --prompt \"system status\" >/dev/null && notify-send \"Sidr AI\" \"Generated sidr-ai-daily-brief.timer in ~/.config/systemd/user\""
-                                        ])
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 34
+                                        radius: 10
+                                        color: schedMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+
+                                        Row {
+                                            anchors.centerIn: parent
+                                            spacing: 6
+                                            MonoIcon { anchors.verticalCenter: parent.verticalCenter; name: "timer"; size: 14; color: Tokens.accentMauve }
+                                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Generate 0-RAM Daily Timer"; font.family: Tokens.fontSans; font.pixelSize: Tokens.fontSizeXs; font.weight: Font.Medium; color: Tokens.text }
+                                        }
+
+                                        MouseArea {
+                                            id: schedMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: Quickshell.execDetached([
+                                                "sh", "-c",
+                                                "\"$HOME/projects/ai-native-shell/scripts/sidr\" schedule-template --name daily-brief --calendar daily --prompt \"system status\" >/dev/null && notify-send \"Sidr AI\" \"Generated sidr-ai-daily-brief.timer in ~/.config/systemd/user\""
+                                            ])
+                                        }
                                     }
                                 }
 

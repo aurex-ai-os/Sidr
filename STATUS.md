@@ -99,8 +99,8 @@
   - Added **Spotlight & Search** category + Potato-PC Mode controls across `ConfigStore.qml`, `services/src/ai_shell/config.py`, `SettingsWindow.qml`, `scripts/doctor.sh`, and `tests/test_config.py`.
 - **Phase 6 Complete (Zero-Idle-RAM Dock AI Robot Pill & Pydantic AI V2 Architecture)**:
   - Built on-demand `services/sidr_ai/` (`broker.py`, `memory.py`, `skills.py`, `router.py`, `agent.py`, `cli.py`, `events.py`) supporting `pydantic-ai` V2 (`>=2.0.0`) with clean pure-stdlib fallback, provider-neutral routing (Ollama, `llama.cpp`, Gemini, Anthropic, OpenAI, OpenRouter via `~/.config/sidr/secrets.env`, and Offline System Diagnostics), progressive `<1,000`-token `SKILL.md` header loading, secret-scrubbing persistent memory (`USER.md`/`MEMORY.md` with privacy pause), composable `CodeMode`/`SummarizingCompaction`/`MCP` lazy loader, and 4-tier `DeferredToolRequests` HITL approval snapshots + `audit.jsonl`.
-  - Added symmetrical 3-pill bottom dock layout with right-side Liquid Glass `shell/modules/dock/DockAiIsland.qml` + `shell/assets/icons/robot.svg` mirroring left-side `DockMusicIsland.qml`, morphing smoothly upward into the expanded Bento AI card (`Super + A`, Spotlight `Ask AI` `Tab` handoff, Dynamic Notch handoff, and external `sidr agent-event` CLI updates).
-  - Wired Lock Screen privacy-safe `AI Approval Pending` pill in `LockScreen.qml`, **AI Robot** settings & 0-RAM `systemd --user` timer generator in `SettingsWindow.qml` / `ConfigStore.qml`, `scripts/sidr` CLI wrapper, and optional Python/Ollama checks in `install.sh` + `scripts/doctor.sh`.
+  - Added symmetrical 3-pill bottom dock layout with Coucou-inspired right-side Liquid Glass `shell/modules/dock/AiDockPill.qml` + custom animated vector/Canvas `AiBuddyAvatar.qml` (`idle` breathing/blink, `thinking` kinetic bounce/scan/waveform, `tool` focused visor + `Terminal`/`Edit`/`Search`/`Web` badge, `approval` waving amber alert pulse, `done`/`error` nod/shake; respecting `reducedMotion`/`potatoMode`) and multi-session CLI switcher tabs + `services/sidr_ai/hooks.py` (`sidr hooks install`, `--wait-approval`, `--from-stdin`).
+  - Wired Lock Screen `AiBuddyAvatar` companion mirror + pending approval count badge in `LockScreen.qml`, **AI Robot** settings + **Install CLI Agent Hooks** & 0-RAM `systemd --user` timer generator in `SettingsWindow.qml` / `ConfigStore.qml`, `scripts/sidr` CLI wrapper, and optional Python/Ollama checks in `install.sh` + `scripts/doctor.sh`.
 - **Public Release Prep Complete (`LICENSE`, Installer, Doctor, Showcase, Docs)**:
   - Created strict proprietary personal-use `LICENSE` (`All Rights Reserved`), production cross-distro `install.sh` (`--deps-only`, `--config-only`, `--uninstall`, `--yes`, `--dry-run`, non-root guard, COPR/PPA/OBS/Nix support, timestamped backup manifests), `scripts/doctor.sh`, `scripts/capture-showcase.sh` + native showcase PNGs (`assets/screenshots/01..04.png`), `README.md`, and `CHANGELOG.md`.
   - Restricted `Alt + Tab` (`WindowSwitcher.qml`) strictly to open windows on the active workspace.
@@ -112,11 +112,10 @@
 ### 1. Hyprland, QML, Live Layers & IPC
 - `Hyprland -c ~/.config/hypr/hyprland.lua --verify-config` -> **`config ok`**
 - `bash -n install.sh scripts/doctor.sh scripts/sidr` & `python3 -m py_compile services/sidr_ai/*.py` -> **exit 0**
-- `qmllint` on `DockAiIsland.qml`, `Dock.qml`, `Launcher.qml`, `LockScreen.qml`, `SettingsWindow.qml`, `ConfigStore.qml` -> exited `0` (zero errors in new AI Robot QML; `install.sh --config-only --dry-run --yes` clean).
-- `./scripts/doctor.sh` -> **`36 OK | 2 WARN | 0 FIX`** (`python3`, `sidr`, `rg`, `pdftoppm`, `hyprpicker` all detected; optional `hyprsunset` & `ollama` cleanly reported).
-- Live reload (`./scripts/dev-shell.sh --replace`): `INFO: Configuration Loaded`, verified `sidr agent-event --state thinking` (`"ipc_delivered": true`), `openAiOverlayWith "system status"` Bento streaming diagnostics, and 3-pill dock symmetry.
+- `qmllint` on `AiBuddyAvatar.qml`, `AiDockPill.qml`, `Dock.qml`, `LockScreen.qml`, `SettingsWindow.qml` -> exited `0` (zero warnings on `AiBuddyAvatar.qml`, clean `AiDockPill.qml`).
+- Live reload (`./scripts/dev-shell.sh --replace`): `INFO: Configuration Loaded`, verified `sidr agent-event --state approval` / `tool` (`"ipc_delivered": true`), Bento approval card (`Enter`/`Esc`), and 3-pill dock symmetry.
 
 ### 2. Python Service Checks (`services/`)
-- `.venv/bin/pytest -q` -> **`23 passed in 0.08s`** (`tests/test_config.py` + `tests/test_sidr_ai.py`)
+- `.venv/bin/pytest -q` -> **`24 passed in 0.09s`** (`tests/test_config.py` + `tests/test_sidr_ai.py`)
 - `.venv/bin/ruff check src sidr_ai tests` -> **`All checks passed!`**
-- `.venv/bin/mypy src sidr_ai tests` -> **`Success: no issues found in 13 source files`**
+- `.venv/bin/mypy src sidr_ai tests` -> **`Success: no issues found in 14 source files`**

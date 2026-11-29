@@ -353,6 +353,9 @@ ShellRoot {
         id: lockOverlay
         configStore: cfgStore
         aiPendingApproval: dock.aiPendingApproval
+        aiPendingApprovalCount: dock.aiPendingApprovalCount
+        aiBuddyState: dock.aiBuddyState
+        aiBuddyTool: dock.aiBuddyTool
     }
 
     SoundPopover {

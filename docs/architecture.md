@@ -32,9 +32,9 @@
 | `shell` | `showVolumeOsd(): void` | Reveals `VolumeOsd.qml` and restarts its `1800ms` auto-hide timer |
 | `shell` | `toggleNotifications(): void` | Toggles `NotificationCenter.qml` drawer and marks unread notifications read |
 | `shell` | `toggleQuickSettings(): void` | Toggles `QuickSettings.qml` top-right popover |
-| `shell` | `toggleAiOverlay(): void` | Toggles Right-Dock `DockAiIsland.qml` upward Bento AI card (`Super + A`) |
-| `shell` | `openAiOverlayWith(noteText: string): void` | Opens Right-Dock `DockAiIsland.qml` pre-seeded with Notch scratchpad / Spotlight text |
-| `shell` | `handleAiAgentEvent(payloadJson: string): void` | Updates Dock AI Robot Pill live state (`thinking`/`tool`/`approval`/`idle`) from external CLIs |
+| `shell` | `toggleAiOverlay(): void` | Toggles Right-Dock `AiDockPill.qml` upward Bento AI workspace (`Super + A`) |
+| `shell` | `openAiOverlayWith(noteText: string): void` | Opens Right-Dock `AiDockPill.qml` pre-seeded with Notch scratchpad / Spotlight text |
+| `shell` | `handleAiAgentEvent(payloadJson: string): void` | Updates Dock `AiBuddyAvatar` multi-session state (`thinking`/`tool`/`approval`/`done`/`error`/`idle`) |
 | `shell` | `toggleOverview(): void` | Toggles `MissionControl.qml` workspace & window overview (`Super + Tab`) |
 | `shell` | `openOverview(): void` | Opens `MissionControl.qml` and activates live `ScreencopyView` thumbnails |
 | `shell` | `closeOverview(): void` | Closes `MissionControl.qml` and tears down `ScreencopyView` buffers |
@@ -89,7 +89,8 @@ ai-native-shell/
 │       ├── dock/
 │       │   ├── Dock.qml               # Center app dock (symmetrical 3-pill anchor + dodge)
 │       │   ├── DockMusicIsland.qml    # Left-dock media pill + upward player card
-│       │   └── DockAiIsland.qml       # Right-dock AI Robot pill + upward Bento AI card
+│       │   ├── AiBuddyAvatar.qml      # Coucou-inspired Canvas companion (5 animated states)
+│       │   └── AiDockPill.qml         # Right-dock multi-session AI pill + upward Bento workspace
 │       ├── launcher/
 │       │   ├── Launcher.qml
 │       │   ├── QuickLookPane.qml
@@ -130,6 +131,7 @@ ai-native-shell/
     │   ├── broker.py
     │   ├── cli.py
     │   ├── events.py
+    │   ├── hooks.py
     │   ├── memory.py
     │   ├── router.py
     │   └── skills.py

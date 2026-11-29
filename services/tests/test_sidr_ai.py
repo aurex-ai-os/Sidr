@@ -136,3 +136,37 @@ def test_offline_diagnostics_codemode_and_compaction(tmp_path: Path) -> None:
     assert len(compacted) == 4
     assert compacted[0]["role"] == "system"
     assert "Earlier conversation summary:" in compacted[0]["content"]
+
+
+def test_hooks_installer_and_external_blocking_approval(tmp_path: Path) -> None:
+    from sidr_ai.hooks import install_all_hooks
+
+    # Pre-seed an existing Claude settings file to verify backup & non-destructive merge
+    claude_cfg = tmp_path / ".claude" / "settings.json"
+    claude_cfg.parent.mkdir(parents=True)
+    claude_cfg.write_text('{"theme": "dark"}\n', encoding="utf-8")
+
+    report = install_all_hooks(home_dir=tmp_path)
+    assert report["ok"] is True
+    assert len(report["installed"]) == 4
+
+    merged_claude = json.loads(claude_cfg.read_text(encoding="utf-8"))
+    assert merged_claude["theme"] == "dark"
+    assert "PreToolUse" in merged_claude["hooks"]
+    assert (tmp_path / ".claude" / "settings.json.sidr.bak").is_file()
+
+    gemini_cfg = json.loads((tmp_path / ".gemini" / "settings.json").read_text(encoding="utf-8"))
+    assert "BeforeTool" in gemini_cfg["hooks"]
+    assert (tmp_path / ".config" / "sidr" / "hooks" / "opencode-sidr-plugin.js").is_file()
+    assert (tmp_path / ".config" / "sidr" / "hooks" / "shell-prompt.sh").is_file()
+
+    # External CLI approval resolution must succeed cleanly without executing local command
+    broker = SafetyBroker(data_dir=tmp_path)
+    req = broker.queue_approval(
+        tool_name="Bash",
+        args={"external_hook": True, "source": "claude-code", "session": "claude-code"},
+        summary="Run npm test",
+    )
+    res = broker.resolve_approval(req.request_id, approve=True)
+    assert res["ok"] is True
+    assert res["approved"] is True

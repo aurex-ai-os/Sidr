@@ -8,7 +8,7 @@ import Quickshell.Wayland
 import "../../themes"
 import "../../components"
 
-// Floating AI Robot Pill anchored symmetrically to the right of the center Dock pill.
+// Symmetrical Right-Side Dock AI Companion Pill + Multi-Session Bento Workspace.
 PanelWindow {
     id: aiWin
 
@@ -18,17 +18,27 @@ PanelWindow {
     property real dockCardWidth: 260
     property bool expanded: false
 
-    // Live agent state ("idle" | "thinking" | "tool" | "approval")
-    property string agentState: "idle"
-    property string agentSource: "Sidr AI"
-    property string activeToolName: ""
-    property string statusSubtitle: ""
-    property var pendingApproval: null // { request_id, tier, tool, summary, diff_preview, source }
-    property string responseText: ""
-    property var toolLog: []
+    // Multi-session registry: { sessionId: { id, label, source, state, tool, summary, responseText, toolLog, pendingApproval, updatedAt } }
+    property var sessions: ({
+        "sidr": {
+            id: "sidr",
+            label: "Sidr AI",
+            source: "Sidr AI",
+            state: "idle",
+            tool: "",
+            summary: "",
+            responseText: "",
+            toolLog: [],
+            pendingApproval: null,
+            updatedAt: 0
+        }
+    })
+    property string activeSessionId: "sidr"
+    property int _rev: 0
     property string toastText: ""
+    property string _pendingQuery: ""
 
-    // Desktop context toggles
+    // Desktop context chips
     property bool ctxActiveWindow: true
     property bool ctxClipboard: false
     property bool ctxSystemStatus: false
@@ -43,16 +53,88 @@ PanelWindow {
     readonly property bool aiPillEnabled: aiWin.configStore ? aiWin.configStore.aiDockPillEnabled : true
     readonly property bool enabled: aiWin.dockEnabled && aiWin.aiPillEnabled
     readonly property bool popupVisible: aiWin.expanded
-    readonly property bool hasPendingApproval: aiWin.pendingApproval !== null
     readonly property bool hovered: aiHover.hovered || aiEdgeHover.hovered || popupHover.hovered
     readonly property real islandWidth: aiCard.width
 
-    readonly property int diskSize: Math.max(30, aiWin.iconPx + 6)
+    readonly property int diskSize: Math.max(32, aiWin.iconPx + 8)
     readonly property int pillHeight: aiWin.iconPx + 24
 
     readonly property string homeDir: Quickshell.env("HOME") || "/home/hell"
     readonly property string sidrBin: aiWin.homeDir + "/projects/ai-native-shell/scripts/sidr"
     readonly property string scratchpadPath: aiWin.homeDir + "/.local/share/ai-native-shell/scratchpad.md"
+
+    readonly property var sessionList: {
+        void(aiWin._rev);
+        const list = [];
+        if (aiWin.sessions["sidr"]) list.push(aiWin.sessions["sidr"]);
+        const keys = Object.keys(aiWin.sessions || {});
+        for (let i = 0; i < keys.length; i++) {
+            if (keys[i] !== "sidr") list.push(aiWin.sessions[keys[i]]);
+        }
+        return list;
+    }
+
+    readonly property var activeSession: {
+        void(aiWin._rev);
+        return aiWin.sessions[aiWin.activeSessionId] || aiWin.sessions["sidr"];
+    }
+
+    readonly property int pendingApprovalCount: {
+        void(aiWin._rev);
+        let cnt = 0;
+        const keys = Object.keys(aiWin.sessions || {});
+        for (let i = 0; i < keys.length; i++) {
+            const s = aiWin.sessions[keys[i]];
+            if (s && s.pendingApproval) cnt++;
+        }
+        return cnt;
+    }
+
+    readonly property bool hasPendingApproval: aiWin.pendingApprovalCount > 0
+
+    // Prioritize approval -> active tool/thinking -> activeSession for collapsed buddy display
+    readonly property var pillDisplaySession: {
+        void(aiWin._rev);
+        const list = aiWin.sessionList;
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].pendingApproval) return list[i];
+        }
+        for (let j = 0; j < list.length; j++) {
+            if (list[j].state === "thinking" || list[j].state === "tool") return list[j];
+        }
+        return aiWin.activeSession;
+    }
+
+    readonly property string buddyState: aiWin.pillDisplaySession ? aiWin.pillDisplaySession.state : "idle"
+    readonly property string buddyTool: aiWin.pillDisplaySession ? aiWin.pillDisplaySession.tool : ""
+
+    function _updateSession(sid, patch) {
+        const next = Object.assign({}, aiWin.sessions || {});
+        const prev = next[sid] || {
+            id: sid,
+            label: patch.label || sid,
+            source: patch.source || sid,
+            state: "idle",
+            tool: "",
+            summary: "",
+            responseText: "",
+            toolLog: [],
+            pendingApproval: null,
+            updatedAt: Date.now()
+        };
+        next[sid] = Object.assign({}, prev, patch, { updatedAt: Date.now() });
+        aiWin.sessions = next;
+        aiWin._rev++;
+    }
+
+    function removeSession(sid) {
+        if (!sid || sid === "sidr") return;
+        const next = Object.assign({}, aiWin.sessions || {});
+        delete next[sid];
+        aiWin.sessions = next;
+        if (aiWin.activeSessionId === sid) aiWin.activeSessionId = "sidr";
+        aiWin._rev++;
+    }
 
     function showToast(msg) {
         aiWin.toastText = msg;
@@ -65,6 +147,7 @@ PanelWindow {
 
     function openWithPrompt(promptText) {
         const cleaned = (promptText || "").trim();
+        aiWin.activeSessionId = "sidr";
         aiWin.expanded = true;
         if (cleaned !== "") {
             promptInput.text = cleaned;
@@ -96,31 +179,71 @@ PanelWindow {
         if (!obj || typeof obj !== "object") return;
         const st = String(obj.state || "idle").toLowerCase();
         const src = String(obj.source || "cli");
-        aiWin.agentSource = src;
-        aiWin.activeToolName = String(obj.tool || "");
-        aiWin.statusSubtitle = String(obj.summary || "");
+        const sid = String(obj.session || obj.source || "cli");
+        const toolStr = String(obj.tool || "");
+        const summaryStr = String(obj.summary || "");
+        const existing = aiWin.sessions[sid];
+        const nextLog = existing && Array.isArray(existing.toolLog) ? existing.toolLog.slice(-5) : [];
+
+        if (st === "tool" && toolStr !== "") {
+            nextLog.push({ tool: toolStr, summary: summaryStr });
+        }
 
         if (st === "approval") {
-            aiWin.agentState = "approval";
-            aiWin.pendingApproval = {
-                request_id: String(obj.request_id || ("cli-" + Date.now())),
-                tier: Number(obj.tier !== undefined ? obj.tier : 2),
-                tool: String(obj.tool || src),
-                summary: String(obj.summary || ("Approval requested by " + src)),
-                diff_preview: String(obj.diff_preview || ""),
-                source: src
-            };
+            aiWin._updateSession(sid, {
+                label: src,
+                source: src,
+                state: "approval",
+                tool: toolStr || src,
+                summary: summaryStr,
+                toolLog: nextLog,
+                pendingApproval: {
+                    request_id: String(obj.request_id || ("cli-" + Date.now())),
+                    tier: Number(obj.tier !== undefined ? obj.tier : 2),
+                    tool: toolStr || src,
+                    summary: summaryStr || ("Approval requested by " + src),
+                    diff_preview: String(obj.diff_preview || ""),
+                    source: src
+                }
+            });
+            aiWin.activeSessionId = sid;
             aiWin.expanded = true;
         } else if (st === "thinking" || st === "tool") {
-            aiWin.agentState = st;
+            aiWin._updateSession(sid, {
+                label: src,
+                source: src,
+                state: st,
+                tool: toolStr,
+                summary: summaryStr,
+                toolLog: nextLog,
+                pendingApproval: null
+            });
+        } else if (st === "done" || st === "error") {
+            aiWin._updateSession(sid, {
+                label: src,
+                source: src,
+                state: st,
+                tool: "",
+                summary: summaryStr,
+                pendingApproval: null
+            });
+            doneResetTimer.targetSid = sid;
+            doneResetTimer.restart();
         } else {
-            aiWin.agentState = "idle";
-            if (obj.request_id && aiWin.pendingApproval && aiWin.pendingApproval.request_id === obj.request_id) {
-                aiWin.pendingApproval = null;
+            // idle
+            let keepPend = existing ? existing.pendingApproval : null;
+            if (keepPend && obj.request_id && keepPend.request_id === obj.request_id) {
+                keepPend = null;
+            } else if (!obj.request_id) {
+                keepPend = null;
             }
-            if (st === "idle" && !obj.request_id) {
-                aiWin.activeToolName = "";
-            }
+            aiWin._updateSession(sid, {
+                label: src,
+                source: src,
+                state: keepPend ? "approval" : "idle",
+                tool: "",
+                pendingApproval: keepPend
+            });
         }
     }
 
@@ -128,12 +251,15 @@ PanelWindow {
         const raw = (textOverride !== undefined ? String(textOverride) : promptInput.text).trim();
         if (raw === "" || aiProc.running) return;
         promptInput.text = "";
-        aiWin.responseText = "";
-        aiWin.toolLog = [];
-        aiWin.pendingApproval = null;
-        aiWin.agentSource = "Sidr AI";
-        aiWin.agentState = "thinking";
-        aiWin.activeToolName = "";
+        aiWin.activeSessionId = "sidr";
+        aiWin._updateSession("sidr", {
+            state: "thinking",
+            tool: "",
+            summary: "",
+            responseText: "",
+            toolLog: [],
+            pendingApproval: null
+        });
         aiWin._pendingQuery = raw;
 
         if (aiWin.ctxActiveWindow || aiWin.ctxClipboard) {
@@ -143,8 +269,6 @@ PanelWindow {
             aiWin._launchAskProcess({});
         }
     }
-
-    property string _pendingQuery: ""
 
     function _launchAskProcess(ctxObj) {
         const finalCtx = Object.assign({}, ctxObj || {});
@@ -174,27 +298,41 @@ PanelWindow {
     }
 
     function resolvePendingApproval(approve) {
-        if (!aiWin.pendingApproval) return;
-        const req = aiWin.pendingApproval;
+        const cur = aiWin.activeSession;
+        if (!cur || !cur.pendingApproval) return;
+        const req = cur.pendingApproval;
+        const sid = cur.id;
         const strict = (aiWin.configStore && aiWin.configStore.aiApprovalStrictness) ? aiWin.configStore.aiApprovalStrictness : "balanced";
-        if (req.source && req.source !== "Sidr AI" && String(req.request_id).startsWith("cli-")) {
-            // External CLI event cleared cleanly
-            aiWin.responseText += (aiWin.responseText !== "" ? "\n\n" : "")
-                + (approve ? "[Approved] " : "[Denied] ") + req.summary;
-            aiWin.pendingApproval = null;
-            aiWin.agentState = "idle";
-            return;
+
+        aiWin._updateSession(sid, {
+            pendingApproval: null,
+            state: approve ? "thinking" : "idle",
+            responseText: (cur.responseText || "")
+        });
+
+        if (sid === "sidr") {
+            aiProc.command = [
+                aiWin.sidrBin,
+                "approve",
+                "--request-id", req.request_id,
+                "--decision", approve ? "approve" : "deny",
+                "--strictness", strict
+            ];
+            aiProc.running = true;
+        } else {
+            // Unblock external `sidr agent-event --wait-approval` CLI session via atomic approval resolution
+            cliApproveProc.targetSid = sid;
+            cliApproveProc.summaryCopy = req.summary;
+            cliApproveProc.wasApproved = approve;
+            cliApproveProc.command = [
+                aiWin.sidrBin,
+                "approve",
+                "--request-id", req.request_id,
+                "--decision", approve ? "approve" : "deny",
+                "--strictness", strict
+            ];
+            cliApproveProc.running = true;
         }
-        aiWin.pendingApproval = null;
-        aiWin.agentState = "thinking";
-        aiProc.command = [
-            aiWin.sidrBin,
-            "approve",
-            "--request-id", req.request_id,
-            "--decision", approve ? "approve" : "deny",
-            "--strictness", strict
-        ];
-        aiProc.running = true;
     }
 
     function _handleJsonLine(line) {
@@ -203,36 +341,53 @@ PanelWindow {
         try {
             const ev = JSON.parse(s);
             const t = ev.type || "";
+            const cur = aiWin.sessions["sidr"] || {};
             if (t === "thinking") {
-                aiWin.agentState = "thinking";
-                if (ev.provider) aiWin.statusSubtitle = ev.provider + (ev.model ? (" · " + ev.model) : "");
+                const sub = ev.provider ? (ev.provider + (ev.model ? (" · " + ev.model) : "")) : "";
+                aiWin._updateSession("sidr", { state: "thinking", summary: sub });
             } else if (t === "tool_call") {
-                aiWin.agentState = "tool";
-                aiWin.activeToolName = String(ev.tool || "tool");
-                const nextLog = aiWin.toolLog.slice();
+                const nextLog = Array.isArray(cur.toolLog) ? cur.toolLog.slice(-6) : [];
                 nextLog.push({ tool: ev.tool || "tool", summary: ev.summary || "" });
-                aiWin.toolLog = nextLog;
+                aiWin._updateSession("sidr", {
+                    state: "tool",
+                    tool: String(ev.tool || "tool"),
+                    toolLog: nextLog
+                });
             } else if (t === "approval_required") {
-                aiWin.agentState = "approval";
-                aiWin.pendingApproval = {
-                    request_id: String(ev.request_id || ""),
-                    tier: Number(ev.tier !== undefined ? ev.tier : 2),
+                aiWin._updateSession("sidr", {
+                    state: "approval",
                     tool: String(ev.tool || "action"),
-                    summary: String(ev.summary || "Action requires approval"),
-                    diff_preview: String(ev.diff_preview || ""),
-                    source: "Sidr AI"
-                };
+                    pendingApproval: {
+                        request_id: String(ev.request_id || ""),
+                        tier: Number(ev.tier !== undefined ? ev.tier : 2),
+                        tool: String(ev.tool || "action"),
+                        summary: String(ev.summary || "Action requires approval"),
+                        diff_preview: String(ev.diff_preview || ""),
+                        source: "Sidr AI"
+                    }
+                });
+                aiWin.activeSessionId = "sidr";
                 aiWin.expanded = true;
             } else if (t === "chunk") {
-                aiWin.responseText += String(ev.text || "");
+                aiWin._updateSession("sidr", { responseText: (cur.responseText || "") + String(ev.text || "") });
             } else if (t === "error") {
-                aiWin.agentState = "idle";
-                aiWin.responseText += "\n[Error] " + String(ev.message || "Execution failed");
+                aiWin._updateSession("sidr", {
+                    state: "error",
+                    responseText: (cur.responseText || "") + "\n[Error] " + String(ev.message || "Execution failed")
+                });
+                doneResetTimer.targetSid = "sidr";
+                doneResetTimer.restart();
             } else if (t === "done") {
-                aiWin.agentState = aiWin.pendingApproval ? "approval" : "idle";
-                aiWin.activeToolName = "";
-                if (aiWin.responseText.trim() === "" && ev.text) {
-                    aiWin.responseText = String(ev.text);
+                const hasPend = !!cur.pendingApproval;
+                const finalResp = (cur.responseText || "").trim() === "" && ev.text ? String(ev.text) : (cur.responseText || "");
+                aiWin._updateSession("sidr", {
+                    state: hasPend ? "approval" : "done",
+                    tool: "",
+                    responseText: finalResp
+                });
+                if (!hasPend) {
+                    doneResetTimer.targetSid = "sidr";
+                    doneResetTimer.restart();
                 }
             }
         } catch (e) {}
@@ -275,6 +430,19 @@ PanelWindow {
         interval: 1900
         repeat: false
         onTriggered: aiWin.toastText = ""
+    }
+
+    Timer {
+        id: doneResetTimer
+        property string targetSid: "sidr"
+        interval: 1600
+        repeat: false
+        onTriggered: {
+            const s = aiWin.sessions[targetSid];
+            if (s && (s.state === "done" || s.state === "error")) {
+                aiWin._updateSession(targetSid, { state: "idle", tool: "" });
+            }
+        }
     }
 
     Process {
@@ -324,14 +492,38 @@ PanelWindow {
             }
         }
         onExited: function(code, status) {
-            if (aiWin.agentState !== "approval") {
-                aiWin.agentState = "idle";
-                aiWin.activeToolName = "";
+            const s = aiWin.sessions["sidr"];
+            if (s && (s.state === "thinking" || s.state === "tool")) {
+                aiWin._updateSession("sidr", { state: code === 0 ? "done" : "error", tool: "" });
+                doneResetTimer.targetSid = "sidr";
+                doneResetTimer.restart();
             }
         }
     }
 
-    // Bottom-edge hotspot when dock is hidden
+    Process {
+        id: cliApproveProc
+        property string targetSid: ""
+        property string summaryCopy: ""
+        property bool wasApproved: false
+        running: false
+        onExited: function(code, status) {
+            const cur = aiWin.sessions[targetSid];
+            if (cur) {
+                const tag = wasApproved ? "[Approved] " : "[Denied] ";
+                aiWin._updateSession(targetSid, {
+                    state: wasApproved ? "done" : "idle",
+                    responseText: ((cur.responseText || "") ? (cur.responseText + "\n") : "") + tag + summaryCopy
+                });
+                if (wasApproved) {
+                    doneResetTimer.targetSid = targetSid;
+                    doneResetTimer.restart();
+                }
+            }
+        }
+    }
+
+    // Bottom-edge hotspot when dock is dodging
     Item {
         id: aiEdgeHotspot
         anchors.bottom: parent.bottom
@@ -344,7 +536,7 @@ PanelWindow {
         }
     }
 
-    // Symmetrical Right-Side Dock AI Robot Pill
+    // Symmetrical Right-Side Dock AI Buddy Pill
     Item {
         id: aiHitArea
         anchors.bottom: parent.bottom
@@ -408,87 +600,106 @@ PanelWindow {
             RowLayout {
                 id: aiPillRow
                 anchors.centerIn: parent
-                spacing: 9
+                spacing: 8
 
-                // Monochrome/Accent Robot Badge mirroring left Media disk size cleanly
-                Rectangle {
-                    id: robotBadge
+                AiBuddyAvatar {
+                    id: collapsedBuddy
                     Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: aiWin.diskSize
-                    implicitHeight: aiWin.diskSize
-                    radius: Math.round(aiWin.diskSize / 2)
-                    color: aiWin.hasPendingApproval
-                           ? Qt.rgba(Tokens.yellow.r, Tokens.yellow.g, Tokens.yellow.b, 0.24)
-                           : (aiWin.agentState === "thinking" || aiWin.agentState === "tool"
-                              ? Qt.rgba(Tokens.accentMauve.r, Tokens.accentMauve.g, Tokens.accentMauve.b, 0.26)
-                              : Qt.rgba(1, 1, 1, 0.08))
-                    border.width: (aiWin.hasPendingApproval || aiWin.agentState === "thinking" || aiWin.agentState === "tool") ? 2 : 1
-                    border.color: aiWin.hasPendingApproval
-                                  ? Tokens.yellow
-                                  : ((aiWin.agentState === "thinking" || aiWin.agentState === "tool") ? Tokens.accentMauve : Tokens.rimHighlight)
-
-                    property real pulseOpacity: 1.0
-
-                    SequentialAnimation {
-                        running: (aiWin.agentState === "thinking" || aiWin.agentState === "tool") && !Tokens.reducedMotion && aiWin.revealed
-                        loops: Animation.Infinite
-                        NumberAnimation { target: robotBadge; property: "pulseOpacity"; to: 0.45; duration: 550 }
-                        NumberAnimation { target: robotBadge; property: "pulseOpacity"; to: 1.0; duration: 550 }
-                    }
-
-                    MonoIcon {
-                        anchors.centerIn: parent
-                        name: "robot"
-                        size: Math.max(15, Math.round(aiWin.diskSize * 0.48))
-                        opacity: (aiWin.agentState === "thinking" || aiWin.agentState === "tool") ? robotBadge.pulseOpacity : 1.0
-                        color: aiWin.hasPendingApproval ? Tokens.yellow : Tokens.accentMauve
-                    }
+                    buddySize: aiWin.diskSize
+                    stateName: aiWin.buddyState
+                    toolName: aiWin.buddyTool
+                    reducedMotion: Tokens.reducedMotion
                 }
 
-                // Live compact status label
                 ColumnLayout {
                     spacing: 0
 
-                    Text {
-                        text: {
-                            if (aiWin.hasPendingApproval) return "Approval Needed";
-                            if (aiWin.agentState === "tool") return aiWin.activeToolName !== "" ? aiWin.activeToolName : "Running tool…";
-                            if (aiWin.agentState === "thinking") return "Thinking…";
-                            return "Sidr AI";
+                    RowLayout {
+                        spacing: 5
+
+                        Text {
+                            text: {
+                                if (aiWin.pendingApprovalCount > 1) return "Approvals (" + aiWin.pendingApprovalCount + ")";
+                                if (aiWin.hasPendingApproval) return "Approval Needed";
+                                if (aiWin.buddyState === "tool") return aiWin.buddyTool !== "" ? aiWin.buddyTool : "Tool Running";
+                                if (aiWin.buddyState === "thinking") return "Thinking…";
+                                if (aiWin.buddyState === "done") return "Done";
+                                if (aiWin.buddyState === "error") return "Error";
+                                return "Sidr AI";
+                            }
+                            font.family: Tokens.fontSans
+                            font.pixelSize: Tokens.fontSizeSm
+                            font.weight: Font.DemiBold
+                            color: aiWin.hasPendingApproval ? Tokens.yellow : Tokens.text
                         }
-                        font.family: Tokens.fontSans
-                        font.pixelSize: Tokens.fontSizeSm
-                        font.weight: Font.DemiBold
-                        color: aiWin.hasPendingApproval ? Tokens.yellow : Tokens.text
+
+                        // Compact Coucou monochrome tool badge ("Terminal" | "Edit" | "Search" | "Web")
+                        Rectangle {
+                            visible: aiWin.buddyState === "tool" && collapsedBuddy.normalizedToolBadge !== ""
+                            implicitWidth: badgeCatTxt.implicitWidth + 10
+                            implicitHeight: 16
+                            radius: 5
+                            color: Qt.rgba(collapsedBuddy.stateTint.r, collapsedBuddy.stateTint.g, collapsedBuddy.stateTint.b, 0.22)
+
+                            Text {
+                                id: badgeCatTxt
+                                anchors.centerIn: parent
+                                text: collapsedBuddy.normalizedToolBadge
+                                font.family: Tokens.fontMono
+                                font.pixelSize: 9
+                                font.weight: Font.DemiBold
+                                color: collapsedBuddy.stateTint
+                            }
+                        }
                     }
 
                     Text {
-                        visible: aiWin.agentState !== "idle" || aiWin.hasPendingApproval
+                        visible: aiWin.buddyState !== "idle" || aiWin.hasPendingApproval
                         text: {
-                            if (aiWin.hasPendingApproval) return "Tap to review Tier " + aiWin.pendingApproval.tier;
-                            if (aiWin.agentSource !== "Sidr AI") return aiWin.agentSource;
-                            return aiWin.statusSubtitle !== "" ? aiWin.statusSubtitle : "On-demand";
+                            const s = aiWin.pillDisplaySession;
+                            if (!s) return "";
+                            if (s.pendingApproval) return "Tier " + s.pendingApproval.tier + " · " + (s.source || "Sidr");
+                            if (s.source && s.source !== "Sidr AI") return s.source;
+                            return s.summary !== "" ? s.summary : "On-demand";
                         }
                         font.family: Tokens.fontMono
                         font.pixelSize: 10
                         color: Tokens.subtext0
-                        opacity: 0.85
                     }
                 }
 
-                // Notification dot when pending approval
-                Rectangle {
-                    visible: aiWin.hasPendingApproval
-                    implicitWidth: 8
-                    implicitHeight: 8
-                    radius: 4
-                    color: Tokens.yellow
+                // Multi-session indicator dots when external CLI sessions coexist
+                Row {
+                    visible: aiWin.sessionList.length > 1
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 4
+
+                    Repeater {
+                        model: aiWin.sessionList
+
+                        delegate: Rectangle {
+                            id: sessDot
+                            required property var modelData
+                            width: 6
+                            height: 6
+                            radius: 3
+                            color: {
+                                const st = sessDot.modelData.state || "idle";
+                                if (sessDot.modelData.pendingApproval || st === "approval") return Tokens.yellow;
+                                if (st === "thinking") return Tokens.accentMauve;
+                                if (st === "tool") return Tokens.accentBlue;
+                                if (st === "done") return Tokens.green;
+                                if (st === "error") return Tokens.red;
+                                return Tokens.overlay0;
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
-    // Expanded Bento AI Card morphing smoothly upward from the right-dock pill
+    // Upward-Morphing Tactile Spring Bento Workspace
     PanelWindow {
         id: popupWin
 
@@ -528,9 +739,27 @@ PanelWindow {
                 id: popupHover
             }
 
+            Keys.onReturnPressed: function(event) {
+                if (aiWin.activeSession && aiWin.activeSession.pendingApproval) {
+                    aiWin.resolvePendingApproval(true);
+                    event.accepted = true;
+                }
+            }
+
+            Keys.onEnterPressed: function(event) {
+                if (aiWin.activeSession && aiWin.activeSession.pendingApproval) {
+                    aiWin.resolvePendingApproval(true);
+                    event.accepted = true;
+                }
+            }
+
             Keys.onEscapePressed: function(event) {
                 event.accepted = true;
-                aiWin.expanded = false;
+                if (aiWin.activeSession && aiWin.activeSession.pendingApproval) {
+                    aiWin.resolvePendingApproval(false);
+                } else {
+                    aiWin.expanded = false;
+                }
             }
 
             MouseArea {
@@ -541,19 +770,25 @@ PanelWindow {
 
             StyledRect {
                 id: popupCard
-                width: Math.min(430, parent.width - Tokens.spaceLg * 2)
-                implicitHeight: Math.min(540, bentoCol.implicitHeight + Tokens.spaceLg * 2)
+                width: Math.min(450, parent.width - Tokens.spaceLg * 2)
+                implicitHeight: Math.min(560, bentoCol.implicitHeight + Tokens.spaceLg * 2)
                 variant: "popup"
                 radius: 20
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: aiWin.iconPx + 42
                 x: Math.max(Tokens.spaceLg, Math.min(parent.width - width - Tokens.spaceLg, Math.round(aiHitArea.x + aiHitArea.width / 2 - width / 2)))
                 opacity: aiWin.popupVisible ? 1.0 : 0.0
-                scale: aiWin.popupVisible ? 1.0 : 0.94
+                scale: aiWin.popupVisible ? 1.0 : 0.90
                 transformOrigin: Item.Bottom
 
                 Behavior on opacity { NumberAnimation { duration: Tokens.animNormal } }
-                Behavior on scale { NumberAnimation { duration: Tokens.animNormal; easing.type: Easing.OutCubic } }
+                Behavior on scale {
+                    NumberAnimation {
+                        duration: Tokens.reducedMotion ? 0 : 280
+                        easing.type: Easing.OutBack
+                        easing.overshoot: 0.75
+                    }
+                }
 
                 MouseArea {
                     anchors.fill: parent
@@ -566,23 +801,17 @@ PanelWindow {
                     anchors.margins: Tokens.spaceLg
                     spacing: Tokens.spaceSm + 2
 
-                    // 1. Bento Header Row + Provider Selector Pill
+                    // 1. Header: Expressive Buddy + Status + Provider Pill
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: Tokens.spaceSm
 
-                        Rectangle {
-                            Layout.preferredWidth: 28
-                            Layout.preferredHeight: 28
-                            radius: 9
-                            color: Qt.rgba(Tokens.accentMauve.r, Tokens.accentMauve.g, Tokens.accentMauve.b, 0.18)
-
-                            MonoIcon {
-                                anchors.centerIn: parent
-                                name: "robot"
-                                size: 15
-                                color: Tokens.accentMauve
-                            }
+                        AiBuddyAvatar {
+                            Layout.alignment: Qt.AlignVCenter
+                            buddySize: 36
+                            stateName: aiWin.activeSession ? aiWin.activeSession.state : "idle"
+                            toolName: aiWin.activeSession ? aiWin.activeSession.tool : ""
+                            reducedMotion: Tokens.reducedMotion
                         }
 
                         ColumnLayout {
@@ -590,7 +819,7 @@ PanelWindow {
                             spacing: 0
 
                             Text {
-                                text: "Sidr AI"
+                                text: aiWin.activeSession ? aiWin.activeSession.label : "Sidr AI"
                                 font.family: Tokens.fontSans
                                 font.pixelSize: Tokens.fontSizeMd
                                 font.weight: Font.Bold
@@ -598,16 +827,22 @@ PanelWindow {
                             }
 
                             Text {
-                                text: aiWin.agentState !== "idle"
-                                      ? (aiWin.agentSource + " · " + aiWin.agentState)
-                                      : (aiWin.probedInfo.ollama_running ? "Zero-Idle RAM · Ollama ready" : "Zero-Idle RAM · On-Demand")
+                                text: {
+                                    const s = aiWin.activeSession;
+                                    if (s && s.state !== "idle")
+                                        return s.state + (s.tool ? (" · " + s.tool) : "") + (s.summary ? (" · " + s.summary) : "");
+                                    return aiWin.probedInfo.ollama_running
+                                           ? "Zero-Idle RAM · Ollama ready"
+                                           : "Zero-Idle RAM · On-Demand";
+                                }
                                 font.family: Tokens.fontMono
                                 font.pixelSize: 10
                                 color: Tokens.subtext0
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
                             }
                         }
 
-                        // Toast indicator
                         Text {
                             visible: aiWin.toastText !== ""
                             text: aiWin.toastText
@@ -616,7 +851,6 @@ PanelWindow {
                             color: Tokens.green
                         }
 
-                        // Model / Provider Selector Pill
                         StyledRect {
                             variant: "pill"
                             hovered: provMouse.containsMouse
@@ -667,7 +901,74 @@ PanelWindow {
                         }
                     }
 
-                    // 2. Toggleable Desktop Context Chips
+                    // 2. Multi-Session Switcher Tabs (visible when >1 session is registered)
+                    Flow {
+                        Layout.fillWidth: true
+                        visible: aiWin.sessionList.length > 1
+                        spacing: 6
+
+                        Repeater {
+                            model: aiWin.sessionList
+
+                            delegate: StyledRect {
+                                id: sessTab
+                                required property var modelData
+                                readonly property bool selected: aiWin.activeSessionId === sessTab.modelData.id
+                                implicitHeight: 24
+                                implicitWidth: sessTabRow.implicitWidth + 16
+                                radius: 12
+                                variant: sessTab.selected ? "focus" : "internal"
+                                hovered: sessTabMouse.containsMouse
+
+                                RowLayout {
+                                    id: sessTabRow
+                                    anchors.centerIn: parent
+                                    spacing: 5
+
+                                    Rectangle {
+                                        Layout.preferredWidth: 6
+                                        Layout.preferredHeight: 6
+                                        radius: 3
+                                        color: sessTab.modelData.pendingApproval
+                                               ? Tokens.yellow
+                                               : (sessTab.selected ? Tokens.accentText : Tokens.accentMauve)
+                                    }
+
+                                    Text {
+                                        text: sessTab.modelData.label || sessTab.modelData.id
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 11
+                                        font.weight: sessTab.selected ? Font.DemiBold : Font.Medium
+                                        color: sessTab.selected ? Tokens.accentText : Tokens.text
+                                    }
+
+                                    Text {
+                                        visible: sessTab.modelData.id !== "sidr" && sessTab.modelData.state === "idle"
+                                        text: "×"
+                                        font.family: Tokens.fontMono
+                                        font.pixelSize: 11
+                                        color: sessTab.selected ? Tokens.accentText : Tokens.subtext0
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: aiWin.removeSession(sessTab.modelData.id)
+                                        }
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: sessTabMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: aiWin.activeSessionId = sessTab.modelData.id
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. Toggleable Desktop Context Chips
                     Flow {
                         Layout.fillWidth: true
                         spacing: 6
@@ -713,14 +1014,16 @@ PanelWindow {
                         }
                     }
 
-                    // 3. Human-in-the-Loop Approval Banner (4-Tier Broker)
+                    // 4. Inline Approval Card (Enter Approve / Esc Deny)
                     Rectangle {
-                        visible: aiWin.hasPendingApproval
+                        id: approvalCard
+                        readonly property var pend: aiWin.activeSession ? aiWin.activeSession.pendingApproval : null
+                        visible: pend !== null
                         Layout.fillWidth: true
                         implicitHeight: appCol.implicitHeight + Tokens.spaceMd * 2
                         radius: 12
                         color: Qt.rgba(Tokens.yellow.r, Tokens.yellow.g, Tokens.yellow.b, 0.14)
-                        border.color: Qt.rgba(Tokens.yellow.r, Tokens.yellow.g, Tokens.yellow.b, 0.45)
+                        border.color: Qt.rgba(Tokens.yellow.r, Tokens.yellow.g, Tokens.yellow.b, 0.48)
                         border.width: 1
 
                         ColumnLayout {
@@ -734,7 +1037,9 @@ PanelWindow {
                                 spacing: 6
 
                                 Text {
-                                    text: aiWin.pendingApproval ? ("TIER " + aiWin.pendingApproval.tier + " APPROVAL") : ""
+                                    text: approvalCard.pend
+                                          ? ("TIER " + approvalCard.pend.tier + " APPROVAL")
+                                          : ""
                                     font.family: Tokens.fontMono
                                     font.pixelSize: 10
                                     font.weight: Font.Bold
@@ -744,7 +1049,7 @@ PanelWindow {
                                 Item { Layout.fillWidth: true }
 
                                 Text {
-                                    text: aiWin.pendingApproval ? (aiWin.pendingApproval.tool || "") : ""
+                                    text: approvalCard.pend ? (approvalCard.pend.tool || "") : ""
                                     font.family: Tokens.fontMono
                                     font.pixelSize: 10
                                     color: Tokens.subtext1
@@ -753,7 +1058,7 @@ PanelWindow {
 
                             Text {
                                 Layout.fillWidth: true
-                                text: aiWin.pendingApproval ? (aiWin.pendingApproval.summary || "") : ""
+                                text: approvalCard.pend ? (approvalCard.pend.summary || "") : ""
                                 font.family: Tokens.fontSans
                                 font.pixelSize: Tokens.fontSizeXs
                                 font.weight: Font.Medium
@@ -763,13 +1068,13 @@ PanelWindow {
 
                             Text {
                                 Layout.fillWidth: true
-                                visible: aiWin.pendingApproval && (aiWin.pendingApproval.diff_preview || "") !== ""
-                                text: aiWin.pendingApproval ? (aiWin.pendingApproval.diff_preview || "") : ""
+                                visible: approvalCard.pend && (approvalCard.pend.diff_preview || "") !== ""
+                                text: approvalCard.pend ? (approvalCard.pend.diff_preview || "") : ""
                                 font.family: Tokens.fontMono
                                 font.pixelSize: 10
                                 color: Tokens.subtext0
+                                maximumLineCount: 4
                                 elide: Text.ElideRight
-                                maximumLineCount: 3
                                 wrapMode: Text.WrapAnywhere
                             }
 
@@ -786,7 +1091,7 @@ PanelWindow {
 
                                     Text {
                                         anchors.centerIn: parent
-                                        text: "Deny"
+                                        text: "Deny (Esc)"
                                         font.family: Tokens.fontSans
                                         font.pixelSize: 11
                                         font.weight: Font.DemiBold
@@ -811,7 +1116,7 @@ PanelWindow {
 
                                     Text {
                                         anchors.centerIn: parent
-                                        text: "Approve"
+                                        text: "Approve (↵)"
                                         font.family: Tokens.fontSans
                                         font.pixelSize: 11
                                         font.weight: Font.DemiBold
@@ -830,10 +1135,10 @@ PanelWindow {
                         }
                     }
 
-                    // 4. Streaming Response & Tool Execution Pane
+                    // 5. Scrollable Streaming Output & Tool Log
                     Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: Math.min(250, Math.max(110, respFlick.contentHeight + toolStrip.implicitHeight + 24))
+                        Layout.preferredHeight: Math.min(240, Math.max(108, respFlick.contentHeight + toolStrip.implicitHeight + 24))
                         radius: 12
                         color: Tokens.base
                         border.color: Tokens.borderSubtle
@@ -845,15 +1150,14 @@ PanelWindow {
                             anchors.margins: Tokens.spaceSm
                             spacing: 6
 
-                            // Tool activity pills
                             Flow {
                                 id: toolStrip
                                 Layout.fillWidth: true
                                 spacing: 5
-                                visible: aiWin.toolLog.length > 0
+                                visible: aiWin.activeSession && Array.isArray(aiWin.activeSession.toolLog) && aiWin.activeSession.toolLog.length > 0
 
                                 Repeater {
-                                    model: aiWin.toolLog
+                                    model: (aiWin.activeSession && aiWin.activeSession.toolLog) ? aiWin.activeSession.toolLog : []
 
                                     delegate: Rectangle {
                                         id: tPill
@@ -895,21 +1199,22 @@ PanelWindow {
                                     wrapMode: TextEdit.WordWrap
                                     font.family: Tokens.fontSans
                                     font.pixelSize: Tokens.fontSizeSm
-                                    color: aiWin.responseText !== "" ? Tokens.text : Tokens.subtext0
-                                    text: aiWin.responseText !== ""
-                                          ? aiWin.responseText
-                                          : (aiWin.agentState === "thinking"
-                                             ? "Thinking on demand (0 MB idle daemon)…"
-                                             : "Ask anything — local Ollama, cloud APIs, `py:` CodeMode, diagnostics, or desktop tools.")
+                                    color: (aiWin.activeSession && (aiWin.activeSession.responseText || "") !== "") ? Tokens.text : Tokens.subtext0
+                                    text: {
+                                        const s = aiWin.activeSession;
+                                        if (s && (s.responseText || "") !== "") return s.responseText;
+                                        if (s && s.state === "thinking") return "Thinking on demand (0 MB idle daemon)…";
+                                        return "Ask anything — local Ollama, cloud APIs, `py:` CodeMode, diagnostics, or desktop tools.";
+                                    }
                                 }
                             }
                         }
                     }
 
-                    // Response Utility Bar (Copy & Send to Scratchpad)
+                    // Copy & Scratchpad Bar
                     RowLayout {
                         Layout.fillWidth: true
-                        visible: aiWin.responseText !== ""
+                        visible: aiWin.activeSession && (aiWin.activeSession.responseText || "") !== ""
                         spacing: 6
 
                         StyledRect {
@@ -934,7 +1239,8 @@ PanelWindow {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    Quickshell.execDetached(["sh", "-c", "printf '%s' \"$1\" | wl-copy", "sidr-ai-copy", aiWin.responseText]);
+                                    const txt = aiWin.activeSession ? (aiWin.activeSession.responseText || "") : "";
+                                    Quickshell.execDetached(["sh", "-c", "printf '%s' \"$1\" | wl-copy", "sidr-ai-copy", txt]);
                                     aiWin.showToast("Copied response");
                                 }
                             }
@@ -962,11 +1268,12 @@ PanelWindow {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
+                                    const txt = aiWin.activeSession ? (aiWin.activeSession.responseText || "") : "";
                                     Quickshell.execDetached([
                                         "python3", "-c",
                                         "import os,sys; p=os.path.expanduser(sys.argv[1]); os.makedirs(os.path.dirname(p), exist_ok=True); open(p,'a').write('\\n' + sys.argv[2] + '\\n')",
                                         aiWin.scratchpadPath,
-                                        aiWin.responseText
+                                        txt
                                     ]);
                                     aiWin.showToast("Appended to Scratchpad");
                                 }
@@ -976,7 +1283,7 @@ PanelWindow {
                         Item { Layout.fillWidth: true }
                     }
 
-                    // 5. Prompt Input Field + Send Pill
+                    // 6. Prompt Box
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 8
@@ -1011,9 +1318,27 @@ PanelWindow {
                                     elide: Text.ElideRight
                                 }
 
-                                Keys.onReturnPressed: aiWin.sendPrompt()
-                                Keys.onEnterPressed: aiWin.sendPrompt()
-                                Keys.onEscapePressed: aiWin.expanded = false
+                                Keys.onReturnPressed: {
+                                    if (aiWin.activeSession && aiWin.activeSession.pendingApproval && promptInput.text.trim() === "") {
+                                        aiWin.resolvePendingApproval(true);
+                                    } else {
+                                        aiWin.sendPrompt();
+                                    }
+                                }
+                                Keys.onEnterPressed: {
+                                    if (aiWin.activeSession && aiWin.activeSession.pendingApproval && promptInput.text.trim() === "") {
+                                        aiWin.resolvePendingApproval(true);
+                                    } else {
+                                        aiWin.sendPrompt();
+                                    }
+                                }
+                                Keys.onEscapePressed: {
+                                    if (aiWin.activeSession && aiWin.activeSession.pendingApproval) {
+                                        aiWin.resolvePendingApproval(false);
+                                    } else {
+                                        aiWin.expanded = false;
+                                    }
+                                }
                             }
                         }
 

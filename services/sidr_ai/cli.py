@@ -14,6 +14,7 @@ from typing import Any
 from .agent import AgentRequest, SidrAgentRunner
 from .broker import SafetyBroker
 from .events import emit_event
+from .hooks import install_all_hooks
 from .router import ProviderRouter
 
 AGENT_STATE_PATH = Path.home() / ".local" / "share" / "sidr" / "agent-state.json"
@@ -92,13 +93,64 @@ def cmd_approve(args: argparse.Namespace) -> int:
     return 1
 
 
+def _read_hook_stdin() -> dict[str, Any]:
+    if sys.stdin.isatty():
+        return {}
+    try:
+        raw = sys.stdin.read().strip()
+        if not raw:
+            return {}
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
+
+
 def cmd_agent_event(args: argparse.Namespace) -> int:
+    stdin_obj = _read_hook_stdin() if getattr(args, "from_stdin", False) else {}
+    tool = args.tool or str(stdin_obj.get("tool_name") or stdin_obj.get("tool") or "")
+    tool_input = (
+        stdin_obj.get("tool_input") if isinstance(stdin_obj.get("tool_input"), dict) else {}
+    )
+    summary = args.summary
+    if not summary and tool_input:
+        summary = str(
+            tool_input.get("command")
+            or tool_input.get("file_path")
+            or tool_input.get("path")
+            or tool
+        )[:160]
+    diff_preview = getattr(args, "diff_preview", "") or ""
+    if not diff_preview and tool_input:
+        diff_preview = str(
+            tool_input.get("content")
+            or tool_input.get("new_string")
+            or tool_input.get("command")
+            or ""
+        )[:280]
+
+    session_id = getattr(args, "session", "") or str(stdin_obj.get("session_id") or args.source)
+    request_id = args.request_id
+
+    broker = SafetyBroker()
+    if getattr(args, "wait_approval", False):
+        req = broker.queue_approval(
+            tool_name=tool or args.source,
+            args={"external_hook": True, "source": args.source, "session": session_id},
+            summary=summary or f"{args.source}: {tool or 'tool'}",
+            diff_preview=diff_preview,
+        )
+        request_id = req.request_id
+        args.state = "approval"
+
     payload: dict[str, Any] = {
+        "session": session_id,
         "state": args.state,
         "source": args.source,
-        "tool": args.tool,
-        "summary": args.summary,
-        "request_id": args.request_id,
+        "tool": tool,
+        "summary": summary,
+        "diff_preview": diff_preview,
+        "request_id": request_id,
         "tier": args.tier,
         "ts": time.time(),
     }
@@ -108,8 +160,48 @@ def cmd_agent_event(args: argparse.Namespace) -> int:
     os.replace(tmp, AGENT_STATE_PATH)
 
     ipc_ok = _dispatch_quickshell_event(payload)
+
+    if getattr(args, "wait_approval", False):
+        deadline = time.monotonic() + max(1.0, float(getattr(args, "timeout", 120.0)))
+        while time.monotonic() < deadline:
+            loaded = broker.load_request(request_id)
+            if loaded and loaded.status != "pending":
+                approved = loaded.status in ("approved", "executed")
+                print(
+                    json.dumps(
+                        {
+                            "ok": approved,
+                            "decision": loaded.status,
+                            "request_id": request_id,
+                            "ipc_delivered": ipc_ok,
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+                return 0 if approved else 2
+            time.sleep(0.15)
+        broker.resolve_approval(request_id, approve=False)
+        print(
+            json.dumps(
+                {"ok": False, "decision": "timeout", "request_id": request_id},
+                ensure_ascii=False,
+            )
+        )
+        return 2
+
     print(json.dumps({"ok": True, "ipc_delivered": ipc_ok, **payload}, ensure_ascii=False))
     return 0
+
+
+def cmd_hooks(args: argparse.Namespace) -> int:
+    if args.hooks_action == "install":
+        targets = (
+            [t.strip() for t in args.targets.split(",") if t.strip()] if args.targets else None
+        )
+        res = install_all_hooks(targets=targets)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+    return 1
 
 
 def cmd_providers(_args: argparse.Namespace) -> int:
@@ -181,12 +273,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_ev = sub.add_parser(
         "agent-event", help="Broadcast external agent state to Dock AI Robot Pill"
     )
-    p_ev.add_argument("--state", required=True, choices=("thinking", "tool", "approval", "idle"))
+    p_ev.add_argument(
+        "--state",
+        required=True,
+        choices=("thinking", "tool", "approval", "done", "error", "idle"),
+    )
+    p_ev.add_argument("--session", default="")
     p_ev.add_argument("--source", default="cli")
     p_ev.add_argument("--tool", default="")
     p_ev.add_argument("--summary", default="")
+    p_ev.add_argument("--diff-preview", default="")
     p_ev.add_argument("--request-id", default="")
     p_ev.add_argument("--tier", type=int, default=2)
+    p_ev.add_argument("--from-stdin", action="store_true")
+    p_ev.add_argument("--wait-approval", action="store_true")
+    p_ev.add_argument("--timeout", type=float, default=120.0)
+
+    p_hooks = sub.add_parser("hooks", help="Manage CLI coding agent hook installers")
+    hooks_sub = p_hooks.add_subparsers(dest="hooks_action", required=True)
+    p_h_inst = hooks_sub.add_parser(
+        "install", help="Generate hooks for Claude Code, Gemini CLI, OpenCode & Shell"
+    )
+    p_h_inst.add_argument(
+        "--targets", default="", help="Comma-separated: claude,gemini,opencode,shell"
+    )
 
     sub.add_parser("providers", help="Probe Ollama, cloud keys, and offline diagnostics")
 
@@ -209,6 +319,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_approve(args)
     if args.command == "agent-event":
         return cmd_agent_event(args)
+    if args.command == "hooks":
+        return cmd_hooks(args)
     if args.command == "providers":
         return cmd_providers(args)
     if args.command == "schedule-template":

@@ -290,6 +290,14 @@ class SafetyBroker:
         self.append_audit(
             {"kind": "approval_granted", "request_id": req.request_id, "tool": req.tool_name}
         )
+        if req.args.get("external_hook"):
+            return {
+                "ok": True,
+                "approved": True,
+                "request_id": req.request_id,
+                "tool": req.tool_name,
+                "output": f"Approved external CLI hook ({req.tool_name})",
+            }
         res = self.execute_tool(req.tool_name, req.args, preapproved=True)
         req.status = "executed" if res.get("ok") else "failed"
         self._save_request(req)

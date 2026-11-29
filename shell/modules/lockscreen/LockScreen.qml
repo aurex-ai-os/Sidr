@@ -10,6 +10,7 @@ import Quickshell.Services.Pam
 import Quickshell.Services.Mpris
 import "../../themes"
 import "../../components"
+import "../dock"
 
 Item {
     id: lockRoot
@@ -17,6 +18,9 @@ Item {
     property var configStore: null
     property bool locked: false
     property bool aiPendingApproval: false
+    property int aiPendingApprovalCount: 0
+    property string aiBuddyState: "idle"
+    property string aiBuddyTool: ""
     property bool authenticating: false
     property string statusText: ""
     property string errorText: ""
@@ -407,31 +411,45 @@ Item {
                         }
 
                         Rectangle {
-                            visible: lockRoot.aiPendingApproval
-                            Layout.preferredWidth: lockAiRow.implicitWidth + 12
-                            Layout.preferredHeight: 20
-                            radius: 10
-                            color: Qt.rgba(Tokens.yellow.r, Tokens.yellow.g, Tokens.yellow.b, 0.22)
-                            border.color: Qt.rgba(Tokens.yellow.r, Tokens.yellow.g, Tokens.yellow.b, 0.45)
+                            visible: lockRoot.aiPendingApproval || lockRoot.aiBuddyState === "thinking" || lockRoot.aiBuddyState === "tool"
+                            Layout.preferredWidth: lockAiRow.implicitWidth + 14
+                            Layout.preferredHeight: 24
+                            radius: 12
+                            color: lockRoot.aiPendingApproval
+                                   ? Qt.rgba(Tokens.yellow.r, Tokens.yellow.g, Tokens.yellow.b, 0.22)
+                                   : Qt.rgba(Tokens.accentMauve.r, Tokens.accentMauve.g, Tokens.accentMauve.b, 0.20)
+                            border.color: lockRoot.aiPendingApproval
+                                          ? Qt.rgba(Tokens.yellow.r, Tokens.yellow.g, Tokens.yellow.b, 0.45)
+                                          : Qt.rgba(Tokens.accentMauve.r, Tokens.accentMauve.g, Tokens.accentMauve.b, 0.45)
                             border.width: 1
 
                             RowLayout {
                                 id: lockAiRow
                                 anchors.centerIn: parent
-                                spacing: 4
+                                spacing: 5
 
-                                MonoIcon {
-                                    name: "robot"
-                                    size: 11
-                                    color: Tokens.yellow
+                                AiBuddyAvatar {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    buddySize: 18
+                                    stateName: lockRoot.aiPendingApproval ? "approval" : lockRoot.aiBuddyState
+                                    toolName: lockRoot.aiBuddyTool
+                                    reducedMotion: Tokens.reducedMotion
                                 }
 
                                 Text {
-                                    text: "AI Approval Pending"
+                                    text: {
+                                        if (lockRoot.aiPendingApprovalCount > 1)
+                                            return lockRoot.aiPendingApprovalCount + " AI Approvals Pending";
+                                        if (lockRoot.aiPendingApproval)
+                                            return "AI Approval Pending";
+                                        if (lockRoot.aiBuddyState === "tool")
+                                            return "AI Running Tool";
+                                        return "AI Active";
+                                    }
                                     font.family: Tokens.fontSans
                                     font.pixelSize: 10
                                     font.weight: Font.DemiBold
-                                    color: Tokens.yellow
+                                    color: lockRoot.aiPendingApproval ? Tokens.yellow : Tokens.accentMauve
                                 }
                             }
                         }
