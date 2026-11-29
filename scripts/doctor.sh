@@ -78,6 +78,14 @@ else
     report_fix "hyprctl" "Hyprland CLI missing" "$(fix_cmd_for hyprland)"
 fi
 
+if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && hyprctl plugins list 2>/dev/null | grep -q "sidr-minimize"; then
+    report_ok "Plugin: sidr-minimize" "Loaded (native Genie minimize active)"
+elif [[ -f "$HOME/.local/share/hyprland-sidr/libsidr-minimize.so" ]]; then
+    report_warn "Plugin: sidr-minimize" "Built at ~/.local/share/hyprland-sidr/libsidr-minimize.so (reload Hyprland to activate)"
+else
+    report_warn "Plugin: sidr-minimize" "Not built yet (fallback special:minimized active; run integrations/hyprland/plugins/sidr-minimize/build.sh)"
+fi
+
 echo
 echo "${C_BOLD}2. Quickshell & QML Modules${C_RESET}"
 if command -v quickshell >/dev/null 2>&1; then

@@ -85,3 +85,19 @@ if hyprbars_path and hl.plugin and hl.plugin.load then
         })
     end
 end
+
+-- True in-workspace native minimize with curved macOS Genie warp (optional, built by sidr-minimize/build.sh)
+local sidr_min_candidates = {
+    home .. "/.local/share/hyprland-sidr/libsidr-minimize.so",
+    "/usr/lib/hyprland/plugins/libsidr-minimize.so",
+}
+for _, path in ipairs(sidr_min_candidates) do
+    local f = io.open(path, "r")
+    if f then
+        f:close()
+        if hl.plugin and hl.plugin.load then
+            pcall(hl.plugin.load, path)
+        end
+        break
+    end
+end

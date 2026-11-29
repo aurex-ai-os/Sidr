@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Widgets
 import Quickshell.Hyprland
@@ -12,6 +13,11 @@ PanelWindow {
     id: dock
 
     property var configStore: null
+    property int windowSyncRevision: 0
+    onWindowSyncRevisionChanged: {
+        dockRefreshTimer.restart();
+        dockPostRefreshTimer.restart();
+    }
     property var hoveredItem: null
     property var hoveredMinimized: null
     property real hoveredSlotX: 0
@@ -23,6 +29,7 @@ PanelWindow {
     property bool revealed: true
     property int _geomTick: 0
     property int _lastMinimizedCount: 0
+    property var ipcMinimizedClients: []
 
     function toggleMusicPopup() {
         musicIsland.togglePopup();
@@ -39,17 +46,64 @@ PanelWindow {
         return "";
     }
 
+    function hasSidrMinTag(tl) {
+        if (!tl || !tl.lastIpcObject) return false;
+        const tags = tl.lastIpcObject.tags;
+        if (!Array.isArray(tags)) return false;
+        for (let i = 0; i < tags.length; i++) {
+            const t = String(tags[i] || "");
+            if (t === "sidr-minimized" || t === "sidr-minimized*") return true;
+        }
+        return false;
+    }
+
+    function isNativeMinimized(tl) {
+        if (!tl || !tl.lastIpcObject) return false;
+        return !!tl.lastIpcObject.hidden && dock.hasSidrMinTag(tl);
+    }
+
     function isWindowMinimized(tl) {
-        return dock.workspaceNameFor(tl) === "special:minimized";
+        return dock.isNativeMinimized(tl) || dock.workspaceNameFor(tl) === "special:minimized";
     }
 
     readonly property var minimizedWindows: {
         const _tick = dock._geomTick;
-        const tls = dock.liveToplevels || [];
+        const ipcList = dock.ipcMinimizedClients || [];
         const items = [];
+        const seenAddr = {};
+
+        for (let i = 0; i < ipcList.length; i++) {
+            const c = ipcList[i];
+            if (!c || !c.address) continue;
+            const normAddr = String(c.address).toLowerCase();
+            if (seenAddr[normAddr]) continue;
+            seenAddr[normAddr] = true;
+            const aid = dock.normalizeAppId(c.initialClass || c.class || "");
+            const entry = dock.lookupDesktopEntry(aid);
+            const pseudoTl = {
+                address: c.address,
+                title: c.title || ((entry && entry.name) ? entry.name : (aid || "Minimized window")),
+                workspace: c.workspace || { id: 1, name: "1" },
+                lastIpcObject: c
+            };
+            items.push({
+                tl: pseudoTl,
+                appId: aid,
+                entry: entry,
+                displayName: (entry && entry.name) ? entry.name : (aid || "Window"),
+                title: pseudoTl.title
+            });
+        }
+
+        // Also check Hyprland.toplevels as secondary fallback if IPC list hasn't resolved yet
+        const tls = dock.liveToplevels || [];
         for (let i = 0; i < tls.length; i++) {
             const tl = tls[i];
             if (!tl || !dock.isWindowMinimized(tl)) continue;
+            let addr = String(tl.address || "").toLowerCase();
+            if (addr !== "" && !addr.startsWith("0x")) addr = "0x" + addr;
+            if (addr !== "" && seenAddr[addr]) continue;
+            if (addr !== "") seenAddr[addr] = true;
             const aid = dock.toplevelAppId(tl);
             const entry = dock.lookupDesktopEntry(aid);
             items.push({
@@ -136,7 +190,8 @@ PanelWindow {
                 || n === "activewindow" || n === "activewindowv2"
                 || n === "activespecial" || n === "activespecialv2"
                 || n === "createworkspace" || n === "createworkspacev2"
-                || n === "destroyworkspace" || n === "destroyworkspacev2") {
+                || n === "destroyworkspace" || n === "destroyworkspacev2"
+                || n === "minimized" || n.indexOf("tag") >= 0) {
                 dockRefreshTimer.restart();
                 dockPostRefreshTimer.restart();
             }
@@ -149,6 +204,7 @@ PanelWindow {
         repeat: false
         onTriggered: {
             Hyprland.refreshToplevels();
+            if (!dockClientsPoll.running) dockClientsPoll.running = true;
             dock._geomTick++;
         }
     }
@@ -159,7 +215,39 @@ PanelWindow {
         interval: 160
         repeat: false
         onTriggered: {
+            if (!dockClientsPoll.running) dockClientsPoll.running = true;
             dock._geomTick++;
+        }
+    }
+
+    Process {
+        id: dockClientsPoll
+        command: ["hyprctl", "clients", "-j"]
+        running: true
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const arr = JSON.parse(text.trim() || "[]");
+                    const mins = [];
+                    if (Array.isArray(arr)) {
+                        for (let i = 0; i < arr.length; i++) {
+                            const c = arr[i];
+                            if (!c || c.mapped === false) continue;
+                            const tags = Array.isArray(c.tags) ? c.tags : [];
+                            const wsName = (c.workspace && c.workspace.name) ? String(c.workspace.name) : "";
+                            const isNativeMin = !!c.hidden && (tags.indexOf("sidr-minimized") >= 0 || tags.indexOf("sidr-minimized*") >= 0);
+                            if (isNativeMin || wsName === "special:minimized") {
+                                mins.push(c);
+                            }
+                        }
+                    }
+                    dock.ipcMinimizedClients = mins;
+                    dock._geomTick++;
+                } catch (e) {
+                    // keep previous minimized list on transient IPC error
+                }
+            }
         }
     }
 
@@ -236,20 +324,45 @@ PanelWindow {
                || DesktopEntries.heuristicLookup(appId);
     }
 
-    function focusWindow(tl) {
+    function dockScreenPointForItem(slotItem) {
+        const scrX = dock.screen ? dock.screen.x : 0;
+        const scrY = dock.screen ? dock.screen.y : 0;
+        const scrW = dock.screen ? dock.screen.width : 1920;
+        const scrH = dock.screen ? dock.screen.height : 1080;
+        if (!slotItem) {
+            return { x: Math.round(scrX + scrW * 0.5), y: Math.round(scrY + scrH - 28) };
+        }
+        const pt = slotItem.mapToItem(null, slotItem.width * 0.5, slotItem.height * 0.5);
+        const gx = Math.round(scrX + pt.x);
+        const gy = Math.round(scrY + scrH - Math.max(18, dock.height - pt.y));
+        return { x: gx, y: gy };
+    }
+
+    function focusWindow(tl, dockPt) {
         if (!tl) return;
         let addr = tl.address || "";
         if (addr !== "") {
             if (!addr.startsWith("0x")) {
                 addr = "0x" + addr;
             }
-            const targetWs = dock.isWindowMinimized(tl)
-                             ? (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1)
-                             : (dock.workspaceIdFor(tl) || (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1));
+            const isNativeMin = dock.isNativeMinimized(tl);
             const wasMinimized = dock.isWindowMinimized(tl);
+            const targetWs = isNativeMin
+                             ? (dock.workspaceIdFor(tl) || (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1))
+                             : (wasMinimized
+                                ? (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1)
+                                : (dock.workspaceIdFor(tl) || (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1)));
             const ipcObj = tl.lastIpcObject;
             const hasMaxTag = ipcObj && Array.isArray(ipcObj.tags) && ipcObj.tags.indexOf("maximized") >= 0;
-            if (wasMinimized) {
+            if (isNativeMin) {
+                const pt = dockPt || dock.dockScreenPointForItem(null);
+                const restoreArg = "address:" + addr + "," + pt.x + "," + pt.y;
+                if (Hyprland.usingLua) {
+                    Hyprland.dispatch("function() if hl and hl.plugin and hl.plugin.sidr and hl.plugin.sidr.restore then return hl.plugin.sidr.restore('" + restoreArg + "') end end");
+                } else {
+                    Quickshell.execDetached([(Quickshell.env("HOME") || "") + "/.config/hypr/scripts/restore-minimized.sh", restoreArg]);
+                }
+            } else if (wasMinimized) {
                 if (Hyprland.usingLua) {
                     Hyprland.dispatch("hl.dsp.window.move({ workspace = " + targetWs + ", window = \"address:" + addr + "\" })");
                 } else {
@@ -304,7 +417,17 @@ PanelWindow {
 
     function closeWindow(tl) {
         if (!tl) return;
-        if (tl.wayland) {
+        let addr = tl.address || "";
+        if (addr !== "") {
+            if (!addr.startsWith("0x")) addr = "0x" + addr;
+            if (Hyprland.usingLua) {
+                Hyprland.dispatch("hl.dsp.window.close({ window = \"address:" + addr + "\" })");
+            } else {
+                Hyprland.dispatch("closewindow address:" + addr);
+            }
+            dockRefreshTimer.restart();
+            dockPostRefreshTimer.restart();
+        } else if (tl.wayland) {
             tl.wayland.close();
         } else {
             dock.focusWindow(tl);
@@ -339,7 +462,7 @@ PanelWindow {
         dock.configStore.setPinnedApps(current);
     }
 
-    function handleLeftClick(itemData) {
+    function handleLeftClick(itemData, dockPt) {
         if (!itemData) return;
         const visWins = itemData.visibleWindows || [];
         const minWins = itemData.minimizedWindows || [];
@@ -348,7 +471,7 @@ PanelWindow {
             return;
         }
         if (visWins.length === 0 && minWins.length > 0) {
-            dock.focusWindow(minWins[0]);
+            dock.focusWindow(minWins[0], dockPt);
             return;
         }
         if (visWins.length === 1) {
@@ -436,6 +559,29 @@ PanelWindow {
         }
 
         const result = [];
+        // Merge native hidden minimized windows (from hyprctl clients -j) into grouped app icons too
+        const minList = dock.minimizedWindows || [];
+        for (let m = 0; m < minList.length; m++) {
+            const mRec = minList[m];
+            const mAid = mRec.appId;
+            if (!mAid || !grouped[mAid]) continue;
+            let mAddr = String(mRec.tl.address || "").toLowerCase();
+            if (mAddr !== "" && !mAddr.startsWith("0x")) mAddr = "0x" + mAddr;
+            let alreadyTracked = false;
+            for (let ex = 0; ex < grouped[mAid].minimizedWindows.length; ex++) {
+                let exAddr = String(grouped[mAid].minimizedWindows[ex].address || "").toLowerCase();
+                if (exAddr !== "" && !exAddr.startsWith("0x")) exAddr = "0x" + exAddr;
+                if (exAddr === mAddr && mAddr !== "") {
+                    alreadyTracked = true;
+                    break;
+                }
+            }
+            if (!alreadyTracked) {
+                grouped[mAid].windows.push(mRec.tl);
+                grouped[mAid].minimizedWindows.push(mRec.tl);
+            }
+        }
+
         for (let k = 0; k < order.length; k++) {
             result.push(grouped[order[k]]);
         }
@@ -686,7 +832,7 @@ PanelWindow {
                                 dock.menuOpen = true;
                             } else {
                                 dock.menuOpen = false;
-                                dock.handleLeftClick(appSlot.modelData);
+                                dock.handleLeftClick(appSlot.modelData, dock.dockScreenPointForItem(appSlot));
                             }
                         }
                     }
@@ -802,7 +948,7 @@ PanelWindow {
                         }
                         onClicked: {
                             dock.hoveredMinimized = null;
-                            dock.focusWindow(minSlot.modelData.tl);
+                            dock.focusWindow(minSlot.modelData.tl, dock.dockScreenPointForItem(minSlot));
                         }
                     }
                 }

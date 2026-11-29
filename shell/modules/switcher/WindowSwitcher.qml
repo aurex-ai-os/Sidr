@@ -104,7 +104,7 @@ PanelWindow {
 
             const wsName = switcher.workspaceNameFor(tl);
             const wsId = switcher.workspaceIdFor(tl);
-            const isMin = (wsName === "special:minimized");
+            const isMin = (wsName === "special:minimized") || !!ipc.hidden;
             if (isMin || wsName.startsWith("special:") || wsId !== activeWsId) continue;
 
             const aid = switcher.toplevelAppId(tl);

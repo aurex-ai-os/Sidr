@@ -490,6 +490,21 @@ install_files() {
     run_cmd cp -r "$REPO_ROOT/integrations/hyprland/"* "$HYPR_CONF_DIR/"
     run_cmd chmod +x "$HYPR_CONF_DIR/scripts/"*.sh "$HYPR_CONF_DIR/scripts/"*.py 2>/dev/null || true
 
+    # Build optional native Hyprland Genie minimize plugin if compiler + headers exist
+    if [[ -x "$REPO_ROOT/integrations/hyprland/plugins/sidr-minimize/build.sh" ]] \
+        && command -v g++ >/dev/null 2>&1 \
+        && pkg-config --exists hyprland 2>/dev/null; then
+        if $DRY_RUN; then
+            info "[DRY-RUN] Build libsidr-minimize.so -> ~/.local/share/hyprland-sidr/libsidr-minimize.so"
+        else
+            if "$REPO_ROOT/integrations/hyprland/plugins/sidr-minimize/build.sh" >/dev/null 2>&1; then
+                ok "Built native Hyprland Genie minimize plugin (~/.local/share/hyprland-sidr/libsidr-minimize.so)"
+            else
+                warn "Optional sidr-minimize plugin build failed; falling back to special:minimized."
+            fi
+        fi
+    fi
+
     # Generate clean drop-in main.conf for Hyprland .conf users
     if $DRY_RUN; then
         info "[DRY-RUN] Write drop-in config: $HYPR_CONF_DIR/main.conf"
@@ -498,6 +513,7 @@ install_files() {
 # Sidr (ai-native-shell) — Hyprland Drop-In Integration
 # Managed by install.sh; uninstall removes this cleanly.
 exec-once = quickshell -p $QS_TARGET/shell.qml
+$( [[ -f "$HOME/.local/share/hyprland-sidr/libsidr-minimize.so" ]] && echo "plugin = $HOME/.local/share/hyprland-sidr/libsidr-minimize.so" )
 
 layerrule = blur on, ignore_alpha 0.2, match:namespace ^(quickshell|ai-native-shell.*)$
 layerrule = blur on, ignore_alpha 0.15, match:namespace ^ai-native-shell-overview$

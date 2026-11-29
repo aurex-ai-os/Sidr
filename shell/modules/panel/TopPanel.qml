@@ -107,23 +107,20 @@ PanelWindow {
         return result.length > 0 ? result : [1];
     }
 
-    readonly property int minimizedCount: {
-        const tls = Hyprland.toplevels ? Hyprland.toplevels.values : [];
-        let count = 0;
-        for (let i = 0; i < tls.length; i++) {
-            const tl = tls[i];
-            if (!tl) continue;
-            const wsName = (tl.workspace && tl.workspace.name)
-                           ? tl.workspace.name
-                           : ((tl.lastIpcObject && tl.lastIpcObject.workspace && tl.lastIpcObject.workspace.name)
-                              ? tl.lastIpcObject.workspace.name
-                              : "");
-            if (wsName === "special:minimized") {
-                count++;
-            }
+    property int _minTick: 0
+    property int ipcMinimizedCount: 0
+
+    function isClientMinimizedObj(obj) {
+        if (!obj || obj.mapped === false) return false;
+        const tags = Array.isArray(obj.tags) ? obj.tags : [];
+        if (obj.hidden && (tags.indexOf("sidr-minimized") >= 0 || tags.indexOf("sidr-minimized*") >= 0)) {
+            return true;
         }
-        return count;
+        const wsName = (obj.workspace && obj.workspace.name) ? String(obj.workspace.name) : "";
+        return wsName === "special:minimized";
     }
+
+    readonly property int minimizedCount: panel.ipcMinimizedCount
 
     function isWorkspaceOccupied(wsId) {
         const list = Hyprland.workspaces ? Hyprland.workspaces.values : [];
@@ -191,9 +188,40 @@ PanelWindow {
         } else {
             activeWinDebounce.restart();
         }
+        if (!minClientsPoll.running) {
+            minClientsPoll.running = true;
+        }
     }
 
-    onWindowSyncRevisionChanged: panel.refreshWindowState()
+    Process {
+        id: minClientsPoll
+        command: ["hyprctl", "clients", "-j"]
+        running: true
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const arr = JSON.parse(text.trim() || "[]");
+                    let count = 0;
+                    if (Array.isArray(arr)) {
+                        for (let i = 0; i < arr.length; i++) {
+                            if (panel.isClientMinimizedObj(arr[i])) count++;
+                        }
+                    }
+                    panel.ipcMinimizedCount = count;
+                } catch (e) {
+                    // keep previous count on transient IPC error
+                }
+            }
+        }
+    }
+
+    onWindowSyncRevisionChanged: {
+        Hyprland.refreshToplevels();
+        panel._minTick++;
+        panelPostRefreshTimer.restart();
+        panel.refreshWindowState();
+    }
 
     Process {
         id: activeWinPoll
@@ -254,8 +282,9 @@ PanelWindow {
                 || n === "workspace" || n === "workspacev2"
                 || n === "activespecial" || n === "activespecialv2"
                 || n === "createworkspace" || n === "destroyworkspace" || n === "destroyworkspacev2"
-                || n.indexOf("tag") >= 0) {
+                || n === "minimized" || n.indexOf("tag") >= 0) {
                 activeWinDebounce.restart();
+                panel._minTick++;
             }
         }
     }
@@ -264,7 +293,19 @@ PanelWindow {
         id: activeWinDebounce
         interval: 12
         repeat: false
-        onTriggered: panel.refreshWindowState()
+        onTriggered: {
+            Hyprland.refreshToplevels();
+            panel._minTick++;
+            panelPostRefreshTimer.restart();
+            panel.refreshWindowState();
+        }
+    }
+
+    Timer {
+        id: panelPostRefreshTimer
+        interval: 160
+        repeat: false
+        onTriggered: panel._minTick++
     }
 
     Timer {

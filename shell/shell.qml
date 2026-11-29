@@ -166,6 +166,7 @@ ShellRoot {
     Dock {
         id: dock
         configStore: cfgStore
+        windowSyncRevision: root.windowSyncRevision
     }
 
     Launcher {

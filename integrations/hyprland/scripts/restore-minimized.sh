@@ -1,15 +1,66 @@
 #!/usr/bin/env bash
-# Restore the most recently minimized window directly onto the active workspace (no workspace switch).
+# Restore the most recently minimized window (or an explicit address:0x...) in-place with
+# native Genie emerge animation when sidr-minimize is loaded, falling back cleanly otherwise.
+# Optional args: [address:0x...[,dockX,dockY] | dock:x,y]
 set -u
 
 STATE_FILE="${XDG_RUNTIME_DIR:-/tmp}/sidr-minimized-stack.txt"
+ARG="${1:-}"
+EXPLICIT_ADDR=""
+DOCK_SUFFIX=""
+
+if [ -n "$ARG" ]; then
+    if [[ "$ARG" == address:* ]]; then
+        EXPLICIT_ADDR="${ARG%%,*}"
+        EXPLICIT_ADDR="${EXPLICIT_ADDR#address:}"
+        if [[ "$ARG" == *,* ]]; then
+            DOCK_SUFFIX=",${ARG#*,}"
+        fi
+    elif [[ "$ARG" == dock:* ]]; then
+        DOCK_SUFFIX="$ARG"
+    fi
+fi
 
 clients_json="$(hyprctl clients -j 2>/dev/null || echo '[]')"
+
+# 1. Native plugin path (in-workspace hidden + sidr-minimized tag)
+if hyprctl plugins list 2>/dev/null | grep -q "sidr-minimize"; then
+    has_native_target="false"
+    if [ -n "$EXPLICIT_ADDR" ]; then
+        if printf '%s' "$clients_json" | jq -e --arg a "$EXPLICIT_ADDR" '.[] | select((.address == $a or .address == ("0x" + $a)) and .hidden == true and ((.tags // []) | any(. == "sidr-minimized" or . == "sidr-minimized*")))' >/dev/null 2>&1; then
+            has_native_target="true"
+        fi
+    else
+        if printf '%s' "$clients_json" | jq -e '.[] | select(.hidden == true and ((.tags // []) | any(. == "sidr-minimized" or . == "sidr-minimized*")))' >/dev/null 2>&1; then
+            has_native_target="true"
+        fi
+    fi
+
+    if [ "$has_native_target" = "true" ]; then
+        dispatch_arg=""
+        if [ -n "$EXPLICIT_ADDR" ]; then
+            dispatch_arg="address:${EXPLICIT_ADDR}${DOCK_SUFFIX}"
+        elif [ -n "$DOCK_SUFFIX" ]; then
+            dispatch_arg="${DOCK_SUFFIX}"
+        fi
+        lua_res="$(hyprctl dispatch "function() if hl and hl.plugin and hl.plugin.sidr and hl.plugin.sidr.restore then return hl.plugin.sidr.restore('$dispatch_arg') end end" 2>&1 || true)"
+        if printf '%s' "$lua_res" | grep -qi "error:"; then
+            hyprctl dispatch "sidr:restore $dispatch_arg" >/dev/null 2>&1 || true
+        fi
+        quickshell ipc -p "$HOME/projects/ai-native-shell/shell/shell.qml" call shell syncWindowState >/dev/null 2>&1 &
+        (sleep 0.42 && quickshell ipc -p "$HOME/projects/ai-native-shell/shell/shell.qml" call shell syncWindowState >/dev/null 2>&1) &
+        exit 0
+    fi
+fi
+
+# 2. Fallback special:minimized path (for environments without sidr-minimize or legacy minimized windows)
 min_addrs="$(printf '%s' "$clients_json" | jq -r '.[] | select(.workspace.name == "special:minimized") | .address' 2>/dev/null || true)"
 [ -z "$min_addrs" ] && exit 0
 
 target_addr=""
-if [ -f "$STATE_FILE" ]; then
+if [ -n "$EXPLICIT_ADDR" ] && printf '%s\n' "$min_addrs" | grep -qxF "$EXPLICIT_ADDR"; then
+    target_addr="$EXPLICIT_ADDR"
+elif [ -f "$STATE_FILE" ]; then
     while IFS= read -r candidate; do
         [ -z "$candidate" ] && continue
         if printf '%s\n' "$min_addrs" | grep -qxF "$candidate"; then

@@ -5,6 +5,9 @@ All notable changes to **Sidr (`ai-native-shell`)** are documented in this file 
 ## [0.3.5] — 2026-11-29 (Phase 3.5A–3.5D Release Prep)
 
 ### Added
+- **Native Hyprland Genie Minimize Plugin (`integrations/hyprland/plugins/sidr-minimize/`)**:
+  - Built a native C++23 Hyprland `IWindowTransformer` plugin (`libsidr-minimize.so`) exposing `hl.plugin.sidr.minimize` / `restore` (and `sidr:minimize` / `sidr:restore` dispatchers) that uses real in-place `CWindow::setHidden(bool)` + dynamic `sidr-minimized` tagging so minimized windows remain on their real workspace instead of moving into `special:minimized`.
+  - Renders a 60fps+ VSync-paced `24x28` triangle-mesh macOS Genie S-curve funnel warp directly on GPU FBOs via `g_pHyprOpenGL->renderTextureMesh`, with curved top-and-spout easing, reverse unfold on restore toward exact Dock icon coordinates, automatic tiled layout reflow (`removeTarget` / `newTarget`), and clean fallback to silent `special:minimized` when unbuilt.
 - **Standalone Release Tooling & Docs**:
   - Added strict proprietary source-available personal-use [`LICENSE`](LICENSE) (`All Rights Reserved`).
   - Built cross-distro [`install.sh`](install.sh) (`--deps-only`, `--config-only`, `--uninstall`, `--yes`, `--dry-run`, non-root `EUID == 0` guard, `sudo` keepalive, retry prompts, timestamped backup manifests, Arch/Fedora/Ubuntu/Debian/openSUSE/Void/Nix repo setup) and [`scripts/doctor.sh`](scripts/doctor.sh).
