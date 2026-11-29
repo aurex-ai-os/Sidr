@@ -112,6 +112,12 @@ hl.layer_rule({
     no_anim      = true,
 })
 
+hl.layer_rule({
+    name            = "hide-recording-indicator-from-recording",
+    match           = { namespace = "^ai-native-shell-recording-indicator$" },
+    no_screen_share = true,
+})
+
 -- Edge-to-edge seamless fill when a window is maximized (fullscreen 1): zero gaps, zero rounding
 hl.workspace_rule({
     workspace = "f[1]",

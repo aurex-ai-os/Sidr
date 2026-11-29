@@ -11,9 +11,9 @@ Item {
     id: captureRootWrapper
 
     property bool open: false
-    property string captureType: "screenshot" // "screenshot" | "record"
-    property string areaMode: "region"        // "region" | "screen"
-    property string destMode: "save"          // "save" | "clipboard"
+    property string captureType: "screenshot" // "screenshot" | "record" | "ocr" | "lens"
+    property string areaMode: "region"        // "region" | "window" | "screen"
+    property string destMode: "clipboard"     // "clipboard" | "save"
 
     property bool isRecording: false
     property bool isPaused: false
@@ -23,10 +23,42 @@ Item {
     property int countdownValue: 5
     property string pendingGeom: ""
 
-    readonly property string scriptsDir: (Quickshell.env("HOME") || "") + "/.config/hypr/scripts"
+    property bool isDragging: false
+    property bool hasSelection: false
+    property real dragStartX: 0
+    property real dragStartY: 0
+    property real selX: 0
+    property real selY: 0
+    property real selW: 0
+    property real selH: 0
 
-    function show() {
+    readonly property string scriptsDir: (Quickshell.env("HOME") || "") + "/.config/hypr/scripts"
+    readonly property bool showSelectionCutout: captureRootWrapper.areaMode === "region"
+                                                && (captureRootWrapper.hasSelection || (captureRootWrapper.isDragging && captureRootWrapper.selW >= 6 && captureRootWrapper.selH >= 6))
+
+    function resetSelection() {
+        captureRootWrapper.isDragging = false;
+        captureRootWrapper.hasSelection = false;
+        captureRootWrapper.selX = 0;
+        captureRootWrapper.selY = 0;
+        captureRootWrapper.selW = 0;
+        captureRootWrapper.selH = 0;
+        captureRootWrapper.pendingGeom = "";
+    }
+
+    function show(mode) {
         captureRootWrapper.refreshRecordingStatus();
+        captureRootWrapper.resetSelection();
+        if (!captureRootWrapper.isRecording && !captureRootWrapper.isPaused) {
+            // Always activate Clipboard by default unless user explicitly clicks Folder
+            captureRootWrapper.destMode = "clipboard";
+            if (mode && mode !== "") {
+                captureRootWrapper.captureType = mode;
+            } else {
+                captureRootWrapper.captureType = "screenshot";
+            }
+            captureRootWrapper.areaMode = "region";
+        }
         captureRootWrapper.open = true;
         Qt.callLater(function() {
             captureFocusRoot.forceActiveFocus();
@@ -35,10 +67,19 @@ Item {
 
     function hide() {
         captureRootWrapper.open = false;
+        captureRootWrapper.isDragging = false;
     }
 
-    function toggle() {
-        if (captureRootWrapper.open) captureRootWrapper.hide(); else captureRootWrapper.show();
+    function toggle(mode) {
+        if (captureRootWrapper.open) {
+            if (mode && mode !== "" && mode !== captureRootWrapper.captureType) {
+                captureRootWrapper.show(mode);
+            } else {
+                captureRootWrapper.hide();
+            }
+        } else {
+            captureRootWrapper.show(mode || "screenshot");
+        }
     }
 
     function refreshRecordingStatus() {
@@ -88,14 +129,38 @@ Item {
             return;
         }
         captureRootWrapper.areaMode = area || "region";
-        captureRootWrapper.destMode = dest || "save";
+        captureRootWrapper.destMode = dest || "clipboard";
         captureRootWrapper.hide();
         if (captureRootWrapper.areaMode === "region") {
-            regionSelectDelay.restart();
+            if (captureRootWrapper.hasSelection && captureRootWrapper.pendingGeom !== "") {
+                captureRootWrapper.beginCountdown();
+            } else {
+                regionSelectDelay.restart();
+            }
         } else {
             captureRootWrapper.pendingGeom = "";
             captureRootWrapper.beginCountdown();
         }
+    }
+
+    function runCaptureAction() {
+        let scriptName = "screenshot.sh";
+        if (captureRootWrapper.captureType === "ocr") {
+            scriptName = "ocr.sh";
+        } else if (captureRootWrapper.captureType === "lens") {
+            scriptName = "lens.sh";
+        }
+        const cmd = [
+            "bash",
+            captureRootWrapper.scriptsDir + "/" + scriptName,
+            captureRootWrapper.areaMode,
+            captureRootWrapper.destMode
+        ];
+        if (captureRootWrapper.areaMode === "region" && captureRootWrapper.pendingGeom !== "") {
+            cmd.push(captureRootWrapper.pendingGeom);
+        }
+        Quickshell.execDetached(cmd);
+        captureRootWrapper.resetSelection();
     }
 
     function triggerShutter() {
@@ -108,7 +173,7 @@ Item {
         if (captureRootWrapper.captureType === "record") {
             captureRootWrapper.startRecordFlow(captureRootWrapper.areaMode, captureRootWrapper.destMode);
         } else {
-            screenshotDelayTimer.restart();
+            captureActionDelayTimer.restart();
         }
     }
 
@@ -163,7 +228,7 @@ Item {
 
     Timer {
         id: regionSelectDelay
-        interval: 180
+        interval: 150
         repeat: false
         onTriggered: {
             if (!slurpRecProc.running) {
@@ -206,25 +271,18 @@ Item {
             captureRootWrapper.isRecording = true;
             captureRootWrapper.isPaused = false;
             captureRootWrapper.recSeconds = 0;
-            captureRootWrapper.pendingGeom = "";
+            captureRootWrapper.resetSelection();
         }
     }
 
     Timer {
-        id: screenshotDelayTimer
-        interval: 180
+        id: captureActionDelayTimer
+        interval: 150
         repeat: false
-        onTriggered: {
-            Quickshell.execDetached([
-                "bash",
-                captureRootWrapper.scriptsDir + "/screenshot.sh",
-                captureRootWrapper.areaMode,
-                captureRootWrapper.destMode
-            ]);
-        }
+        onTriggered: captureRootWrapper.runCaptureAction()
     }
 
-    // 1. Interactive Screenshot & Recording HUD
+    // 1. Interactive Foggy Screenshot / Record / OCR / Google Lens HUD
     PanelWindow {
         id: captureHudWin
 
@@ -251,13 +309,214 @@ Item {
             Keys.onEscapePressed: function(event) {
                 event.accepted = true;
                 captureRootWrapper.hide();
+                captureRootWrapper.resetSelection();
             }
 
-            MouseArea {
+            Keys.onReturnPressed: function(event) {
+                event.accepted = true;
+                captureRootWrapper.triggerShutter();
+            }
+
+            Keys.onEnterPressed: function(event) {
+                event.accepted = true;
+                captureRootWrapper.triggerShutter();
+            }
+
+            // Full-screen foggy ready scrim when no region cutout is active
+            Rectangle {
                 anchors.fill: parent
-                onClicked: captureRootWrapper.hide()
+                visible: !captureRootWrapper.showSelectionCutout
+                color: "#610a0c14"
             }
 
+            // 4-rect foggy inverse mask around the crystal-clear selected region cutout
+            Item {
+                anchors.fill: parent
+                visible: captureRootWrapper.showSelectionCutout
+
+                // Top fog
+                Rectangle {
+                    x: 0
+                    y: 0
+                    width: parent.width
+                    height: Math.max(0, captureRootWrapper.selY)
+                    color: "#6b0a0c14"
+                }
+
+                // Bottom fog
+                Rectangle {
+                    x: 0
+                    y: captureRootWrapper.selY + captureRootWrapper.selH
+                    width: parent.width
+                    height: Math.max(0, parent.height - (captureRootWrapper.selY + captureRootWrapper.selH))
+                    color: "#6b0a0c14"
+                }
+
+                // Left fog
+                Rectangle {
+                    x: 0
+                    y: captureRootWrapper.selY
+                    width: Math.max(0, captureRootWrapper.selX)
+                    height: captureRootWrapper.selH
+                    color: "#6b0a0c14"
+                }
+
+                // Right fog
+                Rectangle {
+                    x: captureRootWrapper.selX + captureRootWrapper.selW
+                    y: captureRootWrapper.selY
+                    width: Math.max(0, parent.width - (captureRootWrapper.selX + captureRootWrapper.selW))
+                    height: captureRootWrapper.selH
+                    color: "#6b0a0c14"
+                }
+
+                // Crisp selection frame
+                Rectangle {
+                    x: captureRootWrapper.selX
+                    y: captureRootWrapper.selY
+                    width: captureRootWrapper.selW
+                    height: captureRootWrapper.selH
+                    color: "transparent"
+                    border.width: 2
+                    border.color: {
+                        if (captureRootWrapper.captureType === "record") return Tokens.red;
+                        if (captureRootWrapper.captureType === "ocr") return Tokens.accentMauve;
+                        if (captureRootWrapper.captureType === "lens") return Tokens.accentBlue;
+                        return Tokens.text;
+                    }
+                    radius: 2
+                }
+
+                // Live W x H pill above or below the box
+                StyledRect {
+                    variant: "pill"
+                    implicitHeight: 24
+                    implicitWidth: dimLabel.implicitWidth + 16
+                    x: Math.max(12, Math.min(parent.width - width - 12, captureRootWrapper.selX))
+                    y: (captureRootWrapper.selY >= 34) ? (captureRootWrapper.selY - 30) : (captureRootWrapper.selY + 8)
+
+                    Text {
+                        id: dimLabel
+                        anchors.centerIn: parent
+                        text: Math.round(captureRootWrapper.selW) + " × " + Math.round(captureRootWrapper.selH)
+                        font.family: Tokens.fontSans
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
+                        font.features: ({ "tnum": 1 })
+                        color: Tokens.text
+                    }
+                }
+            }
+
+            // Interactive Region Drag Surface (auto-captures on release for Shot / Grab Text / Google Lens)
+            MouseArea {
+                id: regionDragArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: captureRootWrapper.areaMode === "region" ? Qt.CrossCursor : Qt.ArrowCursor
+
+                onPressed: function(mouse) {
+                    if (captureRootWrapper.areaMode !== "region") {
+                        return;
+                    }
+                    captureRootWrapper.dragStartX = mouse.x;
+                    captureRootWrapper.dragStartY = mouse.y;
+                    captureRootWrapper.selX = mouse.x;
+                    captureRootWrapper.selY = mouse.y;
+                    captureRootWrapper.selW = 0;
+                    captureRootWrapper.selH = 0;
+                    captureRootWrapper.hasSelection = false;
+                    captureRootWrapper.pendingGeom = "";
+                    captureRootWrapper.isDragging = true;
+                }
+
+                onPositionChanged: function(mouse) {
+                    if (!captureRootWrapper.isDragging) return;
+                    const maxW = captureFocusRoot.width;
+                    const maxH = captureFocusRoot.height;
+                    const cx = Math.max(0, Math.min(maxW, mouse.x));
+                    const cy = Math.max(0, Math.min(maxH, mouse.y));
+                    captureRootWrapper.selX = Math.min(captureRootWrapper.dragStartX, cx);
+                    captureRootWrapper.selY = Math.min(captureRootWrapper.dragStartY, cy);
+                    captureRootWrapper.selW = Math.abs(cx - captureRootWrapper.dragStartX);
+                    captureRootWrapper.selH = Math.abs(cy - captureRootWrapper.dragStartY);
+                }
+
+                onReleased: function(mouse) {
+                    if (captureRootWrapper.areaMode !== "region") {
+                        captureRootWrapper.hide();
+                        return;
+                    }
+                    const wasDragging = captureRootWrapper.isDragging;
+                    captureRootWrapper.isDragging = false;
+                    if (wasDragging && captureRootWrapper.selW >= 8 && captureRootWrapper.selH >= 8) {
+                        const monX = captureHudWin.screen ? captureHudWin.screen.x : 0;
+                        const monY = captureHudWin.screen ? captureHudWin.screen.y : 0;
+                        const gx = Math.round(monX + captureRootWrapper.selX);
+                        const gy = Math.round(monY + captureRootWrapper.selY);
+                        const gw = Math.round(captureRootWrapper.selW);
+                        const gh = Math.round(captureRootWrapper.selH);
+                        captureRootWrapper.pendingGeom = gx + "," + gy + " " + gw + "x" + gh;
+                        captureRootWrapper.hasSelection = true;
+
+                        // Auto-capture immediately after region selection for Shot, Grab Text, and Google Lens
+                        if (captureRootWrapper.captureType !== "record") {
+                            captureRootWrapper.hide();
+                            captureActionDelayTimer.restart();
+                        }
+                    } else {
+                        if (captureRootWrapper.hasSelection) {
+                            captureRootWrapper.resetSelection();
+                        } else {
+                            captureRootWrapper.hide();
+                        }
+                    }
+                }
+            }
+
+            // Helper Hint Chip above Control Bar
+            StyledRect {
+                visible: captureRootWrapper.open
+                variant: "pill"
+                radius: 14
+                implicitHeight: 28
+                implicitWidth: hintText.implicitWidth + Tokens.spaceLg * 2
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: barCard.top
+                anchors.bottomMargin: 12
+
+                Text {
+                    id: hintText
+                    anchors.centerIn: parent
+                    text: {
+                        if (captureRootWrapper.areaMode === "region") {
+                            if (captureRootWrapper.captureType === "record") {
+                                return captureRootWrapper.hasSelection
+                                       ? ("Region ready (" + Math.round(captureRootWrapper.selW) + "×" + Math.round(captureRootWrapper.selH) + ") · Click Shutter or Enter to record")
+                                       : "Drag to select recording region · Esc to cancel";
+                            }
+                            if (captureRootWrapper.captureType === "ocr") {
+                                return "Drag region to auto-grab text to clipboard · Esc to cancel";
+                            }
+                            if (captureRootWrapper.captureType === "lens") {
+                                return "Drag region to auto-search with Google Lens · Esc to cancel";
+                            }
+                            return "Drag region to auto-capture screenshot · Esc to cancel";
+                        }
+                        if (captureRootWrapper.areaMode === "window") {
+                            return "Active window mode · Click Shutter or Enter";
+                        }
+                        return "Full screen mode · Click Shutter or Enter";
+                    }
+                    font.family: Tokens.fontSans
+                    font.pixelSize: Tokens.fontSizeXs
+                    font.weight: Font.Medium
+                    font.features: ({ "tnum": 1 })
+                    color: Tokens.subtext1
+                }
+            }
+
+            // Bottom Floating Control Bar
             StyledRect {
                 id: barCard
                 variant: "popup"
@@ -275,6 +534,7 @@ Item {
 
                 MouseArea {
                     anchors.fill: parent
+                    hoverEnabled: true
                     onClicked: function(mouse) { mouse.accepted = true; }
                 }
 
@@ -283,14 +543,16 @@ Item {
                     anchors.centerIn: parent
                     spacing: Tokens.spaceMd
 
-                    // Capture Type: Screenshot vs Record
+                    // Capture Type: Shot | Record | Grab Text | Google Lens
                     Row {
                         spacing: 4
 
                         Repeater {
                             model: [
-                                { id: "screenshot", label: "Shot", icon: "camera" },
-                                { id: "record",     label: "Record", icon: "video" }
+                                { id: "screenshot", label: "Shot",   icon: "camera" },
+                                { id: "record",     label: "Record", icon: "video" },
+                                { id: "ocr",        label: "Text",   icon: "scan-text" },
+                                { id: "lens",       label: "Lens",   icon: "lens" }
                             ]
 
                             delegate: Rectangle {
@@ -318,7 +580,11 @@ Item {
                                         name: typeBtn.modelData.icon
                                         size: 14
                                         color: typeBtn.selected
-                                               ? (typeBtn.modelData.id === "record" ? Tokens.red : Tokens.text)
+                                               ? (typeBtn.modelData.id === "record"
+                                                  ? Tokens.red
+                                                  : (typeBtn.modelData.id === "lens"
+                                                     ? Tokens.accentBlue
+                                                     : (typeBtn.modelData.id === "ocr" ? Tokens.accentMauve : Tokens.text)))
                                                : Tokens.subtext1
                                     }
 
@@ -338,7 +604,10 @@ Item {
                                     hoverEnabled: true
                                     enabled: !typeBtn.locked
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: captureRootWrapper.captureType = typeBtn.modelData.id
+                                    onClicked: {
+                                        captureRootWrapper.captureType = typeBtn.modelData.id;
+                                        captureRootWrapper.resetSelection();
+                                    }
                                 }
                             }
                         }
@@ -350,13 +619,14 @@ Item {
                         color: Tokens.rimHighlight
                     }
 
-                    // Area Mode: Region vs Full Screen
+                    // Area Mode: Region | Window | Full Screen
                     Row {
                         spacing: 4
 
                         Repeater {
                             model: [
                                 { id: "region", label: "Region", icon: "region" },
+                                { id: "window", label: "Window", icon: "window" },
                                 { id: "screen", label: "Full",   icon: "fullscreen" }
                             ]
 
@@ -403,7 +673,12 @@ Item {
                                     hoverEnabled: true
                                     enabled: !areaBtn.locked
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: captureRootWrapper.areaMode = areaBtn.modelData.id
+                                    onClicked: {
+                                        captureRootWrapper.areaMode = areaBtn.modelData.id;
+                                        if (areaBtn.modelData.id !== "region") {
+                                            captureRootWrapper.resetSelection();
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -415,14 +690,14 @@ Item {
                         color: Tokens.rimHighlight
                     }
 
-                    // Destination: Folder vs Clipboard Only
+                    // Destination: Clipboard (always default) vs Folder
                     Row {
                         spacing: 4
 
                         Repeater {
                             model: [
-                                { id: "save",      label: "Folder",    icon: "folder" },
-                                { id: "clipboard", label: "Clipboard", icon: "clipboard" }
+                                { id: "clipboard", label: "Clipboard", icon: "clipboard" },
+                                { id: "save",      label: "Folder",    icon: "folder" }
                             ]
 
                             delegate: Rectangle {
@@ -505,7 +780,9 @@ Item {
                             border.width: 2
                             border.color: (shutterOuter.recActive || captureRootWrapper.captureType === "record")
                                           ? Tokens.red
-                                          : Tokens.text
+                                          : (captureRootWrapper.captureType === "lens"
+                                             ? Tokens.accentBlue
+                                             : (captureRootWrapper.captureType === "ocr" ? Tokens.accentMauve : Tokens.text))
                             scale: shutterMouse.containsMouse ? 1.06 : 1.0
 
                             Behavior on scale { NumberAnimation { duration: Tokens.animFast } }
@@ -517,7 +794,9 @@ Item {
                                 radius: shutterOuter.recActive ? 4 : 16
                                 color: (shutterOuter.recActive || captureRootWrapper.captureType === "record")
                                        ? Tokens.red
-                                       : Tokens.text
+                                       : (captureRootWrapper.captureType === "lens"
+                                          ? Tokens.accentBlue
+                                          : (captureRootWrapper.captureType === "ocr" ? Tokens.accentMauve : Tokens.text))
 
                                 Behavior on width { NumberAnimation { duration: Tokens.animFast } }
                                 Behavior on height { NumberAnimation { duration: Tokens.animFast } }
@@ -553,7 +832,10 @@ Item {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: captureRootWrapper.hide()
+                                onClicked: {
+                                    captureRootWrapper.hide();
+                                    captureRootWrapper.resetSelection();
+                                }
                             }
                         }
                     }

@@ -204,7 +204,13 @@ ShellRoot {
         function toggleCapture(): void {
             quickSettings.hide();
             notifCenter.hide();
-            capturePanel.toggle();
+            capturePanel.toggle("screenshot");
+        }
+
+        function openCapture(mode: string): void {
+            quickSettings.hide();
+            notifCenter.hide();
+            capturePanel.toggle(mode || "screenshot");
         }
 
         function startRecord(area: string): void {

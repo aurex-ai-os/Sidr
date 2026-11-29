@@ -164,8 +164,10 @@ hl.bind(mainMod .. " + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
 hl.bind(mainMod .. " + mouse:272",  hl.dsp.window.drag(),   { mouse = true })
 hl.bind(mainMod .. " + mouse:273",  hl.dsp.window.resize(), { mouse = true })
 
--- Screenshots, Recording, Lock, Power & Session Safety
+-- Screenshots, Recording, Grab Text (OCR), Google Lens & Session Safety
 hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd(qsIpc .. "toggleCapture"),                     { desc = "Screenshot & recording panel" })
+hl.bind(mainMod .. " + SHIFT + A", hl.dsp.exec_cmd(qsIpc .. "openCapture lens"),                  { desc = "Google Lens capture panel" })
+hl.bind(mainMod .. " + SHIFT + T", hl.dsp.exec_cmd(qsIpc .. "openCapture ocr"),                   { desc = "Grab Text (OCR) capture panel" })
 hl.bind("Print",                   hl.dsp.exec_cmd(qsIpc .. "toggleCapture"),                     { desc = "Screenshot & recording panel" })
 hl.bind("SHIFT + Print",           hl.dsp.exec_cmd(scriptsDir .. "/screenshot.sh window"),        { desc = "Active window screenshot" })
 hl.bind("CTRL + Print",            hl.dsp.exec_cmd(scriptsDir .. "/screenshot.sh screen"),        { desc = "Full screen screenshot" })
