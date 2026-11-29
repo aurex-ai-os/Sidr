@@ -20,6 +20,9 @@ from .omniroute import (
     is_omniroute_reachable,
     probe_omniroute_models,
 )
+from .omniroute import (
+    pick_default_model as pick_omniroute_default_model,
+)
 
 SECRETS_ENV_PATH = Path.home() / ".config" / "sidr" / "secrets.env"
 
@@ -168,9 +171,10 @@ class ProviderRouter:
         ollama_models = probe_ollama_models(ollama_host)
         llamacpp_url = self.secrets.get("LLAMACPP_URL", "")
         omni_url = self.secrets.get("OMNIROUTE_URL", DEFAULT_OMNIROUTE_URL)
+        omni_key = self.secrets.get("OMNIROUTE_API_KEY", "")
         omni_bin = find_omniroute_bin()
         omni_running = is_omniroute_reachable(omni_url)
-        omni_models = probe_omniroute_models(omni_url) if omni_running else []
+        omni_models = probe_omniroute_models(omni_url, api_key=omni_key) if omni_running else []
         cloud = {
             "gemini": bool(
                 self.secrets.get("GEMINI_API_KEY") or self.secrets.get("GOOGLE_API_KEY")
@@ -198,15 +202,16 @@ class ProviderRouter:
         prov = (preferred_provider or "auto").lower().strip()
         ollama_host = self.secrets.get("OLLAMA_HOST", "http://127.0.0.1:11434")
         omni_url = self.secrets.get("OMNIROUTE_URL", DEFAULT_OMNIROUTE_URL)
+        omni_key = self.secrets.get("OMNIROUTE_API_KEY", "")
 
         if prov == "auto":
             if is_omniroute_reachable(omni_url):
-                omni_mods = probe_omniroute_models(omni_url)
+                omni_mods = probe_omniroute_models(omni_url, api_key=omni_key)
                 return ResolvedProvider(
                     provider="omniroute",
-                    model=preferred_model or (omni_mods[0] if omni_mods else "auto"),
+                    model=preferred_model or pick_omniroute_default_model(omni_mods),
                     endpoint=omni_url,
-                    api_key=self.secrets.get("OMNIROUTE_API_KEY", "auto"),
+                    api_key=omni_key or "auto",
                 )
             om = probe_ollama_models(ollama_host)
             if om:
@@ -266,13 +271,13 @@ class ProviderRouter:
             )
 
         if prov == "omniroute":
-            omni_mods = probe_omniroute_models(omni_url)
+            omni_mods = probe_omniroute_models(omni_url, api_key=omni_key)
             if omni_mods or is_omniroute_reachable(omni_url) or preferred_model:
                 return ResolvedProvider(
                     provider="omniroute",
-                    model=preferred_model or (omni_mods[0] if omni_mods else "auto"),
+                    model=preferred_model or pick_omniroute_default_model(omni_mods),
                     endpoint=omni_url,
-                    api_key=self.secrets.get("OMNIROUTE_API_KEY", "auto"),
+                    api_key=omni_key or "auto",
                 )
             return ResolvedProvider(provider="offline", model="sidr-offline-diagnostics")
 

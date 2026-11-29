@@ -424,7 +424,9 @@ PanelWindow {
             if (!providerProbeProc.running && Object.keys(aiWin.probedInfo).length === 0) {
                 providerProbeProc.running = true;
             }
-            Qt.callLater(function() { promptInput.forceActiveFocus(); });
+            if (aiWin.expandedView === "prompt") {
+                popupIsland.focusPrompt();
+            }
         }
     }
 
@@ -489,7 +491,7 @@ PanelWindow {
         command: [
             "sh", "-c",
             "aw=$(hyprctl activewindow -j 2>/dev/null | jq -r '(.class // \"\") + \": \" + (.title // \"\")' 2>/dev/null || true); "
-            + "cb=$(wl-paste -n 2>/dev/null | head -c 500 || true); "
+            + "cb=$(timeout 0.4 wl-paste -n 2>/dev/null | head -c 500 || true); "
             + "jq -cn --arg aw \"$aw\" --arg cb \"$cb\" '{active_window:$aw, clipboard:$cb}'"
         ]
         running: false
@@ -511,14 +513,31 @@ PanelWindow {
 
     Process {
         id: aiProc
+        property string _errBuf: ""
         running: false
         stdout: SplitParser {
             onRead: function(data) {
                 aiWin._handleJsonLine(data);
             }
         }
+        stderr: SplitParser {
+            onRead: function(data) {
+                if (data && data.trim() !== "") aiProc._errBuf += data + "\n";
+            }
+        }
+        onStarted: aiProc._errBuf = ""
         onExited: function(code, status) {
             const s = aiWin.sessions["sidr"];
+            if (s && code !== 0 && (s.responseText || "").trim() === "" && aiProc._errBuf.trim() !== "") {
+                aiWin._updateSession("sidr", {
+                    state: "error",
+                    tool: "",
+                    responseText: "[Backend error] " + aiProc._errBuf.trim()
+                });
+                doneResetTimer.targetSid = "sidr";
+                doneResetTimer.restart();
+                return;
+            }
             if (s && (s.state === "thinking" || s.state === "tool")) {
                 aiWin._updateSession("sidr", { state: code === 0 ? "done" : "error", tool: "" });
                 doneResetTimer.targetSid = "sidr";

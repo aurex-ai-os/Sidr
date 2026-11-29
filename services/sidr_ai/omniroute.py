@@ -48,15 +48,21 @@ def find_omniroute_bin() -> str | None:
 
 
 def probe_omniroute_models(
-    base_url: str = DEFAULT_OMNIROUTE_URL, timeout: float = 0.45
+    base_url: str = DEFAULT_OMNIROUTE_URL,
+    timeout: float = 1.5,
+    *,
+    api_key: str = "",
 ) -> list[str]:
     """Return model IDs advertised by a running OmniRoute /v1/models endpoint, else []."""
     url = base_url.rstrip("/")
     if not url.endswith("/v1"):
         url = url + "/v1"
     url = url + "/models"
+    headers: dict[str, str] = {}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
     try:
-        req = urllib.request.Request(url, method="GET")
+        req = urllib.request.Request(url, headers=headers, method="GET")
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         items = data.get("data") or []
@@ -72,6 +78,21 @@ def probe_omniroute_models(
         except Exception:
             pass
         return []
+
+
+def pick_default_model(models: list[str]) -> str:
+    """Choose custom user combo (e.g. 'sidr') or active model ahead of generic 'auto'."""
+    if not models:
+        return "auto"
+    if "sidr" in models:
+        return "sidr"
+    custom = [m for m in models if "/" not in m and m != "auto" and not m.startswith("auto/")]
+    if custom:
+        return custom[0]
+    specific = [m for m in models if m != "auto" and not m.startswith("auto/")]
+    if specific:
+        return specific[0]
+    return models[0]
 
 
 def is_omniroute_reachable(base_url: str = DEFAULT_OMNIROUTE_URL, timeout: float = 0.4) -> bool:
