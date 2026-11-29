@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Shell Settings
+GenericName=Desktop & Shell Settings
+Comment=Configure ai-native-shell, wallpapers, weather location, and Hyprland optics
+Exec=/home/hell/projects/ai-native-shell/scripts/open-settings.sh
+Icon=preferences-system
+Terminal=false
+Categories=Settings;
+Keywords=settings;wallpaper;theme;panel;weather;dock;ai-native-shell;
+StartupWMClass=org.quickshell
