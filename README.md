@@ -82,7 +82,7 @@ To capture the native PAM lock screen (`05-lockscreen.png`, skipped by default s
 ### Quick Start (Recommended)
 
 ```bash
-git clone https://github.com/<your-handle>/ai-native-shell.git ~/projects/ai-native-shell
+git clone https://github.com/aurex-ai-os/Sidr.git ~/projects/ai-native-shell
 cd ~/projects/ai-native-shell
 ./install.sh
 ```
