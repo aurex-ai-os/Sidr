@@ -1,0 +1,1058 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls
+import Quickshell
+import Quickshell.Wayland
+import "../../themes"
+
+// Faithful QML port of Coucou's Obsidian Floating Island expanded view:
+// #000000 shell (22px radius, subtle hairline rim), IslandHeader tabs/actions,
+// #141518 inner CardBackground with bottom radial state wash, floating left Hero
+// 3D Mochi over soft radial glow, Overview 2-card split (info + AgentPillsView),
+// ApprovalView (CodeBlock/Diff + white Allow / dark Deny capsules), and PromptView.
+PanelWindow {
+    id: islandWin
+
+    required property var aiWin
+    required property Item anchorHitArea
+    required property int iconPx
+
+    readonly property bool popupHovered: popupHover.hovered
+    property alias promptText: promptInput.text
+
+    function focusPrompt() {
+        Qt.callLater(function() { promptInput.forceActiveFocus(); });
+    }
+
+    function greetBuddy() {
+        expandedBuddy.triggerGreet();
+    }
+
+    visible: islandWin.aiWin.popupVisible
+    exclusionMode: ExclusionMode.Ignore
+    color: "transparent"
+
+    anchors {
+        top: true
+        bottom: true
+        left: true
+        right: true
+    }
+
+    mask: Region {
+        item: popupBackdrop
+    }
+
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.namespace: "ai-native-shell-dock-ai-popup"
+    WlrLayershell.keyboardFocus: islandWin.aiWin.popupVisible
+                                 ? WlrKeyboardFocus.OnDemand
+                                 : WlrKeyboardFocus.None
+
+    onVisibleChanged: {
+        if (visible) {
+            expandedBuddy.triggerGreet();
+            if (islandWin.aiWin.expandedView === "prompt") {
+                islandWin.focusPrompt();
+            }
+        }
+    }
+
+    Item {
+        id: popupFocusRoot
+        anchors.fill: parent
+        focus: true
+
+        HoverHandler {
+            id: popupHover
+        }
+
+        Keys.onReturnPressed: function(event) {
+            if (islandWin.aiWin.activeSession && islandWin.aiWin.activeSession.pendingApproval) {
+                islandWin.aiWin.resolvePendingApproval(true);
+                event.accepted = true;
+            }
+        }
+
+        Keys.onEnterPressed: function(event) {
+            if (islandWin.aiWin.activeSession && islandWin.aiWin.activeSession.pendingApproval) {
+                islandWin.aiWin.resolvePendingApproval(true);
+                event.accepted = true;
+            }
+        }
+
+        Keys.onEscapePressed: function(event) {
+            event.accepted = true;
+            if (islandWin.aiWin.activeSession && islandWin.aiWin.activeSession.pendingApproval) {
+                islandWin.aiWin.resolvePendingApproval(false);
+            } else {
+                islandWin.aiWin.expanded = false;
+            }
+        }
+
+        MouseArea {
+            id: popupBackdrop
+            anchors.fill: parent
+            onClicked: islandWin.aiWin.expanded = false
+        }
+
+        // Coucou Obsidian Floating Island Container (#000000, radius: 22)
+        Rectangle {
+            id: islandContainer
+
+            readonly property var sess: islandWin.aiWin.activeSession
+            readonly property bool isApproval: !!(sess && sess.pendingApproval)
+            readonly property string modeKey: isApproval ? "approval" : (islandWin.aiWin.expandedView === "prompt" ? "prompt" : "overview")
+            readonly property real targetHeight: {
+                if (isApproval) {
+                    const hasDiff = (sess.pendingApproval.diff_preview || "") !== "";
+                    return hasDiff ? 236 : 184;
+                }
+                if (islandWin.aiWin.expandedView === "prompt") {
+                    const hasResp = (sess && (sess.responseText || "") !== "") || (sess && sess.state === "thinking");
+                    return hasResp ? 344 : 236;
+                }
+                return 176;
+            }
+
+            width: Math.min(584, parent.width - 36)
+            height: targetHeight
+            radius: 22
+            color: "#000000"
+            border.color: Qt.rgba(1, 1, 1, 0.11)
+            border.width: 1
+
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: islandWin.iconPx + 40
+            x: Math.max(18, Math.min(parent.width - width - 18,
+               Math.round(islandWin.anchorHitArea.x + islandWin.anchorHitArea.width / 2 - width / 2)))
+
+            opacity: islandWin.aiWin.popupVisible ? 1.0 : 0.0
+            scale: islandWin.aiWin.popupVisible ? 1.0 : 0.88
+            transformOrigin: Item.Bottom
+
+            Behavior on height {
+                NumberAnimation {
+                    duration: Tokens.reducedMotion ? 0 : 380
+                    easing.type: Easing.OutBack
+                    easing.overshoot: 0.65
+                }
+            }
+            Behavior on opacity { NumberAnimation { duration: Tokens.reducedMotion ? 0 : 180 } }
+            Behavior on scale {
+                NumberAnimation {
+                    duration: Tokens.reducedMotion ? 0 : 380
+                    easing.type: Easing.OutBack
+                    easing.overshoot: 0.72
+                }
+            }
+
+            // Soft obsidian elevation glow behind container
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: -1
+                z: -1
+                radius: islandContainer.radius + 1
+                color: "transparent"
+                border.color: Qt.rgba(0, 0, 0, 0.45)
+                border.width: 4
+            }
+
+            // Full-card pointer tracker driving Mochi's 3D eyes
+            MouseArea {
+                id: cardPointerArea
+                anchors.fill: parent
+                hoverEnabled: true
+                onPositionChanged: function(mouse) {
+                    const bx = heroPlacement.x + expandedBuddy.x + expandedBuddy.width / 2;
+                    const by = cardWrapper.y + heroPlacement.y + expandedBuddy.y + expandedBuddy.height / 2;
+                    islandWin.aiWin.pointerLookX = Math.max(-1.0, Math.min(1.0, (mouse.x - bx) / 160.0));
+                    islandWin.aiWin.pointerLookY = -Math.max(-1.0, Math.min(1.0, (mouse.y - by) / 120.0));
+                }
+                onClicked: function(m) { m.accepted = true; }
+            }
+
+            // Vertical Chrome: IslandHeader (34px) + CardBackground
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.topMargin: 8
+                anchors.bottomMargin: 10
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                spacing: 4
+
+                // 1. Coucou IslandHeader (Tab pills on left, provider/toast/close on right)
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 30
+                    Layout.leftMargin: 8
+                    Layout.rightMargin: 8
+                    spacing: 6
+
+                    // Home (Overview) TabButton
+                    Rectangle {
+                        readonly property bool isOn: !islandContainer.isApproval && islandWin.aiWin.expandedView === "overview"
+                        Layout.preferredWidth: 32
+                        Layout.preferredHeight: 22
+                        radius: 11
+                        color: isOn ? "#1D1F23" : (homeTabM.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : "transparent")
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "⌂"
+                            font.family: Tokens.fontSans
+                            font.pixelSize: 13
+                            color: parent.isOn ? "#F5F6F8" : (homeTabM.containsMouse ? "#B0B5BE" : "#8E939C")
+                        }
+
+                        MouseArea {
+                            id: homeTabM
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: islandWin.aiWin.expandedView = "overview"
+                        }
+                    }
+
+                    // Chat (Prompt) TabButton
+                    Rectangle {
+                        readonly property bool isOn: !islandContainer.isApproval && islandWin.aiWin.expandedView === "prompt"
+                        Layout.preferredWidth: 32
+                        Layout.preferredHeight: 22
+                        radius: 11
+                        color: isOn ? "#1D1F23" : (chatTabM.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : "transparent")
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "✦"
+                            font.family: Tokens.fontSans
+                            font.pixelSize: 12
+                            color: parent.isOn ? "#F5F6F8" : (chatTabM.containsMouse ? "#B0B5BE" : "#8E939C")
+                        }
+
+                        MouseArea {
+                            id: chatTabM
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                islandWin.aiWin.expandedView = "prompt";
+                                islandWin.focusPrompt();
+                            }
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    // Inline Toast feedback
+                    Text {
+                        visible: islandWin.aiWin.toastText !== ""
+                        text: islandWin.aiWin.toastText
+                        font.family: Tokens.fontSans
+                        font.pixelSize: 11
+                        color: "#34D399"
+                    }
+
+                    // Provider Pill (cycles Ollama / Gemini / Anthropic / OpenAI / Auto / Offline)
+                    Rectangle {
+                        Layout.preferredHeight: 22
+                        Layout.preferredWidth: provHeaderRow.implicitWidth + 16
+                        radius: 11
+                        color: provHeaderM.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06)
+
+                        RowLayout {
+                            id: provHeaderRow
+                            anchors.centerIn: parent
+                            spacing: 5
+
+                            Rectangle {
+                                Layout.preferredWidth: 6
+                                Layout.preferredHeight: 6
+                                radius: 3
+                                color: {
+                                    const p = islandWin.aiWin.selectedProvider || "auto";
+                                    if (p === "ollama") return "#FACC15";
+                                    if (p === "gemini") return "#4285F4";
+                                    if (p === "anthropic") return "#E07950";
+                                    if (p === "openai") return "#10A37F";
+                                    if (p === "offline") return "#8E939C";
+                                    return "#A78BFA";
+                                }
+                            }
+
+                            Text {
+                                text: (islandWin.aiWin.selectedProvider || "auto").toUpperCase()
+                                font.family: Tokens.fontMono
+                                font.pixelSize: 10
+                                font.weight: Font.DemiBold
+                                color: "#D0D4DC"
+                            }
+                        }
+
+                        MouseArea {
+                            id: provHeaderM
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: islandWin.aiWin.cycleProvider()
+                        }
+                    }
+
+                    // Close Button (hidden while Approval holds island open, matching Coucou)
+                    Text {
+                        visible: !islandContainer.isApproval
+                        text: "×"
+                        font.family: Tokens.fontSans
+                        font.pixelSize: 16
+                        color: closeBtnM.containsMouse ? "#F5F6F8" : "#8E939C"
+                        Layout.leftMargin: 6
+
+                        MouseArea {
+                            id: closeBtnM
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: islandWin.aiWin.expanded = false
+                        }
+                    }
+                }
+
+                // 2. Inner Coucou CardBackground (#141518, radius: 20, subtle stroke, bottom radial wash)
+                Rectangle {
+                    id: cardWrapper
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    radius: 20
+                    color: "#141518"
+                    border.color: Qt.rgba(1, 1, 1, 0.045)
+                    border.width: 1
+                    clip: true
+
+                    // Coucou bottom-center radial wash Canvas matching washColors
+                    Canvas {
+                        id: washCanvas
+                        anchors.fill: parent
+                        readonly property string modeState: {
+                            if (islandContainer.isApproval) return "approval";
+                            const st = islandWin.aiWin.activeSession ? islandWin.aiWin.activeSession.state : "idle";
+                            if (st === "error") return "error";
+                            if (st === "done") return "done";
+                            if (islandWin.aiWin.expandedView === "prompt" || st === "thinking") return "prompt";
+                            if (st === "tool") return "tool";
+                            return "idle";
+                        }
+
+                        onModeStateChanged: requestPaint()
+                        onWidthChanged: requestPaint()
+                        onHeightChanged: requestPaint()
+
+                        onPaint: {
+                            const ctx = getContext("2d");
+                            ctx.clearRect(0, 0, width, height);
+                            let washRgba = "";
+                            if (modeState === "approval") washRgba = "rgba(245, 165, 36, 0.38)";
+                            else if (modeState === "error") washRgba = "rgba(244, 80, 94, 0.45)";
+                            else if (modeState === "done") washRgba = "rgba(52, 211, 153, 0.36)";
+                            else if (modeState === "tool") washRgba = "rgba(59, 158, 255, 0.32)";
+                            else if (modeState === "prompt") washRgba = "rgba(99, 102, 241, 0.30)";
+                            else return;
+
+                            const cx = width * 0.5;
+                            const cy = height * 1.18;
+                            const r = Math.max(width * 0.65, height * 1.1);
+                            const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+                            g.addColorStop(0.0, washRgba);
+                            g.addColorStop(0.7, "rgba(0, 0, 0, 0)");
+                            ctx.fillStyle = g;
+                            ctx.fillRect(0, 0, width, height);
+                        }
+                    }
+
+                    // Coucou Left Hero Mochi Placement + Soft Radial Halo (`BotPlacement`)
+                    Item {
+                        id: heroPlacement
+                        x: 8
+                        y: Math.round((cardWrapper.height - height) / 2)
+                        width: 96
+                        height: 96
+                        z: 2
+
+                        // Soft glowing state aura circle directly behind Mochi
+                        Canvas {
+                            id: haloCanvas
+                            anchors.centerIn: expandedBuddy
+                            width: 128
+                            height: 128
+                            property color glowCol: expandedBuddy.stateTint
+                            property string stKey: expandedBuddy.effectiveState
+
+                            onGlowColChanged: requestPaint()
+                            onStKeyChanged: requestPaint()
+
+                            onPaint: {
+                                const ctx = getContext("2d");
+                                ctx.clearRect(0, 0, width, height);
+                                const st = expandedBuddy.effectiveState;
+                                const op = (st === "idle" || st === "sleeping") ? 0.14 : (st === "dizzy" ? 0.0 : 0.62);
+                                if (op <= 0.01) return;
+                                const r = width * 0.48;
+                                const cr = Math.round(glowCol.r * 255);
+                                const cg = Math.round(glowCol.g * 255);
+                                const cb = Math.round(glowCol.b * 255);
+                                const g = ctx.createRadialGradient(width / 2, height / 2, 0, width / 2, height / 2, r);
+                                g.addColorStop(0.0, "rgba(" + cr + "," + cg + "," + cb + "," + op.toFixed(2) + ")");
+                                g.addColorStop(0.65, "rgba(" + cr + "," + cg + "," + cb + ", 0)");
+                                ctx.fillStyle = g;
+                                ctx.fillRect(0, 0, width, height);
+                            }
+                        }
+
+                        AiBuddyAvatar {
+                            id: expandedBuddy
+                            anchors.centerIn: parent
+                            buddySize: islandWin.aiWin.expandedView === "prompt" && !islandContainer.isApproval ? 56 : 64
+                            stateName: islandWin.aiWin.activeSession ? islandWin.aiWin.activeSession.state : "idle"
+                            toolName: islandWin.aiWin.activeSession ? islandWin.aiWin.activeSession.tool : ""
+                            reducedMotion: Tokens.reducedMotion
+                            lookX: islandWin.aiWin.pointerLookX
+                            lookY: islandWin.aiWin.pointerLookY
+                            pointerActive: cardPointerArea.containsMouse
+                            asleep: islandWin.aiWin.buddyAsleep
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: function(m) {
+                                    m.accepted = true;
+                                    expandedBuddy.triggerPoke();
+                                }
+                                onDoubleClicked: function(m) {
+                                    m.accepted = true;
+                                    expandedBuddy.triggerGreet();
+                                }
+                            }
+                        }
+                    }
+
+                    // Right Content Column (starts cleanly at x = 108, matching Coucou padding(.leading, 108))
+                    Item {
+                        id: innerContent
+                        anchors.fill: parent
+                        anchors.leftMargin: 106
+                        anchors.rightMargin: 12
+                        anchors.topMargin: 10
+                        anchors.bottomMargin: 10
+                        implicitHeight: Math.max(approvalLayout.implicitHeight, promptLayout.implicitHeight, 102)
+
+                        // A. APPROVAL VIEW (Tier 1/2 HITL Command / Unified Diff + Allow/Deny capsules)
+                        ColumnLayout {
+                            id: approvalLayout
+                            anchors.fill: parent
+                            visible: islandContainer.isApproval
+                            spacing: 7
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 7
+
+                                Rectangle {
+                                    Layout.preferredWidth: 8
+                                    Layout.preferredHeight: 8
+                                    radius: 4
+                                    color: "#F5A524"
+                                }
+
+                                Text {
+                                    text: islandContainer.sess ? islandContainer.sess.label : "Sidr AI"
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
+                                    color: "#F5F6F8"
+                                }
+
+                                Text {
+                                    text: "needs permission"
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: 12
+                                    color: "#8E939C"
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                Text {
+                                    visible: islandWin.aiWin.pendingApprovalCount > 1
+                                    text: "1/" + islandWin.aiWin.pendingApprovalCount
+                                    font.family: Tokens.fontMono
+                                    font.pixelSize: 11
+                                    font.weight: Font.DemiBold
+                                    color: "#8E939C"
+                                }
+
+                                Text {
+                                    text: (islandContainer.sess && islandContainer.sess.pendingApproval)
+                                          ? ("Tier " + islandContainer.sess.pendingApproval.tier + " · " + (islandContainer.sess.pendingApproval.tool || ""))
+                                          : ""
+                                    font.family: Tokens.fontMono
+                                    font.pixelSize: 11
+                                    color: "#6B7079"
+                                }
+                            }
+
+                            // Coucou CodeBlock / Live Unified Diff
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                radius: 10
+                                color: Qt.rgba(1, 1, 1, 0.07)
+                                border.color: Qt.rgba(1, 1, 1, 0.06)
+                                border.width: 1
+                                clip: true
+
+                                Flickable {
+                                    anchors.fill: parent
+                                    anchors.margins: 7
+                                    contentWidth: width
+                                    contentHeight: diffBlockCol.implicitHeight
+                                    clip: true
+
+                                    Column {
+                                        id: diffBlockCol
+                                        width: parent.width
+                                        spacing: 2
+
+                                        Text {
+                                            width: parent.width
+                                            text: (islandContainer.sess && islandContainer.sess.pendingApproval)
+                                                  ? (islandContainer.sess.pendingApproval.summary || islandContainer.sess.pendingApproval.tool || "Confirm action")
+                                                  : ""
+                                            font.family: Tokens.fontMono
+                                            font.pixelSize: 12
+                                            color: "#E8E9EC"
+                                            wrapMode: Text.WrapAnywhere
+                                        }
+
+                                        Repeater {
+                                            model: (islandContainer.sess && islandContainer.sess.pendingApproval && islandContainer.sess.pendingApproval.diff_preview)
+                                                   ? islandContainer.sess.pendingApproval.diff_preview.split("\n").slice(0, 12)
+                                                   : []
+
+                                            delegate: Rectangle {
+                                                id: cDiffRow
+                                                required property string modelData
+                                                readonly property bool isAdd: cDiffRow.modelData.startsWith("+") && !cDiffRow.modelData.startsWith("+++")
+                                                readonly property bool isRem: cDiffRow.modelData.startsWith("-") && !cDiffRow.modelData.startsWith("---")
+                                                readonly property bool isHdr: cDiffRow.modelData.startsWith("@@") || cDiffRow.modelData.startsWith("---") || cDiffRow.modelData.startsWith("+++")
+                                                width: diffBlockCol.width
+                                                height: cDiffTxt.implicitHeight + 2
+                                                radius: 3
+                                                color: cDiffRow.isAdd
+                                                       ? "rgba(34, 197, 94, 0.14)"
+                                                       : (cDiffRow.isRem ? "rgba(244, 80, 94, 0.14)" : "transparent")
+
+                                                Text {
+                                                    id: cDiffTxt
+                                                    width: parent.width - 6
+                                                    x: 3
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: cDiffRow.modelData
+                                                    font.family: Tokens.fontMono
+                                                    font.pixelSize: 11
+                                                    elide: Text.ElideRight
+                                                    color: cDiffRow.isAdd
+                                                           ? "#86EFAC"
+                                                           : (cDiffRow.isRem ? "#FCA5A5" : (cDiffRow.isHdr ? "#A78BFA" : "#7B8089"))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Coucou SecondaryButton (Deny) + PrimaryButton (Bright White Allow Capsule)
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Rectangle {
+                                    Layout.preferredHeight: 28
+                                    Layout.preferredWidth: denyCapLbl.implicitWidth + 28
+                                    radius: 14
+                                    color: denyCapM.containsMouse ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.09)
+
+                                    Text {
+                                        id: denyCapLbl
+                                        anchors.centerIn: parent
+                                        text: "Deny"
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 12
+                                        font.weight: Font.Medium
+                                        color: "#F5F6F8"
+                                    }
+
+                                    MouseArea {
+                                        id: denyCapM
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: islandWin.aiWin.resolvePendingApproval(false)
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.preferredHeight: 28
+                                    Layout.preferredWidth: allowCapLbl.implicitWidth + 28
+                                    radius: 14
+                                    color: allowCapM.containsMouse ? "#FFFFFF" : "#F5F6F8"
+
+                                    Text {
+                                        id: allowCapLbl
+                                        anchors.centerIn: parent
+                                        text: "Allow"
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                        color: "#0B0C0E"
+                                    }
+
+                                    MouseArea {
+                                        id: allowCapM
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: islandWin.aiWin.resolvePendingApproval(true)
+                                    }
+                                }
+
+                                Item { Layout.fillWidth: true }
+                            }
+                        }
+
+                        // B. OVERVIEW VIEW (Coucou Asymmetric 2-Card Split: Active Ticker Left + AgentPillsView Right)
+                        RowLayout {
+                            id: overviewLayout
+                            anchors.fill: parent
+                            visible: !islandContainer.isApproval && islandWin.aiWin.expandedView === "overview"
+                            spacing: 10
+
+                            // Left card: title row + ticker / quick launch
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                spacing: 4
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    Rectangle {
+                                        Layout.preferredWidth: 7
+                                        Layout.preferredHeight: 7
+                                        radius: 3.5
+                                        color: {
+                                            const st = islandContainer.sess ? islandContainer.sess.state : "idle";
+                                            if (st === "thinking") return "#8B5CF6";
+                                            if (st === "tool") return "#3B9EFF";
+                                            if (st === "done") return "#34D399";
+                                            if (st === "error") return "#F4505E";
+                                            return "#A78BFA";
+                                        }
+                                    }
+
+                                    Text {
+                                        text: islandContainer.sess ? islandContainer.sess.label : "Sidr AI"
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                        color: "#F5F6F8"
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Text {
+                                        text: islandContainer.sess && islandContainer.sess.source ? islandContainer.sess.source : "Pydantic AI"
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 11
+                                        color: "#8E939C"
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+
+                                    // Crisp circular ↗ button opening full chat
+                                    Rectangle {
+                                        Layout.preferredWidth: 18
+                                        Layout.preferredHeight: 18
+                                        radius: 9
+                                        color: jumpM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.07)
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "↗"
+                                            font.pixelSize: 10
+                                            color: "#8E939C"
+                                        }
+
+                                        MouseArea {
+                                            id: jumpM
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                islandWin.aiWin.expandedView = "prompt";
+                                                islandWin.focusPrompt();
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Ticker / Last message snippet
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    text: {
+                                        const s = islandContainer.sess;
+                                        if (s && s.tool) return "Running `" + s.tool + "`" + (s.summary ? (" — " + s.summary) : "");
+                                        if (s && (s.responseText || "") !== "") return s.responseText.replace(/\n+/g, " ");
+                                        if (s && s.summary) return s.summary;
+                                        return "Zero-idle RAM companion. Click ✦ or press Ask to run Pydantic AI.";
+                                    }
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: 12
+                                    color: "#9EA4AE"
+                                    wrapMode: Text.WordWrap
+                                    maximumLineCount: 2
+                                    elide: Text.ElideRight
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+
+                                // Quick Ask button matching Coucou Empty/Overview capsule
+                                Rectangle {
+                                    Layout.preferredHeight: 26
+                                    Layout.preferredWidth: askQuickLbl.implicitWidth + 22
+                                    radius: 13
+                                    color: askQuickM.containsMouse ? "#FFFFFF" : "#F5F6F8"
+
+                                    Text {
+                                        id: askQuickLbl
+                                        anchors.centerIn: parent
+                                        text: "Ask Sidr"
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 12
+                                        font.weight: Font.Medium
+                                        color: "#0B0C0E"
+                                    }
+
+                                    MouseArea {
+                                        id: askQuickM
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            islandWin.aiWin.expandedView = "prompt";
+                                            islandWin.focusPrompt();
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Right card: Coucou 2-column AgentPillsView
+                            Rectangle {
+                                Layout.preferredWidth: 214
+                                Layout.fillHeight: true
+                                radius: 14
+                                color: Qt.rgba(1, 1, 1, 0.04)
+                                border.color: Qt.rgba(1, 1, 1, 0.04)
+                                border.width: 1
+
+                                GridLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 7
+                                    columns: 2
+                                    rowSpacing: 5
+                                    columnSpacing: 5
+
+                                    Repeater {
+                                        model: {
+                                            const items = [];
+                                            const sl = islandWin.aiWin.sessionList || [];
+                                            for (let i = 0; i < Math.min(2, sl.length); i++) {
+                                                items.push({ kind: "session", sid: sl[i].id, label: sl[i].label || sl[i].id, st: sl[i].state || "idle" });
+                                            }
+                                            items.push({ kind: "status", sid: "status", label: "Vitals", st: "done" });
+                                            items.push({ kind: "clip", sid: "clip", label: "Clipboard", st: "tool" });
+                                            return items;
+                                        }
+
+                                        delegate: Rectangle {
+                                            id: agPill
+                                            required property var modelData
+                                            readonly property bool selected: agPill.modelData.kind === "session" && agPill.modelData.sid === islandWin.aiWin.activeSessionId
+                                            Layout.fillWidth: true
+                                            Layout.fillHeight: true
+                                            radius: 10
+                                            color: selected
+                                                   ? Qt.rgba(1, 1, 1, 0.13)
+                                                   : (agPillM.containsMouse ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.05))
+                                            border.color: selected ? Qt.rgba(1, 1, 1, 0.22) : "transparent"
+                                            border.width: 1
+
+                                            RowLayout {
+                                                anchors.centerIn: parent
+                                                width: parent.width - 12
+                                                spacing: 5
+
+                                                Rectangle {
+                                                    Layout.preferredWidth: 6
+                                                    Layout.preferredHeight: 6
+                                                    radius: 3
+                                                    color: {
+                                                        const st = agPill.modelData.st;
+                                                        if (st === "approval") return "#F5A524";
+                                                        if (st === "thinking") return "#8B5CF6";
+                                                        if (st === "tool") return "#3B9EFF";
+                                                        if (st === "done") return "#34D399";
+                                                        if (st === "error") return "#F4505E";
+                                                        return "#8E939C";
+                                                    }
+                                                }
+
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: agPill.modelData.label
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.Medium
+                                                    color: "#F1F2F4"
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                id: agPillM
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    if (agPill.modelData.kind === "session") {
+                                                        islandWin.aiWin.activeSessionId = agPill.modelData.sid;
+                                                    } else if (agPill.modelData.kind === "status") {
+                                                        islandWin.aiWin.ctxSystemStatus = true;
+                                                        islandWin.aiWin.expandedView = "prompt";
+                                                        islandWin.aiWin.sendPrompt("system status diagnostics");
+                                                    } else if (agPill.modelData.kind === "clip") {
+                                                        islandWin.aiWin.ctxClipboard = true;
+                                                        islandWin.aiWin.expandedView = "prompt";
+                                                        islandWin.aiWin.sendPrompt("Inspect clipboard contents");
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // C. PROMPT VIEW (Coucou Indigo Prompt Card with context capsules, streamed bubbles & white ↑ button)
+                        ColumnLayout {
+                            id: promptLayout
+                            anchors.fill: parent
+                            visible: !islandContainer.isApproval && islandWin.aiWin.expandedView === "prompt"
+                            spacing: 7
+
+                            // Context Chips + Copy/Scratchpad bar
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 5
+
+                                Repeater {
+                                    model: [
+                                        { id: "win",  label: "Window",    active: islandWin.aiWin.ctxActiveWindow },
+                                        { id: "clip", label: "Clipboard", active: islandWin.aiWin.ctxClipboard },
+                                        { id: "sys",  label: "Vitals",    active: islandWin.aiWin.ctxSystemStatus }
+                                    ]
+
+                                    delegate: Rectangle {
+                                        id: cChip
+                                        required property var modelData
+                                        Layout.preferredHeight: 22
+                                        Layout.preferredWidth: cChipRow.implicitWidth + 14
+                                        radius: 11
+                                        color: cChip.modelData.active ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.05)
+
+                                        RowLayout {
+                                            id: cChipRow
+                                            anchors.centerIn: parent
+                                            spacing: 5
+
+                                            Rectangle {
+                                                Layout.preferredWidth: 6
+                                                Layout.preferredHeight: 6
+                                                radius: 3
+                                                color: cChip.modelData.active ? "#38BDF8" : "#5F646D"
+                                            }
+
+                                            Text {
+                                                text: cChip.modelData.label
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: 11
+                                                color: cChip.modelData.active ? "#F1F2F4" : "#8E939C"
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (cChip.modelData.id === "win") islandWin.aiWin.ctxActiveWindow = !islandWin.aiWin.ctxActiveWindow;
+                                                else if (cChip.modelData.id === "clip") islandWin.aiWin.ctxClipboard = !islandWin.aiWin.ctxClipboard;
+                                                else if (cChip.modelData.id === "sys") islandWin.aiWin.ctxSystemStatus = !islandWin.aiWin.ctxSystemStatus;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                // Copy & Scratchpad pills when response exists
+                                Rectangle {
+                                    visible: islandContainer.sess && (islandContainer.sess.responseText || "") !== ""
+                                    Layout.preferredHeight: 22
+                                    Layout.preferredWidth: cpTxt.implicitWidth + 14
+                                    radius: 11
+                                    color: cpM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
+
+                                    Text {
+                                        id: cpTxt
+                                        anchors.centerIn: parent
+                                        text: "Copy"
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 11
+                                        color: "#D0D4DC"
+                                    }
+
+                                    MouseArea {
+                                        id: cpM
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            const txt = islandContainer.sess ? (islandContainer.sess.responseText || "") : "";
+                                            Quickshell.execDetached(["sh", "-c", "printf '%s' \"$1\" | wl-copy", "sidr-ai-copy", txt]);
+                                            islandWin.aiWin.showToast("Copied");
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Response stream pane
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                radius: 12
+                                color: Qt.rgba(1, 1, 1, 0.04)
+                                clip: true
+
+                                Flickable {
+                                    id: chatFlick
+                                    anchors.fill: parent
+                                    anchors.margins: 8
+                                    contentWidth: width
+                                    contentHeight: Math.max(24, chatRespEdit.implicitHeight)
+                                    clip: true
+
+                                    onContentHeightChanged: {
+                                        if (contentHeight > height) contentY = contentHeight - height;
+                                    }
+
+                                    TextEdit {
+                                        id: chatRespEdit
+                                        width: chatFlick.width
+                                        readOnly: true
+                                        selectByMouse: true
+                                        wrapMode: TextEdit.WordWrap
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 12
+                                        color: (islandContainer.sess && (islandContainer.sess.responseText || "") !== "") ? "#F1F2F4" : "#7B8089"
+                                        text: {
+                                            const s = islandContainer.sess;
+                                            if (s && (s.responseText || "") !== "") return s.responseText;
+                                            if (s && s.state === "thinking") return "Thinking on demand via Pydantic AI…";
+                                            return "Ask anything — local Ollama, cloud models, `py:` CodeMode, or desktop tools.";
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Coucou Input Field + White Circular ↑ Button
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 36
+                                radius: 12
+                                color: Qt.rgba(1, 1, 1, 0.07)
+                                border.color: promptInput.activeFocus ? Qt.rgba(1, 1, 1, 0.20) : "transparent"
+                                border.width: 1
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 6
+                                    spacing: 8
+
+                                    TextInput {
+                                        id: promptInput
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        verticalAlignment: Text.AlignVCenter
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 13
+                                        color: "#F5F6F8"
+                                        clip: true
+
+                                        Text {
+                                            anchors.fill: parent
+                                            verticalAlignment: Text.AlignVCenter
+                                            visible: promptInput.text === ""
+                                            text: "Ask me anything…"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: 13
+                                            color: "#6B7079"
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Keys.onReturnPressed: islandWin.aiWin.sendPrompt()
+                                        Keys.onEnterPressed: islandWin.aiWin.sendPrompt()
+                                        Keys.onEscapePressed: islandWin.aiWin.expanded = false
+                                    }
+
+                                    // Circular Bright White Send Button (↑)
+                                    Rectangle {
+                                        readonly property bool canSend: promptInput.text.trim() !== ""
+                                        Layout.preferredWidth: 24
+                                        Layout.preferredHeight: 24
+                                        radius: 12
+                                        color: canSend ? "#F5F6F8" : Qt.rgba(1, 1, 1, 0.14)
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "↑"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: 13
+                                            font.weight: Font.Bold
+                                            color: parent.canSend ? "#0B0C0E" : "#8E939C"
+                                        }
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: islandWin.aiWin.sendPrompt()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
