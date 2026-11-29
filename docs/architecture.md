@@ -34,6 +34,9 @@
 | `shell` | `toggleQuickSettings(): void` | Toggles `QuickSettings.qml` top-right popover |
 | `shell` | `toggleAiOverlay(): void` | Toggles `Launcher.qml` directly in AI Command Center (`ai: `) mode |
 | `shell` | `openAiOverlayWith(noteText: string): void` | Opens `Launcher.qml` in AI mode pre-seeded with Dynamic Notch scratchpad text |
+| `shell` | `toggleOverview(): void` | Toggles `MissionControl.qml` workspace & window overview (`Super + Tab`) |
+| `shell` | `openOverview(): void` | Opens `MissionControl.qml` and activates live `ScreencopyView` thumbnails |
+| `shell` | `closeOverview(): void` | Closes `MissionControl.qml` and tears down `ScreencopyView` buffers |
 | `shell` | `lockScreen(): void` | Closes active overlays and engages native `WlSessionLock` + PAM `LockScreen.qml` |
 
 Invocation examples:
@@ -90,6 +93,8 @@ ai-native-shell/
 │       │   └── NotificationService.qml
 │       ├── osd/
 │       │   └── VolumeOsd.qml
+│       ├── overview/
+│       │   └── MissionControl.qml
 │       ├── panel/
 │       │   ├── DynamicNotch.qml
 │       │   ├── TopPanel.qml

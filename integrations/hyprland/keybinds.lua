@@ -19,7 +19,7 @@ hl.bind(mainMod .. " + N",       hl.dsp.exec_cmd(qsIpc .. "toggleNotifications")
 hl.bind(mainMod .. " + slash",   hl.dsp.exec_cmd(qsIpc .. "openLauncherWith '<'"),      { desc = "Keybinds cheat sheet" })
 hl.bind(mainMod .. " + V",       hl.dsp.exec_cmd(qsIpc .. "openLauncherWith ':'"),      { desc = "Clipboard history" })
 hl.bind(mainMod .. " + A",       hl.dsp.exec_cmd(qsIpc .. "toggleAiOverlay"),           { desc = "Toggle AI Command Center" })
-hl.bind(mainMod .. " + Tab",     hl.dsp.exec_cmd(qsIpc .. "toggleAiOverlay"),           { desc = "Toggle AI Command Center" })
+hl.bind(mainMod .. " + Tab",     hl.dsp.exec_cmd(qsIpc .. "toggleOverview"),            { desc = "Mission Control workspace overview" })
 
 -- Core Applications
 hl.bind(mainMod .. " + Return", hl.dsp.exec_cmd(terminal),               { desc = "Open terminal (Kitty)" })

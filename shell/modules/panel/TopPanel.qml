@@ -15,6 +15,7 @@ PanelWindow {
     property var notificationService: null
     property int windowSyncRevision: 0
     signal launcherRequested()
+    signal overviewRequested()
     signal notificationsRequested()
     signal quickSettingsRequested()
     signal settingsRequested()
@@ -420,8 +421,13 @@ PanelWindow {
                                 id: wsMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: {
+                                onClicked: function(mouse) {
+                                    if (mouse.button === Qt.RightButton || wsBtn.isActive) {
+                                        panel.overviewRequested();
+                                        return;
+                                    }
                                     if (Hyprland.usingLua) {
                                         Hyprland.dispatch("hl.dsp.focus({ workspace = " + wsBtn.wsId + " })");
                                     } else {

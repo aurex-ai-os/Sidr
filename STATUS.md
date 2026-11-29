@@ -1,7 +1,7 @@
 # Project Status
 
 **Last Updated**: 2026-11-29
-**Current Milestone**: Phase 3.5 — Milestone 3.5C Complete (macOS Sonoma/Sequoia WlSessionLock & PAM Lock Screen)
+**Current Milestone**: Phase 3.5 — Milestone 3.5D Complete (Mission Control Workspace & Window Overview) — Next: **Milestone 3.5F: Traffic-Light Window Controls & Settings Sync** (Omarchy Workflows moved to Optional Future Scrapbook)
 
 ---
 
@@ -83,6 +83,12 @@
   - Built `shell/modules/lockscreen/LockScreen.qml` using Quickshell `WlSessionLock` + per-screen `WlSessionLockSurface` (opaque dark base beneath blurred `ConfigStore.wallpaperPath` scrim) and `Quickshell.Services.Pam` (`PamContext` against `USER` / `login` PAM service) with masked `TextInput`, Enter & arrow submit, verification spinner state, and `reducedMotion`-aware horizontal shake + `"Incorrect password"` on failed attempts.
   - Designed Sonoma/Sequoia layout: top-center `96px` light tabular `Inter` clock (`font.features: ({ "tnum": 1 })`), date, & cached Jaipur weather pill; top-right network/lock capsule; conditional bottom-center Now Playing `Mpris` mini-card, user avatar (`~/.face` / `~/.face.icon` or monogram), frosted password pill; and bottom-right **Sleep**, **Restart**, and **Shut Down** controls with 2-click confirmation.
   - Registered `lockScreen()` on `IpcHandler`, wired `QuickSettings.qml` Lock button (`lockRequested`), updated `~/.config/hypr/lua/keybinds.lua` (`integrations/hyprland/keybinds.lua`) for `Super + L` / `Super + ALT + L`, and updated `~/.config/hypr/hypridle.conf` `lock_cmd` with `|| pidof hyprlock || hyprlock` fallback (backed up `.bak`).
+- **Phase 3.5 — Milestone 3.5D Complete (Mission Control Workspace & Window Overview)**:
+  - Built `shell/modules/overview/MissionControl.qml` triggered by `Super + Tab` (`toggleOverview()`, `openOverview()`, `closeOverview()` in `shell.qml`) and TopPanel active workspace pill click (`overviewRequested`).
+  - Wrapped the overlay tree inside `Loader { active: overviewWin.open }` so `ScreencopyView` dmabuf streams and GBM resources allocate strictly while visible and tear down immediately (`0 MB` / `0%` GPU idle overhead).
+  - Implemented top Spaces strip (`1`–`5` + occupied extras, live mini proportional window rects, counts, `+` empty workspace jump), proportional overlap-free masonry grouping per workspace, bottom-left icon+title badges, hover close (`×`) button, pointer drag-and-drop reassignment (`movetoworkspacesilent`), full keyboard navigation (`Arrows`/`Tab`, `Enter`, `1`–`9` / `Shift+1`–`9`, `Del`/`Backspace`, `Esc`), and one-click layout presets (**Centered Float**, **Split View**, **Cascade**).
+  - Updated `~/.config/hypr/lua/keybinds.lua` (`Super + Tab` -> `toggleOverview`, keeping `Super + A` for AI Command Center) and `~/.config/hypr/lua/rules.lua` (`ai-native-shell-overview` blur rule, synced in `integrations/hyprland/`).
+  - Note: **Omarchy Workflows** moved to Optional Future Scrapbook; **Milestone 3.5F (Traffic-Light Window Controls & Settings Sync)** is queued next.
 
 ---
 
@@ -91,8 +97,8 @@
 ### 1. Hyprland, QML, Live Layers & IPC
 - `Hyprland -c ~/.config/hypr/hyprland.lua --verify-config` -> **`config ok`**
 - `bash -n ~/.config/hypr/scripts/set-wallpaper.sh` -> **exit 0**
-- `qmllint` on `LockScreen.qml` and `shell.qml` -> exited `0` (only expected offline `WlSessionLock`/`PamResult`/`PanelWindow` `.qmltypes` notices).
-- Live reload (`hyprctl reload` + `./scripts/dev-shell.sh --replace`): `INFO: Configuration Loaded`, zero QML/JS runtime errors, `lockScreen(): void` registered on `quickshell ipc`.
+- `qmllint` on `LockScreen.qml`, `MissionControl.qml`, `TopPanel.qml`, and `shell.qml` -> exited `0` (only expected offline `WlSessionLock`/`PamResult`/`PanelWindow`/`Quickshell.Hyprland` `.qmltypes` notices).
+- Live reload (`hyprctl reload` + `./scripts/dev-shell.sh --replace`): `INFO: Configuration Loaded`, zero QML/JS runtime errors, `lockScreen()`, `toggleOverview()`, `openOverview()`, `closeOverview()` registered on `quickshell ipc`, `Super + Tab -> key:Tab mod:64`, and Quickshell logs confirmed `WlDmaBuffer` / GBM destruction on overview close.
 
 ### 2. Python Service Checks (`services/`)
 - `pytest` -> **`16 passed in 0.02s`**

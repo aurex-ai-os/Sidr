@@ -17,6 +17,7 @@ import "./modules/switcher"
 import "./modules/snap"
 import "./modules/sound"
 import "./modules/lockscreen"
+import "./modules/overview"
 
 ShellRoot {
     id: root
@@ -89,6 +90,14 @@ ShellRoot {
             notificationService: notifService
             windowSyncRevision: root.windowSyncRevision
             onLauncherRequested: launcher.toggle()
+            onOverviewRequested: {
+                launcher.hide();
+                quickSettings.hide();
+                notifCenter.hide();
+                soundPopover.hide();
+                snapOverlay.hideAll();
+                missionControl.toggle();
+            }
             onNotificationsRequested: {
                 quickSettings.hide();
                 soundPopover.hide();
@@ -208,7 +217,12 @@ ShellRoot {
         id: trafficLights
         configStore: cfgStore
         windowSyncRevision: root.windowSyncRevision
-        suppressed: quickSettings.open || notifCenter.open || launcher.open || capturePanel.open || soundPopover.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen
+        suppressed: quickSettings.open || notifCenter.open || launcher.open || capturePanel.open || soundPopover.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen || missionControl.open
+    }
+
+    MissionControl {
+        id: missionControl
+        configStore: cfgStore
     }
 
     SnapOverlay {
@@ -355,6 +369,32 @@ ShellRoot {
             windowSwitcher.cancel(false);
         }
 
+        function toggleOverview(): void {
+            quickSettings.hide();
+            notifCenter.hide();
+            launcher.hide();
+            soundPopover.hide();
+            snapOverlay.hideAll();
+            capturePanel.hide();
+            windowSwitcher.cancel(false);
+            missionControl.toggle();
+        }
+
+        function openOverview(): void {
+            quickSettings.hide();
+            notifCenter.hide();
+            launcher.hide();
+            soundPopover.hide();
+            snapOverlay.hideAll();
+            capturePanel.hide();
+            windowSwitcher.cancel(false);
+            missionControl.show();
+        }
+
+        function closeOverview(): void {
+            missionControl.hide();
+        }
+
         function syncWindowState(): void {
             root.windowSyncRevision++;
         }
@@ -365,6 +405,7 @@ ShellRoot {
             notifCenter.hide();
             soundPopover.hide();
             capturePanel.hide();
+            missionControl.hide();
             windowSwitcher.cancel(false);
             lockOverlay.lock();
         }
