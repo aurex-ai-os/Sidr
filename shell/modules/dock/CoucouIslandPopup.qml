@@ -29,6 +29,148 @@ PanelWindow {
         expandedBuddy.triggerGreet();
     }
 
+    function _escHtml(s) {
+        return String(s || "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
+    }
+
+    function _formatInlineMd(line) {
+        let txt = islandWin._escHtml(line);
+        // Protect inline code spans first so inner underscores/stars aren't rewritten
+        const codes = [];
+        txt = txt.replace(/`([^`\n]+)`/g, function(_, code) {
+            const idx = codes.length;
+            codes.push(
+                "<span style=\"font-family:'JetBrainsMono Nerd Font',monospace; background-color:#20232C; color:#93C5FD; padding:1px 4px;\">"
+                + code + "</span>"
+            );
+            return "\u0000CODE" + idx + "\u0000";
+        });
+        // Strip dangling single unclosed backtick mid-stream
+        txt = txt.replace(/`([^`\n]*)$/, function(_, tail) {
+            return "<span style=\"font-family:'JetBrainsMono Nerd Font',monospace; color:#93C5FD;\">" + tail + "</span>";
+        });
+        // [label](url) links
+        txt = txt.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+            "<a href=\"$2\" style=\"color:#38BDF8; text-decoration:none;\">$1</a>");
+        // Bold+Italic, Bold, Italic, Strikethrough
+        txt = txt.replace(/\*\*\*([^\*\n]+)\*\*\*/g, "<b><i>$1</i></b>");
+        txt = txt.replace(/\*\*([^\*\n]+)\*\*/g, "<b>$1</b>");
+        txt = txt.replace(/__([^_\n]+)__/g, "<b>$1</b>");
+        txt = txt.replace(/~~([^~\n]+)~~/g, "<s>$1</s>");
+        txt = txt.replace(/(^|[^\*])\*([^\*\n]+)\*(?!\*)/g, "$1<i>$2</i>");
+        txt = txt.replace(/(^|\s)_([^_\n]+)_(\s|$|[.,!?;:])/g, "$1<i>$2</i>$3");
+        // Clean dangling trailing unclosed ** while streaming
+        txt = txt.replace(/\*\*([^*\n]*)$/, "<b>$1</b>");
+        // Restore protected inline code spans
+        txt = txt.replace(/\u0000CODE(\d+)\u0000/g, function(_, i) {
+            return codes[Number(i)] || "";
+        });
+        return txt;
+    }
+
+    function markdownToRichHtml(rawMd) {
+        const src = String(rawMd || "").replace(/\r\n/g, "\n");
+        if (src.trim() === "") return "";
+        const lines = src.split("\n");
+        const out = [];
+        let inCode = false;
+        let codeLang = "";
+        let codeLines = [];
+
+        function flushCodeBlock() {
+            const langBadge = codeLang !== ""
+                ? ("<span style=\"color:#8E939C; font-size:10px;\">" + islandWin._escHtml(codeLang) + "</span><br/>")
+                : "";
+            const body = codeLines.map(islandWin._escHtml).join("<br/>");
+            out.push(
+                "<div style=\"background-color:#0B0D12; padding:6px 8px; margin-top:4px; margin-bottom:4px; font-family:'JetBrainsMono Nerd Font',monospace; font-size:11px; color:#E2E8F0;\">"
+                + langBadge + body + "</div>"
+            );
+            codeLines = [];
+            codeLang = "";
+        }
+
+        for (let i = 0; i < lines.length; i++) {
+            const ln = lines[i];
+            const fenceMatch = ln.match(/^\s*```([a-zA-Z0-9_+-]*)\s*$/);
+            if (fenceMatch) {
+                if (!inCode) {
+                    inCode = true;
+                    codeLang = fenceMatch[1] || "";
+                } else {
+                    inCode = false;
+                    flushCodeBlock();
+                }
+                continue;
+            }
+            if (inCode) {
+                codeLines.push(ln);
+                continue;
+            }
+            const trimmed = ln.trim();
+            if (trimmed === "") {
+                out.push("<div style=\"height:4px;\"></div>");
+                continue;
+            }
+            if (/^([-*_]){3,}$/.test(trimmed)) {
+                out.push("<div style=\"color:#3F434D;\">──────────</div>");
+                continue;
+            }
+            const hdr = ln.match(/^\s*(#{1,4})\s+(.+)$/);
+            if (hdr) {
+                const lvl = hdr[1].length;
+                const sz = lvl === 1 ? 15 : (lvl === 2 ? 14 : 13);
+                out.push(
+                    "<div style=\"font-size:" + sz + "px; font-weight:700; color:#FFFFFF; margin-top:4px; margin-bottom:2px;\">"
+                    + islandWin._formatInlineMd(hdr[2]) + "</div>"
+                );
+                continue;
+            }
+            const bq = ln.match(/^\s*>\s?(.*)$/);
+            if (bq) {
+                out.push(
+                    "<div style=\"color:#A5B4FC; margin-left:8px;\">│ " + islandWin._formatInlineMd(bq[1]) + "</div>"
+                );
+                continue;
+            }
+            const ul = ln.match(/^(\s*)[-*+]\s+(.+)$/);
+            if (ul) {
+                const indent = Math.min(24, 8 + Math.floor(ul[1].length / 2) * 10);
+                out.push(
+                    "<div style=\"margin-left:" + indent + "px;\">• " + islandWin._formatInlineMd(ul[2]) + "</div>"
+                );
+                continue;
+            }
+            const ol = ln.match(/^(\s*)(\d+)\.\s+(.+)$/);
+            if (ol) {
+                const indent = Math.min(24, 8 + Math.floor(ol[1].length / 2) * 10);
+                out.push(
+                    "<div style=\"margin-left:" + indent + "px;\">" + ol[2] + ". " + islandWin._formatInlineMd(ol[3]) + "</div>"
+                );
+                continue;
+            }
+            out.push("<div>" + islandWin._formatInlineMd(ln) + "</div>");
+        }
+        if (inCode && codeLines.length > 0) {
+            flushCodeBlock();
+        }
+        return "<html><body style=\"color:#F1F2F4; font-family:'Inter',sans-serif; font-size:12px;\">" + out.join("") + "</body></html>";
+    }
+
+    function stripMarkdownPlain(rawMd) {
+        return String(rawMd || "")
+            .replace(/```[a-zA-Z0-9_+-]*\n?/g, "")
+            .replace(/^\s*#{1,6}\s+/gm, "")
+            .replace(/^\s*[-*+]\s+/gm, "• ")
+            .replace(/\[([^\]]+)\]\([^\)]+\)/g, "$1")
+            .replace(/[*_`~]/g, "")
+            .replace(/\n+/g, " ")
+            .trim();
+    }
+
     visible: islandWin.aiWin.popupVisible
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
@@ -712,8 +854,8 @@ PanelWindow {
                                     Layout.fillHeight: true
                                     text: {
                                         const s = islandContainer.sess;
-                                        if (s && s.tool) return "Running `" + s.tool + "`" + (s.summary ? (" — " + s.summary) : "");
-                                        if (s && (s.responseText || "") !== "") return s.responseText.replace(/\n+/g, " ");
+                                        if (s && s.tool) return "Running " + s.tool + (s.summary ? (" — " + s.summary) : "");
+                                        if (s && (s.responseText || "") !== "") return islandWin.stripMarkdownPlain(s.responseText);
                                         if (s && s.summary) return s.summary;
                                         return "Zero-idle RAM companion. Click ✦ or press Ask to run Pydantic AI.";
                                     }
@@ -971,14 +1113,20 @@ PanelWindow {
                                         readOnly: true
                                         selectByMouse: true
                                         wrapMode: TextEdit.WordWrap
+                                        textFormat: (islandContainer.sess && (islandContainer.sess.responseText || "") !== "")
+                                                    ? TextEdit.RichText
+                                                    : TextEdit.PlainText
                                         font.family: Tokens.fontSans
                                         font.pixelSize: 12
                                         color: (islandContainer.sess && (islandContainer.sess.responseText || "") !== "") ? "#F1F2F4" : "#7B8089"
+                                        onLinkActivated: function(url) {
+                                            Quickshell.execDetached(["xdg-open", url]);
+                                        }
                                         text: {
                                             const s = islandContainer.sess;
-                                            if (s && (s.responseText || "") !== "") return s.responseText;
+                                            if (s && (s.responseText || "") !== "") return islandWin.markdownToRichHtml(s.responseText);
                                             if (s && s.state === "thinking") return "Thinking on demand via Pydantic AI…";
-                                            return "Ask anything — local Ollama, cloud models, `py:` CodeMode, or desktop tools.";
+                                            return "Ask anything — OmniRoute, Ollama, CodeMode, or desktop tools.";
                                         }
                                     }
                                 }
