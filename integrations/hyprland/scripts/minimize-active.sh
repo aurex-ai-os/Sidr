@@ -29,6 +29,7 @@ else
 fi
 
 addr="$(printf '%s' "$target_json" | jq -r '.address // ""' 2>/dev/null || true)"
+app_cls="$(printf '%s' "$target_json" | jq -r '.initialClass // .class // ""' 2>/dev/null || true)"
 ws_name="$(printf '%s' "$target_json" | jq -r '.workspace.name // ""' 2>/dev/null || true)"
 is_hidden="$(printf '%s' "$target_json" | jq -r '.hidden // false' 2>/dev/null || true)"
 
@@ -42,6 +43,12 @@ hyprctl dispatch "hl.dsp.window.fullscreen({ mode = \"fullscreen\", action = \"u
 
 # Prefer native in-workspace sidr-minimize plugin (true CWindow::setHidden + Genie warp)
 if hyprctl plugins list 2>/dev/null | grep -q "sidr-minimize"; then
+    if [ -z "$DOCK_SUFFIX" ]; then
+        dock_pt="$(quickshell ipc -p "$HOME/projects/ai-native-shell/shell/shell.qml" call shell dockTargetFor "${addr}|${app_cls}" 2>/dev/null | tr -d '"\r\n[:space:]' || true)"
+        if [[ "$dock_pt" =~ ^[0-9]+,[0-9]+$ ]]; then
+            DOCK_SUFFIX=",${dock_pt}"
+        fi
+    fi
     dispatch_arg="${sel}${DOCK_SUFFIX}"
     lua_res="$(hyprctl dispatch "function() if hl and hl.plugin and hl.plugin.sidr and hl.plugin.sidr.minimize then return hl.plugin.sidr.minimize('$dispatch_arg') end end" 2>&1 || true)"
     if printf '%s' "$lua_res" | grep -qi "error:"; then

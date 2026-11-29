@@ -157,19 +157,26 @@ namespace {
 
     Vector2D defaultDockLogicalForWindow(const PHLWINDOW& w) {
         if (auto mon = w ? w->m_monitor.lock() : nullptr)
-            return Vector2D{mon->m_position.x + mon->m_size.x * 0.5, mon->m_position.y + mon->m_size.y - 28.0};
+            return Vector2D{mon->m_position.x + mon->m_size.x * 0.5, mon->m_position.y + mon->m_size.y - 42.0};
         if (auto mon = Desktop::focusState()->monitor())
-            return Vector2D{mon->m_position.x + mon->m_size.x * 0.5, mon->m_position.y + mon->m_size.y - 28.0};
-        return Vector2D{960.0, 1048.0};
+            return Vector2D{mon->m_position.x + mon->m_size.x * 0.5, mon->m_position.y + mon->m_size.y - 42.0};
+        return Vector2D{960.0, 1038.0};
     }
 
     Vector2D resolveDockLogical(const PHLWINDOW& w, const std::optional<Vector2D>& explicitDock) {
-        if (explicitDock.has_value())
-            return *explicitDock;
-        auto it = w ? g_states.find(winKey(w)) : g_states.end();
-        if (it != g_states.end() && it->second.dockLogical.x > 0.0 && it->second.dockLogical.y > 0.0)
-            return it->second.dockLogical;
-        return defaultDockLogicalForWindow(w);
+        Vector2D pt = defaultDockLogicalForWindow(w);
+        if (explicitDock.has_value()) {
+            pt = *explicitDock;
+        } else if (auto it = w ? g_states.find(winKey(w)) : g_states.end();
+                   it != g_states.end() && it->second.dockLogical.x > 0.0 && it->second.dockLogical.y > 0.0) {
+            pt = it->second.dockLogical;
+        }
+
+        if (auto mon = w ? w->m_monitor.lock() : Desktop::focusState()->monitor()) {
+            pt.x = std::clamp(pt.x, mon->m_position.x + 24.0, mon->m_position.x + std::max(48.0, mon->m_size.x - 24.0));
+            pt.y = std::clamp(pt.y, mon->m_position.y + 24.0, mon->m_position.y + std::max(48.0, mon->m_size.y - 28.0));
+        }
+        return pt;
     }
 
     void setMinimizedTag(const PHLWINDOW& w, bool enabled) {
@@ -371,6 +378,8 @@ namespace {
 
             auto drawScope = ctx.saveDrawState();
             auto fbScope   = g_pHyprRenderer->bindTempFB(ctx, fb);
+            ctx.m_data.fbSize = fb->m_size;
+            ctx.m_data.damage = CRegion{0.0, 0.0, fb->m_size.x, fb->m_size.y};
             g_pHyprRenderer->setProjectionType(ctx, Render::RPT_EXPORT);
 
             glDisable(GL_SCISSOR_TEST);
@@ -393,18 +402,18 @@ namespace {
                 pinch          = smoothstep01(0.0, 0.32, t);
                 yTopProg       = easeInOutCubic(clamp01((t - 0.22) / 0.78));
                 yBotProg       = easeOutCubic(clamp01(t / 0.58));
-                alpha          = 1.0 - smoothstep01(0.86, 1.0, t);
+                alpha          = 1.0 - smoothstep01(0.78, 1.0, t);
             } else {
                 const double u = 1.0 - m_progress; // 0 -> 1 as window expands back out of dock
                 yTopProg       = 1.0 - easeOutCubic(clamp01(u / 0.64));
                 yBotProg       = 1.0 - easeInOutCubic(clamp01((u - 0.22) / 0.78));
                 pinch          = 1.0 - smoothstep01(0.42, 1.0, u);
-                alpha          = smoothstep01(0.0, 0.18, u);
+                alpha          = smoothstep01(0.0, 0.16, u);
             }
 
             const double mouthHalfW = std::clamp(winPx.w * 0.032, 11.0 * scale, 20.0 * scale);
-            const double yTop       = std::lerp(winPx.y, dockPx.y - 4.0 * scale, yTopProg);
-            const double yBot       = std::max(yTop + 1.0, std::lerp(winPx.y + winPx.h, dockPx.y + 2.0 * scale, yBotProg));
+            const double yTop       = std::lerp(winPx.y, dockPx.y - 6.0 * scale, yTopProg);
+            const double yBot       = std::max(yTop + 1.0, std::lerp(winPx.y + winPx.h, dockPx.y, yBotProg));
 
             const bool   dockBelow  = dockPx.y > (winPx.y + 12.0 * scale);
             const double chuteTopY  = winPx.y;

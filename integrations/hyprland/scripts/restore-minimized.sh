@@ -37,6 +37,22 @@ if hyprctl plugins list 2>/dev/null | grep -q "sidr-minimize"; then
     fi
 
     if [ "$has_native_target" = "true" ]; then
+        active_ws="$(hyprctl activeworkspace -j 2>/dev/null | jq -r '.id // 1' 2>/dev/null || echo 1)"
+        if [ -z "$DOCK_SUFFIX" ]; then
+            if [ -n "$EXPLICIT_ADDR" ]; then
+                target_info="$(printf '%s' "$clients_json" | jq -r --arg a "$EXPLICIT_ADDR" '.[] | select(.address == $a or .address == ("0x" + $a)) | "\(.address)|\(.initialClass // .class // "")"' | head -n1 || true)"
+            else
+                target_info="$(printf '%s' "$clients_json" | jq -r --argjson ws "$active_ws" '[.[] | select(.hidden == true and ((.tags // []) | any(. == "sidr-minimized" or . == "sidr-minimized*")))] | sort_by([ (if .workspace.id == $ws then 0 else 1 end), .focusHistoryID ]) | .[0] | "\(.address // "")|\(.initialClass // .class // "")"' 2>/dev/null || true)"
+            fi
+            dock_pt="$(quickshell ipc -p "$HOME/projects/ai-native-shell/shell/shell.qml" call shell dockTargetFor "$target_info" 2>/dev/null | tr -d '"\r\n[:space:]' || true)"
+            if [[ "$dock_pt" =~ ^[0-9]+,[0-9]+$ ]]; then
+                if [ -n "$EXPLICIT_ADDR" ]; then
+                    DOCK_SUFFIX=",${dock_pt}"
+                else
+                    DOCK_SUFFIX="dock:${dock_pt}"
+                fi
+            fi
+        fi
         dispatch_arg=""
         if [ -n "$EXPLICIT_ADDR" ]; then
             dispatch_arg="address:${EXPLICIT_ADDR}${DOCK_SUFFIX}"

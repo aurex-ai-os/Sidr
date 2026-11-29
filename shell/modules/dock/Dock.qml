@@ -369,13 +369,74 @@ PanelWindow {
         const scrY = dock.screen ? dock.screen.y : 0;
         const scrW = dock.screen ? dock.screen.width : 1920;
         const scrH = dock.screen ? dock.screen.height : 1080;
+        const cardW = Math.max(120, dockCard.width || dockCard.implicitWidth || 260);
+        const cardH = Math.max(40, dockCard.height || dockCard.implicitHeight || (dock.iconPx + 24));
+        const iconCenterY = Math.round(scrY + scrH - 8 - cardH * 0.5 - 4);
         if (!slotItem) {
-            return { x: Math.round(scrX + scrW * 0.5), y: Math.round(scrY + scrH - 28) };
+            return {
+                x: Math.round(scrX + scrW * 0.5),
+                y: Math.max(scrY + 24, Math.min(scrY + scrH - 32, iconCenterY))
+            };
         }
-        const pt = slotItem.mapToItem(null, slotItem.width * 0.5, slotItem.height * 0.5);
-        const gx = Math.round(scrX + pt.x);
-        const gy = Math.round(scrY + scrH - Math.max(18, dock.height - pt.y));
-        return { x: gx, y: gy };
+        // Compute in un-translated dockCard space so auto-hide Translate{y} never shifts coordinates below the dock
+        const inCard = slotItem.mapToItem(dockCard, slotItem.width * 0.5, (dock.iconPx + 8) * 0.5);
+        const gx = Math.round(scrX + (scrW - cardW) * 0.5 + inCard.x);
+        const gy = Math.round(scrY + scrH - 8 - cardH + inCard.y);
+        return {
+            x: Math.max(scrX + 24, Math.min(scrX + scrW - 24, gx)),
+            y: Math.max(scrY + 24, Math.min(scrY + scrH - 32, gy))
+        };
+    }
+
+    function targetPointForSpec(spec) {
+        hideTimer.stop();
+        dock.minimizePeek = true;
+        dock.revealed = true;
+        minimizePeekTimer.restart();
+
+        const parts = String(spec || "").split("|");
+        let wantAddr = String(parts[0] || "").trim().toLowerCase();
+        if (wantAddr !== "" && !wantAddr.startsWith("0x")) wantAddr = "0x" + wantAddr;
+        const wantAid = dock.normalizeAppId(parts[1] || "");
+        const wantTail = (wantAid.indexOf(".") >= 0) ? wantAid.split(".").pop() : wantAid;
+
+        // 1. Prefer matching the app icon in the main Dock row so minimize & restore align to the same icon
+        if (wantAid !== "" && typeof appRepeater !== "undefined") {
+            let tailMatch = null;
+            for (let j = 0; j < appRepeater.count; j++) {
+                const slot = appRepeater.itemAt(j);
+                if (!slot || !slot.modelData) continue;
+                const slotAid = String(slot.modelData.appId || "");
+                if (slotAid === wantAid) {
+                    const pt = dock.dockScreenPointForItem(slot);
+                    return pt.x + "," + pt.y;
+                }
+                const slotTail = (slotAid.indexOf(".") >= 0) ? slotAid.split(".").pop() : slotAid;
+                if (!tailMatch && wantTail !== "" && slotTail === wantTail) {
+                    tailMatch = slot;
+                }
+            }
+            if (tailMatch) {
+                const pt = dock.dockScreenPointForItem(tailMatch);
+                return pt.x + "," + pt.y;
+            }
+        }
+
+        // 2. Fallback to right-side minimized tile for ungrouped windows
+        if (wantAddr !== "" && typeof minRepeater !== "undefined") {
+            for (let i = 0; i < minRepeater.count; i++) {
+                const slot = minRepeater.itemAt(i);
+                if (!slot || !slot.modelData) continue;
+                const slotAddr = dock.addressKey(slot.modelData.tl);
+                if (slotAddr === wantAddr) {
+                    const pt = dock.dockScreenPointForItem(slot);
+                    return pt.x + "," + pt.y;
+                }
+            }
+        }
+
+        const fb = dock.dockScreenPointForItem(null);
+        return fb.x + "," + fb.y;
     }
 
     function focusWindow(tl, dockPt) {
@@ -738,7 +799,7 @@ PanelWindow {
 
                 Behavior on y {
                     NumberAnimation {
-                        duration: Tokens.reducedMotion ? 0 : 280
+                        duration: Tokens.reducedMotion ? 0 : (dock.minimizePeek ? 130 : 280)
                         easing.type: dock.revealed ? Easing.OutExpo : Easing.InCubic
                     }
                 }
@@ -761,6 +822,7 @@ PanelWindow {
             spacing: 6
 
             Repeater {
+                id: appRepeater
                 model: dock.dockItems
 
                 delegate: Item {
@@ -896,6 +958,7 @@ PanelWindow {
             }
 
             Repeater {
+                id: minRepeater
                 model: dock.minimizedWindows
 
                 delegate: Item {

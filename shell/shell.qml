@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import "./config"
 import "./themes"
 import "./modules/panel"
@@ -24,6 +25,45 @@ ShellRoot {
 
     property int windowSyncRevision: 0
     property bool notchPinned: false
+    property bool nightLightUseHyprsunset: false
+    property bool nightLightProbeDone: false
+    property bool _initialRuntimeRestored: false
+
+    function applyNightLightRuntime(enabled) {
+        if (!root.nightLightProbeDone) return;
+        if (root.nightLightUseHyprsunset) {
+            if (enabled) {
+                Quickshell.execDetached(["sh", "-c", "pgrep -x hyprsunset >/dev/null 2>&1 || setsid -f hyprsunset -t 4200 >/dev/null 2>&1"]);
+            } else {
+                nightLightApplyProc.command = ["pkill", "-x", "hyprsunset"];
+                nightLightApplyProc.running = true;
+            }
+        } else {
+            const home = Quickshell.env("HOME") || "/home/hell";
+            const shaderVal = enabled
+                ? (home + "/.config/hypr/shaders/nightlight.glsl")
+                : "[[EMPTY]]";
+            nightLightApplyProc.command = [
+                "hyprctl",
+                "eval",
+                "hl.config({ decoration = { screen_shader = \"" + shaderVal + "\" } })"
+            ];
+            nightLightApplyProc.running = true;
+        }
+    }
+
+    function syncRuntimeStateAfterReload() {
+        cfgStore.applyHyprDecoration();
+        if (cfgStore.nightLightEnabled || root.nightLightProbeDone) {
+            root.applyNightLightRuntime(cfgStore.nightLightEnabled);
+        }
+        if (cfgStore.wallpaperMode === "live" && cfgStore.liveWallpaperPath !== "") {
+            Quickshell.execDetached([
+                (Quickshell.env("HOME") || "/home/hell") + "/.config/hypr/scripts/set-wallpaper.sh",
+                "--restore"
+            ]);
+        }
+    }
 
     function launchSettingsApp(tabName) {
         const script = (Quickshell.env("HOME") || "") + "/projects/ai-native-shell/scripts/open-settings.sh";
@@ -59,7 +99,9 @@ ShellRoot {
     NotificationService {
         id: notifService
         onDndEnabledChanged: {
-            if (cfgStore.doNotDisturb !== notifService.dndEnabled) {
+            if (cfgStore.loadedFromFile) {
+                cfgStore.setDoNotDisturb(notifService.dndEnabled);
+            } else if (cfgStore.doNotDisturb !== notifService.dndEnabled) {
                 cfgStore.doNotDisturb = notifService.dndEnabled;
             }
         }
@@ -75,6 +117,80 @@ ShellRoot {
                 }
             }
         }
+        function onLoadedFromFileChanged() {
+            if (cfgStore.loadedFromFile && !root._initialRuntimeRestored) {
+                root._initialRuntimeRestored = true;
+                if (notifService.dndEnabled !== cfgStore.doNotDisturb) {
+                    notifService.dndEnabled = cfgStore.doNotDisturb;
+                }
+                root.syncRuntimeStateAfterReload();
+            }
+        }
+        function onNightLightEnabledChanged() {
+            if (cfgStore.loadedFromFile) {
+                root.applyNightLightRuntime(cfgStore.nightLightEnabled);
+            }
+        }
+        function onCaffeineEnabledChanged() {
+            if (!cfgStore.caffeineEnabled) {
+                caffeineCleanupProc.running = true;
+            }
+        }
+    }
+
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            if (event && event.name === "configreloaded") {
+                hyprReloadSyncTimer.restart();
+            }
+        }
+    }
+
+    Timer {
+        id: hyprReloadSyncTimer
+        interval: 180
+        repeat: false
+        onTriggered: root.syncRuntimeStateAfterReload()
+    }
+
+    Process {
+        id: nightLightProbeProc
+        command: ["sh", "-c", "command -v hyprsunset >/dev/null 2>&1 && echo 1 || echo 0"]
+        running: true
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.nightLightUseHyprsunset = (text || "").trim() === "1";
+                root.nightLightProbeDone = true;
+                if (cfgStore.loadedFromFile && cfgStore.nightLightEnabled) {
+                    root.applyNightLightRuntime(true);
+                }
+            }
+        }
+    }
+
+    Process {
+        id: nightLightApplyProc
+        command: ["true"]
+        running: false
+    }
+
+    Process {
+        id: caffeineCleanupProc
+        command: ["pkill", "-f", "systemd-inhibit.*--who=ai-native-shell"]
+        running: false
+    }
+
+    // Single canonical Caffeine keep-awake inhibitor across shell reloads
+    Process {
+        id: caffeineProc
+        command: [
+            "sh",
+            "-c",
+            "pkill -f 'systemd-inhibit.*--who=ai-native-shell' 2>/dev/null || true; exec systemd-inhibit --what=idle:sleep --who=ai-native-shell --why='Caffeine Keep-Awake' sleep infinity"
+        ]
+        running: cfgStore.caffeineEnabled
     }
 
     DesktopWidgets {
@@ -408,6 +524,10 @@ ShellRoot {
 
         function syncWindowState(): void {
             root.windowSyncRevision++;
+        }
+
+        function dockTargetFor(spec: string): string {
+            return dock.targetPointForSpec(spec);
         }
 
         function lockScreen(): void {
