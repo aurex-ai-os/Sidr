@@ -80,7 +80,9 @@ hl.bind("ALT + SHIFT + ISO_Left_Tab", function()
 end, { desc = "Switch window backward (macOS HUD)" })
 
 if hl.define_submap then
-    hl.define_submap("alttab_cancel", function() end)
+    hl.define_submap("alttab_cancel", function()
+        hl.bind("Escape", hl.dsp.submap("reset"))
+    end)
 
     hl.define_submap("alttab", function()
         hl.bind("ALT + Tab",                  hl.dsp.exec_cmd(qsIpc .. "altTabNext"))

@@ -83,8 +83,8 @@ PanelWindow {
         const monW = dock.screen ? dock.screen.width : 1920;
         const monH = dock.screen ? dock.screen.height : 1080;
         const dockW = Math.max(180, dockCard.width);
-        const dockLeft = monX + (monW - dockW) / 2;
-        const dockRight = dockLeft + dockW;
+        const dockRight = monX + (monW + dockW) / 2;
+        const dockLeft = monX + (monW - dockW) / 2 - (musicIsland.enabled ? (musicIsland.islandWidth + 14) : 0);
         const dockTop = monY + monH - 76;
         const dockBottom = monY + monH;
 
@@ -116,6 +116,7 @@ PanelWindow {
                                        || dock.minimizePeek
                                        || edgeHover.hovered
                                        || dockHover.hovered
+                                       || musicIsland.hovered
                                        || dock.menuOpen
                                        || dock.hoveredItem !== null
                                        || dock.hoveredMinimized !== null
@@ -1226,5 +1227,14 @@ PanelWindow {
                 }
             }
         }
+    }
+
+    DockMusicIsland {
+        id: musicIsland
+        screen: dock.screen
+        configStore: dock.configStore
+        revealed: dock.revealed
+        iconPx: dock.iconPx
+        dockCardWidth: dockCard.width
     }
 }
