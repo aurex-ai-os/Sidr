@@ -100,9 +100,9 @@ Item {
         const mw = snapRoot.screenW;
         const mh = snapRoot.screenH;
         const panelH = (snapRoot.configStore && snapRoot.configStore.panelHeight) ? snapRoot.configStore.panelHeight : 38;
-        const floatBarH = panelH + 10;
+        const floatBarH = panelH + 8;
         const maxBarH = 34;
-        const gap = 6;
+        const gap = 8;
         const maxWorkY = my + (snapRoot.isBottomBar ? 0 : maxBarH);
         const maxWorkH = mh - maxBarH;
         const workY = my + (snapRoot.isBottomBar ? 0 : floatBarH);

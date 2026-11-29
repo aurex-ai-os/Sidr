@@ -78,9 +78,15 @@ if os.path.exists(cfg_path):
         pass
 
 max_bar_h = 34
-float_bar_h = panel_h + 10
-hyprbar_h = 28
-gap = 6
+float_bar_h = panel_h + 8
+hyprbar_h = 28 if b"hyprbars" in subprocess.run(["hyprctl", "plugins", "list"], capture_output=True).stdout.lower() else 0
+border_w = 2
+try:
+    b_out = subprocess.check_output(["hyprctl", "getoption", "general:border_size", "-j"], text=True, stderr=subprocess.DEVNULL)
+    border_w = max(0, int(json.loads(b_out).get("int", 2)))
+except Exception:
+    pass
+gap = 8
 mon_x = int(mon.get("x", 0))
 mon_y = int(mon.get("y", 0))
 mon_w = int(mon.get("width", 1920))
@@ -185,10 +191,10 @@ if zone not in zones:
     sys.exit(0)
 
 vx, vy, vw, vh = zones[zone]
-cx = int(vx)
-cy = int(vy + hyprbar_h)
-cw = max(240, int(vw))
-ch = max(180, int(vh - hyprbar_h))
+cx = int(vx + border_w)
+cy = int(vy + hyprbar_h + border_w)
+cw = max(240, int(vw - 2 * border_w))
+ch = max(180, int(vh - hyprbar_h - 2 * border_w))
 
 time.sleep(0.03)
 dispatch(f'hl.dsp.window.resize({{ x = {cw}, y = {ch}, relative = false, window = "{sel}" }})')

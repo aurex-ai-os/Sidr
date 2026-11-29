@@ -18,6 +18,7 @@ PanelWindow {
     signal closeRequested()
 
     property int activeWsId: 1
+    property string initialFocusedAddr: ""
     property int monX: 0
     property int monY: 0
     property int monW: 1920
@@ -131,31 +132,38 @@ PanelWindow {
 
     function switchWorkspace(wsId) {
         if (!wsId || wsId < 1) return;
+        const sameWs = (wsId === overviewWin.activeWsId);
         overviewWin.hide();
-        if (Hyprland.usingLua) {
-            Hyprland.dispatch("hl.dsp.focus({ workspace = " + wsId + " })");
-        } else {
-            Hyprland.dispatch("workspace " + wsId);
-        }
-    }
-
-    function activateWindow(addr, wsId) {
-        if (!addr) return;
-        const cleanAddr = overviewWin.normalizeAddr(addr);
-        overviewWin.hide();
-        if (wsId && wsId >= 1) {
+        if (!sameWs) {
             if (Hyprland.usingLua) {
                 Hyprland.dispatch("hl.dsp.focus({ workspace = " + wsId + " })");
             } else {
                 Hyprland.dispatch("workspace " + wsId);
             }
         }
-        if (Hyprland.usingLua) {
-            Hyprland.dispatch("hl.dsp.focus({ window = \"address:" + cleanAddr + "\" })");
-            Hyprland.dispatch("hl.dsp.window.alter_zorder({ mode = \"top\", window = \"address:" + cleanAddr + "\" })");
-        } else {
-            Hyprland.dispatch("focuswindow address:" + cleanAddr);
-            Hyprland.dispatch("alterzorder top,address:" + cleanAddr);
+    }
+
+    function activateWindow(addr, wsId) {
+        if (!addr) return;
+        const cleanAddr = overviewWin.normalizeAddr(addr);
+        const sameWs = (!wsId || wsId < 1 || wsId === overviewWin.activeWsId);
+        const sameWin = (cleanAddr !== "" && cleanAddr === overviewWin.initialFocusedAddr);
+        overviewWin.hide();
+        if (!sameWs) {
+            if (Hyprland.usingLua) {
+                Hyprland.dispatch("hl.dsp.focus({ workspace = " + wsId + " })");
+            } else {
+                Hyprland.dispatch("workspace " + wsId);
+            }
+        }
+        if (!(sameWs && sameWin)) {
+            if (Hyprland.usingLua) {
+                Hyprland.dispatch("hl.dsp.focus({ window = \"address:" + cleanAddr + "\" })");
+                Hyprland.dispatch("hl.dsp.window.alter_zorder({ mode = \"top\", window = \"address:" + cleanAddr + "\" })");
+            } else {
+                Hyprland.dispatch("focuswindow address:" + cleanAddr);
+                Hyprland.dispatch("alterzorder top,address:" + cleanAddr);
+            }
         }
     }
 
@@ -382,29 +390,47 @@ PanelWindow {
             const packedCards = [];
             let curY = 0;
 
+            // Uniform aligned column geometry per group when multi-row, preserving average aspect cleanly
+            let avgAsp = 0;
+            for (let k = 0; k < n; k++) {
+                avgAsp += Math.max(0.88, Math.min(1.95, wins[k].winW / wins[k].winH));
+            }
+            avgAsp = avgAsp / Math.max(1, n);
+            const useUniformGrid = rowCount > 1;
+            const singleScaleLimit = (n === 1) ? 0.62 : 0.94;
+            const gridRowUsableW = stageW * singleScaleLimit - (cols - 1) * gap;
+            const gridCardH = Math.max(145, Math.min(maxRowH, Math.floor(gridRowUsableW / Math.max(0.8, cols * avgAsp))));
+            const gridCardW = Math.round(gridCardH * avgAsp);
+
             for (let r = 0; r < rowCount; r++) {
                 const startIdx = r * cols;
                 const endIdx = Math.min(n, startIdx + cols);
                 const rowWins = wins.slice(startIdx, endIdx);
 
-                let sumAspect = 0;
-                const aspects = [];
-                for (let k = 0; k < rowWins.length; k++) {
-                    const asp = Math.max(0.82, Math.min(2.05, rowWins[k].winW / rowWins[k].winH));
-                    aspects.push(asp);
-                    sumAspect += asp;
-                }
-
-                const singleScaleLimit = (n === 1) ? 0.62 : 0.96;
-                const usableRowW = stageW * singleScaleLimit - (rowWins.length - 1) * gap;
-                const rowH = Math.max(145, Math.min(maxRowH, Math.floor(usableRowW / Math.max(0.8, sumAspect))));
-
-                let totalRowW = (rowWins.length - 1) * gap;
+                let rowH = gridCardH;
                 const cardWidths = [];
-                for (let k = 0; k < rowWins.length; k++) {
-                    const cw = Math.round(rowH * aspects[k]);
-                    cardWidths.push(cw);
-                    totalRowW += cw;
+                let totalRowW = (rowWins.length - 1) * gap;
+
+                if (useUniformGrid) {
+                    for (let k = 0; k < rowWins.length; k++) {
+                        cardWidths.push(gridCardW);
+                        totalRowW += gridCardW;
+                    }
+                } else {
+                    let sumAspect = 0;
+                    const aspects = [];
+                    for (let k = 0; k < rowWins.length; k++) {
+                        const asp = Math.max(0.85, Math.min(1.95, rowWins[k].winW / rowWins[k].winH));
+                        aspects.push(asp);
+                        sumAspect += asp;
+                    }
+                    const usableRowW = stageW * singleScaleLimit - (rowWins.length - 1) * gap;
+                    rowH = Math.max(145, Math.min(maxRowH, Math.floor(usableRowW / Math.max(0.8, sumAspect))));
+                    for (let k = 0; k < rowWins.length; k++) {
+                        const cw = Math.round(rowH * aspects[k]);
+                        cardWidths.push(cw);
+                        totalRowW += cw;
+                    }
                 }
 
                 let curX = Math.max(0, Math.round((stageW - totalRowW) / 2));
@@ -507,7 +533,7 @@ PanelWindow {
         command: [
             "sh",
             "-c",
-            "hyprctl monitors -j; echo '___SEP___'; hyprctl activeworkspace -j; echo '___SEP___'; hyprctl workspaces -j; echo '___SEP___'; hyprctl clients -j; echo '___SEP___'; hyprctl plugins list"
+            "hyprctl monitors -j; echo '___SEP___'; hyprctl activeworkspace -j; echo '___SEP___'; hyprctl workspaces -j; echo '___SEP___'; hyprctl clients -j; echo '___SEP___'; hyprctl plugins list; echo '___SEP___'; hyprctl activewindow -j"
         ]
         running: false
 
@@ -521,8 +547,10 @@ PanelWindow {
                     const wss = JSON.parse(sections[2].trim() || "[]");
                     const cls = JSON.parse(sections[3].trim() || "[]");
                     const plug = sections.length >= 5 ? sections[4] : "";
+                    const actWin = sections.length >= 6 ? JSON.parse(sections[5].trim() || "{}") : {};
 
                     overviewWin.hyprbarsLoaded = plug.toLowerCase().indexOf("hyprbars") >= 0;
+                    overviewWin.initialFocusedAddr = (actWin && actWin.address) ? overviewWin.normalizeAddr(actWin.address) : "";
                     if (actWs && actWs.id >= 1) {
                         overviewWin.activeWsId = actWs.id;
                     }
