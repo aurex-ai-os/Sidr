@@ -18,6 +18,9 @@ PanelWindow {
     property string searchQuery: ""
     property var wallpapers: []
     property var videoWallpapers: []
+    property var citySearchResults: []
+    property bool citySearching: false
+    property string browseKind: "" // "staticDir" | "staticFile" | "liveDir" | "liveFile"
     property bool mpvpaperInstalled: true
     property bool hyprbarsLoaded: false
     property bool resetConfirmPending: false
@@ -44,14 +47,84 @@ PanelWindow {
         return keywords.toLowerCase().indexOf(q) >= 0;
     }
 
+    function scanWallpapers() {
+        const customDir = (win.configStore && win.configStore.wallpaperDir) ? win.configStore.wallpaperDir.trim() : "";
+        wpScanProc.command = [
+            "sh",
+            "-c",
+            customDir !== ""
+                ? "find \"$1\" -maxdepth 5 -type f \\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \\) 2>/dev/null | grep -v '/screenshot' | head -n 36"
+                : "find /usr/share/wallpapers \"$HOME/Pictures\" -maxdepth 5 -type f \\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \\) 2>/dev/null | grep -v '/screenshot' | head -n 36",
+            "sh",
+            customDir
+        ];
+        wpScanProc.running = true;
+    }
+
+    function scanVideoWallpapers() {
+        const customDir = (win.configStore && win.configStore.liveWallpaperDir) ? win.configStore.liveWallpaperDir.trim() : "";
+        videoScanProc.command = [
+            "sh",
+            "-c",
+            "thumb_dir=\"$HOME/.cache/ai-native-shell/wp-thumbs\"; mkdir -p \"$thumb_dir\"; "
+            + "if [ -n \"$1\" ]; then find \"$1\" -maxdepth 5 -type f \\( -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o -iname '*.gif' \\) 2>/dev/null | head -n 24; "
+            + "else find \"$HOME/Videos\" \"$HOME/Pictures/Wallpapers\" /usr/share/wallpapers -maxdepth 5 -type f \\( -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o -iname '*.gif' \\) 2>/dev/null | head -n 24; fi | "
+            + "while IFS= read -r f; do "
+            + "  h=$(printf '%s' \"$f\" | md5sum | awk '{print $1}'); "
+            + "  t=\"$thumb_dir/$h.jpg\"; "
+            + "  if [ ! -f \"$t\" ] && command -v ffmpeg >/dev/null 2>&1; then "
+            + "    ffmpeg -nostdin -loglevel error -y -ss 00:00:01 -i \"$f\" -vframes 1 -vf \"scale=240:140:force_original_aspect_ratio=increase,crop=240:140\" -q:v 5 \"$t\" 2>/dev/null "
+            + "    || ffmpeg -nostdin -loglevel error -y -ss 00:00:00 -i \"$f\" -vframes 1 -vf \"scale=240:140:force_original_aspect_ratio=increase,crop=240:140\" -q:v 5 \"$t\" 2>/dev/null || true; "
+            + "  fi; "
+            + "  [ -f \"$t\" ] || t=\"\"; "
+            + "  printf '%s|%s|%s\\n' \"$f\" \"$(basename \"$f\")\" \"$t\"; "
+            + "done",
+            "sh",
+            customDir
+        ];
+        videoScanProc.running = true;
+    }
+
+    function openBrowseDialog(kind) {
+        if (browseProc.running) return;
+        win.browseKind = kind;
+        const startStatic = (win.configStore && win.configStore.wallpaperDir !== "") ? win.configStore.wallpaperDir : (Quickshell.env("HOME") + "/Pictures");
+        const startLive = (win.configStore && win.configStore.liveWallpaperDir !== "") ? win.configStore.liveWallpaperDir : (Quickshell.env("HOME") + "/Videos");
+        if (kind === "staticDir") {
+            browseProc.command = ["kdialog", "--title", "Select Static Wallpaper Folder", "--getexistingdirectory", startStatic];
+        } else if (kind === "liveDir") {
+            browseProc.command = ["kdialog", "--title", "Select Live Wallpaper Folder", "--getexistingdirectory", startLive];
+        } else if (kind === "staticFile") {
+            browseProc.command = ["kdialog", "--title", "Choose Static Wallpaper Image", "--getopenfilename", startStatic, "Images (*.png *.jpg *.jpeg *.webp)"];
+        } else if (kind === "liveFile") {
+            browseProc.command = ["kdialog", "--title", "Choose Live Wallpaper Video", "--getopenfilename", startLive, "Videos (*.mp4 *.webm *.mkv *.gif)"];
+        } else {
+            return;
+        }
+        browseProc.running = true;
+    }
+
+    function searchCity(queryStr) {
+        const q = (queryStr || "").trim();
+        if (q === "" || citySearchProc.running) return;
+        win.citySearching = true;
+        citySearchProc.command = [
+            "python3",
+            "-c",
+            "import json,sys,urllib.parse,urllib.request; q=urllib.parse.quote(sys.argv[1]); url=f'https://geocoding-api.open-meteo.com/v1/search?name={q}&count=5&language=en&format=json'; r=json.loads(urllib.request.urlopen(url, timeout=8).read().decode()); print(json.dumps([{'name':x.get('name',''),'admin':x.get('admin1',''),'country':x.get('country',''),'lat':x.get('latitude',0),'lon':x.get('longitude',0)} for x in r.get('results',[])]))",
+            q
+        ];
+        citySearchProc.running = true;
+    }
+
     function show() {
         win.resetConfirmPending = false;
         win.open = true;
         if (!wpScanProc.running && win.wallpapers.length === 0) {
-            wpScanProc.running = true;
+            win.scanWallpapers();
         }
         if (!videoScanProc.running && win.videoWallpapers.length === 0) {
-            videoScanProc.running = true;
+            win.scanVideoWallpapers();
         }
         if (!mpvpaperCheckProc.running) {
             mpvpaperCheckProc.running = true;
@@ -121,28 +194,71 @@ PanelWindow {
 
     Process {
         id: videoScanProc
-        command: [
-            "sh",
-            "-c",
-            "find \"$HOME/Videos\" \"$HOME/Pictures/Wallpapers\" /usr/share/wallpapers -maxdepth 5 -type f \\( -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o -iname '*.gif' \\) 2>/dev/null | head -n 24"
-        ]
+        command: ["true"]
         running: false
 
         stdout: StdioCollector {
             onStreamFinished: {
-                const lines = text.trim().split("\n");
+                const lines = (text || "").trim().split("\n");
                 const list = [];
                 for (let i = 0; i < lines.length; i++) {
-                    const p = lines[i].trim();
+                    const row = lines[i].trim();
+                    if (row === "") continue;
+                    const parts = row.split("|");
+                    const p = parts[0] || "";
+                    const base = parts[1] || "";
+                    const thumb = parts[2] || "";
                     if (p !== "") {
-                        const slash = p.lastIndexOf("/");
-                        const base = slash >= 0 ? p.slice(slash + 1) : p;
-                        list.push({ path: p, name: base });
+                        list.push({ path: p, name: base, thumb: thumb });
                     }
                 }
                 win.videoWallpapers = list;
             }
         }
+    }
+
+    Process {
+        id: browseProc
+        command: ["true"]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const chosen = (text || "").trim();
+                if (chosen === "" || !win.configStore) return;
+                if (win.browseKind === "staticDir") {
+                    win.configStore.setWallpaperDir(chosen);
+                    win.scanWallpapers();
+                } else if (win.browseKind === "liveDir") {
+                    win.configStore.setLiveWallpaperDir(chosen);
+                    win.scanVideoWallpapers();
+                } else if (win.browseKind === "staticFile") {
+                    win.configStore.applyWallpaper(chosen);
+                } else if (win.browseKind === "liveFile") {
+                    win.configStore.applyLiveWallpaper(chosen);
+                }
+            }
+        }
+    }
+
+    Process {
+        id: citySearchProc
+        command: ["true"]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                win.citySearching = false;
+                try {
+                    const arr = JSON.parse((text || "").trim() || "[]");
+                    win.citySearchResults = Array.isArray(arr) ? arr : [];
+                } catch (e) {
+                    win.citySearchResults = [];
+                }
+            }
+        }
+
+        onExited: win.citySearching = false
     }
 
     Process {
@@ -466,10 +582,119 @@ PanelWindow {
                             }
 
                             SettingsCard {
-                                visible: win.matchesSearch("quick", "quick wallpaper background gallery")
-                                         || win.matchesSearch("background", "background wallpaper hyprpaper image")
+                                visible: win.matchesSearch("quick", "quick wallpaper background gallery folder")
+                                         || win.matchesSearch("background", "background wallpaper hyprpaper image folder")
                                 title: "Wallpapers"
-                                subtitle: "Click any wallpaper to apply immediately via hyprpaper"
+                                subtitle: "Choose default folder, pick any image file, or click a preview tile"
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Tokens.spaceXs
+
+                                    StyledRect {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 32
+                                        variant: "internal"
+                                        radius: 9
+
+                                        Text {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
+                                            verticalAlignment: Text.AlignVCenter
+                                            elide: Text.ElideMiddle
+                                            text: (win.configStore && win.configStore.wallpaperDir !== "")
+                                                  ? ("Folder: " + win.configStore.wallpaperDir)
+                                                  : "Folder: Default (~/Pictures & /usr/share/wallpapers)"
+                                            font.family: Tokens.fontMono
+                                            font.pixelSize: 10
+                                            color: Tokens.subtext1
+                                        }
+                                    }
+
+                                    StyledRect {
+                                        variant: "pill"
+                                        hovered: staticDirBtn.containsMouse
+                                        implicitWidth: staticDirTxt.implicitWidth + 18
+                                        implicitHeight: 32
+                                        radius: 9
+
+                                        Text {
+                                            id: staticDirTxt
+                                            anchors.centerIn: parent
+                                            text: "Folder…"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.DemiBold
+                                            color: Tokens.text
+                                        }
+
+                                        MouseArea {
+                                            id: staticDirBtn
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win.openBrowseDialog("staticDir")
+                                        }
+                                    }
+
+                                    StyledRect {
+                                        variant: "focus"
+                                        hovered: staticFileBtn.containsMouse
+                                        implicitWidth: staticFileTxt.implicitWidth + 18
+                                        implicitHeight: 32
+                                        radius: 9
+
+                                        Text {
+                                            id: staticFileTxt
+                                            anchors.centerIn: parent
+                                            text: "Pick Image…"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.DemiBold
+                                            color: Tokens.accentText
+                                        }
+
+                                        MouseArea {
+                                            id: staticFileBtn
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win.openBrowseDialog("staticFile")
+                                        }
+                                    }
+
+                                    StyledRect {
+                                        visible: win.configStore && win.configStore.wallpaperDir !== ""
+                                        variant: "internal"
+                                        hovered: resetStaticDirBtn.containsMouse
+                                        implicitWidth: resetStaticDirTxt.implicitWidth + 14
+                                        implicitHeight: 32
+                                        radius: 9
+
+                                        Text {
+                                            id: resetStaticDirTxt
+                                            anchors.centerIn: parent
+                                            text: "Default"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: 10
+                                            color: Tokens.subtext0
+                                        }
+
+                                        MouseArea {
+                                            id: resetStaticDirBtn
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (win.configStore) {
+                                                    win.configStore.setWallpaperDir("");
+                                                    win.scanWallpapers();
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
 
                                 GridLayout {
                                     Layout.fillWidth: true
@@ -726,52 +951,208 @@ PanelWindow {
                                     }
                                 }
 
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Tokens.spaceXs
+
+                                    StyledRect {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 32
+                                        variant: "internal"
+                                        radius: 9
+
+                                        Text {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
+                                            verticalAlignment: Text.AlignVCenter
+                                            elide: Text.ElideMiddle
+                                            text: (win.configStore && win.configStore.liveWallpaperDir !== "")
+                                                  ? ("Video Folder: " + win.configStore.liveWallpaperDir)
+                                                  : "Video Folder: Default (~/Videos & ~/Pictures/Wallpapers)"
+                                            font.family: Tokens.fontMono
+                                            font.pixelSize: 10
+                                            color: Tokens.subtext1
+                                        }
+                                    }
+
+                                    StyledRect {
+                                        variant: "pill"
+                                        hovered: liveDirBtn.containsMouse
+                                        implicitWidth: liveDirTxt.implicitWidth + 18
+                                        implicitHeight: 32
+                                        radius: 9
+
+                                        Text {
+                                            id: liveDirTxt
+                                            anchors.centerIn: parent
+                                            text: "Folder…"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.DemiBold
+                                            color: Tokens.text
+                                        }
+
+                                        MouseArea {
+                                            id: liveDirBtn
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win.openBrowseDialog("liveDir")
+                                        }
+                                    }
+
+                                    StyledRect {
+                                        variant: "focus"
+                                        hovered: liveFileBtn.containsMouse
+                                        implicitWidth: liveFileTxt.implicitWidth + 18
+                                        implicitHeight: 32
+                                        radius: 9
+
+                                        Text {
+                                            id: liveFileTxt
+                                            anchors.centerIn: parent
+                                            text: "Pick Video…"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.DemiBold
+                                            color: Tokens.accentText
+                                        }
+
+                                        MouseArea {
+                                            id: liveFileBtn
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win.openBrowseDialog("liveFile")
+                                        }
+                                    }
+
+                                    StyledRect {
+                                        visible: win.configStore && win.configStore.liveWallpaperDir !== ""
+                                        variant: "internal"
+                                        hovered: resetLiveDirBtn.containsMouse
+                                        implicitWidth: resetLiveDirTxt.implicitWidth + 14
+                                        implicitHeight: 32
+                                        radius: 9
+
+                                        Text {
+                                            id: resetLiveDirTxt
+                                            anchors.centerIn: parent
+                                            text: "Default"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: 10
+                                            color: Tokens.subtext0
+                                        }
+
+                                        MouseArea {
+                                            id: resetLiveDirBtn
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (win.configStore) {
+                                                    win.configStore.setLiveWallpaperDir("");
+                                                    win.scanVideoWallpapers();
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
                                 Text {
                                     visible: win.videoWallpapers.length === 0
                                     Layout.fillWidth: true
                                     wrapMode: Text.WordWrap
-                                    text: "No .mp4, .webm, or .mkv video loops found in ~/Videos, ~/Pictures/Wallpapers, or /usr/share/wallpapers. Paste a custom video path below."
+                                    text: "No .mp4, .webm, or .mkv video loops found in the selected folder. Pick a folder or video file above."
                                     font.family: Tokens.fontSans
                                     font.pixelSize: Tokens.fontSizeXs
                                     color: Tokens.subtext0
                                 }
 
-                                Flow {
+                                GridLayout {
                                     visible: win.videoWallpapers.length > 0
                                     Layout.fillWidth: true
-                                    spacing: 8
+                                    columns: 3
+                                    columnSpacing: Tokens.spaceSm
+                                    rowSpacing: Tokens.spaceSm
 
                                     Repeater {
                                         model: win.videoWallpapers
 
                                         delegate: Rectangle {
-                                            id: vidChip
+                                            id: vidTile
                                             required property var modelData
                                             readonly property bool isCurrent: win.configStore
-                                                                             && win.configStore.liveWallpaperPath === vidChip.modelData.path
-                                            width: vidChipRow.implicitWidth + 20
-                                            height: 30
+                                                                             && win.configStore.liveWallpaperPath === vidTile.modelData.path
+                                            Layout.fillWidth: true
+                                            implicitHeight: 88
                                             radius: 10
-                                            color: vidChip.isCurrent ? Tokens.pillHover : Tokens.glassRecessed
-                                            border.width: 1
-                                            border.color: vidChip.isCurrent ? Tokens.accentMauve : Tokens.rimHighlight
+                                            color: Tokens.surface0
+                                            border.width: vidTile.isCurrent ? 2 : 1
+                                            border.color: vidTile.isCurrent ? Tokens.accentMauve : Tokens.rimHighlight
+                                            clip: true
 
-                                            RowLayout {
-                                                id: vidChipRow
+                                            Image {
+                                                anchors.fill: parent
+                                                anchors.margins: vidTile.isCurrent ? 2 : 0
+                                                source: vidTile.modelData.thumb !== "" ? ("file://" + vidTile.modelData.thumb) : ""
+                                                fillMode: Image.PreserveAspectCrop
+                                                visible: vidTile.modelData.thumb !== ""
+                                                asynchronous: true
+                                                sourceSize.width: 240
+                                                sourceSize.height: 140
+                                            }
+
+                                            MonoIcon {
                                                 anchors.centerIn: parent
-                                                spacing: 6
+                                                name: "video"
+                                                size: 24
+                                                color: vidTile.isCurrent ? Tokens.accentMauve : Tokens.subtext0
+                                                visible: vidTile.modelData.thumb === ""
+                                            }
 
-                                                MonoIcon {
-                                                    name: "video"
-                                                    size: 13
-                                                    color: vidChip.isCurrent ? Tokens.accentMauve : Tokens.subtext1
-                                                }
+                                            // LIVE badge
+                                            Rectangle {
+                                                anchors.top: parent.top
+                                                anchors.right: parent.right
+                                                anchors.margins: 5
+                                                implicitWidth: liveBadgeTxt.implicitWidth + 10
+                                                implicitHeight: 16
+                                                radius: 6
+                                                color: "#cc11111b"
+                                                border.width: 1
+                                                border.color: vidTile.isCurrent ? Tokens.accentMauve : "#33ffffff"
 
                                                 Text {
-                                                    text: vidChip.modelData.name
+                                                    id: liveBadgeTxt
+                                                    anchors.centerIn: parent
+                                                    text: "LIVE"
                                                     font.family: Tokens.fontSans
-                                                    font.pixelSize: Tokens.fontSizeXs
-                                                    color: vidChip.isCurrent ? Tokens.accentMauve : Tokens.text
+                                                    font.pixelSize: 8
+                                                    font.weight: Font.Bold
+                                                    color: vidTile.isCurrent ? Tokens.accentMauve : Tokens.text
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.bottom: parent.bottom
+                                                height: 22
+                                                color: "#aa11111b"
+
+                                                Text {
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: 6
+                                                    anchors.rightMargin: 6
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    elide: Text.ElideRight
+                                                    text: vidTile.modelData.name
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: 10
+                                                    font.weight: vidTile.isCurrent ? Font.DemiBold : Font.Normal
+                                                    color: vidTile.isCurrent ? Tokens.accentMauve : Tokens.text
                                                 }
                                             }
 
@@ -779,9 +1160,9 @@ PanelWindow {
                                                 anchors.fill: parent
                                                 cursorShape: Qt.PointingHandCursor
                                                 onClicked: {
-                                                    livePathField.text = vidChip.modelData.path;
+                                                    livePathField.text = vidTile.modelData.path;
                                                     if (win.configStore) {
-                                                        win.configStore.applyLiveWallpaper(vidChip.modelData.path);
+                                                        win.configStore.applyLiveWallpaper(vidTile.modelData.path);
                                                     }
                                                 }
                                             }
@@ -840,6 +1221,117 @@ PanelWindow {
                                                 const p = livePathField.text.trim();
                                                 if (p !== "" && win.configStore) {
                                                     win.configStore.applyLiveWallpaper(p);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            SettingsCard {
+                                visible: win.matchesSearch("background", "weather location city udaipur jaipur lat lon forecast")
+                                         || win.matchesSearch("general", "weather location city udaipur forecast")
+                                title: "Weather Location"
+                                subtitle: win.configStore
+                                          ? ("Active: " + win.configStore.weatherLocation + " (" + win.configStore.weatherLat.toFixed(4) + ", " + win.configStore.weatherLon.toFixed(4) + ")")
+                                          : "Active: Udaipur (24.5854, 73.7125)"
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Tokens.spaceSm
+
+                                    StyledRect {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 36
+                                        variant: "internal"
+                                        radius: 10
+
+                                        TextField {
+                                            id: citySearchField
+                                            anchors.fill: parent
+                                            leftPadding: 10
+                                            rightPadding: 10
+                                            text: win.configStore ? win.configStore.weatherLocation : "Udaipur"
+                                            placeholderText: "Search city (e.g. Udaipur, Mumbai, Tokyo)…"
+                                            placeholderTextColor: Tokens.overlay0
+                                            color: Tokens.text
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeSm
+                                            background: Item {}
+                                            onAccepted: win.searchCity(citySearchField.text)
+                                        }
+                                    }
+
+                                    StyledRect {
+                                        variant: "focus"
+                                        hovered: findCityMouse.containsMouse
+                                        implicitWidth: findCityTxt.implicitWidth + 20
+                                        implicitHeight: 36
+                                        radius: 10
+
+                                        Text {
+                                            id: findCityTxt
+                                            anchors.centerIn: parent
+                                            text: win.citySearching ? "Searching…" : "Find City"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.DemiBold
+                                            color: Tokens.accentText
+                                        }
+
+                                        MouseArea {
+                                            id: findCityMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win.searchCity(citySearchField.text)
+                                        }
+                                    }
+                                }
+
+                                Flow {
+                                    visible: win.citySearchResults.length > 0
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Repeater {
+                                        model: win.citySearchResults
+
+                                        delegate: StyledRect {
+                                            id: cityChip
+                                            required property var modelData
+                                            variant: "pill"
+                                            hovered: cityChipMouse.containsMouse
+                                            implicitWidth: cityChipTxt.implicitWidth + 18
+                                            implicitHeight: 28
+                                            radius: 9
+
+                                            Text {
+                                                id: cityChipTxt
+                                                anchors.centerIn: parent
+                                                text: cityChip.modelData.name
+                                                      + (cityChip.modelData.admin !== "" ? (", " + cityChip.modelData.admin) : "")
+                                                      + (cityChip.modelData.country !== "" ? (" · " + cityChip.modelData.country) : "")
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: 11
+                                                color: Tokens.text
+                                            }
+
+                                            MouseArea {
+                                                id: cityChipMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    if (win.configStore) {
+                                                        win.configStore.setWeatherLocation(
+                                                            cityChip.modelData.name,
+                                                            Number(cityChip.modelData.lat),
+                                                            Number(cityChip.modelData.lon)
+                                                        );
+                                                        citySearchField.text = cityChip.modelData.name;
+                                                        win.citySearchResults = [];
+                                                    }
                                                 }
                                             }
                                         }

@@ -26,6 +26,8 @@ Item {
     property int timerTotalSecs: 1500
     property int timerRemainingSecs: 1500
     property string activePresetLabel: "Focus"
+    property bool autoCycleRounds: true
+    property int completedFocusRounds: 0
 
     // Shared scratchpad state synced across Home + Scratchpad views
     readonly property string dataDir: (Quickshell.env("HOME") || "/home/hell") + "/.local/share/ai-native-shell"
@@ -47,13 +49,23 @@ Item {
     property bool bluetoothAvailable: false
     property bool bluetoothEnabled: false
     property bool caffeineActive: false
-    property bool nightLightAvailable: false
+    property bool nightLightAvailable: true
+    property bool nightLightUseHyprsunset: false
     property bool nightLightActive: false
 
-    // Cached Jaipur weather
-    readonly property string weatherCacheDir: (Quickshell.env("HOME") || "/home/hell") + "/.cache/ai-native-shell"
+    // Cached Weather (configured from ConfigStore: default Udaipur)
+    readonly property string homeDir: Quickshell.env("HOME") || "/home/hell"
+    readonly property string weatherCacheDir: notch.homeDir + "/.cache/ai-native-shell"
     readonly property string weatherCachePath: notch.weatherCacheDir + "/notch-weather.json"
-    readonly property string weatherApiUrl: "https://api.open-meteo.com/v1/forecast?latitude=26.9124&longitude=75.7873&current=temperature_2m,weather_code&timezone=auto"
+    readonly property string weatherCityName: (notch.configStore && notch.configStore.weatherLocation !== "")
+                                              ? notch.configStore.weatherLocation
+                                              : "Udaipur"
+    readonly property real weatherLat: notch.configStore ? notch.configStore.weatherLat : 24.5854
+    readonly property real weatherLon: notch.configStore ? notch.configStore.weatherLon : 73.7125
+    readonly property string weatherLocationKey: notch.weatherCityName + "@" + notch.weatherLat.toFixed(3) + "," + notch.weatherLon.toFixed(3)
+    readonly property string weatherApiUrl: "https://api.open-meteo.com/v1/forecast?latitude=" + notch.weatherLat
+                                            + "&longitude=" + notch.weatherLon
+                                            + "&current=temperature_2m,weather_code&timezone=auto"
     property real jaipurTempC: NaN
     property int jaipurWmoCode: -1
 
@@ -89,14 +101,14 @@ Item {
     readonly property string weatherSummaryText: {
         const tempPart = isNaN(notch.jaipurTempC) ? "—°C" : (Math.round(notch.jaipurTempC) + "°C");
         const c = notch.jaipurWmoCode;
-        let cond = "Jaipur";
+        let cond = "";
         if (c === 0) cond = "Clear Sky";
         else if (c > 0 && c <= 2) cond = "Partly Cloudy";
         else if (c === 3) cond = "Overcast";
         else if (c === 45 || c === 48) cond = "Misty Fog";
         else if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82)) cond = "Rain Showers";
         else if (c >= 95) cond = "Thunderstorm";
-        return "Jaipur · " + tempPart + (cond !== "Jaipur" ? (" · " + cond) : "");
+        return notch.weatherCityName + " · " + tempPart + (cond !== "" ? (" · " + cond) : "");
     }
 
     function formatTimerBadge(secs) {
@@ -190,7 +202,17 @@ Item {
     }
 
     function toggleBluetoothRadio() {
-        if (!notch.bluetoothAvailable) return;
+        if (!notch.bluetoothAvailable) {
+            notch.refreshSystemStatus();
+            Quickshell.execDetached([
+                "notify-send",
+                "-a",
+                "ai-native-shell",
+                "Bluetooth",
+                "No Bluetooth adapter detected on this PC. Connect a USB Bluetooth dongle to enable."
+            ]);
+            return;
+        }
         const next = !notch.bluetoothEnabled;
         notch.bluetoothEnabled = next;
         toggleActionProc.command = next
@@ -199,18 +221,34 @@ Item {
         toggleActionProc.running = true;
     }
 
+    function openBluetoothSettings() {
+        notch.collapseHub();
+        Quickshell.execDetached(["sh", "-c", "command -v blueman-manager >/dev/null 2>&1 && blueman-manager || kcmshell6 kcm_bluetooth >/dev/null 2>&1 || true"]);
+    }
+
     function toggleCaffeine() {
         notch.caffeineActive = !notch.caffeineActive;
     }
 
     function toggleNightLight() {
-        if (!notch.nightLightAvailable) return;
         const next = !notch.nightLightActive;
         notch.nightLightActive = next;
-        if (next) {
-            Quickshell.execDetached(["hyprsunset", "-t", "4200"]);
+        if (notch.nightLightUseHyprsunset) {
+            if (next) {
+                Quickshell.execDetached(["hyprsunset", "-t", "4200"]);
+            } else {
+                toggleActionProc.command = ["pkill", "-x", "hyprsunset"];
+                toggleActionProc.running = true;
+            }
         } else {
-            toggleActionProc.command = ["pkill", "-x", "hyprsunset"];
+            const shaderVal = next
+                ? (notch.homeDir + "/.config/hypr/shaders/nightlight.glsl")
+                : "[[EMPTY]]";
+            toggleActionProc.command = [
+                "hyprctl",
+                "eval",
+                "hl.config({ decoration = { screen_shader = \"" + shaderVal + "\" } })"
+            ];
             toggleActionProc.running = true;
         }
     }
@@ -245,6 +283,9 @@ Item {
         if (s === "") return false;
         try {
             const data = JSON.parse(s);
+            if (fromDisk && (!data || data._location_key !== notch.weatherLocationKey)) {
+                return false;
+            }
             if (data && data.current) {
                 if (data.current.temperature_2m !== undefined) {
                     notch.jaipurTempC = Number(data.current.temperature_2m);
@@ -270,6 +311,12 @@ Item {
             if (fresh) return;
         }
         weatherFetchProc.running = true;
+    }
+
+    onWeatherLocationKeyChanged: {
+        notch.jaipurTempC = NaN;
+        notch.jaipurWmoCode = -1;
+        notch.fetchWeatherIfStale(true);
     }
 
     implicitWidth: pillRect.implicitWidth
@@ -359,7 +406,7 @@ Item {
             "nmcli radio wifi 2>/dev/null || echo unknown; "
             + "nmcli -t -f TYPE,STATE,CONNECTION device 2>/dev/null | awk -F: '$2==\"connected\"{print $1\":\"$3; exit}'; "
             + "if [ -n \"$(ls -A /sys/class/bluetooth 2>/dev/null)\" ]; then echo 1; rfkill list bluetooth 2>/dev/null | grep -qi 'Soft blocked: yes' && echo 0 || echo 1; else echo 0; echo 0; fi; "
-            + "if command -v hyprsunset >/dev/null 2>&1; then echo 1; pgrep -x hyprsunset >/dev/null 2>&1 && echo 1 || echo 0; else echo 0; echo 0; fi"
+            + "if command -v hyprsunset >/dev/null 2>&1; then echo 1; pgrep -x hyprsunset >/dev/null 2>&1 && echo 1 || echo 0; else echo 0; hyprctl getoption decoration:screen_shader 2>/dev/null | grep -q 'nightlight.glsl' && echo 1 || echo 0; fi"
         ]
         running: false
 
@@ -380,7 +427,8 @@ Item {
 
                 notch.bluetoothAvailable = (lines.length >= 3 && lines[2].trim() === "1");
                 notch.bluetoothEnabled = (lines.length >= 4 && lines[3].trim() === "1");
-                notch.nightLightAvailable = (lines.length >= 5 && lines[4].trim() === "1");
+                notch.nightLightUseHyprsunset = (lines.length >= 5 && lines[4].trim() === "1");
+                notch.nightLightAvailable = true;
                 notch.nightLightActive = (lines.length >= 6 && lines[5].trim() === "1");
             }
         }
@@ -439,11 +487,12 @@ Item {
         command: [
             "sh",
             "-c",
-            "mkdir -p \"$1\" && tmp=$(mktemp \"$1/.notch-weather.XXXXXX\") && if curl -fsSL --max-time 8 \"$2\" -o \"$tmp\"; then python3 -c 'import json,sys,time; d=json.load(open(sys.argv[1])); d[\"_cached_at_ms\"]=int(time.time()*1000); open(sys.argv[2],\"w\").write(json.dumps(d)); print(json.dumps(d))' \"$tmp\" \"$3\" && rm -f \"$tmp\"; else rm -f \"$tmp\"; fi",
+            "mkdir -p \"$1\" && tmp=$(mktemp \"$1/.notch-weather.XXXXXX\") && if curl -fsSL --max-time 8 \"$2\" -o \"$tmp\"; then python3 -c 'import json,sys,time; d=json.load(open(sys.argv[1])); d[\"_cached_at_ms\"]=int(time.time()*1000); d[\"_location_key\"]=sys.argv[3]; open(sys.argv[2],\"w\").write(json.dumps(d)); print(json.dumps(d))' \"$tmp\" \"$3\" \"$4\" && rm -f \"$tmp\"; else rm -f \"$tmp\"; fi",
             "sh",
             notch.weatherCacheDir,
             notch.weatherApiUrl,
-            notch.weatherCachePath
+            notch.weatherCachePath,
+            notch.weatherLocationKey
         ]
         running: false
 
@@ -471,16 +520,55 @@ Item {
             if (notch.timerRemainingSecs > 1) {
                 notch.timerRemainingSecs--;
             } else {
-                notch.timerRunning = false;
-                notch.timerPaused = false;
-                notch.timerRemainingSecs = notch.timerTotalSecs;
+                const finishedLabel = notch.activePresetLabel;
                 Quickshell.execDetached([
-                    "notify-send",
-                    "-a",
-                    "ai-native-shell",
-                    "Focus Timer Complete",
-                    notch.activePresetLabel + " session finished."
+                    "sh",
+                    "-c",
+                    "paplay /usr/share/sounds/ocean/stereo/alarm-clock-elapsed.oga 2>/dev/null || paplay /usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga 2>/dev/null || pw-play /usr/share/sounds/freedesktop/stereo/complete.oga 2>/dev/null || true"
                 ]);
+
+                if (notch.autoCycleRounds) {
+                    if (finishedLabel === "Focus") {
+                        notch.completedFocusRounds++;
+                        const isLong = (notch.completedFocusRounds % 4) === 0;
+                        notch.activePresetLabel = isLong ? "Long Break" : "Break";
+                        notch.timerTotalSecs = isLong ? 900 : 300;
+                        notch.timerRemainingSecs = notch.timerTotalSecs;
+                        notch.timerRunning = true;
+                        notch.timerPaused = false;
+                        Quickshell.execDetached([
+                            "notify-send",
+                            "-a",
+                            "ai-native-shell",
+                            "Focus Round Complete",
+                            "Time for a " + (isLong ? "15m Long Break." : "5m Break.")
+                        ]);
+                    } else {
+                        notch.activePresetLabel = "Focus";
+                        notch.timerTotalSecs = 1500;
+                        notch.timerRemainingSecs = 1500;
+                        notch.timerRunning = true;
+                        notch.timerPaused = false;
+                        Quickshell.execDetached([
+                            "notify-send",
+                            "-a",
+                            "ai-native-shell",
+                            finishedLabel + " Complete",
+                            "Starting next 25m Focus round."
+                        ]);
+                    }
+                } else {
+                    notch.timerRunning = false;
+                    notch.timerPaused = false;
+                    notch.timerRemainingSecs = notch.timerTotalSecs;
+                    Quickshell.execDetached([
+                        "notify-send",
+                        "-a",
+                        "ai-native-shell",
+                        "Focus Timer Complete",
+                        finishedLabel + " session finished."
+                    ]);
+                }
             }
         }
     }
@@ -909,6 +997,7 @@ Item {
                             notch.wifiRequested();
                         }
                         onBluetoothToggleClicked: notch.toggleBluetoothRadio()
+                        onBluetoothDetailsClicked: notch.openBluetoothSettings()
                         onCaffeineToggleClicked: notch.toggleCaffeine()
                         onNightLightToggleClicked: notch.toggleNightLight()
                         onDndToggleClicked: notch.toggleDndState()
@@ -935,6 +1024,7 @@ Item {
                         remainingSecs: notch.timerRemainingSecs
                         totalSecs: notch.timerTotalSecs
                         presetLabel: notch.activePresetLabel
+                        autoCycleRounds: notch.autoCycleRounds
                         onSelectPresetRequested: function(label, secs) {
                             notch.selectPreset(label, secs);
                         }
@@ -943,6 +1033,7 @@ Item {
                         }
                         onToggleStartPauseRequested: notch.toggleTimerStartPause()
                         onResetRequested: notch.resetTimer()
+                        onToggleAutoCycleRequested: notch.autoCycleRounds = !notch.autoCycleRounds
                     }
 
                     // 3. Full Scratchpad & AI View

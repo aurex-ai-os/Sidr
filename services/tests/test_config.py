@@ -227,3 +227,34 @@ def test_phase35_wallpaper_mode_and_widget_toggles() -> None:
     with pytest.raises(ConfigValidationError, match="wallpaper_mode"):
         ShellConfig.from_dict({"theme": {"wallpaper_mode": "shader"}})
 
+
+def test_weather_location_and_wallpaper_dirs() -> None:
+    cfg = ShellConfig.from_dict({})
+    assert cfg.panel.weather_location == "Udaipur"
+    assert abs(cfg.panel.weather_lat - 24.5854) < 1e-4
+    assert abs(cfg.panel.weather_lon - 73.7125) < 1e-4
+    assert cfg.theme.wallpaper_dir == ""
+    assert cfg.theme.live_wallpaper_dir == ""
+
+    custom = ShellConfig.from_dict(
+        {
+            "theme": {
+                "wallpaper_dir": "/home/hell/Pictures/Custom",
+                "live_wallpaper_dir": "/home/hell/Videos/wallpaper",
+            },
+            "panel": {
+                "weather_location": "Tokyo",
+                "weather_lat": 35.6762,
+                "weather_lon": 139.6503,
+            },
+        }
+    )
+    assert custom.theme.wallpaper_dir == "/home/hell/Pictures/Custom"
+    assert custom.theme.live_wallpaper_dir == "/home/hell/Videos/wallpaper"
+    assert custom.panel.weather_location == "Tokyo"
+    assert custom.panel.weather_lat == 35.6762
+
+    with pytest.raises(ConfigValidationError, match="weather_lat"):
+        ShellConfig.from_dict({"panel": {"weather_lat": 120.0}})
+
+

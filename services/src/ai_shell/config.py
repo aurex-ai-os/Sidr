@@ -56,6 +56,8 @@ class ThemeConfig:
     wallpaper_path: str = _DEFAULT_WALLPAPER
     wallpaper_mode: str = "static"
     live_wallpaper_path: str = ""
+    wallpaper_dir: str = ""
+    live_wallpaper_dir: str = ""
 
     def validate(self) -> None:
         if not self.name.strip():
@@ -93,6 +95,10 @@ class ThemeConfig:
             )
         if not isinstance(self.live_wallpaper_path, str):
             raise ConfigValidationError("theme.live_wallpaper_path must be a string")
+        if not isinstance(self.wallpaper_dir, str):
+            raise ConfigValidationError("theme.wallpaper_dir must be a string")
+        if not isinstance(self.live_wallpaper_dir, str):
+            raise ConfigValidationError("theme.live_wallpaper_dir must be a string")
 
 
 @dataclass(slots=True)
@@ -116,6 +122,9 @@ class PanelConfig:
     widget_weather_enabled: bool = True
     widget_scratchpad_enabled: bool = True
     widget_rings_enabled: bool = True
+    weather_location: str = "Udaipur"
+    weather_lat: float = 24.5854
+    weather_lon: float = 73.7125
     dock_enabled: bool = True
     dock_dodge_windows: bool = True
     dock_auto_hide: bool = True
@@ -169,6 +178,16 @@ class PanelConfig:
         ):
             if not isinstance(getattr(self, flag_name), bool):
                 raise ConfigValidationError(f"panel.{flag_name} must be a boolean")
+        if not isinstance(self.weather_location, str) or not self.weather_location.strip():
+            raise ConfigValidationError("panel.weather_location must not be empty")
+        if isinstance(self.weather_lat, bool) or not -90.0 <= float(self.weather_lat) <= 90.0:
+            raise ConfigValidationError(
+                f"panel.weather_lat must be in -90..90, got {self.weather_lat}"
+            )
+        if isinstance(self.weather_lon, bool) or not -180.0 <= float(self.weather_lon) <= 180.0:
+            raise ConfigValidationError(
+                f"panel.weather_lon must be in -180..180, got {self.weather_lon}"
+            )
         if self.desktop_clock_position not in _VALID_CLOCK_POSITIONS:
             valid_clk = sorted(_VALID_CLOCK_POSITIONS)
             raise ConfigValidationError(

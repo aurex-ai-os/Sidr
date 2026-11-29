@@ -12,11 +12,13 @@ ColumnLayout {
     property int remainingSecs: 1500
     property int totalSecs: 1500
     property string presetLabel: "Focus"
+    property bool autoCycleRounds: true
 
     signal selectPresetRequested(string label, int secs)
     signal adjustMinutesRequested(int deltaMins)
     signal toggleStartPauseRequested()
     signal resetRequested()
+    signal toggleAutoCycleRequested()
 
     readonly property real fraction: root.totalSecs > 0
                                      ? Math.max(0.0, Math.min(1.0, root.remainingSecs / root.totalSecs))
@@ -265,6 +267,33 @@ ColumnLayout {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.resetRequested()
                         }
+                    }
+                }
+
+                StyledRect {
+                    Layout.fillWidth: true
+                    variant: root.autoCycleRounds ? "pill" : "bar"
+                    hovered: autoLoopMouse.containsMouse
+                    implicitHeight: 26
+                    radius: 8
+                    border.width: 1
+                    border.color: root.autoCycleRounds ? Tokens.accentMauve : Tokens.rimHighlight
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: root.autoCycleRounds ? "Auto-Loop Rounds: On (Chime Every Round)" : "Auto-Loop Rounds: Off"
+                        font.family: Tokens.fontSans
+                        font.pixelSize: 10
+                        font.weight: Font.Medium
+                        color: root.autoCycleRounds ? Tokens.accentMauve : Tokens.subtext0
+                    }
+
+                    MouseArea {
+                        id: autoLoopMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.toggleAutoCycleRequested()
                     }
                 }
             }

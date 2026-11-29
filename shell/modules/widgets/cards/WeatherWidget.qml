@@ -9,14 +9,25 @@ import "../../../components"
 StyledRect {
     id: card
 
+    property var configStore: null
+
     variant: "popup"
     radius: 22
     implicitWidth: 316
     implicitHeight: contentCol.implicitHeight + 24
 
+    readonly property string cityName: (card.configStore && card.configStore.weatherLocation !== "")
+                                       ? card.configStore.weatherLocation
+                                       : "Udaipur"
+    readonly property real weatherLat: card.configStore ? card.configStore.weatherLat : 24.5854
+    readonly property real weatherLon: card.configStore ? card.configStore.weatherLon : 73.7125
+    readonly property string locationKey: card.cityName + "@" + card.weatherLat.toFixed(3) + "," + card.weatherLon.toFixed(3)
+
     readonly property string cacheDir: (Quickshell.env("HOME") || "/home/hell") + "/.cache/ai-native-shell"
     readonly property string cachePath: card.cacheDir + "/weather.json"
-    readonly property string apiUrl: "https://api.open-meteo.com/v1/forecast?latitude=26.9124&longitude=75.7873&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&timezone=auto"
+    readonly property string apiUrl: "https://api.open-meteo.com/v1/forecast?latitude=" + card.weatherLat
+                                     + "&longitude=" + card.weatherLon
+                                     + "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&timezone=auto"
 
     property real tempC: NaN
     property real tempHighC: NaN
@@ -28,7 +39,7 @@ StyledRect {
 
     readonly property string conditionLabel: {
         const c = card.weatherCode;
-        if (c < 0) return "Syncing Jaipur…";
+        if (c < 0) return "Syncing " + card.cityName + "…";
         if (c === 0) return "Clear Sky";
         if (c <= 2) return "Partly Cloudy";
         if (c === 3) return "Overcast";
@@ -51,11 +62,14 @@ StyledRect {
         return "cloud";
     }
 
-    function applyWeatherJson(rawText) {
+    function applyWeatherJson(rawText, fromDisk) {
         const s = (rawText || "").trim();
         if (s === "") return;
         try {
             const data = JSON.parse(s);
+            if (fromDisk && data && data._location_key !== card.locationKey) {
+                return;
+            }
             const cur = data && data.current ? data.current : null;
             if (cur) {
                 if (cur.temperature_2m !== undefined) card.tempC = Number(cur.temperature_2m);
@@ -85,7 +99,17 @@ StyledRect {
     }
 
     Component.onCompleted: {
-        card.applyWeatherJson(cacheFile.text());
+        card.applyWeatherJson(cacheFile.text(), true);
+        card.fetchWeather();
+    }
+
+    onLocationKeyChanged: {
+        card.tempC = NaN;
+        card.tempHighC = NaN;
+        card.tempLowC = NaN;
+        card.windKmh = NaN;
+        card.humidityPct = -1;
+        card.weatherCode = -1;
         card.fetchWeather();
     }
 
@@ -93,7 +117,8 @@ StyledRect {
         id: cacheFile
         path: card.cachePath
         watchChanges: false
-        onLoaded: card.applyWeatherJson(cacheFile.text())
+        printErrors: false
+        onLoaded: card.applyWeatherJson(cacheFile.text(), true)
     }
 
     Process {
@@ -101,11 +126,12 @@ StyledRect {
         command: [
             "sh",
             "-c",
-            "mkdir -p \"$1\" && tmp=$(mktemp \"$1/.weather.XXXXXX\") && if curl -fsSL --max-time 8 \"$2\" -o \"$tmp\"; then mv \"$tmp\" \"$3\" && cat \"$3\"; else rm -f \"$tmp\"; fi",
+            "mkdir -p \"$1\" && tmp=$(mktemp \"$1/.weather.XXXXXX\") && if curl -fsSL --max-time 8 \"$2\" -o \"$tmp\"; then python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d[\"_location_key\"]=sys.argv[3]; open(sys.argv[2],\"w\").write(json.dumps(d)); print(json.dumps(d))' \"$tmp\" \"$3\" \"$4\" && rm -f \"$tmp\"; else rm -f \"$tmp\"; fi",
             "sh",
             card.cacheDir,
             card.apiUrl,
-            card.cachePath
+            card.cachePath,
+            card.locationKey
         ]
         running: false
 
@@ -113,7 +139,7 @@ StyledRect {
             onStreamFinished: {
                 card.loading = false;
                 if ((text || "").trim() !== "") {
-                    card.applyWeatherJson(text);
+                    card.applyWeatherJson(text, false);
                 }
             }
         }
@@ -221,7 +247,7 @@ StyledRect {
                     }
 
                     Text {
-                        text: "Jaipur"
+                        text: card.cityName
                         color: Tokens.accentBlue
                         font.family: Tokens.fontSans
                         font.pixelSize: 12

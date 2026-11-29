@@ -21,6 +21,8 @@ Item {
     property string wallpaperPath: store.defaultWallpaper
     property string wallpaperMode: "static"          // "static" | "live"
     property string liveWallpaperPath: ""
+    property string wallpaperDir: ""
+    property string liveWallpaperDir: ""
 
     property int panelHeight: 38
     property int workspaceCount: 10
@@ -39,6 +41,9 @@ Item {
     property bool widgetWeatherEnabled: true
     property bool widgetScratchpadEnabled: true
     property bool widgetRingsEnabled: true
+    property string weatherLocation: "Udaipur"
+    property real weatherLat: 24.5854
+    property real weatherLon: 73.7125
     property bool dockEnabled: true
     property bool dockDodgeWindows: true
     property bool dockAutoHide: true
@@ -90,6 +95,8 @@ Item {
         store.wallpaperPath = store.defaultWallpaper;
         store.wallpaperMode = "static";
         store.liveWallpaperPath = "";
+        store.wallpaperDir = "";
+        store.liveWallpaperDir = "";
 
         store.panelHeight = 38;
         store.workspaceCount = 10;
@@ -108,6 +115,9 @@ Item {
         store.widgetWeatherEnabled = true;
         store.widgetScratchpadEnabled = true;
         store.widgetRingsEnabled = true;
+        store.weatherLocation = "Udaipur";
+        store.weatherLat = 24.5854;
+        store.weatherLon = 73.7125;
         store.dockEnabled = true;
         store.dockDodgeWindows = true;
         store.dockAutoHide = true;
@@ -165,6 +175,8 @@ Item {
             store.wallpaperMode = store.isValidWallpaperMode(theme.wallpaper_mode) ? theme.wallpaper_mode : "static";
             const lwp = theme.live_wallpaper_path;
             store.liveWallpaperPath = (typeof lwp === "string") ? lwp : "";
+            store.wallpaperDir = (typeof theme.wallpaper_dir === "string") ? theme.wallpaper_dir : "";
+            store.liveWallpaperDir = (typeof theme.live_wallpaper_dir === "string") ? theme.live_wallpaper_dir : "";
 
             const panel = (typeof parsed.panel === "object" && parsed.panel !== null) ? parsed.panel : {};
             const h = panel.height;
@@ -194,6 +206,12 @@ Item {
             store.widgetWeatherEnabled = (typeof panel.widget_weather_enabled === "boolean") ? panel.widget_weather_enabled : true;
             store.widgetScratchpadEnabled = (typeof panel.widget_scratchpad_enabled === "boolean") ? panel.widget_scratchpad_enabled : true;
             store.widgetRingsEnabled = (typeof panel.widget_rings_enabled === "boolean") ? panel.widget_rings_enabled : true;
+            const wLoc = panel.weather_location;
+            store.weatherLocation = (typeof wLoc === "string" && wLoc.trim() !== "") ? wLoc.trim() : "Udaipur";
+            const wLat = panel.weather_lat;
+            store.weatherLat = (typeof wLat === "number" && wLat >= -90.0 && wLat <= 90.0) ? wLat : 24.5854;
+            const wLon = panel.weather_lon;
+            store.weatherLon = (typeof wLon === "number" && wLon >= -180.0 && wLon <= 180.0) ? wLon : 73.7125;
 
             store.dockEnabled = (typeof panel.dock_enabled === "boolean") ? panel.dock_enabled : true;
             const dodge = (typeof panel.dock_dodge_windows === "boolean")
@@ -256,6 +274,8 @@ Item {
         baseObj.theme.wallpaper_path = store.wallpaperPath;
         baseObj.theme.wallpaper_mode = store.wallpaperMode;
         baseObj.theme.live_wallpaper_path = store.liveWallpaperPath;
+        baseObj.theme.wallpaper_dir = store.wallpaperDir;
+        baseObj.theme.live_wallpaper_dir = store.liveWallpaperDir;
 
         baseObj.panel = (typeof baseObj.panel === "object" && baseObj.panel !== null) ? baseObj.panel : {};
         baseObj.panel.height = store.panelHeight;
@@ -275,6 +295,9 @@ Item {
         baseObj.panel.widget_weather_enabled = store.widgetWeatherEnabled;
         baseObj.panel.widget_scratchpad_enabled = store.widgetScratchpadEnabled;
         baseObj.panel.widget_rings_enabled = store.widgetRingsEnabled;
+        baseObj.panel.weather_location = store.weatherLocation;
+        baseObj.panel.weather_lat = Math.round(store.weatherLat * 10000) / 10000;
+        baseObj.panel.weather_lon = Math.round(store.weatherLon * 10000) / 10000;
         baseObj.panel.dock_enabled = store.dockEnabled;
         baseObj.panel.dock_dodge_windows = store.dockDodgeWindows;
         baseObj.panel.dock_auto_hide = store.dockDodgeWindows;
@@ -384,6 +407,26 @@ Item {
             ];
             wallpaperProc.running = true;
         }
+    }
+
+    function setWallpaperDir(dirPath) {
+        store.wallpaperDir = (dirPath || "").trim();
+        store.saveConfig();
+    }
+
+    function setLiveWallpaperDir(dirPath) {
+        store.liveWallpaperDir = (dirPath || "").trim();
+        store.saveConfig();
+    }
+
+    function setWeatherLocation(name, lat, lon) {
+        const cleanName = (name || "").trim();
+        if (cleanName === "" || isNaN(lat) || isNaN(lon)) return;
+        if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) return;
+        store.weatherLocation = cleanName;
+        store.weatherLat = Math.round(Number(lat) * 10000) / 10000;
+        store.weatherLon = Math.round(Number(lon) * 10000) / 10000;
+        store.saveConfig();
     }
 
     Timer {

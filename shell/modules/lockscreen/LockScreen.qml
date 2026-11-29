@@ -22,7 +22,10 @@ Item {
     property int shakeCounter: 0
     property string _pendingPassword: ""
 
-    property string weatherBadge: "Jaipur · —°C"
+    readonly property string weatherCityName: (lockRoot.configStore && lockRoot.configStore.weatherLocation !== "")
+                                              ? lockRoot.configStore.weatherLocation
+                                              : "Udaipur"
+    property string weatherBadge: lockRoot.weatherCityName + " · —°C"
     property string networkIconName: "wifi"
     property string networkLabel: "Connected"
     property string faceUrl: ""
@@ -120,7 +123,9 @@ Item {
             else if (c === 45 || c === 48) cond = "Fog";
             else if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82)) cond = "Rain";
             else if (c >= 95) cond = "Thunderstorm";
-            lockRoot.weatherBadge = cond !== "" ? ("Jaipur · " + tempStr + " · " + cond) : ("Jaipur · " + tempStr);
+            lockRoot.weatherBadge = cond !== ""
+                ? (lockRoot.weatherCityName + " · " + tempStr + " · " + cond)
+                : (lockRoot.weatherCityName + " · " + tempStr);
         } catch (e) {
             // Leave fallback badge on malformed cache
         }

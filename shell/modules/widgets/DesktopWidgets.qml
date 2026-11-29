@@ -190,9 +190,10 @@ PanelWindow {
             Layout.fillWidth: true
         }
 
-        // 3. Jaipur Live Weather Card
+        // 3. Live Weather Card
         WeatherWidget {
             visible: widgets.weatherEnabled
+            configStore: widgets.configStore
             Layout.fillWidth: true
         }
 

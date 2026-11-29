@@ -41,6 +41,7 @@ ColumnLayout {
     signal wifiToggleClicked()
     signal wifiDetailsClicked()
     signal bluetoothToggleClicked()
+    signal bluetoothDetailsClicked()
     signal caffeineToggleClicked()
     signal nightLightToggleClicked()
     signal dndToggleClicked()
@@ -563,8 +564,8 @@ ColumnLayout {
                 labelText: "Bluetooth"
                 subText: !root.bluetoothAvailable ? "No Adapter" : (root.bluetoothEnabled ? "On" : "Off")
                 toggled: root.bluetoothAvailable && root.bluetoothEnabled
-                enabledTile: root.bluetoothAvailable
                 onLeftClicked: root.bluetoothToggleClicked()
+                onRightClicked: root.bluetoothDetailsClicked()
             }
 
             ToggleTile {
@@ -578,8 +579,8 @@ ColumnLayout {
             ToggleTile {
                 iconName: "moon"
                 labelText: "Night Light"
-                subText: !root.nightLightAvailable ? "Install hyprsunset" : (root.nightLightActive ? "4200K" : "Off")
-                toggled: root.nightLightAvailable && root.nightLightActive
+                subText: root.nightLightActive ? "4200K On" : "Off"
+                toggled: root.nightLightActive
                 onLeftClicked: root.nightLightToggleClicked()
             }
 
