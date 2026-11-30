@@ -855,60 +855,6 @@ PanelWindow {
                         }
                     }
                 }
-
-                // Settings Gear Icon
-                Rectangle {
-                    implicitHeight: 22
-                    implicitWidth: 26
-                    radius: 11
-                    color: qsMouse.containsMouse ? Tokens.pillHover : "transparent"
-
-                    Behavior on color { ColorAnimation { duration: Tokens.animFast } }
-
-                    MonoIcon {
-                        anchors.centerIn: parent
-                        name: "settings"
-                        size: 15
-                        color: qsMouse.containsMouse ? Tokens.text : Tokens.subtext1
-                    }
-
-                    MouseArea {
-                        id: qsMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: panel.settingsRequested()
-                    }
-                }
-
-                // AI Sparkle Trigger
-                Rectangle {
-                    visible: panel.configStore ? panel.configStore.showAiPlaceholder : true
-                    readonly property bool aiOn: panel.configStore ? panel.configStore.aiEnabled : false
-                    implicitHeight: 22
-                    implicitWidth: 26
-                    radius: 11
-                    color: aiMouse.containsMouse ? Tokens.pillHover : "transparent"
-
-                    Behavior on color { ColorAnimation { duration: Tokens.animFast } }
-
-                    MonoIcon {
-                        anchors.centerIn: parent
-                        name: "sparkles"
-                        size: 15
-                        color: parent.aiOn
-                               ? Tokens.green
-                               : (aiMouse.containsMouse ? Tokens.accentMauve : Tokens.subtext1)
-                    }
-
-                    MouseArea {
-                        id: aiMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: panel.askAiRequested()
-                    }
-                }
             }
         }
     }

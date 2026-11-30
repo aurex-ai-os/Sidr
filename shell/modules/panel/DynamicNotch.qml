@@ -91,6 +91,7 @@ Item {
         if (notch.activeTabIndex === 1) return "Calendar";
         if (notch.activeTabIndex === 2) return "Focus";
         if (notch.activeTabIndex === 3) return "Scratchpad";
+        if (notch.activeTabIndex === 4) return "Power Menu";
         return "Home";
     }
 
@@ -655,6 +656,7 @@ Item {
             if (idx === 0) return 408;
             if (idx === 1) return 372;
             if (idx === 2) return 244;
+            if (idx === 4) return 268;
             return 286;
         }
 
@@ -751,7 +753,8 @@ Item {
                                 { idx: 0, icon: "home",     label: "Home" },
                                 { idx: 1, icon: "calendar", label: "Calendar" },
                                 { idx: 2, icon: "timer",    label: "Focus" },
-                                { idx: 3, icon: "sparkles", label: "Scratchpad" }
+                                { idx: 3, icon: "sparkles", label: "Scratchpad" },
+                                { idx: 4, icon: "power",    label: "Power" }
                             ]
 
                             delegate: Item {
@@ -1097,6 +1100,29 @@ Item {
                                 notch.collapseHub();
                                 notch.sendNoteToAiRequested(noteText);
                             }
+                        }
+
+                        // 4. Power Menu with Interactive AI Avatar Animations
+                        NotchPowerTab {
+                            id: powerTab
+                            x: 0
+                            y: 0
+                            width: tabViewport.width
+                            height: hubWindow.heightForTab(4) - 60
+                            opacity: notch.activeTabIndex === 4 ? 1.0 : 0.0
+                            visible: opacity > 0.01
+                            enabled: notch.activeTabIndex === 4
+                            tabActive: notch.expanded && notch.activeTabIndex === 4
+                            displayName: notch.displayName
+                            confirmEnabled: notch.configStore ? notch.configStore.confirmSessionActions : true
+
+                            Behavior on opacity {
+                                enabled: !Tokens.reducedMotion
+                                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                            }
+
+                            onActionTriggered: notch.collapseHub()
+                            onLockClicked: notch.lockRequested()
                         }
                     }
                 }
