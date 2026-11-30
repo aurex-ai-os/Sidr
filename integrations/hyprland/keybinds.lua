@@ -36,83 +36,21 @@ hl.bind(mainMod .. " + P",           hl.dsp.window.pseudo(),                    
 hl.bind(mainMod .. " + backslash",   hl.dsp.layout("togglesplit"),                       { desc = "Toggle split direction" })
 
 -- macOS-style Alt+Tab / Alt+Shift+Tab Application & Window Switcher
-local alttab_active = false
-local alttab_ticks  = 0
-
-local function pollAltTabRelease()
-    if not alttab_active then return end
-    alttab_ticks = alttab_ticks + 1
-    local alt_down = (hl.is_key_down and (hl.is_key_down("Alt_L") or hl.is_key_down("Alt_R"))) or false
-    -- Auto-confirm the instant Alt key is released (no minimum hold time)
-    if not alt_down or alttab_ticks >= 400 then
-        alttab_active = false
-        hl.dispatch(hl.dsp.submap("reset"))
-        return
-    end
-    if hl.timer then
-        hl.timer(pollAltTabRelease, { timeout = 35, type = "oneshot" })
-    end
-end
-
-local function enterAltTab(reverse)
-    alttab_active = true
-    alttab_ticks  = 0
-    hl.dispatch(hl.dsp.submap("alttab"))
-    if reverse then
-        hl.dispatch(hl.dsp.exec_cmd(qsIpc .. "altTabStartPrev"))
-    end
-    if hl.timer then
-        hl.timer(pollAltTabRelease, { timeout = 35, type = "oneshot" })
-    end
+local function switchWindow(direction)
+    hl.dispatch(hl.dsp.exec_cmd(home .. "/.config/hypr/scripts/switch-window.sh " .. (direction > 0 and "forward" or "backward")))
 end
 
 hl.bind("ALT + Tab", function()
-    enterAltTab(false)
-end, { desc = "Switch window forward (macOS HUD)" })
+    switchWindow(1)
+end, { desc = "Switch window forward (Alt+Tab)" })
 
 hl.bind("ALT + SHIFT + Tab", function()
-    enterAltTab(true)
-end, { desc = "Switch window backward (macOS HUD)" })
+    switchWindow(-1)
+end, { desc = "Switch window backward (Alt+Shift+Tab)" })
 
 hl.bind("ALT + SHIFT + ISO_Left_Tab", function()
-    enterAltTab(true)
-end, { desc = "Switch window backward (macOS HUD)" })
-
-if hl.define_submap then
-    hl.define_submap("alttab_cancel", function()
-        hl.bind("Escape", hl.dsp.submap("reset"))
-    end)
-
-    hl.define_submap("alttab", function()
-        hl.bind("ALT + Tab",                  hl.dsp.exec_cmd(qsIpc .. "altTabNext"))
-        hl.bind("ALT + right",                hl.dsp.exec_cmd(qsIpc .. "altTabNext"))
-        hl.bind("ALT + SHIFT + Tab",          hl.dsp.exec_cmd(qsIpc .. "altTabPrev"))
-        hl.bind("ALT + SHIFT + ISO_Left_Tab", hl.dsp.exec_cmd(qsIpc .. "altTabPrev"))
-        hl.bind("ALT + left",                 hl.dsp.exec_cmd(qsIpc .. "altTabPrev"))
-        local function confirmNow()
-            alttab_active = false
-            hl.dispatch(hl.dsp.submap("reset"))
-        end
-        local function cancelNow()
-            alttab_active = false
-            hl.dispatch(hl.dsp.submap("alttab_cancel"))
-            hl.dispatch(hl.dsp.submap("reset"))
-        end
-        hl.bind("Return",       confirmNow)
-        hl.bind("ALT + Return", confirmNow)
-        hl.bind("Escape",       cancelNow)
-        hl.bind("ALT + Escape", cancelNow)
-        local function releaseFastPath()
-            if alttab_active then
-                confirmNow()
-            end
-        end
-        hl.bind("ALT + Alt_L", releaseFastPath, { release = true })
-        hl.bind("Alt_L",       releaseFastPath, { release = true })
-        hl.bind("ALT + Alt_R", releaseFastPath, { release = true })
-        hl.bind("Alt_R",       releaseFastPath, { release = true })
-    end)
-end
+    switchWindow(-1)
+end, { desc = "Switch window backward (Alt+Shift+Tab)" })
 
 -- Focus Navigation (Vim H/J/K + Arrows; Super+L reserved for Lock Screen)
 hl.bind(mainMod .. " + H",     hl.dsp.focus({ direction = "left" }),  { desc = "Focus left" })
