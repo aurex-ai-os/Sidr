@@ -30,6 +30,7 @@ PanelWindow {
             if (mapName === "alttab") {
                 switcher._cancelled = false;
                 if (!switcher.open) {
+                    // First Alt+Tab: instantly switch to previous window
                     switcher.openOrStep(1);
                 }
             } else if (mapName === "alttab_cancel") {
@@ -39,7 +40,10 @@ PanelWindow {
                 if (switcher._cancelled) {
                     switcher._cancelled = false;
                 } else if (switcher.open) {
-                    switcher.confirm(true);
+                    // Don't confirm again if we already switched
+                    // Just close the UI
+                    switcher.open = false;
+                    switcher._stepped = false;
                 }
             }
         }
@@ -104,8 +108,12 @@ PanelWindow {
 
             const wsName = switcher.workspaceNameFor(tl);
             const wsId = switcher.workspaceIdFor(tl);
-            const isMin = (wsName === "special:minimized") || !!ipc.hidden;
-            if (isMin || wsName.startsWith("special:") || wsId !== activeWsId) continue;
+            const tags = Array.isArray(ipc.tags) ? ipc.tags : [];
+            const hasMinTag = tags.indexOf("sidr-minimized") >= 0 || tags.indexOf("sidr-minimized*") >= 0;
+            const isMin = (wsName === "special:minimized") || !!ipc.hidden || hasMinTag;
+            const onActiveWs = (wsId === activeWsId);
+            if (!isMin && (wsName.startsWith("special:") || !onActiveWs)) continue;
+            if (isMin && wsName !== "special:minimized" && !onActiveWs) continue;
 
             const aid = switcher.toplevelAppId(tl);
             const entry = switcher.lookupDesktopEntry(aid);
@@ -117,14 +125,15 @@ PanelWindow {
                 entry: entry,
                 displayName: (entry && entry.name) ? entry.name : (aid || "Window"),
                 title: tl.title || ((entry && entry.name) ? entry.name : (aid || "Window")),
-                wsId: wsId,
-                minimized: false,
+                wsId: isMin && wsName === "special:minimized" ? activeWsId : wsId,
+                minimized: isMin,
                 focusHistoryID: focusId
             };
             visibleList.push(rec);
         }
 
         visibleList.sort(function(a, b) {
+            if (a.minimized !== b.minimized) return a.minimized ? 1 : -1;
             return a.focusHistoryID - b.focusHistoryID;
         });
 
@@ -148,6 +157,12 @@ PanelWindow {
             }
             switcher._stepped = false;
             switcher.open = true;
+            
+            // Immediately focus the selected window (instant switch on first Alt+Tab)
+            const rec = switcher.selectedItem;
+            if (rec) {
+                switcher.focusRecord(rec);
+            }
             return;
         }
         const len = switcher.items.length;
@@ -184,14 +199,6 @@ PanelWindow {
             const targetWs = rec.minimized
                              ? (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1)
                              : (rec.wsId || (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1));
-            const hasMaxTag = tl.lastIpcObject && Array.isArray(tl.lastIpcObject.tags) && tl.lastIpcObject.tags.indexOf("maximized") >= 0;
-            if (rec.minimized) {
-                if (Hyprland.usingLua) {
-                    Hyprland.dispatch("hl.dsp.window.move({ workspace = " + targetWs + ", window = \"address:" + addr + "\" })");
-                } else {
-                    Hyprland.dispatch("movetoworkspace " + targetWs + ",address:" + addr);
-                }
-            }
             // Unset fullscreen/maximized lock on any other window on targetWs so switched window appears on top
             const tls = Hyprland.toplevels ? Hyprland.toplevels.values : [];
             for (let i = 0; i < tls.length; i++) {
@@ -211,15 +218,19 @@ PanelWindow {
                     }
                 }
             }
+            if (rec.minimized) {
+                Quickshell.execDetached([
+                    (Quickshell.env("HOME") || "") + "/.config/hypr/scripts/restore-minimized.sh",
+                    "address:" + addr
+                ]);
+                return;
+            }
             if (Hyprland.usingLua) {
                 Hyprland.dispatch("hl.dsp.focus({ window = \"address:" + addr + "\" })");
                 Hyprland.dispatch("hl.dsp.window.alter_zorder({ mode = \"top\", window = \"address:" + addr + "\" })");
             } else {
                 Hyprland.dispatch("focuswindow address:" + addr);
                 Hyprland.dispatch("alterzorder top,address:" + addr);
-            }
-            if (rec.minimized && hasMaxTag) {
-                Quickshell.execDetached([(Quickshell.env("HOME") || "") + "/.config/hypr/scripts/toggle-maximize.sh", "--snap", "address:" + addr]);
             }
         } else if (tl.wayland) {
             tl.wayland.activate();

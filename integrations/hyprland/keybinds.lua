@@ -43,9 +43,8 @@ local function pollAltTabRelease()
     if not alttab_active then return end
     alttab_ticks = alttab_ticks + 1
     local alt_down = (hl.is_key_down and (hl.is_key_down("Alt_L") or hl.is_key_down("Alt_R"))) or false
-    -- Hold at least ~140ms (4 x 35ms) on quick taps so the HUD is visible & race-free,
-    -- then auto-confirm the instant both Alt keys are physically released.
-    if (not alt_down and alttab_ticks >= 4) or alttab_ticks >= 400 then
+    -- Auto-confirm the instant Alt key is released (no minimum hold time)
+    if not alt_down or alttab_ticks >= 400 then
         alttab_active = false
         hl.dispatch(hl.dsp.submap("reset"))
         return
@@ -104,7 +103,7 @@ if hl.define_submap then
         hl.bind("Escape",       cancelNow)
         hl.bind("ALT + Escape", cancelNow)
         local function releaseFastPath()
-            if alttab_active and alttab_ticks >= 4 then
+            if alttab_active then
                 confirmNow()
             end
         end
@@ -134,13 +133,65 @@ hl.bind(mainMod .. " + SHIFT + down",  hl.dsp.window.swap({ direction = "down" }
 hl.bind(mainMod .. " + SHIFT + up",    hl.dsp.window.swap({ direction = "up" }),    { desc = "Swap window up" })
 hl.bind(mainMod .. " + SHIFT + right", hl.dsp.window.swap({ direction = "right" }), { desc = "Swap window right" })
 
+-- Clear maximized/snapped tags & lock state before an intentional resize or drag
+local function clearWindowLayoutTags(win)
+    if not win then return false, false, "", nil end
+    local isMax = ((win.fullscreen or 0) == 1)
+    local isSnapped = false
+    local isCompactBar = false
+    if win.tags then
+        for _, t in pairs(win.tags) do
+            if t == "maximized" then
+                isMax = true
+            elseif t == "snapped" then
+                isSnapped = true
+            elseif t == "compact-bar" then
+                isCompactBar = true
+            end
+        end
+    end
+    local addr = tostring(win.address or "")
+    if addr ~= "" and not addr:match("^0x") then
+        addr = "0x" .. addr
+    end
+    local sel = addr ~= "" and ("address:" .. addr) or nil
+    if isMax or isSnapped or isCompactBar then
+        if win.fullscreen == 1 then
+            hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized", action = "unset", window = sel }))
+        end
+        if isMax then
+            hl.dispatch(hl.dsp.window.tag({ tag = "-maximized", window = sel }))
+        end
+        if isSnapped then
+            hl.dispatch(hl.dsp.window.tag({ tag = "-snapped", window = sel }))
+        end
+        if isCompactBar then
+            hl.dispatch(hl.dsp.window.tag({ tag = "-compact-bar", window = sel }))
+        end
+        if addr ~= "" then
+            local stateDir = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
+            os.remove(stateDir .. "/hypr-snap-lock-" .. addr .. ".json")
+        end
+    end
+    return isMax, isSnapped, addr, sel
+end
+
 -- Resize Active Window (Ctrl + H/J/K/L + Up/Down)
-hl.bind(mainMod .. " + CTRL + H",    hl.dsp.window.resize({ x = -40, y = 0 }),  { repeating = true, desc = "Shrink width" })
-hl.bind(mainMod .. " + CTRL + J",    hl.dsp.window.resize({ x = 0,   y = 40 }), { repeating = true, desc = "Grow height" })
-hl.bind(mainMod .. " + CTRL + K",    hl.dsp.window.resize({ x = 0,   y = -40 }),{ repeating = true, desc = "Shrink height" })
-hl.bind(mainMod .. " + CTRL + L",    hl.dsp.window.resize({ x = 40,  y = 0 }),  { repeating = true, desc = "Grow width" })
-hl.bind(mainMod .. " + CTRL + down", hl.dsp.window.resize({ x = 0,   y = 40 }), { repeating = true, desc = "Grow height" })
-hl.bind(mainMod .. " + CTRL + up",   hl.dsp.window.resize({ x = 0,   y = -40 }),{ repeating = true, desc = "Shrink height" })
+local function handleSuperKeyResize(dx, dy)
+    local win = hl.get_window and hl.get_window("active") or nil
+    local isMax, isSnapped = clearWindowLayoutTags(win)
+    hl.dispatch(hl.dsp.window.resize({ x = dx, y = dy }))
+    if isMax or isSnapped then
+        hl.dispatch(hl.dsp.exec_cmd(qsIpc .. "syncWindowState"))
+    end
+end
+
+hl.bind(mainMod .. " + CTRL + H",    function() handleSuperKeyResize(-40, 0) end,  { repeating = true, desc = "Shrink width" })
+hl.bind(mainMod .. " + CTRL + J",    function() handleSuperKeyResize(0, 40) end,   { repeating = true, desc = "Grow height" })
+hl.bind(mainMod .. " + CTRL + K",    function() handleSuperKeyResize(0, -40) end,  { repeating = true, desc = "Shrink height" })
+hl.bind(mainMod .. " + CTRL + L",    function() handleSuperKeyResize(40, 0) end,   { repeating = true, desc = "Grow width" })
+hl.bind(mainMod .. " + CTRL + down", function() handleSuperKeyResize(0, 40) end,   { repeating = true, desc = "Grow height" })
+hl.bind(mainMod .. " + CTRL + up",   function() handleSuperKeyResize(0, -40) end,  { repeating = true, desc = "Shrink height" })
 
 -- Workspaces: Relative Prev/Next (Ctrl + Super + Left/Right) & [1..9, 0->10]
 hl.bind(mainMod .. " + CTRL + left",          hl.dsp.focus({ workspace = "r-1" }),       { desc = "Previous workspace" })
@@ -165,33 +216,8 @@ hl.bind(mainMod .. " + CTRL + M",  hl.dsp.exec_cmd(scriptsDir .. "/restore-minim
 local function handleSuperDrag()
     local win = hl.get_window and hl.get_window("active") or nil
     if win then
-        local isMax = (win.fullscreen == 1)
-        local isSnapped = false
-        if win.tags then
-            for _, t in pairs(win.tags) do
-                if t == "maximized" then
-                    isMax = true
-                elseif t == "snapped" then
-                    isSnapped = true
-                end
-            end
-        end
+        local isMax, isSnapped, addr, sel = clearWindowLayoutTags(win)
         if isMax or isSnapped then
-            local addr = tostring(win.address or "")
-            if addr ~= "" and not addr:match("^0x") then
-                addr = "0x" .. addr
-            end
-            local sel = addr ~= "" and ("address:" .. addr) or nil
-            if win.fullscreen == 1 then
-                hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized", action = "unset", window = sel }))
-            end
-            if isMax then
-                hl.dispatch(hl.dsp.window.tag({ tag = "-maximized", window = sel }))
-            end
-            if isSnapped then
-                hl.dispatch(hl.dsp.window.tag({ tag = "-snapped", window = sel }))
-            end
-
             local m = win.monitor or (hl.get_monitor and hl.get_monitor(0))
             local mx = m and math.floor(m.x or 0) or 0
             local my = m and math.floor(m.y or 0) or 0
@@ -229,15 +255,25 @@ local function handleSuperDrag()
             hl.dispatch(hl.dsp.window.resize({ x = rw, y = rh, relative = false, window = sel }))
             hl.dispatch(hl.dsp.window.move({ x = rx, y = ry, relative = false, window = sel }))
             hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = sel }))
+            hl.dispatch(hl.dsp.exec_cmd(qsIpc .. "syncWindowState"))
         end
     end
     hl.dispatch(hl.dsp.window.drag())
 end
 
+local function handleSuperResize()
+    local win = hl.get_window and hl.get_window("active") or nil
+    local isMax, isSnapped = clearWindowLayoutTags(win)
+    if isMax or isSnapped then
+        hl.dispatch(hl.dsp.exec_cmd(qsIpc .. "syncWindowState"))
+    end
+    hl.dispatch(hl.dsp.window.resize())
+end
+
 hl.bind(mainMod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
 hl.bind(mainMod .. " + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
-hl.bind(mainMod .. " + mouse:272",  handleSuperDrag,        { mouse = true })
-hl.bind(mainMod .. " + mouse:273",  hl.dsp.window.resize(), { mouse = true })
+hl.bind(mainMod .. " + mouse:272",  handleSuperDrag,   { mouse = true })
+hl.bind(mainMod .. " + mouse:273",  handleSuperResize, { mouse = true })
 
 -- Screenshots, Recording, Grab Text (OCR), Google Lens & Session Safety
 hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd(qsIpc .. "toggleCapture"),                     { desc = "Screenshot & recording panel" })
