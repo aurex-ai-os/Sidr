@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Hyprland
 import "../../../themes"
 import "../../../components"
 import "../../dock"
@@ -66,7 +67,14 @@ RowLayout {
             root.resetPending();
             root.actionTriggered();
             if (actionKey === "logout") {
-                Quickshell.execDetached(["hyprctl", "dispatch", "exit"]);
+                if (typeof Hyprland !== "undefined" && Hyprland.dispatch) {
+                    Hyprland.dispatch(Hyprland.usingLua ? "hl.dsp.exit()" : "exit");
+                } else {
+                    Quickshell.execDetached([
+                        "sh", "-c",
+                        "hyprctl dispatch 'hl.dsp.exit()' || hyprctl dispatch exit || loginctl terminate-session \"${XDG_SESSION_ID:-self}\""
+                    ]);
+                }
             } else if (actionKey === "reboot") {
                 Quickshell.execDetached(["systemctl", "reboot"]);
             } else if (actionKey === "shutdown") {
