@@ -29,6 +29,26 @@ PanelWindow {
         expandedBuddy.triggerGreet();
     }
 
+    function applyFastWheelScroll(flick, anim, wheel) {
+        if (!flick || flick.contentHeight <= flick.height) return;
+        const maxY = Math.max(0, flick.contentHeight - flick.height);
+        const pxY = wheel.pixelDelta ? wheel.pixelDelta.y : 0;
+        const angY = wheel.angleDelta ? wheel.angleDelta.y : 0;
+        const isTrackpad = Math.abs(pxY) > 0 && Math.abs(angY) < 120;
+        const delta = isTrackpad ? (pxY * 1.65) : ((angY / 120.0) * 155.0);
+        const base = (anim && anim.running) ? flick.targetScrollY : flick.contentY;
+        const nextY = Math.max(0, Math.min(maxY, base - delta));
+        flick.targetScrollY = nextY;
+        if (Tokens.reducedMotion || !anim) {
+            flick.contentY = nextY;
+        } else {
+            anim.duration = isTrackpad ? 65 : 135;
+            anim.to = nextY;
+            anim.restart();
+        }
+        wheel.accepted = true;
+    }
+
     function _escHtml(s) {
         return String(s || "")
             .replace(/&/g, "&amp;")
@@ -813,11 +833,30 @@ PanelWindow {
                                 clip: true
 
                                 Flickable {
+                                    id: diffFlick
+                                    property real targetScrollY: 0
                                     anchors.fill: parent
                                     anchors.margins: 7
                                     contentWidth: width
                                     contentHeight: diffBlockCol.implicitHeight
                                     clip: true
+                                    maximumFlickVelocity: 5200
+                                    flickDeceleration: 2200
+                                    boundsBehavior: Flickable.StopAtBounds
+
+                                    NumberAnimation {
+                                        id: diffScrollAnim
+                                        target: diffFlick
+                                        property: "contentY"
+                                        duration: Tokens.reducedMotion ? 0 : 130
+                                        easing.type: Easing.OutCubic
+                                    }
+
+                                    WheelHandler {
+                                        onWheel: function(event) {
+                                            islandWin.applyFastWheelScroll(diffFlick, diffScrollAnim, event);
+                                        }
+                                    }
 
                                     Column {
                                         id: diffBlockCol
@@ -1322,12 +1361,39 @@ PanelWindow {
                                 // Saved Conversations List
                                 Flickable {
                                     id: histFlick
+                                    property real targetScrollY: 0
                                     visible: promptLayout.historyOpen
                                     anchors.fill: parent
                                     anchors.margins: 8
                                     contentWidth: width
                                     contentHeight: histCol.implicitHeight
                                     clip: true
+                                    maximumFlickVelocity: 5200
+                                    flickDeceleration: 2200
+                                    boundsBehavior: Flickable.StopAtBounds
+
+                                    NumberAnimation {
+                                        id: histScrollAnim
+                                        target: histFlick
+                                        property: "contentY"
+                                        duration: Tokens.reducedMotion ? 0 : 130
+                                        easing.type: Easing.OutCubic
+                                    }
+
+                                    WheelHandler {
+                                        onWheel: function(event) {
+                                            islandWin.applyFastWheelScroll(histFlick, histScrollAnim, event);
+                                        }
+                                    }
+
+                                    ScrollBar.vertical: ScrollBar {
+                                        policy: ScrollBar.AsNeeded
+                                        width: 4
+                                        contentItem: Rectangle {
+                                            radius: 2
+                                            color: Qt.rgba(1, 1, 1, 0.22)
+                                        }
+                                    }
 
                                     Column {
                                         id: histCol
@@ -1432,15 +1498,54 @@ PanelWindow {
                                 // Multi-turn Streaming Thread
                                 Flickable {
                                     id: chatFlick
+                                    property real targetScrollY: 0
+                                    property real _prevContentHeight: 0
                                     visible: !promptLayout.historyOpen
                                     anchors.fill: parent
                                     anchors.margins: 8
                                     contentWidth: width
                                     contentHeight: Math.max(24, chatThreadCol.implicitHeight)
                                     clip: true
+                                    maximumFlickVelocity: 5600
+                                    flickDeceleration: 2100
+                                    boundsBehavior: Flickable.StopAtBounds
+
+                                    NumberAnimation {
+                                        id: chatScrollAnim
+                                        target: chatFlick
+                                        property: "contentY"
+                                        duration: Tokens.reducedMotion ? 0 : 130
+                                        easing.type: Easing.OutCubic
+                                    }
+
+                                    WheelHandler {
+                                        onWheel: function(event) {
+                                            islandWin.applyFastWheelScroll(chatFlick, chatScrollAnim, event);
+                                        }
+                                    }
+
+                                    ScrollBar.vertical: ScrollBar {
+                                        policy: ScrollBar.AsNeeded
+                                        width: 4
+                                        contentItem: Rectangle {
+                                            radius: 2
+                                            color: Qt.rgba(1, 1, 1, 0.24)
+                                        }
+                                    }
 
                                     onContentHeightChanged: {
-                                        if (contentHeight > height) contentY = contentHeight - height;
+                                        const oldMax = Math.max(0, chatFlick._prevContentHeight - height);
+                                        const nearBottom = chatFlick.contentY >= oldMax - 64;
+                                        const streaming = !!(islandContainer.sess && (islandContainer.sess.state === "thinking" || islandContainer.sess.state === "tool"));
+                                        chatFlick._prevContentHeight = contentHeight;
+                                        if (contentHeight > height && (nearBottom || streaming || chatFlick.contentY <= 1)) {
+                                            const endY = contentHeight - height;
+                                            chatFlick.targetScrollY = endY;
+                                            chatFlick.contentY = endY;
+                                        } else if (contentHeight <= height) {
+                                            chatFlick.targetScrollY = 0;
+                                            chatFlick.contentY = 0;
+                                        }
                                     }
 
                                     Column {
