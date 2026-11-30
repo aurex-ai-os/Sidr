@@ -21,6 +21,7 @@ PanelWindow {
     signal quickSettingsRequested()
     signal settingsRequested()
     signal settingsBackgroundRequested()
+    signal settingsTabRequested(string tabId)
     signal wifiRequested()
     signal lockRequested()
     signal askAiRequested()
@@ -33,11 +34,25 @@ PanelWindow {
 
     property bool hyprbarsLoaded: false
     property bool activeWinValid: false
+
+    // Native Wayland idle inhibitor (blocks hypridle lock/dpms/suspend while Caffeine is active)
+    IdleInhibitor {
+        window: panel
+        enabled: panel.configStore ? panel.configStore.caffeineEnabled : false
+    }
     property bool activeWinFloating: true
     property int activeWinFullscreen: 0
     property bool activeWinMaximizedTag: false
+    property int activeWinW: 0
+    property int activeWinH: 0
 
-    readonly property bool isWindowMaximized: panel.activeWinValid && (panel.activeWinFullscreen === 1 || panel.activeWinMaximizedTag)
+    readonly property int screenW: panel.screen ? panel.screen.width : 1920
+    readonly property int screenH: panel.screen ? panel.screen.height : 1080
+    readonly property bool activeWinFillsWorkArea: panel.activeWinW >= (panel.screenW - 24)
+                                                   && panel.activeWinH >= (panel.screenH - 52)
+    readonly property bool isWindowMaximized: panel.activeWinValid
+                                              && (panel.activeWinFullscreen === 1
+                                                  || (panel.activeWinMaximizedTag && panel.activeWinFillsWorkArea))
     readonly property bool isMergedBar: panel.isLiquid || panel.isWindowMaximized
     readonly property bool showBarTrafficLights: (!panel.configStore || panel.configStore.trafficLightsOverlayEnabled)
                                                  && panel.activeWinValid
@@ -235,6 +250,8 @@ PanelWindow {
                     panel.activeWinValid = false;
                     panel.activeWinFullscreen = 0;
                     panel.activeWinMaximizedTag = false;
+                    panel.activeWinW = 0;
+                    panel.activeWinH = 0;
                     return;
                 }
                 try {
@@ -244,16 +261,22 @@ PanelWindow {
                         panel.activeWinValid = false;
                         panel.activeWinFullscreen = 0;
                         panel.activeWinMaximizedTag = false;
+                        panel.activeWinW = 0;
+                        panel.activeWinH = 0;
                         return;
                     }
                     panel.activeWinFloating = !!obj.floating;
                     panel.activeWinFullscreen = obj.fullscreen || 0;
                     panel.activeWinMaximizedTag = Array.isArray(obj.tags) && obj.tags.indexOf("maximized") >= 0;
+                    panel.activeWinW = (obj.size && obj.size[0]) ? obj.size[0] : 0;
+                    panel.activeWinH = (obj.size && obj.size[1]) ? obj.size[1] : 0;
                     panel.activeWinValid = true;
                 } catch (e) {
                     panel.activeWinValid = false;
                     panel.activeWinFullscreen = 0;
                     panel.activeWinMaximizedTag = false;
+                    panel.activeWinW = 0;
+                    panel.activeWinH = 0;
                 }
             }
         }
@@ -278,6 +301,7 @@ PanelWindow {
             if (n === "activewindow" || n === "activewindowv2"
                 || n === "fullscreen" || n === "changefloatingmode"
                 || n === "movewindow" || n === "movewindowv2"
+                || n === "resizewindow"
                 || n === "openwindow" || n === "closewindow"
                 || n === "workspace" || n === "workspacev2"
                 || n === "activespecial" || n === "activespecialv2"
@@ -704,6 +728,7 @@ PanelWindow {
                 }
                 onSettingsRequested: panel.settingsRequested()
                 onSettingsBackgroundRequested: panel.settingsBackgroundRequested()
+                onSettingsTabRequested: function(tabId) { panel.settingsTabRequested(tabId); }
                 onWifiRequested: panel.wifiRequested()
                 onLockRequested: panel.lockRequested()
             }

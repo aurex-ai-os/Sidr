@@ -250,6 +250,12 @@ ShellRoot {
                 soundPopover.hide();
                 root.launchSettingsApp("background");
             }
+            onSettingsTabRequested: function(tabId) {
+                quickSettings.hide();
+                notifCenter.hide();
+                soundPopover.hide();
+                root.launchSettingsApp(tabId);
+            }
             onLockRequested: {
                 launcher.hide();
                 quickSettings.hide();

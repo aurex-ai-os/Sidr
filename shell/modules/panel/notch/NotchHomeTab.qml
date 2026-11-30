@@ -46,6 +46,7 @@ ColumnLayout {
     signal nightLightToggleClicked()
     signal dndToggleClicked()
     signal lockClicked()
+    signal profileEditRequested()
 
     property bool _syncingFromParent: false
     readonly property bool editorActiveFocus: scratchArea.activeFocus
@@ -68,12 +69,28 @@ ColumnLayout {
 
     // 1. Top Hero Profile Banner Card
     ClippingRectangle {
+        id: heroBanner
         Layout.fillWidth: true
         Layout.preferredHeight: 96
         radius: 16
         color: Tokens.glassRecessed
         border.width: 1
-        border.color: Tokens.rimHighlight
+        border.color: profileBannerHover.hovered ? Tokens.accentMauve : Tokens.rimHighlight
+
+        HoverHandler { id: profileBannerHover }
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.profileEditRequested()
+        }
+
+        // Hover shimmer
+        Rectangle {
+            anchors.fill: parent
+            color: Qt.rgba(1, 1, 1, profileBannerHover.hovered ? 0.04 : 0.0)
+            Behavior on color { ColorAnimation { duration: 120 } }
+        }
 
         Image {
             id: heroBgImg

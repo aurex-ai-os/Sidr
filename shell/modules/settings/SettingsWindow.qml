@@ -42,10 +42,21 @@ FloatingWindow {
     property bool omnirouteBusy: false
     property string aiProbeSummary: "Not probed yet (click Save & Test)"
 
+    // Profile state (loaded lazily on Profile tab)
+    property int _profileLoadedRev: 0
+    property string profileDisplayName: ""
+    property string profileUsername: ""
+    property string profileBio: ""
+    property string profileAvatarPath: ""   // path to ~/.face or custom
+    property string profileAvatarUrl: ""    // "file://" + path, "" if not set
+    property string profileSaveStatus: ""   // feedback text after save
+    property bool profileSaving: false
+
     signal wifiRequested()
     signal closedRequested()
 
     readonly property var categories: [
+        { id: "profile",    label: "Profile",        icon: "user" },
         { id: "quick",      label: "Quick",         icon: "sparkles" },
         { id: "general",    label: "General",       icon: "settings" },
         { id: "bar",        label: "Bar",           icon: "fullscreen" },
@@ -258,6 +269,9 @@ FloatingWindow {
                     win.configStore.applyWallpaper(chosen);
                 } else if (win.browseKind === "liveFile") {
                     win.configStore.applyLiveWallpaper(chosen);
+                } else if (win.browseKind === "avatar") {
+                    win.profileAvatarPath = chosen;
+                    win.profileAvatarUrl = "file://" + chosen;
                 }
             }
         }
@@ -417,8 +431,121 @@ FloatingWindow {
         aiSecretsSaveProc.running = true;
     }
 
+    // Profile data management
+    Process {
+        id: profileLoadProc
+        command: [
+            "python3", "-c",
+            "import json,os; from pathlib import Path\n"
+            + "cfg=Path.home()/'.config'/'ai-native-shell'/'config.json'\n"
+            + "user=os.environ.get('USER',''); disp=user.capitalize() if user else 'User'\n"
+            + "face=''; bio=''\n"
+            + "for f in [Path.home()/'.face', Path.home()/'.face.icon']:\n"
+            + "  if f.is_file(): face=str(f); break\n"
+            + "if cfg.is_file():\n"
+            + "  try:\n"
+            + "    d=json.loads(cfg.read_text())\n"
+            + "    disp=d.get('profile',{}).get('displayName',disp)\n"
+            + "    bio=d.get('profile',{}).get('bio','')\n"
+            + "    custom_face=d.get('profile',{}).get('avatarPath','')\n"
+            + "    if custom_face and Path(custom_face).is_file(): face=custom_face\n"
+            + "  except: pass\n"
+            + "print(json.dumps({'username':user,'displayName':disp,'bio':bio,'avatarPath':face}))"
+        ]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    win.profileUsername = obj.username || "";
+                    win.profileDisplayName = obj.displayName || "";
+                    win.profileBio = obj.bio || "";
+                    win.profileAvatarPath = obj.avatarPath || "";
+                    win.profileAvatarUrl = win.profileAvatarPath !== "" ? ("file://" + win.profileAvatarPath) : "";
+                    win._profileLoadedRev += 1;
+                } catch (e) {
+                    console.error("Profile load parse error:", e);
+                }
+            }
+        }
+    }
+
+    Process {
+        id: profileSaveProc
+        command: ["true"]
+        running: false
+        onExited: function(exitCode, exitStatus) {
+            win.profileSaving = false;
+            if (exitCode === 0) {
+                win.profileSaveStatus = "✓ Profile saved";
+            } else {
+                win.profileSaveStatus = "✗ Save failed";
+            }
+            profileSaveStatusTimer.restart();
+        }
+    }
+
+    Timer {
+        id: profileSaveStatusTimer
+        interval: 3000
+        repeat: false
+        onTriggered: win.profileSaveStatus = ""
+    }
+
+    function loadProfileData() {
+        profileLoadProc.running = false;
+        profileLoadProc.running = true;
+    }
+
+    function saveProfileData() {
+        if (win.profileSaving || !win.configStore) return;
+        win.profileSaving = true;
+        win.profileSaveStatus = "Saving...";
+        
+        // Save to config.json via ConfigStore
+        const payload = JSON.stringify({
+            displayName: win.profileDisplayName.trim(),
+            bio: win.profileBio.trim(),
+            avatarPath: win.profileAvatarPath.trim()
+        });
+        
+        profileSaveProc.command = [
+            "python3", "-c",
+            "import json,sys,os,shutil; from pathlib import Path\n"
+            + "cfg=Path.home()/'.config'/'ai-native-shell'/'config.json'\n"
+            + "profile=json.loads(sys.argv[1])\n"
+            + "cfg.parent.mkdir(parents=True,exist_ok=True)\n"
+            + "data=json.loads(cfg.read_text()) if cfg.is_file() else {}\n"
+            + "data['profile']=profile\n"
+            + "if profile.get('avatarPath') and profile['avatarPath']!=str(Path.home()/'.face') and profile['avatarPath']!=str(Path.home()/'.face.icon'):\n"
+            + "  face_target=Path.home()/'.face'\n"
+            + "  if Path(profile['avatarPath']).is_file():\n"
+            + "    shutil.copy2(profile['avatarPath'],face_target)\n"
+            + "    os.chmod(face_target,0o644)\n"
+            + "tmp=cfg.with_suffix('.tmp')\n"
+            + "tmp.write_text(json.dumps(data,indent=2)+'\\n')\n"
+            + "os.replace(tmp,cfg)",
+            payload
+        ];
+        profileSaveProc.running = false;
+        profileSaveProc.running = true;
+    }
+
+    function browseAvatar() {
+        if (browseProc.running) return;
+        win.browseKind = "avatar";
+        browseProc.command = [
+            "kdialog", "--title", "Choose Profile Picture",
+            "--getopenfilename", Quickshell.env("HOME") + "/Pictures",
+            "Images (*.png *.jpg *.jpeg *.webp *.gif)"
+        ];
+        browseProc.running = true;
+    }
+
     onActiveTabChanged: {
         if (activeTab === "ai") win.loadAiSecretsAndProbe();
+        if (activeTab === "profile") win.loadProfileData();
     }
 
     Process {
@@ -579,28 +706,6 @@ FloatingWindow {
                             onPressed: win.startSystemMove()
                         }
                     }
-
-                    Rectangle {
-                        Layout.preferredWidth: 28
-                        Layout.preferredHeight: 28
-                        radius: 14
-                        color: closeWinMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
-
-                        MonoIcon {
-                            anchors.centerIn: parent
-                            name: "close"
-                            size: 12
-                            color: closeWinMouse.containsMouse ? "#F5F6F8" : "#8E939C"
-                        }
-
-                        MouseArea {
-                            id: closeWinMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: win.hide()
-                        }
-                    }
                 }
 
                 Rectangle {
@@ -701,6 +806,297 @@ FloatingWindow {
                         ColumnLayout {
                             width: Math.max(200, parent.width - Tokens.spaceSm)
                             spacing: Tokens.spaceMd
+
+                            // 0. PROFILE TAB
+                            SettingsCard {
+                                visible: win.matchesSearch("profile", "profile user name avatar picture bio display username identity account")
+                                title: "User Profile"
+                                subtitle: "Your display name, avatar, and bio for the Sidr desktop"
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Tokens.spaceMd
+
+                                    // Profile avatar preview + change button
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: Tokens.spaceMd
+
+                                        Rectangle {
+                                            Layout.preferredWidth: 80
+                                            Layout.preferredHeight: 80
+                                            radius: 40
+                                            clip: true
+                                            color: Tokens.glassElevated
+                                            border.width: 2
+                                            border.color: Tokens.accentMauve
+
+                                            Image {
+                                                anchors.fill: parent
+                                                source: win.profileAvatarUrl
+                                                fillMode: Image.PreserveAspectCrop
+                                                visible: win.profileAvatarUrl !== ""
+                                                asynchronous: true
+                                            }
+
+                                            Rectangle {
+                                                anchors.fill: parent
+                                                visible: win.profileAvatarUrl === ""
+                                                gradient: Gradient {
+                                                    GradientStop { position: 0.0; color: Tokens.accentMauve }
+                                                    GradientStop { position: 1.0; color: Tokens.accentBlue }
+                                                }
+
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: win.profileDisplayName.length > 0 ? win.profileDisplayName.charAt(0).toUpperCase() : "U"
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: 32
+                                                    font.weight: Font.Bold
+                                                    color: Tokens.accentText
+                                                }
+                                            }
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+
+                                            Text {
+                                                text: win.profileDisplayName !== "" ? win.profileDisplayName : "No name set"
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: 16
+                                                font.weight: Font.Bold
+                                                color: Tokens.text
+                                            }
+
+                                            Text {
+                                                text: "@" + (win.profileUsername !== "" ? win.profileUsername : "unknown")
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: Tokens.fontSizeXs
+                                                color: Tokens.subtext1
+                                            }
+
+                                            Rectangle {
+                                                implicitHeight: 30
+                                                implicitWidth: avatarBtnLbl.implicitWidth + 20
+                                                radius: 8
+                                                color: avatarBtnMouse.containsMouse ? Tokens.accentLavender : Tokens.accentMauve
+
+                                                Text {
+                                                    id: avatarBtnLbl
+                                                    anchors.centerIn: parent
+                                                    text: "Change Avatar"
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: Tokens.fontSizeXs
+                                                    font.weight: Font.DemiBold
+                                                    color: Tokens.accentText
+                                                }
+
+                                                MouseArea {
+                                                    id: avatarBtnMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: win.browseAvatar()
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Display Name field
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+
+                                        Text {
+                                            text: "Display Name"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: 11
+                                            font.weight: Font.DemiBold
+                                            color: Tokens.subtext0
+                                        }
+
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            implicitHeight: 36
+                                            radius: 10
+                                            color: Tokens.base
+                                            border.color: displayNameInput.activeFocus ? Tokens.accentMauve : Tokens.borderSubtle
+                                            border.width: 1
+
+                                            TextInput {
+                                                id: displayNameInput
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 12
+                                                anchors.rightMargin: 12
+                                                verticalAlignment: Text.AlignVCenter
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: Tokens.fontSizeSm
+                                                color: Tokens.text
+                                                clip: true
+                                                selectByMouse: true
+
+                                                function syncFromLoad() {
+                                                    text = win.profileDisplayName;
+                                                }
+
+                                                Connections {
+                                                    target: win
+                                                    function on_ProfileLoadedRevChanged() {
+                                                        displayNameInput.syncFromLoad();
+                                                    }
+                                                }
+
+                                                Component.onCompleted: syncFromLoad()
+
+                                                onTextChanged: {
+                                                    win.profileDisplayName = text;
+                                                }
+
+                                                Text {
+                                                    anchors.fill: parent
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    visible: displayNameInput.text === ""
+                                                    text: "Your name as shown in the shell"
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: Tokens.fontSizeSm
+                                                    color: Tokens.overlay0
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Bio field
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+
+                                        Text {
+                                            text: "Bio"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: 11
+                                            font.weight: Font.DemiBold
+                                            color: Tokens.subtext0
+                                        }
+
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            implicitHeight: 72
+                                            radius: 10
+                                            color: Tokens.base
+                                            border.color: bioInput.activeFocus ? Tokens.accentMauve : Tokens.borderSubtle
+                                            border.width: 1
+
+                                            ScrollView {
+                                                anchors.fill: parent
+                                                anchors.margins: 12
+                                                clip: true
+                                                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+                                                TextArea {
+                                                    id: bioInput
+                                                    width: parent.width
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: Tokens.fontSizeSm
+                                                    color: Tokens.text
+                                                    wrapMode: TextArea.Wrap
+                                                    selectByMouse: true
+                                                    background: Item {}
+
+                                                    function syncFromLoad() {
+                                                        text = win.profileBio;
+                                                    }
+
+                                                    Connections {
+                                                        target: win
+                                                        function on_ProfileLoadedRevChanged() {
+                                                            bioInput.syncFromLoad();
+                                                        }
+                                                    }
+
+                                                    Component.onCompleted: syncFromLoad()
+
+                                                    onTextChanged: {
+                                                        win.profileBio = text;
+                                                    }
+
+                                                    Text {
+                                                        anchors.top: parent.top
+                                                        anchors.left: parent.left
+                                                        visible: bioInput.text === ""
+                                                        text: "A short description about yourself (optional)"
+                                                        font.family: Tokens.fontSans
+                                                        font.pixelSize: Tokens.fontSizeSm
+                                                        color: Tokens.overlay0
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Save button + status
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: Tokens.spaceSm
+
+                                        Rectangle {
+                                            implicitHeight: 36
+                                            implicitWidth: saveProfileLbl.implicitWidth + 24
+                                            radius: 10
+                                            color: saveProfileMouse.containsMouse ? Tokens.accentLavender : Tokens.accentMauve
+                                            opacity: win.profileSaving ? 0.5 : 1.0
+
+                                            Text {
+                                                id: saveProfileLbl
+                                                anchors.centerIn: parent
+                                                text: win.profileSaving ? "Saving..." : "Save Profile"
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: Tokens.fontSizeSm
+                                                font.weight: Font.DemiBold
+                                                color: Tokens.accentText
+                                            }
+
+                                            MouseArea {
+                                                id: saveProfileMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                enabled: !win.profileSaving
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: win.saveProfileData()
+                                            }
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: win.profileSaveStatus
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            color: win.profileSaveStatus.indexOf("✓") >= 0 ? Tokens.green : Tokens.red
+                                            visible: win.profileSaveStatus !== ""
+                                        }
+                                    }
+
+                                    // Info note
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: infoNote.implicitHeight + Tokens.spaceSm
+                                        radius: 10
+                                        color: Tokens.glassRecessed
+
+                                        Text {
+                                            id: infoNote
+                                            anchors.fill: parent
+                                            anchors.margins: Tokens.spaceSm
+                                            text: "Your profile data is stored locally in ~/.config/ai-native-shell/config.json. Avatar is copied to ~/.face for SDDM/system integration."
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: 10
+                                            color: Tokens.subtext0
+                                            wrapMode: Text.WordWrap
+                                        }
+                                    }
+                                }
+                            }
 
                             // 1. QUICK TAB
                             SettingsCard {

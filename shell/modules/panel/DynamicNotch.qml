@@ -73,6 +73,7 @@ Item {
     signal sendNoteToAiRequested(string noteText)
     signal settingsRequested()
     signal settingsBackgroundRequested()
+    signal settingsTabRequested(string tabId)
     signal wifiRequested()
     signal lockRequested()
 
@@ -1018,6 +1019,10 @@ Item {
                             onLockClicked: {
                                 notch.collapseHub();
                                 notch.lockRequested();
+                            }
+                            onProfileEditRequested: {
+                                notch.collapseHub();
+                                notch.settingsTabRequested("profile");
                             }
                         }
 
