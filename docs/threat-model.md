@@ -1,5 +1,7 @@
 # Threat Model & Action Risk Policy
 
+> **Full AI Security Specification & Adversarial Test Results:** see [docs/AI_SECURITY.md](AI_SECURITY.md).
+
 ## 1. Security Posture
 
 An AI-native desktop shell has broad visibility into windows, files, and system controls. `ai-native-shell` enforces **local-first privacy** and **least-privilege execution** by default:

@@ -264,7 +264,7 @@ def test_omniroute_provider_validation_and_resolution(tmp_path: Path) -> None:
 
 
 def test_persistent_conversations_and_chained_deferred_tools(tmp_path: Path) -> None:
-    """Verify multi-turn conversation persistence (with secret redaction) & chained DeferredToolRequests."""
+    """Verify multi-turn conversation persistence (redacted) & chained DeferredToolRequests."""
     from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
     from pydantic_ai.models.function import AgentInfo, FunctionModel
     from sidr_ai.conversations import ConversationStore
@@ -276,7 +276,7 @@ def test_persistent_conversations_and_chained_deferred_tools(tmp_path: Path) -> 
     target = tmp_path / "chained.txt"
     target.write_text("old\n", encoding="utf-8")
 
-    # Model calls edit_file first -> after 1st tool return, calls run_shell -> after 2nd tool return, replies
+    # Model calls edit_file -> after 1st tool return calls run_shell -> after 2nd replies
     def chained_model(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
         returns = [
             part
@@ -319,7 +319,7 @@ def test_persistent_conversations_and_chained_deferred_tools(tmp_path: Path) -> 
     assert t1["deferred"] is True
     req1 = str(t1["request_id"])
 
-    # Approving step 1 triggers step 2 ApprovalRequired rather than stringifying DeferredToolRequests
+    # Approving step 1 triggers step 2 ApprovalRequired instead of stringifying output
     t2 = runner.resume_deferred(
         req1,
         approve=True,
@@ -353,7 +353,7 @@ def test_persistent_conversations_and_chained_deferred_tools(tmp_path: Path) -> 
 
 
 def test_dnd_skill_match_and_quickshell_ipc_classification(tmp_path: Path) -> None:
-    """Verify 'set my system to dnd' matches sidr-shell-actions and classifies quickshell ipc call as Tier 1."""
+    """Verify 'set my system to dnd' matches sidr-shell-actions and classifies IPC as Tier 1."""
     from ai_shell.config import ActionTier
 
     loader = SkillLoader(search_dirs=[tmp_path])
@@ -362,7 +362,8 @@ def test_dnd_skill_match_and_quickshell_ipc_classification(tmp_path: Path) -> No
 
     broker = SafetyBroker(data_dir=tmp_path, strictness="balanced")
     tier = broker.classify_shell(
-        "quickshell ipc -p ~/projects/ai-native-shell/shell/shell.qml call shell setDoNotDisturb true"
+        "quickshell ipc -p ~/projects/ai-native-shell/shell/shell.qml "
+        "call shell setDoNotDisturb true"
     )
     assert tier == ActionTier.REVERSIBLE
     assert broker.requires_approval(tier) is False
@@ -373,6 +374,7 @@ def test_omniroute_cache_preserves_custom_combo_on_models_timeout(
 ) -> None:
     """When /v1/models times out after caching 'sidr', probe keeps ['sidr'] instead of ['auto']."""
     import urllib.request
+
     from sidr_ai import omniroute as omni_mod
 
     cache_file = tmp_path / "omniroute-cache.json"
@@ -416,10 +418,11 @@ def test_omniroute_cache_preserves_custom_combo_on_models_timeout(
 
 def test_live_provider_error_surfaces_instead_of_offline_boilerplate(tmp_path: Path) -> None:
     """Failing live model emits explicit error & audit log rather than fake offline diagnostics."""
+    from pydantic_ai.messages import ModelMessage, ModelResponse
     from pydantic_ai.models.function import AgentInfo, FunctionModel
     from sidr_ai.conversations import ConversationStore
 
-    def broken_model(_messages: object, _info: AgentInfo) -> object:
+    def broken_model(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
         raise RuntimeError("status_code: 502 upstream gateway error")
 
     runner = SidrAgentRunner(data_dir=tmp_path, secrets_path=tmp_path / "missing.env")

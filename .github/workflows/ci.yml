@@ -1,0 +1,61 @@
+name: Sidr CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python-and-security:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/pyproject.toml
+
+      - name: Install Python dependencies and dev checks
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "./services[ai]" pytest ruff mypy
+
+      - name: Run pytest (config, AI runtime, security & E2E suites)
+        env:
+          PYTHONPATH: services:services/src
+        run: pytest -q
+
+      - name: Run ruff lint
+        run: ruff check services/src services/sidr_ai services/tests
+
+      - name: Run mypy strict type check
+        run: mypy services/src services/sidr_ai services/tests
+
+      - name: Verify Python bytecode compilation
+        run: python -m compileall -q services/src services/sidr_ai integrations/hyprland/scripts/spotlight-search.py
+
+  shell-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate shell script syntax
+        run: |
+          bash -n install.sh \
+            scripts/bench.sh \
+            scripts/capture-showcase.sh \
+            scripts/dev-shell.sh \
+            scripts/doctor.sh \
+            scripts/open-settings.sh \
+            scripts/sidr
+
+      - name: Verify installer non-root safety guard
+        run: |
+          grep -q 'EUID -eq 0' install.sh
+          grep -q -- '--dry-run' install.sh

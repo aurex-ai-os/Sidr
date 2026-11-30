@@ -485,6 +485,8 @@ class SidrAgentRunner:
         req = self.broker.load_request(request_id)
         if req is None or req.status != "pending":
             return self.broker.resolve_approval(request_id, approve=approve)
+        if approve and not self.broker.verify_request_integrity(req):
+            return self.broker.resolve_approval(request_id, approve=True)
 
         if req.pydantic_messages_json and req.tool_call_id and HAS_PYDANTIC_AI:
             from pydantic_ai import (

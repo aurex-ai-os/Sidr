@@ -19,6 +19,7 @@ from typing import Any
 from ai_shell.config import ActionTier
 
 from . import HAS_PYDANTIC_AI
+from .memory import redact_secrets
 
 DEFAULT_DATA_DIR = Path.home() / ".local" / "share" / "sidr"
 
@@ -128,6 +129,18 @@ class DeferredToolRequest:
     provider: str = ""
     model: str = ""
     conversation_id: str = ""
+    args_digest: str = ""
+
+
+def compute_request_digest(tool_name: str, args: dict[str, Any], tier: int, summary: str) -> str:
+    """Compute canonical SHA-256 digest binding tool, arguments, tier, and displayed summary."""
+    payload = json.dumps(
+        {"tool_name": tool_name, "args": args, "tier": int(tier), "summary": summary},
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 @dataclass(slots=True)
@@ -162,8 +175,9 @@ class SafetyBroker:
     def append_audit(self, event: dict[str, Any]) -> None:
         self.ensure_dirs()
         record = {"ts": time.time(), "pydantic_ai": HAS_PYDANTIC_AI, **event}
+        serialized = redact_secrets(json.dumps(record, ensure_ascii=False))
         with self.audit_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+            fh.write(serialized + "\n")
 
     @staticmethod
     def is_tier3_blocked(command: str) -> str | None:
@@ -253,6 +267,7 @@ class SafetyBroker:
             )
             raise PermissionError(f"Tier 3 blocked: {summary}")
         self.ensure_dirs()
+        digest = compute_request_digest(tool_name, args, int(tier), summary)
         req = DeferredToolRequest(
             request_id=uuid.uuid4().hex[:12],
             tool_name=tool_name,
@@ -266,6 +281,7 @@ class SafetyBroker:
             provider=provider,
             model=model,
             conversation_id=conversation_id,
+            args_digest=digest,
         )
         self._save_request(req)
         self.append_audit(
@@ -314,6 +330,13 @@ class SafetyBroker:
                 continue
         return pending
 
+    def verify_request_integrity(self, req: DeferredToolRequest) -> bool:
+        """Return True iff the request still matches its queued tool/args/tier/summary digest."""
+        if not req.args_digest:
+            return False
+        expected = compute_request_digest(req.tool_name, req.args, req.tier, req.summary)
+        return req.args_digest == expected
+
     def resolve_approval(self, request_id: str, approve: bool) -> dict[str, Any]:
         req = self.load_request(request_id)
         if req is None:
@@ -342,6 +365,24 @@ class SafetyBroker:
                 "request_id": req.request_id,
                 "tool": req.tool_name,
                 "output": "Action denied by user.",
+            }
+
+        if not self.verify_request_integrity(req):
+            req.status = "invalidated"
+            self._save_request(req)
+            self.append_audit(
+                {
+                    "kind": "approval_tampered",
+                    "request_id": req.request_id,
+                    "tool": req.tool_name,
+                }
+            )
+            return {
+                "ok": False,
+                "approved": False,
+                "request_id": req.request_id,
+                "tool": req.tool_name,
+                "error": "Approval invalidated: operation parameters changed after queuing.",
             }
 
         req.status = "approved"

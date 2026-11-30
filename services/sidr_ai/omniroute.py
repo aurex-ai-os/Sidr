@@ -108,7 +108,7 @@ def probe_omniroute_models(
     except Exception:
         pass
 
-    # If /v1/models timed out or required auth, confirm server is alive and reuse cached custom models
+    # If /v1/models timed out or required auth, confirm server is alive and reuse cached models
     try:
         root_url = base_url.split("/v1", 1)[0].rstrip("/") + "/"
         req2 = urllib.request.Request(root_url, method="GET")
