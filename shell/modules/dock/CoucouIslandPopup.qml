@@ -260,7 +260,15 @@ PanelWindow {
                 return 184;
             }
 
-            width: Math.min(640, parent.width - 36)
+            readonly property real targetWidth: {
+                const cap = Math.max(360, parent.width - 36);
+                if (isApproval || islandWin.aiWin.expandedView === "prompt") {
+                    return Math.min(820, cap);
+                }
+                return Math.min(660, cap);
+            }
+
+            width: targetWidth
             height: targetHeight
             radius: 22
             color: "#000000"
@@ -276,6 +284,13 @@ PanelWindow {
             scale: islandWin.aiWin.popupVisible ? 1.0 : 0.88
             transformOrigin: Item.Bottom
 
+            Behavior on width {
+                NumberAnimation {
+                    duration: Tokens.reducedMotion ? 0 : 380
+                    easing.type: Easing.OutBack
+                    easing.overshoot: 0.65
+                }
+            }
             Behavior on height {
                 NumberAnimation {
                     duration: Tokens.reducedMotion ? 0 : 380
