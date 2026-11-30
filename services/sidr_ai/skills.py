@@ -19,7 +19,7 @@ BUILTIN_SKILLS_HEADER_ONLY: list[dict[str, str]] = [
     },
     {
         "name": "sidr-shell-actions",
-        "description": "Control Sidr DND, notifications, Night Light, theme, dock, Spotlight, or Hyprland.",
+        "description": "Control Sidr DND, notifications, Night Light, theme, dock, Scout, or Hyprland.",
         "triggers": "dnd,do not disturb,notifications,bell,mute,night light,config,theme,dock,spotlight,wallpaper,potato,hyprland,settings",
         "body": (
             "# Sidr Shell Configuration & Live IPC Skill\n"

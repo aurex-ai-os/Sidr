@@ -52,7 +52,7 @@ FloatingWindow {
         { id: "background", label: "Background",    icon: "image" },
         { id: "themes",     label: "Themes",        icon: "palette" },
         { id: "interface",  label: "Interface",     icon: "sliders" },
-        { id: "spotlight",  label: "Spotlight",     icon: "search" },
+        { id: "spotlight",  label: "Scout",         icon: "search" },
         { id: "ai",         label: "Services & AI", icon: "cpu" },
         { id: "advanced",   label: "Advanced",      icon: "lock" },
         { id: "about",      label: "About",         icon: "info" }
@@ -1800,15 +1800,15 @@ FloatingWindow {
                                 }
                             }
 
-                            // 6B. SPOTLIGHT & SEARCH TAB
+                            // 6B. SCOUT & SEARCH TAB
                             SettingsCard {
-                                visible: win.matchesSearch("spotlight", "spotlight search launcher apps files actions settings bookmarks web suggestions excluded folders clipboard history")
-                                title: "Spotlight & Search"
+                                visible: win.matchesSearch("spotlight", "scout spotlight search launcher apps files actions settings bookmarks web suggestions excluded folders clipboard history")
+                                title: "Scout & Search"
                                 subtitle: "Control result categories, privacy exclusions, and Wayland clipboard indexing"
 
                                 SettingsToggleRow {
                                     label: "Apps & Web Apps"
-                                    description: "Include frequency-ranked desktop applications in unified Spotlight search"
+                                    description: "Include frequency-ranked desktop applications in unified Scout search"
                                     checked: win.configStore ? win.configStore.spotlightAppsEnabled : true
                                     onToggled: function(val) {
                                         if (win.configStore) {
@@ -1844,7 +1844,7 @@ FloatingWindow {
 
                                 SettingsToggleRow {
                                     label: "Settings Pages"
-                                    description: "Jump straight to Sidr Settings categories from Spotlight"
+                                    description: "Jump straight to Sidr Settings categories from Scout"
                                     checked: win.configStore ? win.configStore.spotlightSettingsEnabled : true
                                     onToggled: function(val) {
                                         if (win.configStore) {
@@ -1880,7 +1880,7 @@ FloatingWindow {
 
                                 SettingsToggleRow {
                                     label: "Clipboard History & Searchable Store"
-                                    description: "Show clipboard items in Spotlight (Ctrl+4) and record copies while skipping passwords"
+                                    description: "Show clipboard items in Scout (Ctrl+4) and record copies while skipping passwords"
                                     checked: win.configStore ? win.configStore.clipboardHistoryEnabled : true
                                     onToggled: function(val) {
                                         if (win.configStore) {
@@ -2069,7 +2069,7 @@ FloatingWindow {
                                         anchors.centerIn: parent
                                         spacing: 6
                                         MonoIcon { anchors.verticalCenter: parent.verticalCenter; name: "clipboard"; size: 14; color: Tokens.text }
-                                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Clear Spotlight & Wayland Clipboard History"; font.family: Tokens.fontSans; font.pixelSize: Tokens.fontSizeXs; font.weight: Font.Medium; color: Tokens.text }
+                                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Clear Scout & Wayland Clipboard History"; font.family: Tokens.fontSans; font.pixelSize: Tokens.fontSizeXs; font.weight: Font.Medium; color: Tokens.text }
                                     }
 
                                     MouseArea {

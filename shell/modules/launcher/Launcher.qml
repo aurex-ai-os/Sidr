@@ -8,6 +8,7 @@ import Quickshell.Wayland
 import Quickshell.Widgets
 import "../../themes"
 import "../../components"
+import "../dock"
 import "SpotlightEngine.js" as Spotlight
 
 PanelWindow {
@@ -26,6 +27,10 @@ PanelWindow {
     property bool listNavigated: false
     property bool ctrlHeld: false
     property string toastText: ""
+    property bool _typingPulse: false
+    property real _pointerLookX: 0.0
+    property real _pointerLookY: 0.0
+    property bool _pointerTracked: false
 
     // Persistent frequency, routine & query history (~/.local/share/sidr/launcher-state.json)
     property var appFrequency: ({})
@@ -98,6 +103,38 @@ PanelWindow {
 
     readonly property string activeMode: launcher.effectiveMode
 
+    // Coucou Scout Buddy animation state reactive to every search type & launcher action
+    readonly property string buddyState: {
+        const mode = launcher.effectiveMode;
+        const asyncBusy = launcher.filesLoading || launcher.webLoading || launcher.dictLoading;
+        if (mode === "ai") return "thinking";
+        if (mode === "shell") return "tool";
+        if (asyncBusy || launcher._typingPulse) return "searching";
+        if (launcher.instantHero !== null || (launcher.dictLookupWord !== "" && launcher.dictResult && launcher.dictResult.found)) return "done";
+        if (launcher.expanded
+            && launcher.displayedResults.length === 0
+            && !asyncBusy
+            && launcher.trimmedQuery.length >= 2) {
+            return "error";
+        }
+        if (mode === "settings" || mode === "keybinds" || mode === "actions") return "question";
+        if (mode === "files" || mode === "web" || mode === "clipboard" || mode === "bookmarks") return "tool";
+        if (launcher.trimmedQuery !== "" && launcher.displayedResults.length > 0) return "done";
+        return "idle";
+    }
+
+    readonly property string buddyToolName: {
+        const mode = launcher.effectiveMode;
+        if (mode === "shell") return "run_shell";
+        if (mode === "files" || launcher.filesLoading) return "search";
+        if (mode === "web" || mode === "bookmarks" || launcher.webLoading) return "web";
+        if (mode === "clipboard") return "edit";
+        if (launcher.dictLoading) return "search";
+        return "";
+    }
+
+    readonly property real buddyBusyLevel: (launcher.filesLoading || launcher.webLoading || launcher.dictLoading || launcher.effectiveMode === "ai") ? 0.85 : 0.0
+
     // Core macOS Tahoe expansion trigger: stays compact floating pill until query, browse mode, scope, or chip is active
     readonly property bool expanded: launcher.trimmedQuery !== ""
         || launcher.browseMode !== ""
@@ -152,7 +189,7 @@ PanelWindow {
         { title: "Wallpaper & Background",  subtitle: "Static & live mpvpaper wallpapers",         tabId: "background", keywords: "wallpaper background video image" },
         { title: "Themes & Liquid Glass",   subtitle: "Palettes, glass opacity, blur & motion",     tabId: "themes",     keywords: "theme dark glass accent color blur reduced motion" },
         { title: "Interface & Dock",        subtitle: "Traffic lights, dock dodge, icon size & OSD", tabId: "interface", keywords: "dock traffic lights osd notifications" },
-        { title: "Spotlight & Search",      subtitle: "Categories, excluded folders & clipboard",   tabId: "spotlight",  keywords: "spotlight search launcher excluded clipboard" },
+        { title: "Scout & Search",          subtitle: "Categories, excluded folders & clipboard",   tabId: "spotlight",  keywords: "scout spotlight search launcher excluded clipboard" },
         { title: "Services & AI",           subtitle: "Audio, Bluetooth, AI & clipboard wipe",      tabId: "ai",         keywords: "services ai audio bluetooth cliphist" },
         { title: "Advanced & Performance",  subtitle: "Potato-PC mode, reduced motion & reset",     tabId: "advanced",   keywords: "advanced potato performance motion lock" },
         { title: "About Sidr",              subtitle: "Build info & desktop stack",                 tabId: "about",      keywords: "about version sidr" }
@@ -766,6 +803,9 @@ PanelWindow {
 
         searchField.forceActiveFocus();
         searchField.selectAll();
+        Qt.callLater(function() {
+            if (launcher.open) scoutBuddy.triggerGreet();
+        });
     }
 
     function show() {
@@ -773,6 +813,9 @@ PanelWindow {
     }
 
     function hide() {
+        typingPulseTimer.stop();
+        launcher._typingPulse = false;
+        launcher._pointerTracked = false;
         fileDebounce.stop();
         webDebounce.stop();
         launcher.open = false;
@@ -802,6 +845,7 @@ PanelWindow {
         } else if (launcher.browseMode === "files") {
             launcher.triggerFileSearch();
         }
+        scoutBuddy.squash();
         searchField.forceActiveFocus();
     }
 
@@ -827,6 +871,7 @@ PanelWindow {
             launcher.activeScope = scopeMap[t];
             launcher.query = "";
             launcher.selectedIndex = 0;
+            scoutBuddy.squash();
             if (launcher.activeScope === "files") launcher.triggerFileSearch();
             else if (launcher.activeScope === "clipboard") { clipListProc.running = false; clipListProc.running = true; }
             else if (launcher.activeScope === "bookmarks") { bookmarksProc.running = false; bookmarksProc.running = true; }
@@ -1114,6 +1159,14 @@ PanelWindow {
         launcher.listNavigated = false;
         if (!launcher.open) return;
 
+        if (launcher.trimmedQuery !== "") {
+            launcher._typingPulse = true;
+            typingPulseTimer.restart();
+        } else {
+            launcher._typingPulse = false;
+            typingPulseTimer.stop();
+        }
+
         if (launcher.dictLookupWord !== "") {
             launcher.dictLoading = true;
             defineProc.command = ["python3", launcher.scriptsDir + "/spotlight-search.py", "--define", launcher.dictLookupWord];
@@ -1139,6 +1192,13 @@ PanelWindow {
 
     onSelectedIndexChanged: {
         if (launcher.quickLookOpen) launcher.refreshQuickLook();
+    }
+
+    Timer {
+        id: typingPulseTimer
+        interval: 340
+        repeat: false
+        onTriggered: launcher._typingPulse = false
     }
 
     Timer {
@@ -1368,6 +1428,19 @@ PanelWindow {
 
         MouseArea {
             anchors.fill: parent
+            hoverEnabled: true
+            onPositionChanged: function(mouse) {
+                const bx = spotlightAnchor.x + searchPill.x + scoutBuddy.x + scoutBuddy.width / 2;
+                const by = spotlightAnchor.y + searchPill.y + scoutBuddy.y + scoutBuddy.height / 2;
+                launcher._pointerLookX = Math.max(-1.0, Math.min(1.0, (mouse.x - bx) / 240.0));
+                launcher._pointerLookY = -Math.max(-1.0, Math.min(1.0, (mouse.y - by) / 140.0));
+                launcher._pointerTracked = true;
+            }
+            onExited: {
+                launcher._pointerTracked = false;
+                launcher._pointerLookX = 0.0;
+                launcher._pointerLookY = 0.0;
+            }
             onClicked: launcher.hide()
         }
 
@@ -1429,14 +1502,50 @@ PanelWindow {
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 18
+                        anchors.leftMargin: 10
                         anchors.rightMargin: 14
                         spacing: 10
 
-                        MonoIcon {
-                            name: launcher.scopeDescriptor ? launcher.scopeDescriptor.icon : "search"
-                            size: 17
-                            color: launcher.scopeDescriptor ? launcher.scopeDescriptor.color : Qt.rgba(1, 1, 1, 0.85)
+                        // Coucou Scout Companion Avatar reacting live to every search mode & result
+                        AiBuddyAvatar {
+                            id: scoutBuddy
+                            Layout.alignment: Qt.AlignVCenter
+                            Layout.preferredWidth: 40
+                            Layout.preferredHeight: 40
+                            buddySize: 40
+                            stateName: launcher.buddyState
+                            toolName: launcher.buddyToolName
+                            busyLevel: launcher.buddyBusyLevel
+                            reducedMotion: Tokens.reducedMotion
+                            pointerActive: launcher._pointerTracked || launcher.expanded
+                            lookX: launcher._pointerTracked
+                                   ? launcher._pointerLookX
+                                   : (launcher.trimmedQuery !== "" ? Math.min(0.45, launcher.trimmedQuery.length * 0.03) : 0.0)
+                            lookY: launcher._pointerTracked
+                                   ? launcher._pointerLookY
+                                   : (launcher.expanded && launcher.displayedResults.length > 0
+                                      ? Math.max(-0.55, -0.22 - Math.min(5, launcher.selectedIndex) * 0.06)
+                                      : 0.0)
+
+                            MouseArea {
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onPositionChanged: function(mouse) {
+                                    const hw = Math.max(1, width / 2);
+                                    scoutBuddy.handlePointerSweep((mouse.x - hw) / hw);
+                                }
+                                onClicked: function(m) {
+                                    m.accepted = true;
+                                    scoutBuddy.triggerPoke();
+                                    searchField.forceActiveFocus();
+                                }
+                                onDoubleClicked: function(m) {
+                                    m.accepted = true;
+                                    scoutBuddy.triggerGreet();
+                                    searchField.forceActiveFocus();
+                                }
+                            }
                         }
 
                         // Locked App-Scoped Pill (`Files`, `Settings`, `Bookmarks`, `Clipboard`, `Ask AI`)
@@ -1510,7 +1619,7 @@ PanelWindow {
                                     if (launcher.browseMode === "files") return "Files — kind:pdf, modified:today, NOT…";
                                     if (launcher.browseMode === "actions") return "Actions — type phrase or 2-letter Quick Key";
                                     if (launcher.browseMode === "clipboard") return "Clipboard History";
-                                    return "Spotlight Search";
+                                    return "Sidr Scout";
                                 }
                                 font.family: Tokens.fontSans
                                 font.pixelSize: Tokens.fontSizeLg
@@ -2118,7 +2227,7 @@ PanelWindow {
                                     Layout.alignment: Qt.AlignHCenter
                                     text: launcher.effectiveMode === "clipboard"
                                           ? (launcher.cfgClipHistoryEnabled ? "No matching clipboard entries" : "Clipboard history disabled in Settings")
-                                          : "No Spotlight matches"
+                                          : "No Scout matches"
                                     font.family: Tokens.fontSans
                                     font.pixelSize: Tokens.fontSizeSm
                                     color: Tokens.subtext0
