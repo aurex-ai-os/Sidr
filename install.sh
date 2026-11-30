@@ -23,6 +23,8 @@ BACKUP_BASE="${XDG_STATE_HOME:-$HOME/.local/state}/$APP_ID/backups"
 
 MODE="full"         # full | deps | config | sddm | uninstall
 INSTALL_SDDM="ask"  # ask | true | false
+INSTALL_HERMES="ask"  # ask | true | false
+INSTALL_ZEN="ask"     # ask | true | false
 AUTO_YES=false
 DRY_RUN=false
 SUDO_KEEPALIVE_PID=""
@@ -77,7 +79,11 @@ Subcommands (mutually exclusive; default runs full installation):
 Modifiers:
   --with-sddm     Include Sidr SDDM login theme + primary DM setup without prompting
   --no-sddm       Skip SDDM installation/configuration during install
-  --yes, -y       Non-interactive mode (accept defaults automatically; enables SDDM unless --no-sddm)
+  --with-hermes   Include Hermes AI agent installation and setup without prompting
+  --no-hermes     Skip Hermes AI agent installation
+  --with-zen      Include Zen browser installation and set as default without prompting
+  --no-zen        Skip Zen browser installation
+  --yes, -y       Non-interactive mode (accept defaults automatically; enables SDDM, Hermes, and Zen unless --no-* flags)
   --dry-run       Preview every step and command without making changes
   -h, --help      Show this help message and exit
 EOF
@@ -91,6 +97,10 @@ while [[ $# -gt 0 ]]; do
         --uninstall)   MODE="uninstall"; shift ;;
         --with-sddm)   INSTALL_SDDM="true"; shift ;;
         --no-sddm)     INSTALL_SDDM="false"; shift ;;
+        --with-hermes) INSTALL_HERMES="true"; shift ;;
+        --no-hermes)   INSTALL_HERMES="false"; shift ;;
+        --with-zen)    INSTALL_ZEN="true"; shift ;;
+        --no-zen)      INSTALL_ZEN="false"; shift ;;
         --yes|-y)      AUTO_YES=true; shift ;;
         --dry-run)     DRY_RUN=true; shift ;;
         -h|--help)     usage; exit 0 ;;
@@ -780,12 +790,16 @@ p.write_text(txt, encoding="utf-8")
 
 print_post_install_summary() {
     step_banner "Sidr Installation Complete"
-    local hl_ver qs_ver
+    local hl_ver qs_ver hermes_ver zen_ver
     hl_ver="$(hyprctl version -j 2>/dev/null | jq -r '.tag // "installed"' 2>/dev/null || command -v Hyprland || echo "not in PATH")"
     qs_ver="$(quickshell --version 2>/dev/null | head -n1 || echo "not in PATH")"
+    hermes_ver="$(hermes --version 2>/dev/null | head -n1 || echo "not installed")"
+    zen_ver="$(zen-browser --version 2>/dev/null | head -n1 || (command -v zen-browser >/dev/null 2>&1 && echo "installed") || echo "not installed")"
 
     printf "  %sHyprland:%s   %s\n" "$C_BOLD" "$C_RESET" "$hl_ver"
-    printf "  %sQuickshell:%s %s\n\n" "$C_BOLD" "$C_RESET" "$qs_ver"
+    printf "  %sQuickshell:%s %s\n" "$C_BOLD" "$C_RESET" "$qs_ver"
+    printf "  %sHermes AI:%s  %s\n" "$C_BOLD" "$C_RESET" "$hermes_ver"
+    printf "  %sZen Browser:%s %s\n\n" "$C_BOLD" "$C_RESET" "$zen_ver"
     cat <<EOF
   Keybindings Cheat-Sheet:
     Super + Space / Super tap   App Launcher (>, :, <, @ modes)
@@ -796,8 +810,145 @@ print_post_install_summary() {
     Super + Shift + S / Print   Frozen-Screen Capture, OCR & Google Lens HUD
     Alt + Tab                   Same-Workspace Window Switcher
 
+  Additional Features:
+    - Hermes AI: Run 'hermes' in terminal for AI assistance
+    - Zen Browser: Privacy-focused browser with Firefox compatibility
+    - SDDM Login: Custom Sidr theme (if installed)
+
   Launch now: ./scripts/dev-shell.sh --replace
 EOF
+}
+
+install_hermes() {
+    step_banner "Installing Hermes AI Agent"
+    
+    if command -v hermes >/dev/null 2>&1; then
+        info "Hermes is already installed: $(hermes --version 2>/dev/null | head -1)"
+        ok "Hermes installation skipped (already present)."
+        return 0
+    fi
+    
+    info "Installing Hermes AI agent from Nous Research..."
+    
+    if $DRY_RUN; then
+        info "[DRY-RUN] Would run: curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash"
+        return 0
+    fi
+    
+    if curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash; then
+        ok "Hermes installed successfully!"
+        
+        # Configure Hermes with default profile
+        if [[ ! -f "$HOME/.hermes/config.yaml" ]]; then
+            info "Setting up Hermes default configuration..."
+            mkdir -p "$HOME/.hermes"
+            cat > "$HOME/.hermes/config.yaml" <<'EOF'
+# Hermes AI Agent Configuration
+model:
+  provider: auto
+  name: ""
+
+memory:
+  enabled: true
+
+tools:
+  enabled: true
+EOF
+        fi
+        
+        ok "Hermes configured at ~/.hermes/config.yaml"
+    else
+        warn "Hermes installation failed. You can install it manually later."
+    fi
+}
+
+install_zen_browser() {
+    step_banner "Installing Zen Browser"
+    
+    if command -v zen-browser >/dev/null 2>&1 || [[ -f "$HOME/.local/bin/zen-browser" ]]; then
+        info "Zen browser is already installed."
+        ok "Zen browser installation skipped (already present)."
+        
+        # Set as default if requested
+        if xdg-settings get default-web-browser 2>/dev/null | grep -qv "zen"; then
+            info "Setting Zen as default browser..."
+            xdg-settings set default-web-browser zen-browser.desktop 2>/dev/null || true
+        fi
+        return 0
+    fi
+    
+    info "Installing Zen browser..."
+    
+    case "$DISTRO_FAMILY" in
+        arch)
+            if $DRY_RUN; then
+                info "[DRY-RUN] Would install zen-browser-bin from AUR"
+                return 0
+            fi
+            
+            local aur_helper=""
+            if command -v paru >/dev/null 2>&1; then
+                aur_helper="paru"
+            elif command -v yay >/dev/null 2>&1; then
+                aur_helper="yay"
+            fi
+            
+            if [[ -n "$aur_helper" ]]; then
+                local aur_flags=(--needed)
+                $AUTO_YES && aur_flags+=(--noconfirm)
+                run_with_retry "zen-browser-bin" "$aur_helper" -S "${aur_flags[@]}" zen-browser-bin || warn "Zen browser installation failed"
+            else
+                warn "No AUR helper found. Install zen-browser-bin manually with: yay -S zen-browser-bin"
+            fi
+            ;;
+        fedora|ubuntu|debian)
+            if $DRY_RUN; then
+                info "[DRY-RUN] Would download and install Zen browser AppImage"
+                return 0
+            fi
+            
+            info "Downloading Zen browser AppImage..."
+            local zen_url="https://github.com/zen-browser/desktop/releases/latest/download/zen-browser.AppImage"
+            local zen_install_dir="$HOME/.local/bin"
+            
+            mkdir -p "$zen_install_dir"
+            
+            if curl -fL -o "$zen_install_dir/zen-browser" "$zen_url"; then
+                chmod +x "$zen_install_dir/zen-browser"
+                
+                # Create desktop entry
+                mkdir -p "$HOME/.local/share/applications"
+                cat > "$HOME/.local/share/applications/zen-browser.desktop" <<EOF
+[Desktop Entry]
+Version=1.0
+Name=Zen Browser
+Comment=Privacy-focused browser built on Firefox
+Exec=$zen_install_dir/zen-browser %u
+Icon=zen-browser
+Terminal=false
+Type=Application
+Categories=Network;WebBrowser;
+MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+EOF
+                ok "Zen browser installed at $zen_install_dir/zen-browser"
+            else
+                warn "Failed to download Zen browser. Install manually from: https://zen-browser.app"
+            fi
+            ;;
+        *)
+            warn "Zen browser automatic installation not supported on $DISTRO_NAME"
+            info "Install manually from: https://zen-browser.app or https://aur.archlinux.org/packages/zen-browser-bin"
+            return 0
+            ;;
+    esac
+    
+    # Set as default browser
+    if command -v xdg-settings >/dev/null 2>&1; then
+        info "Setting Zen as default browser..."
+        xdg-settings set default-web-browser zen-browser.desktop 2>/dev/null || warn "Could not set Zen as default browser"
+    fi
+    
+    ok "Zen browser installation complete!"
 }
 
 prompt_sddm_choice() {
@@ -851,6 +1002,74 @@ prompt_sddm_choice() {
     esac
 }
 
+prompt_hermes_choice() {
+    if [[ "$INSTALL_HERMES" != "ask" ]]; then
+        [[ "$INSTALL_HERMES" == "true" ]] && info "Hermes AI agent installation enabled via CLI flag."
+        [[ "$INSTALL_HERMES" == "false" ]] && info "Skipping Hermes AI agent installation (--no-hermes)."
+        return 0
+    fi
+
+    if $AUTO_YES; then
+        INSTALL_HERMES="true"
+        info "Non-interactive (--yes): including Hermes AI agent installation."
+        return 0
+    fi
+
+    if [[ ! -t 0 ]]; then
+        INSTALL_HERMES="false"
+        info "Non-interactive input detected: skipping optional Hermes installation."
+        return 0
+    fi
+
+    printf "\n%sOptional AI Agent:%s Install Hermes AI agent for terminal AI assistance? [Y/n]: " "$C_BOLD" "$C_RESET"
+    local reply=""
+    read -r reply || reply=""
+    case "${reply,,}" in
+        n|no)
+            INSTALL_HERMES="false"
+            info "Skipping Hermes installation."
+            ;;
+        *)
+            INSTALL_HERMES="true"
+            ok "Hermes AI agent installation selected."
+            ;;
+    esac
+}
+
+prompt_zen_choice() {
+    if [[ "$INSTALL_ZEN" != "ask" ]]; then
+        [[ "$INSTALL_ZEN" == "true" ]] && info "Zen browser installation enabled via CLI flag."
+        [[ "$INSTALL_ZEN" == "false" ]] && info "Skipping Zen browser installation (--no-zen)."
+        return 0
+    fi
+
+    if $AUTO_YES; then
+        INSTALL_ZEN="true"
+        info "Non-interactive (--yes): including Zen browser installation."
+        return 0
+    fi
+
+    if [[ ! -t 0 ]]; then
+        INSTALL_ZEN="false"
+        info "Non-interactive input detected: skipping optional Zen browser installation."
+        return 0
+    fi
+
+    printf "\n%sOptional Browser:%s Install Zen browser and set as default? [Y/n]: " "$C_BOLD" "$C_RESET"
+    local reply=""
+    read -r reply || reply=""
+    case "${reply,,}" in
+        n|no)
+            INSTALL_ZEN="false"
+            info "Skipping Zen browser installation."
+            ;;
+        *)
+            INSTALL_ZEN="true"
+            ok "Zen browser installation selected."
+            ;;
+    esac
+}
+
 main() {
     detect_distro
     info "Detected OS: $DISTRO_NAME (family: $DISTRO_FAMILY, pkg: $PKG_MGR)"
@@ -863,8 +1082,12 @@ main() {
             ;;
         deps)
             prompt_sddm_choice
+            prompt_hermes_choice
+            prompt_zen_choice
             install_deps
             install_setups
+            [[ "$INSTALL_HERMES" == "true" ]] && install_hermes
+            [[ "$INSTALL_ZEN" == "true" ]] && install_zen_browser
             ;;
         config)
             install_files
@@ -874,11 +1097,19 @@ main() {
             ;;
         full)
             prompt_sddm_choice
+            prompt_hermes_choice
+            prompt_zen_choice
             install_deps
             install_setups
             install_files
             if [[ "$INSTALL_SDDM" == "true" ]]; then
                 install_sddm
+            fi
+            if [[ "$INSTALL_HERMES" == "true" ]]; then
+                install_hermes
+            fi
+            if [[ "$INSTALL_ZEN" == "true" ]]; then
+                install_zen_browser
             fi
             ;;
     esac
