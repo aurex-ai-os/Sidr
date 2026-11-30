@@ -44,6 +44,7 @@ read_meta() {
   STATE="idle"
   AREA_MODE="screen"
   DEST_MODE="clipboard"
+  AUDIO_MODE="none"
   GEOM=""
   PART_NUM=0
   FINAL_FILE=""
@@ -59,10 +60,85 @@ write_meta() {
 STATE=$(printf '%q' "$STATE")
 AREA_MODE=$(printf '%q' "$AREA_MODE")
 DEST_MODE=$(printf '%q' "$DEST_MODE")
+AUDIO_MODE=$(printf '%q' "$AUDIO_MODE")
 GEOM=$(printf '%q' "$GEOM")
 PART_NUM=$PART_NUM
 FINAL_FILE=$(printf '%q' "$FINAL_FILE")
 EOF
+}
+
+teardown_audio_mix() {
+  if ! command -v pactl >/dev/null 2>&1; then
+    return 0
+  fi
+  local mod_file="$SESSION_DIR/mix_mods"
+  if [ -f "$mod_file" ]; then
+    mapfile -t mods < <(tac "$mod_file" 2>/dev/null || cat "$mod_file")
+    for mid in "${mods[@]}"; do
+      [ -n "$mid" ] && pactl unload-module "$mid" >/dev/null 2>&1 || true
+    done
+    rm -f "$mod_file"
+  fi
+  # Defensive sweep for any orphaned sidr_rec_mix loopback/null-sink
+  while IFS=$'\t' read -r mid mname margs _; do
+    if [[ "$margs" == *"sidr_rec_mix"* ]]; then
+      pactl unload-module "$mid" >/dev/null 2>&1 || true
+    fi
+  done < <(pactl list short modules 2>/dev/null || true)
+}
+
+setup_audio_device() {
+  local mode="${AUDIO_MODE:-none}"
+  if [ "$mode" = "none" ] || ! command -v pactl >/dev/null 2>&1; then
+    return 0
+  fi
+
+  local def_sink=""
+  local def_src=""
+  if [ "$mode" = "sys" ] || [ "$mode" = "both" ]; then
+    def_sink=$(pactl get-default-sink 2>/dev/null || true)
+  fi
+  if [ "$mode" = "mic" ] || [ "$mode" = "both" ]; then
+    def_src=$(pactl get-default-source 2>/dev/null || true)
+  fi
+
+  if [ "$mode" = "sys" ]; then
+    [ -n "$def_sink" ] && printf '%s.monitor' "$def_sink"
+    return 0
+  fi
+  if [ "$mode" = "mic" ]; then
+    [ -n "$def_src" ] && printf '%s' "$def_src"
+    return 0
+  fi
+
+  # mode = both: mix system sink monitor + mic source via temporary null sink
+  if [ -n "$def_sink" ] && [ -n "$def_src" ]; then
+    if [ -f "$SESSION_DIR/mix_mods" ] && pactl list short sources 2>/dev/null | grep -q "sidr_rec_mix\.monitor"; then
+      printf 'sidr_rec_mix.monitor'
+      return 0
+    fi
+    teardown_audio_mix
+    local m_sink m_sys m_mic
+    m_sink=$(pactl load-module module-null-sink sink_name=sidr_rec_mix sink_properties=device.description=SidrRecMix 2>/dev/null || true)
+    if [ -n "$m_sink" ]; then
+      m_sys=$(pactl load-module module-loopback source="${def_sink}.monitor" sink=sidr_rec_mix latency_msec=20 2>/dev/null || true)
+      m_mic=$(pactl load-module module-loopback source="$def_src" sink=sidr_rec_mix latency_msec=20 2>/dev/null || true)
+      {
+        printf '%s\n' "$m_sink"
+        [ -n "$m_sys" ] && printf '%s\n' "$m_sys"
+        [ -n "$m_mic" ] && printf '%s\n' "$m_mic"
+      } > "$SESSION_DIR/mix_mods"
+      printf 'sidr_rec_mix.monitor'
+      return 0
+    fi
+  fi
+
+  # Graceful fallback if only one device exists
+  if [ -n "$def_sink" ]; then
+    printf '%s.monitor' "$def_sink"
+  elif [ -n "$def_src" ]; then
+    printf '%s' "$def_src"
+  fi
 }
 
 stop_active_segment() {
@@ -85,6 +161,9 @@ launch_segment() {
   PART_NUM=$(( PART_NUM + 1 ))
   seg_file=$(printf '%s/part_%03d.mp4' "$SESSION_DIR" "$PART_NUM")
 
+  local audio_dev
+  audio_dev=$(setup_audio_device || true)
+
   local wf_args=(
     -c libx264
     -r 60
@@ -95,8 +174,11 @@ launch_segment() {
     -p color_primaries=bt709
     -p color_trc=bt709
     -F "scale=in_range=full:out_color_matrix=bt709:out_range=tv,format=yuv420p"
-    -f "$seg_file"
   )
+  if [ -n "$audio_dev" ]; then
+    wf_args+=( "--audio=${audio_dev}" )
+  fi
+  wf_args+=( -f "$seg_file" )
 
   if [ "$AREA_MODE" = "region" ] && [ -n "$GEOM" ]; then
     wf-recorder -g "$GEOM" "${wf_args[@]}" >"$LOG_FILE" 2>&1 &
@@ -111,6 +193,7 @@ launch_segment() {
   sleep 0.25
   if ! kill -0 "$pid" 2>/dev/null; then
     rm -f "$PID_FILE"
+    teardown_audio_mix
     STATE="idle"
     write_meta
     notify-send "Screen Recording Failed" "Check $LOG_FILE for details."
@@ -122,6 +205,7 @@ launch_segment() {
 finalize_session() {
   stop_active_segment
   read_meta
+  teardown_audio_mix
   if [ ! -d "$SESSION_DIR" ]; then
     return 0
   fi
@@ -181,10 +265,16 @@ case "$CMD" in
     AREA_MODE="${2:-screen}"
     DEST_MODE="${3:-clipboard}"
     RAW_GEOM="${4:-}"
+    AUDIO_REQ="${5:-${SIDR_REC_AUDIO:-none}}"
+    case "$AUDIO_REQ" in
+      sys|mic|both|none) AUDIO_MODE="$AUDIO_REQ" ;;
+      *) AUDIO_MODE="none" ;;
+    esac
 
     if is_pid_running; then
       finalize_session
     fi
+    teardown_audio_mix
     rm -rf "$SESSION_DIR"
     mkdir -p "$SESSION_DIR"
 

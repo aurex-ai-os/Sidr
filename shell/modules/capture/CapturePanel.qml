@@ -29,6 +29,21 @@ Item {
     property bool isRecording: false
     property bool isPaused: false
     property int recSeconds: 0
+    property bool recSystemAudio: true
+    property bool recMicAudio: false
+
+    readonly property string audioModeArg: {
+        if (captureRootWrapper.recSystemAudio && captureRootWrapper.recMicAudio) return "both";
+        if (captureRootWrapper.recSystemAudio) return "sys";
+        if (captureRootWrapper.recMicAudio) return "mic";
+        return "none";
+    }
+    readonly property string audioSummaryLabel: {
+        if (captureRootWrapper.recSystemAudio && captureRootWrapper.recMicAudio) return "System + Mic";
+        if (captureRootWrapper.recSystemAudio) return "System Audio";
+        if (captureRootWrapper.recMicAudio) return "Mic Audio";
+        return "Video Only";
+    }
 
     property bool countdownOpen: false
     property int countdownValue: 5
@@ -370,6 +385,8 @@ Item {
         repeat: false
         onTriggered: {
             const cmd = [
+                "env",
+                "SIDR_REC_AUDIO=" + captureRootWrapper.audioModeArg,
                 "bash",
                 captureRootWrapper.scriptsDir + "/record.sh",
                 "start",
@@ -623,8 +640,8 @@ Item {
                         if (captureRootWrapper.areaMode === "region") {
                             if (captureRootWrapper.captureType === "record") {
                                 return captureRootWrapper.hasSelection
-                                       ? ("Region ready (" + Math.round(captureRootWrapper.selW) + "×" + Math.round(captureRootWrapper.selH) + ") · Click Shutter or Enter to record")
-                                       : "Drag to select recording region · Esc to cancel";
+                                       ? ("Region ready (" + Math.round(captureRootWrapper.selW) + "×" + Math.round(captureRootWrapper.selH) + ") · " + captureRootWrapper.audioSummaryLabel + " · Click Shutter or Enter")
+                                       : ("Drag to select recording region · " + captureRootWrapper.audioSummaryLabel + " · Esc to cancel");
                             }
                             if (captureRootWrapper.captureType === "ocr") {
                                 return "Drag region to auto-grab text to clipboard · Esc to cancel";
@@ -635,9 +652,13 @@ Item {
                             return "Drag region to auto-capture screenshot · Esc to cancel";
                         }
                         if (captureRootWrapper.areaMode === "window") {
-                            return "Active window mode · Click Shutter or Enter";
+                            return captureRootWrapper.captureType === "record"
+                                   ? ("Active window · " + captureRootWrapper.audioSummaryLabel + " · Click Shutter or Enter")
+                                   : "Active window mode · Click Shutter or Enter";
                         }
-                        return "Full screen mode · Click Shutter or Enter";
+                        return captureRootWrapper.captureType === "record"
+                               ? ("Full screen · " + captureRootWrapper.audioSummaryLabel + " · Click Shutter or Enter")
+                               : "Full screen mode · Click Shutter or Enter";
                     }
                     font.family: Tokens.fontSans
                     font.pixelSize: Tokens.fontSizeXs
@@ -954,6 +975,95 @@ Item {
                         color: Tokens.rimHighlight
                     }
 
+                    // Recording Audio Source Toggles: System Audio + Microphone (visible in Record mode)
+                    Row {
+                        visible: captureRootWrapper.captureType === "record"
+                        spacing: 4
+
+                        Repeater {
+                            model: [
+                                {
+                                    id: "sys",
+                                    label: "Sys",
+                                    onIcon: "volume-high",
+                                    offIcon: "volume-mute",
+                                    active: captureRootWrapper.recSystemAudio,
+                                    tint: Tokens.accentBlue
+                                },
+                                {
+                                    id: "mic",
+                                    label: "Mic",
+                                    onIcon: "mic",
+                                    offIcon: "mic-off",
+                                    active: captureRootWrapper.recMicAudio,
+                                    tint: Tokens.accentMauve
+                                }
+                            ]
+
+                            delegate: Rectangle {
+                                id: audioToggleBtn
+                                required property var modelData
+                                readonly property bool isOn: !!audioToggleBtn.modelData.active
+                                readonly property bool locked: captureRootWrapper.isRecording || captureRootWrapper.isPaused
+                                implicitHeight: 34
+                                implicitWidth: audioToggleRow.implicitWidth + Tokens.spaceMd
+                                radius: 12
+                                color: audioToggleBtn.isOn
+                                       ? Tokens.pillHover
+                                       : (audioToggleMouse.containsMouse ? Tokens.glassRecessed : "transparent")
+                                border.width: audioToggleBtn.isOn ? 1 : 0
+                                border.color: audioToggleBtn.modelData.tint
+                                opacity: audioToggleBtn.locked ? 0.5 : 1.0
+
+                                Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+
+                                Row {
+                                    id: audioToggleRow
+                                    anchors.centerIn: parent
+                                    spacing: 5
+
+                                    MonoIcon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: audioToggleBtn.isOn ? audioToggleBtn.modelData.onIcon : audioToggleBtn.modelData.offIcon
+                                        size: 14
+                                        color: audioToggleBtn.isOn ? audioToggleBtn.modelData.tint : Tokens.subtext0
+                                    }
+
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: audioToggleBtn.modelData.label
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: Tokens.fontSizeXs
+                                        font.weight: audioToggleBtn.isOn ? Font.DemiBold : Font.Medium
+                                        color: audioToggleBtn.isOn ? Tokens.text : Tokens.subtext1
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: audioToggleMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    enabled: !audioToggleBtn.locked
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (audioToggleBtn.modelData.id === "sys") {
+                                            captureRootWrapper.recSystemAudio = !captureRootWrapper.recSystemAudio;
+                                        } else {
+                                            captureRootWrapper.recMicAudio = !captureRootWrapper.recMicAudio;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        visible: captureRootWrapper.captureType === "record"
+                        Layout.preferredWidth: 1
+                        Layout.preferredHeight: 24
+                        color: Tokens.rimHighlight
+                    }
+
                     // Shutter / Record / Stop Button
                     Row {
                         spacing: Tokens.spaceSm
@@ -1101,9 +1211,9 @@ Item {
 
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: captureRootWrapper.destMode === "clipboard"
-                              ? "Recording to clipboard…"
-                              : "Starting recording…"
+                        text: (captureRootWrapper.destMode === "clipboard"
+                               ? "Recording to clipboard"
+                               : "Starting recording") + " · " + captureRootWrapper.audioSummaryLabel + "…"
                         font.family: Tokens.fontSans
                         font.pixelSize: Tokens.fontSizeXs
                         font.weight: Font.Medium
