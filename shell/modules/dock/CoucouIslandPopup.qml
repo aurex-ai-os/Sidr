@@ -247,19 +247,20 @@ PanelWindow {
             readonly property bool isApproval: !!(sess && sess.pendingApproval)
             readonly property string modeKey: isApproval ? "approval" : (islandWin.aiWin.expandedView === "prompt" ? "prompt" : "overview")
             readonly property real targetHeight: {
+                const maxAvail = Math.max(300, islandWin.height - islandWin.iconPx - 96);
                 if (isApproval) {
                     const hasDiff = (sess.pendingApproval.diff_preview || "") !== "";
-                    return hasDiff ? 236 : 184;
+                    return Math.min(maxAvail, hasDiff ? 276 : 206);
                 }
                 if (islandWin.aiWin.expandedView === "prompt") {
                     const hasMsgs = sess && Array.isArray(sess.messages) && sess.messages.length > 0;
                     const hasResp = hasMsgs || (sess && ((sess.streamingText || "") !== "" || (sess.responseText || "") !== "")) || (sess && (sess.state === "thinking" || sess.state === "tool"));
-                    return hasResp || promptLayout.historyOpen ? 372 : 236;
+                    return Math.min(maxAvail, (hasResp || promptLayout.historyOpen) ? 512 : 300);
                 }
-                return 176;
+                return 184;
             }
 
-            width: Math.min(584, parent.width - 36)
+            width: Math.min(640, parent.width - 36)
             height: targetHeight
             radius: 22
             color: "#000000"
