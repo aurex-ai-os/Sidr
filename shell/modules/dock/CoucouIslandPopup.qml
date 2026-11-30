@@ -481,6 +481,7 @@ PanelWindow {
                 // 2. Inner Coucou CardBackground (#141518, radius: 20, subtle stroke, bottom radial wash)
                 Rectangle {
                     id: cardWrapper
+                    readonly property bool largeBuddyRail: islandContainer.isApproval || islandWin.aiWin.expandedView === "prompt"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     radius: 20
@@ -532,23 +533,38 @@ PanelWindow {
                     // Coucou Left Hero Mochi Placement + Soft Radial Halo (`BotPlacement`)
                     Item {
                         id: heroPlacement
-                        x: 8
+                        x: 12
                         y: Math.round((cardWrapper.height - height) / 2)
-                        width: 96
-                        height: 96
+                        width: cardWrapper.largeBuddyRail ? 148 : 112
+                        height: cardWrapper.largeBuddyRail ? 148 : 112
                         z: 2
+
+                        Behavior on width {
+                            NumberAnimation {
+                                duration: Tokens.reducedMotion ? 0 : 280
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                        Behavior on height {
+                            NumberAnimation {
+                                duration: Tokens.reducedMotion ? 0 : 280
+                                easing.type: Easing.OutCubic
+                            }
+                        }
 
                         // Soft glowing state aura circle directly behind Mochi
                         Canvas {
                             id: haloCanvas
                             anchors.centerIn: expandedBuddy
-                            width: 128
-                            height: 128
+                            width: Math.round(heroPlacement.width * 1.32)
+                            height: Math.round(heroPlacement.height * 1.32)
                             property color glowCol: expandedBuddy.stateTint
                             property string stKey: expandedBuddy.effectiveState
 
                             onGlowColChanged: requestPaint()
                             onStKeyChanged: requestPaint()
+                            onWidthChanged: requestPaint()
+                            onHeightChanged: requestPaint()
 
                             onPaint: {
                                 const ctx = getContext("2d");
@@ -571,7 +587,7 @@ PanelWindow {
                         AiBuddyAvatar {
                             id: expandedBuddy
                             anchors.centerIn: parent
-                            buddySize: islandWin.aiWin.expandedView === "prompt" && !islandContainer.isApproval ? 56 : 64
+                            buddySize: cardWrapper.largeBuddyRail ? 104 : 76
                             stateName: islandWin.aiWin.activeSession ? islandWin.aiWin.activeSession.state : "idle"
                             toolName: islandWin.aiWin.activeSession ? islandWin.aiWin.activeSession.tool : ""
                             reducedMotion: Tokens.reducedMotion
@@ -595,15 +611,22 @@ PanelWindow {
                         }
                     }
 
-                    // Right Content Column (starts cleanly at x = 108, matching Coucou padding(.leading, 108))
+                    // Right Content Column (gives Mochi generous breathing space on the left rail)
                     Item {
                         id: innerContent
                         anchors.fill: parent
-                        anchors.leftMargin: 106
-                        anchors.rightMargin: 12
+                        anchors.leftMargin: cardWrapper.largeBuddyRail ? 168 : 132
+                        anchors.rightMargin: 14
                         anchors.topMargin: 10
                         anchors.bottomMargin: 10
                         implicitHeight: Math.max(approvalLayout.implicitHeight, promptLayout.implicitHeight, 102)
+
+                        Behavior on anchors.leftMargin {
+                            NumberAnimation {
+                                duration: Tokens.reducedMotion ? 0 : 280
+                                easing.type: Easing.OutCubic
+                            }
+                        }
 
                         // A. APPROVAL VIEW (Tier 1/2 HITL Command / Unified Diff + Allow/Deny capsules)
                         ColumnLayout {
