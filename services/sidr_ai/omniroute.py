@@ -16,6 +16,7 @@ DEFAULT_OMNIROUTE_DASHBOARD = f"http://127.0.0.1:{DEFAULT_OMNIROUTE_PORT}"
 SIDR_DATA_DIR = Path.home() / ".local" / "share" / "sidr"
 NODE_DIR = SIDR_DATA_DIR / "node"
 OMNIROUTE_PREFIX = SIDR_DATA_DIR / "omniroute"
+OMNIROUTE_CACHE_PATH = SIDR_DATA_DIR / "omniroute-cache.json"
 SYSTEMD_USER_DIR = Path.home() / ".config" / "systemd" / "user"
 OMNIROUTE_SERVICE_NAME = "sidr-omniroute.service"
 
@@ -47,11 +48,45 @@ def find_omniroute_bin() -> str | None:
     return shutil.which("omniroute")
 
 
+def _read_cached_models(base_url: str, cache_path: Path | None = None) -> list[str]:
+    p = (cache_path or OMNIROUTE_CACHE_PATH).expanduser()
+    if not p.is_file():
+        return []
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and raw.get("url") == base_url:
+            mods = raw.get("models")
+            if isinstance(mods, list):
+                return [str(m) for m in mods if m]
+    except Exception:
+        pass
+    return []
+
+
+def _write_cached_models(base_url: str, models: list[str], cache_path: Path | None = None) -> None:
+    # Avoid overwriting good cached combos with generic root fallback ["auto"]
+    real = [m for m in models if m and m != "auto"]
+    if not real:
+        return
+    p = (cache_path or OMNIROUTE_CACHE_PATH).expanduser()
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".json.tmp")
+        tmp.write_text(
+            json.dumps({"url": base_url, "models": models}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        os.replace(tmp, p)
+    except OSError:
+        pass
+
+
 def probe_omniroute_models(
     base_url: str = DEFAULT_OMNIROUTE_URL,
-    timeout: float = 1.5,
+    timeout: float = 4.0,
     *,
     api_key: str = "",
+    cache_path: Path | None = None,
 ) -> list[str]:
     """Return model IDs advertised by a running OmniRoute /v1/models endpoint, else []."""
     url = base_url.rstrip("/")
@@ -66,18 +101,24 @@ def probe_omniroute_models(
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         items = data.get("data") or []
-        return [str(m.get("id", "")).strip() for m in items if m.get("id")]
+        models = [str(m.get("id", "")).strip() for m in items if m.get("id")]
+        if models:
+            _write_cached_models(base_url, models, cache_path=cache_path)
+            return models
     except Exception:
-        # Also test root HTTP responsiveness in case /v1/models requires API key auth
-        try:
-            root_url = base_url.split("/v1", 1)[0].rstrip("/") + "/"
-            req2 = urllib.request.Request(root_url, method="GET")
-            with urllib.request.urlopen(req2, timeout=timeout) as resp2:
-                if 200 <= resp2.status < 500:
-                    return ["auto"]
-        except Exception:
-            pass
-        return []
+        pass
+
+    # If /v1/models timed out or required auth, confirm server is alive and reuse cached custom models
+    try:
+        root_url = base_url.split("/v1", 1)[0].rstrip("/") + "/"
+        req2 = urllib.request.Request(root_url, method="GET")
+        with urllib.request.urlopen(req2, timeout=min(timeout, 2.0)) as resp2:
+            if 200 <= resp2.status < 500:
+                cached = _read_cached_models(base_url, cache_path=cache_path)
+                return cached if cached else ["auto"]
+    except Exception:
+        pass
+    return []
 
 
 def pick_default_model(models: list[str]) -> str:
@@ -95,7 +136,7 @@ def pick_default_model(models: list[str]) -> str:
     return models[0]
 
 
-def is_omniroute_reachable(base_url: str = DEFAULT_OMNIROUTE_URL, timeout: float = 0.4) -> bool:
+def is_omniroute_reachable(base_url: str = DEFAULT_OMNIROUTE_URL, timeout: float = 1.2) -> bool:
     """True when the OmniRoute gateway HTTP port responds locally or remotely."""
     root = base_url.split("/v1", 1)[0].rstrip("/")
     for suffix in ("/v1/models", "/"):

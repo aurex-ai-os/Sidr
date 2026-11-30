@@ -205,8 +205,8 @@ class ProviderRouter:
         omni_key = self.secrets.get("OMNIROUTE_API_KEY", "")
 
         if prov == "auto":
-            if is_omniroute_reachable(omni_url):
-                omni_mods = probe_omniroute_models(omni_url, api_key=omni_key)
+            omni_mods = probe_omniroute_models(omni_url, api_key=omni_key)
+            if omni_mods:
                 return ResolvedProvider(
                     provider="omniroute",
                     model=preferred_model or pick_omniroute_default_model(omni_mods),

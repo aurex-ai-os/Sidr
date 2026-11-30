@@ -6,6 +6,7 @@ import ast
 import asyncio
 import json
 import math
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -718,42 +719,88 @@ class SidrAgentRunner:
             else build_pydantic_model(resolved)
         )
         if pydantic_model is not None and HAS_PYDANTIC_AI:
-            try:
-                agent = self.build_pydantic_agent(pydantic_model, sys_prompt)
-                turn_res = asyncio.run(
-                    self._run_pydantic_async(
-                        agent,
-                        full_user_prompt,
-                        resolved,
-                        emit,
-                        conversation_id=convo_id,
-                        prompt_context=full_user_prompt,
+            emitted_chunk = False
+
+            def guarded_emit(etype: str, **kw: Any) -> dict[str, Any]:
+                nonlocal emitted_chunk
+                if etype == "chunk":
+                    emitted_chunk = True
+                return emit(etype, **kw)
+
+            last_exc: Exception | None = None
+            attempts = 2 if req.model_override is None else 1
+            for attempt in range(attempts):
+                try:
+                    agent = self.build_pydantic_agent(pydantic_model, sys_prompt)
+                    turn_res = asyncio.run(
+                        self._run_pydantic_async(
+                            agent,
+                            full_user_prompt,
+                            resolved,
+                            guarded_emit,
+                            conversation_id=convo_id,
+                            prompt_context=full_user_prompt,
+                        )
                     )
-                )
-                if turn_res.get("deferred"):
+                    if turn_res.get("deferred"):
+                        return turn_res
+                    full_text = str(turn_res.get("text", "")).strip()
+                    if req.prompt.strip().lower().startswith("remember:"):
+                        note = req.prompt.split(":", 1)[1].strip()
+                        if self.memory.remember(note):
+                            emit(
+                                "tool_call",
+                                tool="memory",
+                                summary="Saved redacted note to MEMORY.md",
+                            )
+                    if convo_id and full_text:
+                        self.conversations.append_message(
+                            convo_id,
+                            "assistant",
+                            full_text,
+                            provider=resolved.provider,
+                            model=resolved.model,
+                        )
+                    emit("done", provider=resolved.provider, model=resolved.model, text=full_text)
                     return turn_res
-                full_text = str(turn_res.get("text", "")).strip()
-                if req.prompt.strip().lower().startswith("remember:"):
-                    note = req.prompt.split(":", 1)[1].strip()
-                    if self.memory.remember(note):
-                        emit("tool_call", tool="memory", summary="Saved redacted note to MEMORY.md")
-                if convo_id and full_text:
-                    self.conversations.append_message(
-                        convo_id,
-                        "assistant",
-                        full_text,
-                        provider=resolved.provider,
-                        model=resolved.model,
+                except Exception as exc:
+                    last_exc = exc
+                    err_low = str(exc).lower()
+                    transient = any(
+                        tok in err_low
+                        for tok in (
+                            "502",
+                            "503",
+                            "504",
+                            "429",
+                            "timeout",
+                            "timed out",
+                            "eai_again",
+                            "connection",
+                            "reset",
+                        )
                     )
-                emit("done", provider=resolved.provider, model=resolved.model, text=full_text)
-                return turn_res
-            except Exception as exc:
-                emit(
-                    "tool_call",
-                    tool="offline_fallback",
-                    summary=f"{resolved.provider} unavailable ({exc})",
-                )
-                resolved = self.router.resolve("offline", "")
+                    if attempt == 0 and attempts > 1 and not emitted_chunk and transient:
+                        time.sleep(0.8)
+                        continue
+                    break
+
+            err_msg = f"{resolved.provider} ({resolved.model}) error: {last_exc}"
+            self.broker.append_audit(
+                {
+                    "kind": "provider_error",
+                    "provider": resolved.provider,
+                    "model": resolved.model,
+                    "error": str(last_exc),
+                }
+            )
+            emit("error", message=err_msg)
+            return {
+                "ok": False,
+                "provider": resolved.provider,
+                "model": resolved.model,
+                "error": err_msg,
+            }
 
         # Pure-stdlib streaming Router / Offline Diagnostics fallback
         chunks: list[str] = []
@@ -762,22 +809,29 @@ class SidrAgentRunner:
                 chunks.append(ch)
                 emit("chunk", text=ch)
         except Exception as exc:
-            emit(
-                "tool_call",
-                tool="offline_fallback",
-                summary=f"{resolved.provider} unavailable ({exc})",
+            err_msg = f"{resolved.provider} ({resolved.model}) error: {exc}"
+            self.broker.append_audit(
+                {
+                    "kind": "provider_error",
+                    "provider": resolved.provider,
+                    "model": resolved.model,
+                    "error": str(exc),
+                }
             )
-            fallback_res = self.router.resolve("offline", "")
-            for ch in self.router.stream_chat(fallback_res, sys_prompt, full_user_prompt):
-                chunks.append(ch)
-                emit("chunk", text=ch)
+            emit("error", message=err_msg)
+            return {
+                "ok": False,
+                "provider": resolved.provider,
+                "model": resolved.model,
+                "error": err_msg,
+            }
 
         full_text = "".join(chunks).strip()
         if req.prompt.strip().lower().startswith("remember:"):
             note = req.prompt.split(":", 1)[1].strip()
             if self.memory.remember(note):
                 emit("tool_call", tool="memory", summary="Saved redacted note to MEMORY.md")
-        if convo_id and full_text:
+        if convo_id and full_text and resolved.provider != "offline":
             self.conversations.append_message(
                 convo_id,
                 "assistant",

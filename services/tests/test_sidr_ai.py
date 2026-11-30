@@ -368,4 +368,77 @@ def test_dnd_skill_match_and_quickshell_ipc_classification(tmp_path: Path) -> No
     assert broker.requires_approval(tier) is False
 
 
+def test_omniroute_cache_preserves_custom_combo_on_models_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When /v1/models times out after caching 'sidr', probe keeps ['sidr'] instead of ['auto']."""
+    import urllib.request
+    from sidr_ai import omniroute as omni_mod
+
+    cache_file = tmp_path / "omniroute-cache.json"
+
+    class _FakeResp:
+        def __init__(self, body: str, status: int = 200) -> None:
+            self._body = body.encode("utf-8")
+            self.status = status
+
+        def read(self) -> bytes:
+            return self._body
+
+        def __enter__(self) -> _FakeResp:
+            return self
+
+        def __exit__(self, *_a: object) -> None:
+            return None
+
+    # Pass 1: /v1/models succeeds and caches "sidr"
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda _req, timeout=0: _FakeResp(
+            json.dumps({"data": [{"id": "auto"}, {"id": "sidr"}, {"id": "agy/claude-sonnet-4-6"}]})
+        ),
+    )
+    models1 = omni_mod.probe_omniroute_models("http://127.0.0.1:20128/v1", cache_path=cache_file)
+    assert omni_mod.pick_default_model(models1) == "sidr"
+    assert cache_file.is_file()
+
+    # Pass 2: /v1/models raises TimeoutError while root "/" responds 200
+    def flaky_urlopen(req: urllib.request.Request, timeout: float = 0) -> _FakeResp:
+        if req.full_url.endswith("/v1/models"):
+            raise TimeoutError("timed out")
+        return _FakeResp("ok", status=200)
+
+    monkeypatch.setattr(urllib.request, "urlopen", flaky_urlopen)
+    models2 = omni_mod.probe_omniroute_models("http://127.0.0.1:20128/v1", cache_path=cache_file)
+    assert omni_mod.pick_default_model(models2) == "sidr"
+
+
+def test_live_provider_error_surfaces_instead_of_offline_boilerplate(tmp_path: Path) -> None:
+    """Failing live model emits explicit error & audit log rather than fake offline diagnostics."""
+    from pydantic_ai.models.function import AgentInfo, FunctionModel
+    from sidr_ai.conversations import ConversationStore
+
+    def broken_model(_messages: object, _info: AgentInfo) -> object:
+        raise RuntimeError("status_code: 502 upstream gateway error")
+
+    runner = SidrAgentRunner(data_dir=tmp_path, secrets_path=tmp_path / "missing.env")
+    res = runner.run_turn(
+        AgentRequest(
+            prompt="organise my downloads folder",
+            conversation_id="err-test",
+            model_override=FunctionModel(broken_model),
+        ),
+        emit_stdout=False,
+    )
+    assert res["ok"] is False
+    assert "502 upstream gateway error" in str(res.get("error", ""))
+
+    convo = ConversationStore(data_dir=tmp_path).load("err-test")
+    assert len(convo["messages"]) == 1  # user prompt only, no bogus Offline Diagnostics saved
+    audit_lines = runner.broker.audit_path.read_text(encoding="utf-8").splitlines()
+    assert any(json.loads(ln).get("kind") == "provider_error" for ln in audit_lines)
+
+
+
 
