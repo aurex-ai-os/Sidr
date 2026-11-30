@@ -647,27 +647,24 @@ Item {
         }
     }
 
-    // Expanded Obsidian Bento Control Center (morphs cleanly per active tab with zero dead space)
+    // Expanded Obsidian Bento Control Center (fixed Wayland layer size + GPU-clipped card morph)
     PanelWindow {
         id: hubWindow
 
-        readonly property int targetTabHeight: {
-            if (notch.activeTabIndex === 0) return 408;
-            if (notch.activeTabIndex === 1) return 372;
-            if (notch.activeTabIndex === 2) return 244;
+        function heightForTab(idx) {
+            if (idx === 0) return 408;
+            if (idx === 1) return 372;
+            if (idx === 2) return 244;
             return 286;
         }
+
+        readonly property int targetTabHeight: hubWindow.heightForTab(notch.activeTabIndex)
 
         visible: notch.expanded
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
         implicitWidth: 684
-        implicitHeight: targetTabHeight
-
-        Behavior on implicitHeight {
-            enabled: !Tokens.reducedMotion
-            NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 0.4 }
-        }
+        implicitHeight: 424
 
         anchors {
             top: true
@@ -677,30 +674,42 @@ Item {
             top: Tokens.panelMarginTop + Tokens.panelHeight + Tokens.spaceXs
         }
 
+        mask: Region {
+            item: hubCard
+        }
+
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "ai-native-shell-notch"
         WlrLayershell.keyboardFocus: notch.expanded ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
         Rectangle {
             id: hubCard
+            anchors.top: parent.top
+            anchors.horizontalCenter: parent.horizontalCenter
             width: hubWindow.implicitWidth
-            height: hubWindow.implicitHeight
+            height: hubWindow.targetTabHeight
+            clip: true
             color: Qt.rgba(0.035, 0.039, 0.051, 0.96)
             radius: 22
             border.color: Qt.rgba(1, 1, 1, 0.11)
             border.width: 1
             opacity: notch.expanded ? 1.0 : 0.0
-            scale: notch.expanded ? 1.0 : 0.95
+            scale: notch.expanded ? 1.0 : 0.96
             transformOrigin: Item.Top
+
+            Behavior on height {
+                enabled: !Tokens.reducedMotion
+                NumberAnimation { duration: 210; easing.type: Easing.OutCubic }
+            }
 
             Behavior on opacity {
                 enabled: !Tokens.reducedMotion
-                NumberAnimation { duration: Tokens.animNormal }
+                NumberAnimation { duration: Tokens.animFast }
             }
 
             Behavior on scale {
                 enabled: !Tokens.reducedMotion
-                NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 0.55 }
+                NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
             }
 
             HoverHandler {
@@ -931,117 +940,163 @@ Item {
                         }
                     }
 
-                    // 0. Home Asymmetrical Bento View
-                    NotchHomeTab {
-                        id: homeTab
-                        visible: notch.activeTabIndex === 0
+                    // Clipped Viewport keeping each tab at its steady target height while cross-fading cleanly
+                    Item {
+                        id: tabViewport
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        clip: true
 
-                        wallpaperPath: notch.wallpaperPath
-                        faceUrl: notch.faceUrl
-                        displayName: notch.displayName
-                        hostName: notch.hostName
-                        uptimeText: notch.uptimeText
+                        // 0. Home Asymmetrical Bento View
+                        NotchHomeTab {
+                            id: homeTab
+                            x: 0
+                            y: 0
+                            width: tabViewport.width
+                            height: hubWindow.heightForTab(0) - 60
+                            opacity: notch.activeTabIndex === 0 ? 1.0 : 0.0
+                            visible: opacity > 0.01
+                            enabled: notch.activeTabIndex === 0
 
-                        clockTimeText: Qt.formatDateTime(clock.date, notch.clockFormat)
-                        clockDateText: Qt.formatDateTime(clock.date, "dddd, d MMMM yyyy")
-                        weatherText: notch.weatherSummaryText
+                            Behavior on opacity {
+                                enabled: !Tokens.reducedMotion
+                                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                            }
 
-                        scratchpadText: notch.scratchpadText
-                        scratchpadDirty: notch.scratchpadDirty
+                            wallpaperPath: notch.wallpaperPath
+                            faceUrl: notch.faceUrl
+                            displayName: notch.displayName
+                            hostName: notch.hostName
+                            uptimeText: notch.uptimeText
 
-                        wifiEnabled: notch.wifiEnabled
-                        wifiSubtext: notch.wifiSubtext
-                        bluetoothAvailable: notch.bluetoothAvailable
-                        bluetoothEnabled: notch.bluetoothEnabled
-                        caffeineActive: notch.caffeineActive
-                        nightLightAvailable: notch.nightLightAvailable
-                        nightLightActive: notch.nightLightActive
-                        dndActive: notch.dndActive
+                            clockTimeText: Qt.formatDateTime(clock.date, notch.clockFormat)
+                            clockDateText: Qt.formatDateTime(clock.date, "dddd, d MMMM yyyy")
+                            weatherText: notch.weatherSummaryText
 
-                        onUpdateScratchpadDraft: function(nextText) {
-                            notch.updateScratchpadDraft(nextText);
-                        }
-                        onClearScratchpadRequested: notch.clearScratchpad()
-                        onSendNoteToAiClicked: function(noteText) {
-                            notch.flushScratchpadSave();
-                            notch.collapseHub();
-                            notch.sendNoteToAiRequested(noteText);
-                        }
-                        onAskAiClicked: {
-                            notch.collapseHub();
-                            notch.askAiRequested();
-                        }
-                        onWallpaperShortcutClicked: {
-                            notch.collapseHub();
-                            notch.settingsBackgroundRequested();
-                        }
-                        onWifiToggleClicked: notch.toggleWifiRadio()
-                        onWifiDetailsClicked: {
-                            notch.collapseHub();
-                            notch.wifiRequested();
-                        }
-                        onBluetoothToggleClicked: notch.toggleBluetoothRadio()
-                        onBluetoothDetailsClicked: notch.openBluetoothSettings()
-                        onCaffeineToggleClicked: notch.toggleCaffeine()
-                        onNightLightToggleClicked: notch.toggleNightLight()
-                        onDndToggleClicked: notch.toggleDndState()
-                        onLockClicked: {
-                            notch.collapseHub();
-                            notch.lockRequested();
-                        }
-                    }
+                            scratchpadText: notch.scratchpadText
+                            scratchpadDirty: notch.scratchpadDirty
 
-                    // 1. Calendar View
-                    NotchCalendarTab {
-                        visible: notch.activeTabIndex === 1
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                    }
+                            wifiEnabled: notch.wifiEnabled
+                            wifiSubtext: notch.wifiSubtext
+                            bluetoothAvailable: notch.bluetoothAvailable
+                            bluetoothEnabled: notch.bluetoothEnabled
+                            caffeineActive: notch.caffeineActive
+                            nightLightAvailable: notch.nightLightAvailable
+                            nightLightActive: notch.nightLightActive
+                            dndActive: notch.dndActive
 
-                    // 2. Focus Timer View
-                    NotchFocusTab {
-                        visible: notch.activeTabIndex === 2
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        timerRunning: notch.timerRunning
-                        timerPaused: notch.timerPaused
-                        remainingSecs: notch.timerRemainingSecs
-                        totalSecs: notch.timerTotalSecs
-                        presetLabel: notch.activePresetLabel
-                        autoCycleRounds: notch.autoCycleRounds
-                        onSelectPresetRequested: function(label, secs) {
-                            notch.selectPreset(label, secs);
+                            onUpdateScratchpadDraft: function(nextText) {
+                                notch.updateScratchpadDraft(nextText);
+                            }
+                            onClearScratchpadRequested: notch.clearScratchpad()
+                            onSendNoteToAiClicked: function(noteText) {
+                                notch.flushScratchpadSave();
+                                notch.collapseHub();
+                                notch.sendNoteToAiRequested(noteText);
+                            }
+                            onAskAiClicked: {
+                                notch.collapseHub();
+                                notch.askAiRequested();
+                            }
+                            onWallpaperShortcutClicked: {
+                                notch.collapseHub();
+                                notch.settingsBackgroundRequested();
+                            }
+                            onWifiToggleClicked: notch.toggleWifiRadio()
+                            onWifiDetailsClicked: {
+                                notch.collapseHub();
+                                notch.wifiRequested();
+                            }
+                            onBluetoothToggleClicked: notch.toggleBluetoothRadio()
+                            onBluetoothDetailsClicked: notch.openBluetoothSettings()
+                            onCaffeineToggleClicked: notch.toggleCaffeine()
+                            onNightLightToggleClicked: notch.toggleNightLight()
+                            onDndToggleClicked: notch.toggleDndState()
+                            onLockClicked: {
+                                notch.collapseHub();
+                                notch.lockRequested();
+                            }
                         }
-                        onAdjustMinutesRequested: function(deltaMins) {
-                            notch.adjustTimerMinutes(deltaMins);
-                        }
-                        onToggleStartPauseRequested: notch.toggleTimerStartPause()
-                        onResetRequested: notch.resetTimer()
-                        onToggleAutoCycleRequested: notch.autoCycleRounds = !notch.autoCycleRounds
-                    }
 
-                    // 3. Full Scratchpad & AI View
-                    NotchOverviewTab {
-                        id: overviewTab
-                        visible: notch.activeTabIndex === 3
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        scratchpadText: notch.scratchpadText
-                        scratchpadDirty: notch.scratchpadDirty
-                        onUpdateScratchpadDraft: function(nextText) {
-                            notch.updateScratchpadDraft(nextText);
+                        // 1. Calendar View
+                        NotchCalendarTab {
+                            x: 0
+                            y: 0
+                            width: tabViewport.width
+                            height: hubWindow.heightForTab(1) - 60
+                            opacity: notch.activeTabIndex === 1 ? 1.0 : 0.0
+                            visible: opacity > 0.01
+                            enabled: notch.activeTabIndex === 1
+
+                            Behavior on opacity {
+                                enabled: !Tokens.reducedMotion
+                                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                            }
                         }
-                        onClearScratchpadRequested: notch.clearScratchpad()
-                        onAskAiClicked: {
-                            notch.collapseHub();
-                            notch.askAiRequested();
+
+                        // 2. Focus Timer View
+                        NotchFocusTab {
+                            x: 0
+                            y: 0
+                            width: tabViewport.width
+                            height: hubWindow.heightForTab(2) - 60
+                            opacity: notch.activeTabIndex === 2 ? 1.0 : 0.0
+                            visible: opacity > 0.01
+                            enabled: notch.activeTabIndex === 2
+
+                            Behavior on opacity {
+                                enabled: !Tokens.reducedMotion
+                                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                            }
+
+                            timerRunning: notch.timerRunning
+                            timerPaused: notch.timerPaused
+                            remainingSecs: notch.timerRemainingSecs
+                            totalSecs: notch.timerTotalSecs
+                            presetLabel: notch.activePresetLabel
+                            autoCycleRounds: notch.autoCycleRounds
+                            onSelectPresetRequested: function(label, secs) {
+                                notch.selectPreset(label, secs);
+                            }
+                            onAdjustMinutesRequested: function(deltaMins) {
+                                notch.adjustTimerMinutes(deltaMins);
+                            }
+                            onToggleStartPauseRequested: notch.toggleTimerStartPause()
+                            onResetRequested: notch.resetTimer()
+                            onToggleAutoCycleRequested: notch.autoCycleRounds = !notch.autoCycleRounds
                         }
-                        onSendNoteToAiClicked: function(noteText) {
-                            notch.flushScratchpadSave();
-                            notch.collapseHub();
-                            notch.sendNoteToAiRequested(noteText);
+
+                        // 3. Full Scratchpad & AI View
+                        NotchOverviewTab {
+                            id: overviewTab
+                            x: 0
+                            y: 0
+                            width: tabViewport.width
+                            height: hubWindow.heightForTab(3) - 60
+                            opacity: notch.activeTabIndex === 3 ? 1.0 : 0.0
+                            visible: opacity > 0.01
+                            enabled: notch.activeTabIndex === 3
+
+                            Behavior on opacity {
+                                enabled: !Tokens.reducedMotion
+                                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                            }
+
+                            scratchpadText: notch.scratchpadText
+                            scratchpadDirty: notch.scratchpadDirty
+                            onUpdateScratchpadDraft: function(nextText) {
+                                notch.updateScratchpadDraft(nextText);
+                            }
+                            onClearScratchpadRequested: notch.clearScratchpad()
+                            onAskAiClicked: {
+                                notch.collapseHub();
+                                notch.askAiRequested();
+                            }
+                            onSendNoteToAiClicked: function(noteText) {
+                                notch.flushScratchpadSave();
+                                notch.collapseHub();
+                                notch.sendNoteToAiRequested(noteText);
+                            }
                         }
                     }
                 }
