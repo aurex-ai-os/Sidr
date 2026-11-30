@@ -71,6 +71,49 @@ PanelWindow {
         return txt;
     }
 
+    function _splitTableRow(line) {
+        let s = String(line || "").trim();
+        if (s.startsWith("|")) s = s.slice(1);
+        if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
+        const cells = [];
+        let cur = "";
+        for (let i = 0; i < s.length; i++) {
+            if (s[i] === "\\" && i + 1 < s.length && s[i + 1] === "|") {
+                cur += "|";
+                i++;
+            } else if (s[i] === "|") {
+                cells.push(cur.trim());
+                cur = "";
+            } else {
+                cur += s[i];
+            }
+        }
+        cells.push(cur.trim());
+        return cells;
+    }
+
+    function _isTableSeparator(line) {
+        const s = String(line || "").trim();
+        if (s === "" || s.indexOf("-") === -1) return false;
+        const cells = islandWin._splitTableRow(s);
+        if (cells.length === 0) return false;
+        for (let i = 0; i < cells.length; i++) {
+            if (!/^:?-{2,}:?$/.test(cells[i])) return false;
+        }
+        return true;
+    }
+
+    function _tableAligns(sepLine) {
+        const cells = islandWin._splitTableRow(sepLine);
+        return cells.map(function(c) {
+            const left = c.startsWith(":");
+            const right = c.endsWith(":");
+            if (left && right) return "center";
+            if (right) return "right";
+            return "left";
+        });
+    }
+
     function markdownToRichHtml(rawMd) {
         const src = String(rawMd || "").replace(/\r\n/g, "\n");
         if (src.trim() === "") return "";
@@ -79,15 +122,32 @@ PanelWindow {
         let inCode = false;
         let codeLang = "";
         let codeLines = [];
+        let quoteLines = [];
+
+        function flushQuote() {
+            if (quoteLines.length === 0) return;
+            const qHtml = quoteLines.map(islandWin._formatInlineMd).join("<br/>");
+            out.push(
+                "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"7\" style=\"margin-top:5px; margin-bottom:5px;\">"
+                + "<tr><td width=\"3\" bgcolor=\"#8B5CF6\"></td>"
+                + "<td bgcolor=\"#1A1D2B\" style=\"color:#CBD5E1; font-size:12px;\">" + qHtml + "</td></tr></table>"
+            );
+            quoteLines = [];
+        }
 
         function flushCodeBlock() {
             const langBadge = codeLang !== ""
-                ? ("<span style=\"color:#8E939C; font-size:10px;\">" + islandWin._escHtml(codeLang) + "</span><br/>")
+                ? ("<div style=\"color:#94A3B8; font-size:10px; font-weight:600; margin-bottom:4px;\">"
+                   + islandWin._escHtml(codeLang) + "</div>")
                 : "";
-            const body = codeLines.map(islandWin._escHtml).join("<br/>");
+            const body = codeLines.map(islandWin._escHtml).join("\n");
             out.push(
-                "<div style=\"background-color:#0B0D12; padding:6px 8px; margin-top:4px; margin-bottom:4px; font-family:'JetBrainsMono Nerd Font',monospace; font-size:11px; color:#E2E8F0;\">"
-                + langBadge + body + "</div>"
+                "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"10\" border=\"1\" "
+                + "style=\"border-collapse:collapse; border-color:#262B38; margin-top:6px; margin-bottom:6px;\">"
+                + "<tr><td bgcolor=\"#0B0D12\">"
+                + langBadge
+                + "<pre style=\"margin:0; font-family:'" + Tokens.fontMono + "','JetBrainsMono Nerd Font','JetBrains Mono','DejaVu Sans Mono',monospace; font-size:11px; color:#E2E8F0; white-space:pre-wrap;\">"
+                + body + "</pre></td></tr></table>"
             );
             codeLines = [];
             codeLang = "";
@@ -97,6 +157,7 @@ PanelWindow {
             const ln = lines[i];
             const fenceMatch = ln.match(/^\s*```([a-zA-Z0-9_+-]*)\s*$/);
             if (fenceMatch) {
+                flushQuote();
                 if (!inCode) {
                     inCode = true;
                     codeLang = fenceMatch[1] || "";
@@ -110,13 +171,64 @@ PanelWindow {
                 codeLines.push(ln);
                 continue;
             }
+
+            const bq = ln.match(/^\s*>\s?(.*)$/);
+            if (bq) {
+                quoteLines.push(bq[1]);
+                continue;
+            }
+            flushQuote();
+
+            // GFM Table detection: header row containing '|' followed by '|---|---|' separator
+            if (ln.indexOf("|") !== -1 && i + 1 < lines.length && islandWin._isTableSeparator(lines[i + 1])) {
+                const headers = islandWin._splitTableRow(ln);
+                const aligns = islandWin._tableAligns(lines[i + 1]);
+                let html = "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"6\" border=\"1\" "
+                         + "style=\"border-collapse:collapse; border-color:#272B38; margin-top:6px; margin-bottom:6px;\">";
+                html += "<tr>";
+                for (let h = 0; h < headers.length; h++) {
+                    const al = aligns[h] || "left";
+                    html += "<th align=\"" + al + "\" bgcolor=\"#1D2130\" style=\"color:#F8FAFC; font-weight:700; font-size:11px;\">"
+                          + islandWin._formatInlineMd(headers[h]) + "</th>";
+                }
+                html += "</tr>";
+                i += 2;
+                let rIdx = 0;
+                while (i < lines.length) {
+                    const rLn = lines[i];
+                    const rTrim = rLn.trim();
+                    if (rTrim === "" || rTrim.indexOf("|") === -1) {
+                        i -= 1;
+                        break;
+                    }
+                    const rowCells = islandWin._splitTableRow(rLn);
+                    const rowBg = (rIdx % 2 === 0) ? "#101219" : "#151923";
+                    html += "<tr>";
+                    for (let c = 0; c < headers.length; c++) {
+                        const al = aligns[c] || "left";
+                        const cellTxt = c < rowCells.length ? rowCells[c] : "";
+                        html += "<td align=\"" + al + "\" bgcolor=\"" + rowBg + "\" style=\"color:#E2E8F0; font-size:11px;\">"
+                              + islandWin._formatInlineMd(cellTxt) + "</td>";
+                    }
+                    html += "</tr>";
+                    rIdx++;
+                    i++;
+                }
+                html += "</table>";
+                out.push(html);
+                continue;
+            }
+
             const trimmed = ln.trim();
             if (trimmed === "") {
                 out.push("<div style=\"height:4px;\"></div>");
                 continue;
             }
             if (/^([-*_]){3,}$/.test(trimmed)) {
-                out.push("<div style=\"color:#3F434D;\">──────────</div>");
+                out.push(
+                    "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin-top:6px; margin-bottom:6px;\">"
+                    + "<tr><td height=\"1\" bgcolor=\"#2A2E3B\"></td></tr></table>"
+                );
                 continue;
             }
             const hdr = ln.match(/^\s*(#{1,4})\s+(.+)$/);
@@ -124,15 +236,8 @@ PanelWindow {
                 const lvl = hdr[1].length;
                 const sz = lvl === 1 ? 15 : (lvl === 2 ? 14 : 13);
                 out.push(
-                    "<div style=\"font-size:" + sz + "px; font-weight:700; color:#FFFFFF; margin-top:4px; margin-bottom:2px;\">"
+                    "<div style=\"font-size:" + sz + "px; font-weight:700; color:#FFFFFF; margin-top:5px; margin-bottom:2px;\">"
                     + islandWin._formatInlineMd(hdr[2]) + "</div>"
-                );
-                continue;
-            }
-            const bq = ln.match(/^\s*>\s?(.*)$/);
-            if (bq) {
-                out.push(
-                    "<div style=\"color:#A5B4FC; margin-left:8px;\">│ " + islandWin._formatInlineMd(bq[1]) + "</div>"
                 );
                 continue;
             }
@@ -154,17 +259,20 @@ PanelWindow {
             }
             out.push("<div>" + islandWin._formatInlineMd(ln) + "</div>");
         }
+        flushQuote();
         if (inCode && codeLines.length > 0) {
             flushCodeBlock();
         }
-        return "<html><body style=\"color:#F1F2F4; font-family:'Inter',sans-serif; font-size:12px;\">" + out.join("") + "</body></html>";
+        return "<html><body style=\"color:#F1F2F4; font-family:'" + Tokens.fontSans + "',sans-serif; font-size:12px;\">" + out.join("") + "</body></html>";
     }
 
     function stripMarkdownPlain(rawMd) {
         return String(rawMd || "")
             .replace(/```[a-zA-Z0-9_+-]*\n?/g, "")
+            .replace(/^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/gm, "")
             .replace(/^\s*#{1,6}\s+/gm, "")
             .replace(/^\s*[-*+]\s+/gm, "• ")
+            .replace(/\|/g, " · ")
             .replace(/\[([^\]]+)\]\([^\)]+\)/g, "$1")
             .replace(/[*_`~]/g, "")
             .replace(/\n+/g, " ")
