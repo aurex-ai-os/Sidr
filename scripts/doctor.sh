@@ -89,8 +89,12 @@ fi
 echo
 echo "${C_BOLD}2. Quickshell & QML Modules${C_RESET}"
 if command -v quickshell >/dev/null 2>&1; then
-    qver="$(quickshell --version 2>/dev/null | head -n1 || echo "present")"
+    qver_raw="$(quickshell --version 2>&1 || true)"
+    qver="$(printf '%s\n' "$qver_raw" | grep -v -E 'without rebuilding the package|ABI|mismatch' | head -n1 || echo "present")"
     report_ok "quickshell" "${qver:-present}"
+    if printf '%s\n' "$qver_raw" | grep -qi "without rebuilding the package"; then
+        report_warn "quickshell Qt ABI" "Built against older Qt6 than installed Qt6 (run ./scripts/rebuild-quickshell.sh)"
+    fi
 else
     report_fix "quickshell" "Quickshell binary not found" "$(fix_cmd_for quickshell)"
 fi

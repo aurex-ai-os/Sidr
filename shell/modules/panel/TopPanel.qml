@@ -291,10 +291,9 @@ PanelWindow {
 
     Timer {
         id: activeWinDebounce
-        interval: 12
+        interval: 28
         repeat: false
         onTriggered: {
-            Hyprland.refreshToplevels();
             panel._minTick++;
             panelPostRefreshTimer.restart();
             panel.refreshWindowState();

@@ -18,7 +18,51 @@ PanelWindow {
         dockRefreshTimer.restart();
         dockPostRefreshTimer.restart();
     }
-    property var hoveredItem: null
+    property string hoveredAppId: ""
+    readonly property var hoveredItem: {
+        if (!dock.hoveredAppId || dock.hoveredAppId === "") return null;
+        const items = dock.dockItems || [];
+        for (let i = 0; i < items.length; i++) {
+            if (items[i] && items[i].appId === dock.hoveredAppId) {
+                return items[i];
+            }
+        }
+        return null;
+    }
+
+    // Plain JSON-safe snapshot so Repeater QVariantMap models never retain raw C++ ToplevelHandle pointers across closes.
+    function snapshotWindow(tl) {
+        if (!tl) return null;
+        const ipc = tl.lastIpcObject;
+        return {
+            address: String(tl.address || ""),
+            title: String(tl.title || ""),
+            activated: Boolean(tl.activated),
+            workspace: {
+                id: dock.workspaceIdFor(tl),
+                name: dock.workspaceNameFor(tl)
+            },
+            lastIpcObject: ipc ? {
+                fullscreen: ipc.fullscreen || 0,
+                tags: Array.isArray(ipc.tags) ? ipc.tags.slice() : [],
+                workspace: ipc.workspace ? { id: ipc.workspace.id || 0, name: String(ipc.workspace.name || "") } : null
+            } : null
+        };
+    }
+
+    function resolveToplevel(winOrSnap) {
+        if (!winOrSnap) return null;
+        const wantAddr = dock.addressKey(winOrSnap);
+        if (wantAddr !== "") {
+            const tls = dock.liveToplevels || [];
+            for (let i = 0; i < tls.length; i++) {
+                if (tls[i] && dock.addressKey(tls[i]) === wantAddr) {
+                    return tls[i];
+                }
+            }
+        }
+        return winOrSnap;
+    }
     property real hoveredSlotX: 0
     property bool menuOpen: false
     property var menuTargetAppId: ""
@@ -149,7 +193,7 @@ PanelWindow {
             items.push({
                 tl: pseudoTl,
                 appId: aid,
-                entry: entry,
+                iconName: (entry && entry.icon) ? String(entry.icon) : "",
                 displayName: (entry && entry.name) ? entry.name : (aid || "Window"),
                 title: pseudoTl.title
             });
@@ -167,9 +211,9 @@ PanelWindow {
             const aid = dock.toplevelAppId(tl);
             const entry = dock.lookupDesktopEntry(aid);
             items.push({
-                tl: tl,
+                tl: dock.snapshotWindow(tl),
                 appId: aid,
-                entry: entry,
+                iconName: (entry && entry.icon) ? String(entry.icon) : "",
                 displayName: (entry && entry.name) ? entry.name : (aid || "Window"),
                 title: tl.title || ((entry && entry.name) ? entry.name : (aid || "Minimized window"))
             });
@@ -270,7 +314,6 @@ PanelWindow {
         interval: 45
         repeat: false
         onTriggered: {
-            Hyprland.refreshToplevels();
             dock.triggerClientsPoll();
             dock._geomTick++;
         }
@@ -293,7 +336,6 @@ PanelWindow {
         interval: 410
         repeat: false
         onTriggered: {
-            Hyprland.refreshToplevels();
             dock.triggerClientsPoll();
             dock._geomTick++;
         }
@@ -376,7 +418,7 @@ PanelWindow {
 
     onRevealedChanged: {
         if (!dock.revealed) {
-            dock.hoveredItem = null;
+            dock.hoveredAppId = "";
         }
     }
 
@@ -524,7 +566,8 @@ PanelWindow {
         return fb.x + "," + fb.y;
     }
 
-    function focusWindow(tl, dockPt) {
+    function focusWindow(winRef, dockPt) {
+        const tl = dock.resolveToplevel(winRef);
         if (!tl) return;
         let addr = tl.address || "";
         if (addr !== "") {
@@ -602,7 +645,8 @@ PanelWindow {
         }
     }
 
-    function minimizeWindow(tl, dockPt) {
+    function minimizeWindow(winRef, dockPt) {
+        const tl = dock.resolveToplevel(winRef);
         if (!tl) return;
         let addr = tl.address || "";
         if (addr === "") return;
@@ -632,8 +676,9 @@ PanelWindow {
     }
 
     function launchApp(appId, entry) {
-        if (entry) {
-            entry.execute();
+        const resolvedEntry = entry || dock.lookupDesktopEntry(appId);
+        if (resolvedEntry) {
+            resolvedEntry.execute();
         } else if (appId === "btop") {
             Quickshell.execDetached(["kitty", "-e", "btop"]);
         } else if (appId !== "") {
@@ -641,7 +686,8 @@ PanelWindow {
         }
     }
 
-    function closeWindow(tl) {
+    function closeWindow(winRef) {
+        const tl = dock.resolveToplevel(winRef);
         if (!tl) return;
         let addr = tl.address || "";
         if (addr !== "") {
@@ -751,7 +797,7 @@ PanelWindow {
             grouped[pid] = {
                 appId: pid,
                 isPinned: true,
-                entry: entry,
+                iconName: (entry && entry.icon) ? String(entry.icon) : "",
                 displayName: (entry && entry.name) ? entry.name : pid,
                 windows: [],
                 visibleWindows: [],
@@ -774,7 +820,7 @@ PanelWindow {
                 grouped[aid] = {
                     appId: aid,
                     isPinned: !!pinSet[aid],
-                    entry: entry,
+                    iconName: (entry && entry.icon) ? String(entry.icon) : "",
                     displayName: (entry && entry.name) ? entry.name : aid,
                     windows: [],
                     visibleWindows: [],
@@ -783,11 +829,13 @@ PanelWindow {
                 };
                 order.push(aid);
             }
-            grouped[aid].windows.push(tl);
+            const winSnap = dock.snapshotWindow(tl);
+            if (!winSnap) continue;
+            grouped[aid].windows.push(winSnap);
             if (dock.isWindowMinimized(tl)) {
-                grouped[aid].minimizedWindows.push(tl);
+                grouped[aid].minimizedWindows.push(winSnap);
             } else {
-                grouped[aid].visibleWindows.push(tl);
+                grouped[aid].visibleWindows.push(winSnap);
                 if (tl.activated || (activeAddr !== "" && tl.address === activeAddr)) {
                     grouped[aid].hasActive = true;
                 }
@@ -804,12 +852,11 @@ PanelWindow {
             const mAid = mRec.appId || (mAddr !== "" ? ("win-" + mAddr) : "");
             if (!mAid) continue;
             if (!grouped[mAid]) {
-                const mEntry = mRec.entry || dock.lookupDesktopEntry(mAid);
                 grouped[mAid] = {
                     appId: mAid,
                     isPinned: !!pinSet[mAid],
-                    entry: mEntry,
-                    displayName: (mEntry && mEntry.name) ? mEntry.name : (mRec.displayName || mAid),
+                    iconName: mRec.iconName || "",
+                    displayName: mRec.displayName || mAid,
                     windows: [],
                     visibleWindows: [],
                     minimizedWindows: [],
@@ -1007,8 +1054,8 @@ PanelWindow {
                             anchors.centerIn: parent
                             implicitSize: dock.iconPx
                             asynchronous: false
-                            source: (appSlot.modelData.entry && appSlot.modelData.entry.icon)
-                                    ? Quickshell.iconPath(appSlot.modelData.entry.icon, "application-x-executable")
+                            source: (appSlot.modelData.iconName && appSlot.modelData.iconName !== "")
+                                    ? Quickshell.iconPath(appSlot.modelData.iconName, "application-x-executable")
                                     : Quickshell.iconPath(appSlot.modelData.appId, "application-x-executable")
                         }
 
@@ -1064,18 +1111,18 @@ PanelWindow {
                         cursorShape: Qt.PointingHandCursor
 
                         onEntered: {
-                            dock.hoveredItem = appSlot.modelData;
+                            dock.hoveredAppId = appSlot.modelData.appId || "";
                             const mapped = appSlot.mapToItem(dockCard, appSlot.width / 2, 0);
                             dock.hoveredSlotX = mapped.x;
                         }
                         onExited: {
-                            if (dock.hoveredItem && dock.hoveredItem.appId === appSlot.modelData.appId) {
-                                dock.hoveredItem = null;
+                            if (dock.hoveredAppId === appSlot.modelData.appId) {
+                                dock.hoveredAppId = "";
                             }
                         }
                         onClicked: function(mouse) {
                             if (mouse.button === Qt.RightButton) {
-                                dock.hoveredItem = null;
+                                dock.hoveredAppId = "";
                                 dock.menuTargetAppId = appSlot.modelData.appId;
                                 const mapped = appSlot.mapToItem(dockCard, appSlot.width / 2, 0);
                                 dock.menuAnchorX = mapped.x;
@@ -1324,7 +1371,7 @@ PanelWindow {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 if (dock.menuItem) {
-                                    dock.launchApp(dock.menuItem.appId, dock.menuItem.entry);
+                                    dock.launchApp(dock.menuItem.appId, null);
                                 }
                                 dock.menuOpen = false;
                             }
