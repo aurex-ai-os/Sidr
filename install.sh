@@ -22,6 +22,7 @@ CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/$APP_ID"
 BACKUP_BASE="${XDG_STATE_HOME:-$HOME/.local/state}/$APP_ID/backups"
 
 MODE="full"         # full | deps | config | sddm | uninstall
+INSTALL_SDDM="ask"  # ask | true | false
 AUTO_YES=false
 DRY_RUN=false
 SUDO_KEEPALIVE_PID=""
@@ -74,7 +75,9 @@ Subcommands (mutually exclusive; default runs full installation):
   --uninstall     Restore latest backup manifest and remove deployed files
 
 Modifiers:
-  --yes, -y       Non-interactive mode (accept defaults automatically)
+  --with-sddm     Include Sidr SDDM login theme + primary DM setup without prompting
+  --no-sddm       Skip SDDM installation/configuration during install
+  --yes, -y       Non-interactive mode (accept defaults automatically; enables SDDM unless --no-sddm)
   --dry-run       Preview every step and command without making changes
   -h, --help      Show this help message and exit
 EOF
@@ -84,8 +87,10 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --deps-only)   MODE="deps"; shift ;;
         --config-only) MODE="config"; shift ;;
-        --sddm-only)   MODE="sddm"; shift ;;
+        --sddm-only)   MODE="sddm"; INSTALL_SDDM="true"; shift ;;
         --uninstall)   MODE="uninstall"; shift ;;
+        --with-sddm)   INSTALL_SDDM="true"; shift ;;
+        --no-sddm)     INSTALL_SDDM="false"; shift ;;
         --yes|-y)      AUTO_YES=true; shift ;;
         --dry-run)     DRY_RUN=true; shift ;;
         -h|--help)     usage; exit 0 ;;
@@ -229,21 +234,31 @@ detect_distro() {
 install_deps() {
     step_banner "Step 1/4 — Installing Dependencies ($DISTRO_NAME / $PKG_MGR)"
 
+    local sddm_enabled=false
+    [[ "$INSTALL_SDDM" == "true" ]] && sddm_enabled=true
+
     case "$DISTRO_FAMILY" in
         nixos)
             warn "Immutable Nix store detected ($DISTRO_NAME)."
             cat <<EOF
   Add these packages to your NixOS configuration.nix or home-manager flake:
     environment.systemPackages = with pkgs; [
-      hyprland quickshell sddm qt6.qtsvg qt6.qtimageformats qt6.qtmultimedia
+      hyprland quickshell qt6.qtsvg qt6.qtimageformats qt6.qtmultimedia
       qt6.qt5compat qt6.qtdeclarative pipewire wireplumber playerctl grim slurp wf-recorder
       wl-clipboard cliphist imagemagick jq curl python3 tesseract kdialog
       ffmpeg inter nerd-fonts.jetbrains-mono mpvpaper hyprsunset brightnessctl
     ];
+EOF
+            if $sddm_enabled; then
+                cat <<EOF
+    # Optional Sidr SDDM primary display manager:
     services.displayManager.sddm = {
       enable = true;
       wayland.enable = true;
     };
+EOF
+            fi
+            cat <<EOF
   Or run imperatively:
     nix profile install nixpkgs#quickshell nixpkgs#hyprland nixpkgs#grim nixpkgs#slurp nixpkgs#wf-recorder nixpkgs#wl-clipboard nixpkgs#jq
 EOF
@@ -255,12 +270,13 @@ EOF
             $AUTO_YES && pac_flags+=(--noconfirm)
 
             local -a arch_core=(
-                hyprland sddm qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat
+                hyprland qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat
                 pipewire wireplumber playerctl grim slurp wf-recorder wl-clipboard
                 cliphist jq curl python imagemagick inter-font
                 ttf-jetbrains-mono-nerd brightnessctl bluez-utils networkmanager
                 tesseract kdialog ffmpeg xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
             )
+            $sddm_enabled && arch_core+=(sddm)
             local -a aur_needed=()
             local -a repo_avail=()
 
@@ -308,12 +324,13 @@ EOF
                 run_with_retry "COPR quickshell" sudo dnf copr enable -y errornointernet/quickshell
             fi
             local -a fed_pkgs=(
-                quickshell hyprland sddm qt6-qtdeclarative qt6-qtsvg qt6-qtimageformats qt6-qtmultimedia
+                quickshell hyprland qt6-qtdeclarative qt6-qtsvg qt6-qtimageformats qt6-qtmultimedia
                 qt6-qt5compat pipewire wireplumber playerctl grim slurp wf-recorder
                 wl-clipboard jq curl python3 rsms-inter-fonts jetbrains-mono-fonts
                 ImageMagick brightnessctl bluez NetworkManager tesseract kdialog
                 ffmpeg-free xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
             )
+            $sddm_enabled && fed_pkgs+=(sddm)
             run_with_retry "dnf package install" sudo dnf install "${dnf_flags[@]}" "${fed_pkgs[@]}"
             ;;
         ubuntu)
@@ -326,7 +343,7 @@ EOF
             run_with_retry "add PPA danklinux" sudo add-apt-repository -y ppa:avengemedia/danklinux
             run_with_retry "apt update after PPA" sudo apt-get update
             local -a ubu_pkgs=(
-                quickshell hyprland sddm qml6-module-qtquick-effects
+                quickshell hyprland qml6-module-qtquick-effects
                 qml6-module-qtquick-layouts qt6-svg-dev
                 qml6-module-qt5compat-graphicaleffects qt6-image-formats-plugins
                 qt6-multimedia-dev pipewire wireplumber playerctl grim slurp
@@ -334,6 +351,7 @@ EOF
                 fonts-jetbrains-mono imagemagick brightnessctl bluez
                 network-manager tesseract-ocr kdialog ffmpeg xdg-desktop-portal-hyprland
             )
+            $sddm_enabled && ubu_pkgs+=(sddm)
             run_with_retry "apt install dependencies" sudo apt-get install "${apt_flags[@]}" "${ubu_pkgs[@]}"
             ;;
         debian)
@@ -357,13 +375,14 @@ EOF
             fi
             run_with_retry "apt update after OBS repo" sudo apt-get update
             local -a deb_pkgs=(
-                quickshell hyprland sddm qml6-module-qtquick-effects
+                quickshell hyprland qml6-module-qtquick-effects
                 qml6-module-qtquick-layouts qt6-svg-dev
                 qml6-module-qt5compat-graphicaleffects qt6-image-formats-plugins
                 pipewire wireplumber playerctl grim slurp wf-recorder wl-clipboard
                 jq curl python3 fonts-inter fonts-jetbrains-mono imagemagick
                 brightnessctl bluez network-manager tesseract-ocr kdialog ffmpeg
             )
+            $sddm_enabled && deb_pkgs+=(sddm)
             run_with_retry "apt install Debian packages" sudo apt-get install "${apt_flags[@]}" "${deb_pkgs[@]}"
             ;;
         opensuse)
@@ -378,21 +397,23 @@ EOF
             fi
             run_with_retry "zypper refresh" sudo zypper --gpg-auto-import-keys refresh
             local -a suse_pkgs=(
-                quickshell hyprland sddm-qt6 qt6-declarative-imports qt6-svg qt6-imageformats qt6-multimedia
+                quickshell hyprland qt6-declarative-imports qt6-svg qt6-imageformats qt6-multimedia
                 qt6-5compat pipewire wireplumber playerctl grim slurp wf-recorder
                 wl-clipboard jq curl python3 inter-fonts jetbrains-mono-fonts
                 ImageMagick brightnessctl bluez NetworkManager tesseract-ocr kdialog
             )
+            $sddm_enabled && suse_pkgs+=(sddm-qt6)
             run_with_retry "zypper install" sudo zypper "${zyp_flags[@]}" install -y "${suse_pkgs[@]}"
             ;;
         void)
             ensure_sudo
             local -a void_pkgs=(
-                hyprland sddm qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat
+                hyprland qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat
                 pipewire wireplumber playerctl grim slurp wf-recorder wl-clipboard
                 jq curl python3 font-inter nerd-fonts-symbols-ttf ImageMagick
                 brightnessctl NetworkManager tesseract kdialog ffmpeg
             )
+            $sddm_enabled && void_pkgs+=(sddm)
             run_with_retry "xbps-install core" sudo xbps-install -Sy "${void_pkgs[@]}"
             warn "On Void Linux, build quickshell from source if not packaged in xbps."
             ;;
@@ -779,6 +800,57 @@ print_post_install_summary() {
 EOF
 }
 
+prompt_sddm_choice() {
+    if [[ "$INSTALL_SDDM" != "ask" ]]; then
+        if [[ "$INSTALL_SDDM" == "true" ]]; then
+            info "Sidr SDDM login theme + primary DM setup enabled via CLI flag."
+        else
+            info "Skipping SDDM installation and setup (--no-sddm)."
+        fi
+        return 0
+    fi
+
+    if $AUTO_YES; then
+        INSTALL_SDDM="true"
+        info "Non-interactive (--yes): including Sidr SDDM login theme & primary DM setup."
+        return 0
+    fi
+
+    if [[ ! -t 0 ]]; then
+        local reply=""
+        if read -r -t 1 reply 2>/dev/null; then
+            case "${reply,,}" in
+                y|yes)
+                    INSTALL_SDDM="true"
+                    ok "Sidr SDDM login theme & primary DM setup selected."
+                    ;;
+                *)
+                    INSTALL_SDDM="false"
+                    info "Skipping SDDM installation & setup."
+                    ;;
+            esac
+            return 0
+        fi
+        INSTALL_SDDM="false"
+        info "Non-interactive input detected without --with-sddm/--yes: skipping optional SDDM setup."
+        return 0
+    fi
+
+    printf "\n%sOptional Login Screen:%s Install custom Sidr SDDM theme & set SDDM as primary display manager? [y/N]: " "$C_BOLD" "$C_RESET"
+    local reply=""
+    read -r reply || reply=""
+    case "${reply,,}" in
+        y|yes)
+            INSTALL_SDDM="true"
+            ok "Sidr SDDM login theme & primary DM setup selected."
+            ;;
+        *)
+            INSTALL_SDDM="false"
+            info "Skipping SDDM setup (you can install it anytime via: ./install.sh --sddm-only)."
+            ;;
+    esac
+}
+
 main() {
     detect_distro
     info "Detected OS: $DISTRO_NAME (family: $DISTRO_FAMILY, pkg: $PKG_MGR)"
@@ -790,6 +862,7 @@ main() {
             exit 0
             ;;
         deps)
+            prompt_sddm_choice
             install_deps
             install_setups
             ;;
@@ -800,10 +873,13 @@ main() {
             install_sddm
             ;;
         full)
+            prompt_sddm_choice
             install_deps
             install_setups
             install_files
-            install_sddm
+            if [[ "$INSTALL_SDDM" == "true" ]]; then
+                install_sddm
+            fi
             ;;
     esac
 

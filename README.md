@@ -45,7 +45,7 @@ Start here to inspect verified capabilities, architecture boundaries, security i
 ## Core Capabilities
 
 - **Wayland Chrome (`shell/`)**: Dynamic Notch (`Window`, `Clipboard`, `Vitals`, and `AI` tabs with Coucou Mochi), floating magnification Dock (with optional C++ `sidr-minimize` genie animation), Quick Settings, Snap Layouts, Window Switcher (`Alt + Tab`), Mission Control, and PAM-backed Lock Screen.
-- **Custom SDDM Login Greeter (`integrations/sddm/sidr/`)**: Qt 6 QML login manager theme deployed cleanly by `install.sh` (`--sddm-only` or full install), where the Coucou Mochi avatar pops out with wave animations and greets the user by name on boot.
+- **Custom SDDM Login Greeter (`integrations/sddm/sidr/`)**: Optional Qt 6 QML login manager theme (prompted during `./install.sh`, or installed standalone via `./install.sh --sddm-only`), where the Coucou Mochi avatar pops out with wave animations and greets the user by name on boot.
 - **Sidr Scout (`Super + Space`)**: Hybrid instant app/FX/calculator/command launcher (`>`, `:`, `<`, `@`) backed by `spotlight-search.py` (`77 ms` `$HOME` file query benchmarked).
 - **Screen Capture HUD (`Super + Shift + S` / `Print`)**: Frozen-region screenshot, annotation, OCR, and `wf-recorder` video capture with selectable System Audio + Microphone recording.
 - **Zero-Idle AI Runtime (`services/sidr_ai`)**: On-demand Python CLI (`0 MiB` idle Python RAM) routing across OmniRoute, OpenAI, Anthropic, Gemini, Ollama, or deterministic Offline Diagnostics.
@@ -68,7 +68,7 @@ cd Sidr
 ./install.sh
 ```
 
-Useful installer flags: `--deps-only`, `--config-only`, `--sddm-only`, `--dry-run`, `--yes`, `--uninstall`.  
+Useful installer flags: `--deps-only`, `--config-only`, `--sddm-only`, `--with-sddm`, `--no-sddm`, `--dry-run`, `--yes`, `--uninstall`. (`./install.sh` interactively asks whether to install and set up SDDM as your primary login manager.)  
 *(Note: Tested live on Garuda Linux; Arch/Fedora/Ubuntu/Debian/openSUSE/Void/NixOS branches have static syntax checks only — see [docs/INSTALLATION_TESTING.md](docs/INSTALLATION_TESTING.md).)*
 
 ### Launch or Reload Inside Hyprland

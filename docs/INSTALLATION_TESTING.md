@@ -8,7 +8,7 @@
 
 | Distribution / Family | Installer Branch (`install.sh`) | Package Manager | Live Clean-VM Install Status | Dry-Run / Syntax Verified | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Garuda Linux** (Arch derivative) | `arch` | `pacman` + `paru` | **Tested on reference host** (`Garuda Linux`, `Hyprland v0.57.2`, `Quickshell 0.3.2`) | Yes (`--dry-run`, `--sddm-only --dry-run`, `--uninstall --dry-run` exit `0`, `./scripts/doctor.sh` `39 OK \| 6 WARN \| 0 FIX`) | Reference desktop (`sddm` setup ready via `./install.sh --sddm-only`) |
+| **Garuda Linux** (Arch derivative) | `arch` | `pacman` + `paru` | **Tested on reference host** (`Garuda Linux`, `Hyprland v0.57.2`, `Quickshell 0.3.2`) | Yes (`--dry-run` with both `y`/`n` SDDM prompt paths, `--sddm-only --dry-run`, `--uninstall --dry-run` exit `0`, `./scripts/doctor.sh` `39 OK \| 6 WARN \| 0 FIX`) | Reference desktop (prompts interactively for SDDM in full mode, or `--with-sddm` / `--sddm-only`) |
 | **Arch / CachyOS / EndeavourOS / Manjaro** | `arch` | `pacman` (+ `paru`/`yay`) | **Untested on clean machine** | Yes (`bash -n install.sh`) | Shares the `arch` installer branch (`quickshell` + Qt6 + AUR `mpvpaper`/`hyprsunset`) |
 | **Fedora** | `fedora` | `dnf` + COPR `errornointernet/quickshell` | **Untested live** | Yes (`bash -n install.sh`) | Static branch enables COPR repo and installs Qt6/Hyprland packages |
 | **Ubuntu / Pop!_OS / Mint** | `ubuntu` | `apt` + PPA `ppa:avengemedia/danklinux` | **Untested live** | Yes (`bash -n install.sh`) | Static branch adds `danklinux` PPA before `apt-get install` |
