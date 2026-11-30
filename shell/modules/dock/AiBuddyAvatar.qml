@@ -90,6 +90,13 @@ Item {
     property var _locks: ({})
     property var _particles: []
     property var _slapTimes: []
+    property real _rubLastX: 0.0
+    property int _rubDir: 0
+    property var _rubFlips: []
+    property real _petCooldownUntil: 0.0
+    property real _idleGlanceX: 0.0
+    property real _idleGlanceY: 0.0
+    property real _idleGlanceUntil: 0.0
     property bool _dizzyActive: false
     property real _waveStart: 0.0
     property real _waveUntil: 0.0
@@ -267,6 +274,52 @@ Item {
         greetRetractTimer.restart();
     }
 
+    function triggerPet() {
+        if (buddy.reducedMotion) return;
+        const now = buddy._nowSec();
+        if (now < buddy._petCooldownUntil || buddy.effectiveState === "sleeping" || buddy.effectiveState === "dizzy") {
+            return;
+        }
+        buddy._petCooldownUntil = now + 1.65;
+        buddy._eyeOverride = "heart";
+        buddy._eyeOverrideUntil = now + 1.25;
+        buddy._emit("heart", 4);
+        buddy._emit("star", 2);
+        buddy._startAnim("blush", [
+            { target: 0.95, duration: 180, ease: "out" },
+            { target: 0.85, duration: 950, ease: "lin" },
+            { target: 0.0,  duration: 420, ease: "inOut" }
+        ]);
+        buddy._startAnim("oy", [
+            { target: -0.14, duration: 120, ease: "out" },
+            { target:  0.0,  duration: 240, ease: "back" }
+        ]);
+        buddy.squash();
+        buddy._wakeEngine();
+    }
+
+    function handlePointerSweep(normX) {
+        if (buddy.reducedMotion) return;
+        const now = buddy._nowSec();
+        if (now < buddy._petCooldownUntil) return;
+        const dx = normX - buddy._rubLastX;
+        if (Math.abs(dx) < 0.09) return;
+        const dir = dx > 0 ? 1 : -1;
+        if (buddy._rubDir !== 0 && dir !== buddy._rubDir) {
+            const recent = buddy._rubFlips.filter(ts => (now - ts) < 1.35);
+            recent.push(now);
+            buddy._rubFlips = recent;
+            if (recent.length >= 4) {
+                buddy._rubFlips = [];
+                buddy._rubDir = 0;
+                buddy.triggerPet();
+                return;
+            }
+        }
+        buddy._rubDir = dir;
+        buddy._rubLastX = normX;
+    }
+
     function _stateConfig(st) {
         if (st === "tool" || st === "working") {
             return { col: [0.231, 0.620, 1.0], tint: 0.72, eye: "pill", badge: "dots", bounces: false, scans: false, breathes: false, zz: false, sweat: false, look: null, tilt: 0 };
@@ -295,7 +348,7 @@ Item {
         if (st === "dizzy") {
             return { col: [0.957, 0.447, 0.714], tint: 0.70, eye: "spiral", badge: "", bounces: false, scans: false, breathes: false, zz: false, sweat: false, look: null, tilt: 0 };
         }
-        return { col: [0.902, 0.914, 0.933], tint: 0.0, eye: "pill", badge: "", bounces: false, scans: false, breathes: false, zz: false, sweat: false, look: null, tilt: 0 };
+        return { col: [0.902, 0.914, 0.933], tint: 0.0, eye: "pill", badge: "", bounces: false, scans: false, breathes: buddy.pointerActive, zz: false, sweat: false, look: null, tilt: 0 };
     }
 
     function _applyStaticState() {
@@ -406,6 +459,12 @@ Item {
                 if (Math.random() < 0.22) {
                     doubleBlinkTimer.restart();
                 }
+                if (buddy.effectiveState === "idle" && !buddy.pointerActive && Math.random() < 0.35) {
+                    buddy._idleGlanceX = (Math.random() - 0.5) * 0.95;
+                    buddy._idleGlanceY = (Math.random() - 0.3) * 0.38;
+                    buddy._idleGlanceUntil = buddy._nowSec() + 0.95;
+                    buddy._wakeEngine();
+                }
             }
             buddy._scheduleNextBlink();
         }
@@ -496,6 +555,10 @@ Item {
             // Compute spherical look targets
             let ty = buddy.lookX * 0.62;
             let tp = buddy.lookY * 0.50;
+            if (!buddy.pointerActive && st === "idle" && now < buddy._idleGlanceUntil) {
+                ty = buddy._idleGlanceX * 0.55;
+                tp = buddy._idleGlanceY * 0.40;
+            }
             if (cfg.look) {
                 ty = ty * 0.35 + cfg.look.x * 0.55;
                 tp = tp * 0.30 + cfg.look.y * 0.50;
@@ -568,6 +631,7 @@ Item {
             const settled = !hasTw
                 && buddy._particles.length === 0
                 && buddy._eyeOverride === ""
+                && now >= buddy._idleGlanceUntil
                 && !buddy.pointerActive
                 && st === "idle"
                 && Math.abs(buddy._yaw - ty) < 0.004

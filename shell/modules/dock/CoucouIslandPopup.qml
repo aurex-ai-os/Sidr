@@ -499,6 +499,7 @@ PanelWindow {
                             const st = islandWin.aiWin.activeSession ? islandWin.aiWin.activeSession.state : "idle";
                             if (st === "error") return "error";
                             if (st === "done") return "done";
+                            if (st === "question" || (st === "idle" && islandWin.aiWin.userTyping)) return "question";
                             if (islandWin.aiWin.expandedView === "prompt" || st === "thinking") return "prompt";
                             if (st === "tool") return "tool";
                             return "idle";
@@ -515,6 +516,7 @@ PanelWindow {
                             if (modeState === "approval") washRgba = "rgba(245, 165, 36, 0.38)";
                             else if (modeState === "error") washRgba = "rgba(244, 80, 94, 0.45)";
                             else if (modeState === "done") washRgba = "rgba(52, 211, 153, 0.36)";
+                            else if (modeState === "question") washRgba = "rgba(34, 211, 238, 0.28)";
                             else if (modeState === "tool") washRgba = "rgba(59, 158, 255, 0.32)";
                             else if (modeState === "prompt") washRgba = "rgba(99, 102, 241, 0.30)";
                             else return;
@@ -588,17 +590,27 @@ PanelWindow {
                             id: expandedBuddy
                             anchors.centerIn: parent
                             buddySize: cardWrapper.largeBuddyRail ? 104 : 76
-                            stateName: islandWin.aiWin.activeSession ? islandWin.aiWin.activeSession.state : "idle"
+                            stateName: {
+                                const rawSt = islandWin.aiWin.activeSession ? islandWin.aiWin.activeSession.state : "idle";
+                                if (rawSt === "idle" && islandWin.aiWin.userTyping) return "question";
+                                return rawSt;
+                            }
                             toolName: islandWin.aiWin.activeSession ? islandWin.aiWin.activeSession.tool : ""
                             reducedMotion: Tokens.reducedMotion
                             lookX: islandWin.aiWin.pointerLookX
                             lookY: islandWin.aiWin.pointerLookY
                             pointerActive: cardPointerArea.containsMouse
                             asleep: islandWin.aiWin.buddyAsleep
+                            busyLevel: islandWin.aiWin.busyLevel
 
                             MouseArea {
                                 anchors.fill: parent
+                                hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
+                                onPositionChanged: function(mouse) {
+                                    const hw = Math.max(1, width / 2);
+                                    expandedBuddy.handlePointerSweep((mouse.x - hw) / hw);
+                                }
                                 onClicked: function(m) {
                                     m.accepted = true;
                                     expandedBuddy.triggerPoke();
@@ -1469,6 +1481,15 @@ PanelWindow {
                                         Keys.onReturnPressed: islandWin.aiWin.sendPrompt()
                                         Keys.onEnterPressed: islandWin.aiWin.sendPrompt()
                                         Keys.onEscapePressed: islandWin.aiWin.expanded = false
+                                    }
+
+                                    Binding {
+                                        target: islandWin.aiWin
+                                        property: "userTyping"
+                                        value: islandWin.aiWin.expanded
+                                               && islandWin.aiWin.expandedView === "prompt"
+                                               && promptInput.activeFocus
+                                               && promptInput.text.trim() !== ""
                                     }
 
                                     // Circular Bright White Send Button (↑)

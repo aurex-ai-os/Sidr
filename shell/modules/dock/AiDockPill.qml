@@ -46,6 +46,7 @@ PanelWindow {
     property real pointerLookX: 0.0
     property real pointerLookY: 0.0
     property bool buddyAsleep: false
+    property bool userTyping: false
     property string hoverTooltip: ""
     property string expandedView: "overview" // "overview" | "prompt"
 
@@ -134,6 +135,24 @@ PanelWindow {
 
     readonly property string buddyState: aiWin.pillDisplaySession ? aiWin.pillDisplaySession.state : "idle"
     readonly property string buddyTool: aiWin.pillDisplaySession ? aiWin.pillDisplaySession.tool : ""
+    readonly property real busyLevel: {
+        void(aiWin._rev);
+        const list = aiWin.sessionList || [];
+        let activeCnt = 0;
+        let maxTools = 0;
+        for (let i = 0; i < list.length; i++) {
+            const s = list[i];
+            if (!s) continue;
+            if (s.pendingApproval || s.state === "thinking" || s.state === "tool") {
+                activeCnt++;
+                const tl = Array.isArray(s.toolLog) ? s.toolLog.length : 0;
+                if (tl > maxTools) maxTools = tl;
+            }
+        }
+        if (activeCnt === 0) return 0.0;
+        if (activeCnt >= 2 || maxTools >= 2 || aiWin.hasPendingApproval) return 0.85;
+        return 0.45;
+    }
 
     function _updateSession(sid, patch) {
         const next = Object.assign({}, aiWin.sessions || {});
@@ -238,7 +257,7 @@ PanelWindow {
             });
             aiWin.activeSessionId = sid;
             aiWin.expanded = true;
-        } else if (st === "thinking" || st === "tool") {
+        } else if (st === "thinking" || st === "tool" || st === "question") {
             aiWin._updateSession(sid, {
                 label: src,
                 source: src,
@@ -831,6 +850,7 @@ PanelWindow {
 
         StyledRect {
             id: aiCard
+            property real approvalPulse: 1.0
             anchors.left: parent.left
             anchors.leftMargin: 4
             anchors.bottom: parent.bottom
@@ -841,10 +861,20 @@ PanelWindow {
             implicitWidth: aiPillRow.implicitWidth + 20
             hovered: aiHover.hovered
             border.color: aiWin.hasPendingApproval
-                          ? Tokens.yellow
+                          ? Qt.rgba(Tokens.yellow.r, Tokens.yellow.g, Tokens.yellow.b, aiCard.approvalPulse)
                           : (aiWin.expanded ? Tokens.accentMauve : Tokens.rimHighlight)
             opacity: aiWin.revealed ? 1.0 : 0.0
             scale: aiWin.revealed ? 1.0 : 0.94
+
+            SequentialAnimation {
+                running: aiWin.enabled && aiWin.hasPendingApproval && !Tokens.reducedMotion
+                loops: Animation.Infinite
+                onRunningChanged: {
+                    if (!running) aiCard.approvalPulse = 1.0;
+                }
+                NumberAnimation { target: aiCard; property: "approvalPulse"; from: 1.0; to: 0.38; duration: 750; easing.type: Easing.InOutSine }
+                NumberAnimation { target: aiCard; property: "approvalPulse"; from: 0.38; to: 1.0; duration: 750; easing.type: Easing.InOutSine }
+            }
 
             transform: Translate {
                 y: aiWin.revealed ? 0 : (aiWin.iconPx + 54)
@@ -898,17 +928,23 @@ PanelWindow {
                     id: collapsedBuddy
                     Layout.alignment: Qt.AlignVCenter
                     buddySize: aiWin.diskSize + 6
-                    stateName: aiWin.buddyState
+                    stateName: (aiWin.buddyState === "idle" && aiWin.userTyping) ? "question" : aiWin.buddyState
                     toolName: aiWin.buddyTool
                     reducedMotion: Tokens.reducedMotion
                     lookX: aiWin.pointerLookX
                     lookY: aiWin.pointerLookY
                     pointerActive: aiHover.hovered
                     asleep: aiWin.buddyAsleep
+                    busyLevel: aiWin.busyLevel
 
                     MouseArea {
                         anchors.fill: parent
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
+                        onPositionChanged: function(mouse) {
+                            const hw = Math.max(1, width / 2);
+                            collapsedBuddy.handlePointerSweep((mouse.x - hw) / hw);
+                        }
                         onClicked: function(m) {
                             m.accepted = true;
                             aiWin._wakeBuddy(false);
@@ -989,9 +1025,27 @@ PanelWindow {
                 RowLayout {
                     id: quickToolbar
                     readonly property bool showToolbar: aiHover.hovered && !aiWin.expanded && !aiWin.hasPendingApproval && aiWin.buddyState === "idle"
-                    visible: showToolbar
                     Layout.alignment: Qt.AlignVCenter
                     spacing: 4
+                    opacity: showToolbar ? 1.0 : 0.0
+                    scale: showToolbar ? 1.0 : 0.88
+                    Layout.preferredWidth: showToolbar ? implicitWidth : 0
+                    visible: opacity > 0.01 || showToolbar
+                    clip: true
+
+                    Behavior on opacity { NumberAnimation { duration: Tokens.reducedMotion ? 0 : 160 } }
+                    Behavior on scale {
+                        NumberAnimation {
+                            duration: Tokens.reducedMotion ? 0 : 200
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+                    Behavior on Layout.preferredWidth {
+                        NumberAnimation {
+                            duration: Tokens.reducedMotion ? 0 : 200
+                            easing.type: Easing.OutCubic
+                        }
+                    }
 
                     Rectangle {
                         Layout.preferredWidth: 1
