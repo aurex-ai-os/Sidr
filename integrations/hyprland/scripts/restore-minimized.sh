@@ -23,15 +23,15 @@ fi
 
 clients_json="$(hyprctl clients -j 2>/dev/null || echo '[]')"
 
-# 1. Native plugin path (in-workspace hidden + sidr-minimized tag)
+# 1. Native plugin path (in-workspace hidden or actively minimizing + sidr-minimized tag)
 if hyprctl plugins list 2>/dev/null | grep -q "sidr-minimize"; then
     has_native_target="false"
     if [ -n "$EXPLICIT_ADDR" ]; then
-        if printf '%s' "$clients_json" | jq -e --arg a "$EXPLICIT_ADDR" '.[] | select((.address == $a or .address == ("0x" + $a)) and .hidden == true and ((.tags // []) | any(. == "sidr-minimized" or . == "sidr-minimized*")))' >/dev/null 2>&1; then
+        if printf '%s' "$clients_json" | jq -e --arg a "$EXPLICIT_ADDR" '.[] | select((.address == $a or .address == ("0x" + $a)) and ((.tags // []) | any(. == "sidr-minimized" or . == "sidr-minimized*")))' >/dev/null 2>&1; then
             has_native_target="true"
         fi
     else
-        if printf '%s' "$clients_json" | jq -e '.[] | select(.hidden == true and ((.tags // []) | any(. == "sidr-minimized" or . == "sidr-minimized*")))' >/dev/null 2>&1; then
+        if printf '%s' "$clients_json" | jq -e '.[] | select((.tags // []) | any(. == "sidr-minimized" or . == "sidr-minimized*"))' >/dev/null 2>&1; then
             has_native_target="true"
         fi
     fi
@@ -42,7 +42,7 @@ if hyprctl plugins list 2>/dev/null | grep -q "sidr-minimize"; then
             if [ -n "$EXPLICIT_ADDR" ]; then
                 target_info="$(printf '%s' "$clients_json" | jq -r --arg a "$EXPLICIT_ADDR" '.[] | select(.address == $a or .address == ("0x" + $a)) | "\(.address)|\(.initialClass // .class // "")"' | head -n1 || true)"
             else
-                target_info="$(printf '%s' "$clients_json" | jq -r --argjson ws "$active_ws" '[.[] | select(.hidden == true and ((.tags // []) | any(. == "sidr-minimized" or . == "sidr-minimized*")))] | sort_by([ (if .workspace.id == $ws then 0 else 1 end), .focusHistoryID ]) | .[0] | "\(.address // "")|\(.initialClass // .class // "")"' 2>/dev/null || true)"
+                target_info="$(printf '%s' "$clients_json" | jq -r --argjson ws "$active_ws" '[.[] | select((.tags // []) | any(. == "sidr-minimized" or . == "sidr-minimized*"))] | sort_by([ (if .workspace.id == $ws then 0 else 1 end), .focusHistoryID ]) | .[0] | "\(.address // "")|\(.initialClass // .class // "")"' 2>/dev/null || true)"
             fi
             dock_pt="$(quickshell ipc -p "$HOME/projects/ai-native-shell/shell/shell.qml" call shell dockTargetFor "$target_info" 2>/dev/null | tr -d '"\r\n[:space:]' || true)"
             if [[ "$dock_pt" =~ ^[0-9]+,[0-9]+$ ]]; then

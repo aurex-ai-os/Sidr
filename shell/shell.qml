@@ -401,6 +401,7 @@ ShellRoot {
         configStore: cfgStore
     }
 
+
     IpcHandler {
         target: "shell"
 

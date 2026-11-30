@@ -39,12 +39,20 @@ PanelWindow {
             } else if (mapName === "" || mapName === "reset") {
                 if (switcher._cancelled) {
                     switcher._cancelled = false;
-                } else if (switcher.open) {
-                    // Don't confirm again if we already switched
-                    // Just close the UI
-                    switcher.open = false;
-                    switcher._stepped = false;
+                } else if (switcher.open && !switcher._stepped) {
+                    // Quick tap Alt+Tab: we opened but never stepped, so focus selected item
+                    const rec = switcher.selectedItem;
+                    if (rec) {
+                        // Ensure focus happens even if previous attempt didn't complete
+                        // (in case of race conditions with submap reset)
+                        Qt.callLater(function() {
+                            switcher.focusRecord(rec);
+                        });
+                    }
                 }
+                // Always close the UI on reset
+                switcher.open = false;
+                switcher._stepped = false;
             }
         }
     }
@@ -138,6 +146,11 @@ PanelWindow {
         });
 
         switcher.items = visibleList;
+        
+        console.log("DEBUG rebuildItems: " + visibleList.length + " items");
+        for (let i = 0; i < visibleList.length; i++) {
+            console.log("DEBUG rebuildItems: [" + i + "] " + visibleList[i].appId + " (fhID: " + visibleList[i].focusHistoryID + ")");
+        }
     }
 
     function openOrStep(delta) {
@@ -155,14 +168,15 @@ PanelWindow {
             } else {
                 switcher.selectedIndex = len - 1;
             }
-            switcher._stepped = false;
-            switcher.open = true;
-            
-            // Immediately focus the selected window (instant switch on first Alt+Tab)
             const rec = switcher.selectedItem;
             if (rec) {
+                // Focus immediately on selection - instant switch
+                // The panel will be shown if user keeps Alt pressed
                 switcher.focusRecord(rec);
             }
+            switcher._stepped = false;
+            // Only open the panel if we're in "stepping" mode (Alt held + Tab pressed)
+            // For instant switch on quick tap, don't open panel
             return;
         }
         const len = switcher.items.length;
@@ -172,6 +186,15 @@ PanelWindow {
         }
         switcher._stepped = true;
         switcher.selectedIndex = ((switcher.selectedIndex + delta) % len + len) % len;
+        
+        // Open panel when stepping through windows
+        switcher.open = true;
+        
+        // Focus immediately when stepping through windows
+        const rec = switcher.selectedItem;
+        if (rec) {
+            switcher.focusRecord(rec);
+        }
     }
 
     function startReverse() {
@@ -210,11 +233,7 @@ PanelWindow {
                     let oAddr = other.address || "";
                     if (oAddr !== "") {
                         if (!oAddr.startsWith("0x")) oAddr = "0x" + oAddr;
-                        if (Hyprland.usingLua) {
-                            Hyprland.dispatch("hl.dsp.window.fullscreen({ mode = \"fullscreen\", action = \"unset\", window = \"address:" + oAddr + "\" })");
-                        } else {
-                            Hyprland.dispatch("fullscreen 0");
-                        }
+                        Hyprland.dispatch("fullscreen 0");
                     }
                 }
             }
@@ -225,10 +244,13 @@ PanelWindow {
                 ]);
                 return;
             }
+            // Use simpler dispatch commands that work reliably
             if (Hyprland.usingLua) {
+                // Lua version
                 Hyprland.dispatch("hl.dsp.focus({ window = \"address:" + addr + "\" })");
                 Hyprland.dispatch("hl.dsp.window.alter_zorder({ mode = \"top\", window = \"address:" + addr + "\" })");
             } else {
+                // Standard Hyprland dispatch
                 Hyprland.dispatch("focuswindow address:" + addr);
                 Hyprland.dispatch("alterzorder top,address:" + addr);
             }

@@ -99,6 +99,32 @@ work_h = mon_h - float_bar_h
 tags = win.get("tags") or []
 fs = int(win.get("fullscreen", 0) or 0)
 was_special = ws_name.startswith("special:")
+lock_file = os.path.join(state_dir, f"hypr-snap-lock-{addr}.json")
+
+
+def write_lock_rect(z, x, y, w, h):
+    try:
+        with open(lock_file, "w", encoding="utf-8") as fh:
+            json.dump({"zone": z, "x": int(x), "y": int(y), "w": int(w), "h": int(h)}, fh)
+    except Exception:
+        pass
+
+
+def sync_quickshell():
+    subprocess.Popen(
+        [
+            "quickshell",
+            "ipc",
+            "-p",
+            os.path.expanduser("~/projects/ai-native-shell/shell/shell.qml"),
+            "call",
+            "shell",
+            "syncWindowState",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
 
 if was_special:
     dispatch(f'hl.dsp.window.move({{ workspace = {target_ws}, window = "{sel}" }})')
@@ -126,11 +152,13 @@ if zone == "max":
         dispatch(f'hl.dsp.window.float({{ action = "set", window = "{sel}" }})')
     if "maximized" not in tags:
         dispatch(f'hl.dsp.window.tag({{ tag = "+maximized", window = "{sel}" }})')
+    write_lock_rect("max", mon_x, max_work_y, mon_w, max_work_h)
     time.sleep(0.04)
     dispatch(f'hl.dsp.window.resize({{ x = {mon_w}, y = {max_work_h}, relative = false, window = "{sel}" }})')
     dispatch(f'hl.dsp.window.move({{ x = {mon_x}, y = {max_work_y}, relative = false, window = "{sel}" }})')
     dispatch(f'hl.dsp.focus({{ window = "{sel}" }})')
     dispatch(f'hl.dsp.window.alter_zorder({{ mode = "top", window = "{sel}" }})')
+    sync_quickshell()
     sys.exit(0)
 
 # Save original floating size once before first snap
@@ -199,6 +227,7 @@ cx = int(vx + border_w)
 cy = int(vy + hyprbar_h + border_w)
 cw = max(240, int(vw - 2 * border_w))
 ch = max(180, int(vh - hyprbar_h - 2 * border_w))
+final_x, final_y, final_w, final_h = cx, cy, cw, ch
 
 time.sleep(0.03)
 dispatch(f'hl.dsp.window.resize({{ x = {cw}, y = {ch}, relative = false, window = "{sel}" }})')
@@ -215,24 +244,14 @@ if hyprbar_h > 0:
                 dispatch(f'hl.dsp.window.tag({{ tag = "+compact-bar", window = "{sel}" }})')
                 no_bar_cy = int(vy + border_w)
                 no_bar_ch = max(ch, min(int(vh - 2 * border_w), act_h))
+                final_y, final_h = no_bar_cy, no_bar_ch
                 time.sleep(0.03)
                 dispatch(f'hl.dsp.window.resize({{ x = {cw}, y = {no_bar_ch}, relative = false, window = "{sel}" }})')
                 dispatch(f'hl.dsp.window.move({{ x = {cx}, y = {no_bar_cy}, relative = false, window = "{sel}" }})')
             break
 
+write_lock_rect(zone, final_x, final_y, final_w, final_h)
 dispatch(f'hl.dsp.focus({{ window = "{sel}" }})')
 dispatch(f'hl.dsp.window.alter_zorder({{ mode = "top", window = "{sel}" }})')
-subprocess.Popen(
-    [
-        "quickshell",
-        "ipc",
-        "-p",
-        os.path.expanduser("~/projects/ai-native-shell/shell/shell.qml"),
-        "call",
-        "shell",
-        "syncWindowState",
-    ],
-    stdout=subprocess.DEVNULL,
-    stderr=subprocess.DEVNULL,
-)
+sync_quickshell()
 PY

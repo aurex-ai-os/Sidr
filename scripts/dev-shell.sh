@@ -25,6 +25,10 @@ case "${1:-}" in
         pkill -x swaync 2>/dev/null || true
         pkill -x swaync-client 2>/dev/null || true
         pkill -x quickshell 2>/dev/null || true
+        pkill -f "systemd-inhibit.*--who=ai-native-shell" 2>/dev/null || true
+        if [ -x "$HOME/.config/hypr/scripts/set-wallpaper.sh" ]; then
+            "$HOME/.config/hypr/scripts/set-wallpaper.sh" --restore >/dev/null 2>&1 || true
+        fi
         sleep 0.4
         ;;
     "")

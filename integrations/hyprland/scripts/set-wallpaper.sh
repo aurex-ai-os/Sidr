@@ -47,6 +47,14 @@ apply_live() {
         return 1
     fi
 
+    # Ensure hyprpaper cannot sit on top of or block mpvpaper
+    pkill -x hyprpaper 2>/dev/null || true
+
+    # Avoid unnecessary restart flicker if mpvpaper is already playing this exact video
+    if pgrep -af "^mpvpaper " 2>/dev/null | grep -Fq -- "$video_path"; then
+        return 0
+    fi
+
     pkill -x mpvpaper 2>/dev/null || true
     sleep 0.08
 
@@ -55,7 +63,7 @@ apply_live() {
     # whenever windows cover the wallpaper or are maximized.
     mpvpaper -f -p -a MAX -l background -o "no-config load-scripts=no osc=no osd-level=0 no-osd-bar cursor-autohide=no no-input-default-bindings stop-screensaver=no no-resume-playback no-audio loop-file=inf hwdec=auto-safe profile=fast scale=bilinear dscale=bilinear cscale=bilinear correct-downscaling=no deband=no interpolation=no framedrop=vo panscan=1.0 video-sync=display-desync" '*' "$video_path" >/tmp/mpvpaper.log 2>&1
 
-    sleep 0.25
+    sleep 0.20
     pkill -x hyprpaper 2>/dev/null || true
 }
 
@@ -101,7 +109,7 @@ case "$cmd" in
         restore_from_config
         ;;
     *)
-        echo "Usage: $0 {static <image>|live <video>|--restore}" >&2
-        exit 2
+        echo "Usage: $0 {static <image>|live <video>|restore}" >&2
+        exit 1
         ;;
 esac

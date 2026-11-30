@@ -50,7 +50,7 @@ if hyprctl plugins list 2>/dev/null | grep -q "sidr-minimize"; then
         fi
     fi
     dispatch_arg="${sel}${DOCK_SUFFIX}"
-    lua_res="$(hyprctl dispatch "function() if hl and hl.plugin and hl.plugin.sidr and hl.plugin.sidr.minimize then return hl.plugin.sidr.minimize('$dispatch_arg') end end" 2>&1 || true)"
+    lua_res="$(hyprctl dispatch "function() if hl and hl.plugin and hl.plugin.sidr and hl.plugin.sidr.minimize then return hl.plugin.sidr.minimize('$dispatch_arg') else error('sidr-minimize lua missing') end end" 2>&1 || true)"
     if printf '%s' "$lua_res" | grep -qi "error:"; then
         hyprctl dispatch "sidr:minimize $dispatch_arg" >/dev/null 2>&1 || true
     fi

@@ -7,7 +7,7 @@ hl.config({
         gaps_out                = 10,
         border_size             = 2,
         resize_on_border        = true,
-        extend_border_grab_area = 24,
+        extend_border_grab_area = 8,
         hover_icon_on_border    = true,
         allow_tearing           = false,
         layout                  = "dwindle",

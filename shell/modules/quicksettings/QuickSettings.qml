@@ -1132,7 +1132,7 @@ PanelWindow {
                             onClicked: {
                                 const next = !Tokens.reducedMotion;
                                 if (qs.configStore) {
-                                    qs.configStore.reducedMotion = next;
+                                    qs.configStore.setReducedMotion(next);
                                 } else {
                                     Tokens.reducedMotion = next;
                                 }
@@ -1165,7 +1165,7 @@ PanelWindow {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 if (qs.configStore) {
-                                    qs.configStore.showDesktopWidgets = !qs.configStore.showDesktopWidgets;
+                                    qs.configStore.setShowDesktopWidgets(!qs.configStore.showDesktopWidgets);
                                 }
                             }
                         }

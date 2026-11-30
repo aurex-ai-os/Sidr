@@ -95,7 +95,24 @@ fs = int(win.get("fullscreen", 0) or 0)
 is_max = ("maximized" in tags) or (fs == 1)
 
 geom_file = os.path.join(state_dir, f"hypr-max-{addr}.json")
+lock_file = os.path.join(state_dir, f"hypr-snap-lock-{addr}.json")
 sel = f"address:{addr}"
+
+
+def write_lock_rect(zone, x, y, w, h):
+    try:
+        with open(lock_file, "w", encoding="utf-8") as fh:
+            json.dump({"zone": zone, "x": int(x), "y": int(y), "w": int(w), "h": int(h)}, fh)
+    except Exception:
+        pass
+
+
+def clear_lock_rect():
+    try:
+        if os.path.exists(lock_file):
+            os.remove(lock_file)
+    except Exception:
+        pass
 
 
 def sync_quickshell():
@@ -115,11 +132,16 @@ def sync_quickshell():
 
 
 def apply_maximized_geometry():
+    if "snapped" in tags:
+        dispatch(f'hl.dsp.window.tag({{ tag = "-snapped", window = "{sel}" }})')
+    if "compact-bar" in tags:
+        dispatch(f'hl.dsp.window.tag({{ tag = "-compact-bar", window = "{sel}" }})')
     if "maximized" not in tags:
         dispatch(f'hl.dsp.window.tag({{ tag = "+maximized", window = "{sel}" }})')
     if not win.get("floating", False):
         dispatch(f'hl.dsp.window.float({{ action = "set", window = "{sel}" }})')
         time.sleep(0.02)
+    write_lock_rect("max", target_x, target_y, target_w, target_h)
     dispatch(f'hl.dsp.window.resize({{ x = {target_w}, y = {target_h}, relative = false, window = "{sel}" }})')
     dispatch(f'hl.dsp.window.move({{ x = {target_x}, y = {target_y}, relative = false, window = "{sel}" }})')
     dispatch(f'hl.dsp.window.alter_zorder({{ mode = "top", window = "{sel}" }})')
@@ -171,6 +193,11 @@ if mode == "drag-restore":
         dispatch(f'hl.dsp.window.fullscreen({{ mode = "fullscreen", action = "unset", window = "{sel}" }})')
     if "maximized" in tags:
         dispatch(f'hl.dsp.window.tag({{ tag = "-maximized", window = "{sel}" }})')
+    if "snapped" in tags:
+        dispatch(f'hl.dsp.window.tag({{ tag = "-snapped", window = "{sel}" }})')
+    if "compact-bar" in tags:
+        dispatch(f'hl.dsp.window.tag({{ tag = "-compact-bar", window = "{sel}" }})')
+    clear_lock_rect()
 
     _, _, rw, rh = resolve_restored_size()
     cx = mon_x + mon_w // 2
@@ -202,6 +229,11 @@ if is_max:
 
     if "maximized" in tags:
         dispatch(f'hl.dsp.window.tag({{ tag = "-maximized", window = "{sel}" }})')
+    if "snapped" in tags:
+        dispatch(f'hl.dsp.window.tag({{ tag = "-snapped", window = "{sel}" }})')
+    if "compact-bar" in tags:
+        dispatch(f'hl.dsp.window.tag({{ tag = "-compact-bar", window = "{sel}" }})')
+    clear_lock_rect()
 
     rx, ry, rw, rh = resolve_restored_size()
     time.sleep(0.03)
@@ -216,11 +248,12 @@ else:
 
     cur_at = win.get("at") or [mon_x + 120, mon_y + 80]
     cur_sz = win.get("size") or [1100, 680]
-    try:
-        with open(geom_file, "w", encoding="utf-8") as fh:
-            json.dump({"x": int(cur_at[0]), "y": int(cur_at[1]), "w": int(cur_sz[0]), "h": int(cur_sz[1])}, fh)
-    except Exception:
-        pass
+    if "snapped" not in tags and not os.path.exists(geom_file):
+        try:
+            with open(geom_file, "w", encoding="utf-8") as fh:
+                json.dump({"x": int(cur_at[0]), "y": int(cur_at[1]), "w": int(cur_sz[0]), "h": int(cur_sz[1])}, fh)
+        except Exception:
+            pass
 
     apply_maximized_geometry()
 PY

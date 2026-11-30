@@ -40,8 +40,8 @@ namespace {
     inline HANDLE                           g_handle = nullptr;
     constexpr const char*                   TAG_MINIMIZED     = "sidr-minimized";
     constexpr double                        PI                = 3.14159265358979323846;
-    constexpr double                        MINIMIZE_DUR_MS   = 350.0;
-    constexpr double                        RESTORE_DUR_MS    = 380.0;
+    constexpr double                        MINIMIZE_DUR_MS   = 320.0;
+    constexpr double                        RESTORE_DUR_MS    = 340.0;
     constexpr size_t                        MESH_COLS         = 24;
     constexpr size_t                        MESH_ROWS         = 28;
 
@@ -56,6 +56,7 @@ namespace {
         Vector2D     dockLogical = {0.0, 0.0};
         uint64_t     order       = 0;
         bool         hidden      = false;
+        bool         minimizing  = false;
     };
 
     inline uint64_t                         g_orderCounter = 0;
@@ -186,19 +187,21 @@ namespace {
         w->updateWindowData();
     }
 
+    bool isWindowCurrentlyMinimized(const PHLWINDOW& w);
+
     void focusNextVisibleOnWorkspace(const PHLWORKSPACE& ws, const PHLWINDOW& excluded) {
         if (!ws)
             return;
         auto history = Desktop::History::windowTracker()->historyForWorkspace(ws);
         for (auto it = history.rbegin(); it != history.rend(); ++it) {
             auto candidate = it->lock();
-            if (!isWindowMapped(candidate) || candidate == excluded || candidate->isHidden())
+            if (!isWindowMapped(candidate) || candidate == excluded || candidate->isHidden() || isWindowCurrentlyMinimized(candidate))
                 continue;
             Desktop::focusState()->fullWindowFocus(candidate, Desktop::FOCUS_REASON_DESKTOP_STATE_CHANGE);
             return;
         }
         for (const auto& candidate : Desktop::windowState()->windows()) {
-            if (!isWindowMapped(candidate) || candidate == excluded || candidate->m_workspace != ws || candidate->isHidden())
+            if (!isWindowMapped(candidate) || candidate == excluded || candidate->m_workspace != ws || candidate->isHidden() || isWindowCurrentlyMinimized(candidate))
                 continue;
             Desktop::focusState()->fullWindowFocus(candidate, Desktop::FOCUS_REASON_DESKTOP_STATE_CHANGE);
             return;
@@ -550,8 +553,12 @@ namespace {
         const auto key = winKey(w);
 
         auto& st = g_states[key];
-        st.window = w;
-        st.hidden = true;
+        if (!st.minimizing)
+            return;
+
+        st.window     = w;
+        st.minimizing = false;
+        st.hidden     = true;
         if (st.order == 0)
             st.order = ++g_orderCounter;
 
@@ -588,7 +595,9 @@ namespace {
         if (!w)
             return false;
         auto it = g_states.find(winKey(w));
-        if (it != g_states.end() && it->second.hidden)
+        if (it != g_states.end() && (it->second.hidden || it->second.minimizing))
+            return true;
+        if (auto xf = findGenieTransformer(w); xf && xf->active() && xf->isMinimizing())
             return true;
         return w->isHidden() && w->m_ruleApplicator && w->m_ruleApplicator->m_tagKeeper.isTagged(TAG_MINIMIZED, true);
     }
@@ -612,7 +621,7 @@ namespace {
                 it = g_states.erase(it);
                 continue;
             }
-            if (it->second.hidden) {
+            if (it->second.hidden || it->second.minimizing) {
                 if (activeWs && w->m_workspace == activeWs && it->second.order >= bestOrderWs) {
                     bestOrderWs = it->second.order;
                     bestSameWs  = w;
@@ -668,6 +677,7 @@ namespace {
         st.dockLogical = dock;
         st.order       = ++g_orderCounter;
         st.hidden      = false;
+        st.minimizing  = true;
 
         auto xf = getOrCreateGenieTransformer(w);
         if (!xf) {
@@ -675,10 +685,13 @@ namespace {
             return SDispatchResult{};
         }
 
-        if (xf->active() && xf->isMinimizing())
-            return SDispatchResult{};
+        // Tag immediately so Dock reveals the target icon cleanly at 0ms and restore can reverse mid-flight,
+        // while keeping focus and Z-order on w until finalizeMinimize so window.active rules do not raise
+        // sibling floating windows over the Genie warp.
+        setMinimizedTag(w, true);
+        Desktop::windowState()->raise(w);
+        w->finishAnimation();
 
-        // Move focus away immediately for crisp responsiveness, OR wait until animation completes (~350ms).
         xf->startMinimize(dock);
         return SDispatchResult{};
     }
@@ -694,8 +707,9 @@ namespace {
 
         bool wasFloating = w->isFloating();
         if (auto it = g_states.find(key); it != g_states.end()) {
-            wasFloating        = it->second.wasFloating;
-            it->second.hidden  = false;
+            wasFloating            = it->second.wasFloating;
+            it->second.hidden      = false;
+            it->second.minimizing  = false;
         }
 
         const auto ws  = w->m_workspace;

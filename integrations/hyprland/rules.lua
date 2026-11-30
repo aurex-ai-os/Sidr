@@ -158,6 +158,44 @@ hl.window_rule({
     no_shadow   = true,
 })
 
+-- Lock border hover/drag resizing whenever the active window is maximized or snapped
+if hl.on and hl.get_window then
+    local last_border_resize = nil
+
+    local function sync_border_resize_lock()
+        local win = hl.get_window("active")
+        local locked = false
+        if win then
+            if (win.fullscreen or 0) ~= 0 then
+                locked = true
+            elseif win.tags then
+                for _, t in pairs(win.tags) do
+                    if t == "maximized" or t == "snapped" then
+                        locked = true
+                        break
+                    end
+                end
+            end
+        end
+        local desired = not locked
+        if desired ~= last_border_resize then
+            last_border_resize = desired
+            hl.config({
+                general = {
+                    resize_on_border     = desired,
+                    hover_icon_on_border = desired,
+                },
+            })
+        end
+    end
+
+    hl.on("window.active",       sync_border_resize_lock)
+    hl.on("window.update_state", sync_border_resize_lock)
+    hl.on("window.update_rules", sync_border_resize_lock)
+    hl.on("window.fullscreen",   sync_border_resize_lock)
+    hl.on("window.close",        sync_border_resize_lock)
+end
+
 -- Always bring newly activated floating windows to the top of the Z-stack (macOS stacking)
 if hl.on then
     hl.on("window.active", function()

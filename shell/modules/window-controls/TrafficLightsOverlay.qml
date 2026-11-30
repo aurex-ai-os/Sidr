@@ -28,13 +28,18 @@ PanelWindow {
     readonly property int topClearance: (overlay.configStore && overlay.configStore.barPosition === "bottom")
                                         ? 8
                                         : ((overlay.configStore ? overlay.configStore.panelHeight : Tokens.panelHeight) + Tokens.panelMarginTop + 6)
+    readonly property int screenW: overlay.screen ? overlay.screen.width : 1920
+    readonly property int screenH: overlay.screen ? overlay.screen.height : 1080
+    readonly property bool winFillsWorkArea: overlay.winW >= (overlay.screenW - 24)
+                                             && overlay.winH >= (overlay.screenH - 52)
+    readonly property bool winActuallyMaximized: overlay.winFullscreen === 1
+                                                 || (overlay.winMaximizedTag && overlay.winFillsWorkArea)
     readonly property bool shouldShow: overlay.enabledByCfg
                                        && !overlay.hyprbarsLoaded
                                        && !overlay.suppressed
                                        && overlay.winValid
                                        && overlay.winFloating
-                                       && !overlay.winMaximizedTag
-                                       && overlay.winFullscreen === 0
+                                       && !overlay.winActuallyMaximized
                                        && overlay.winW > 120
                                        && overlay.winH > 80
 
@@ -186,7 +191,7 @@ PanelWindow {
             anchors.centerIn: parent
             dotSize: 12
             dotSpacing: 6
-            isMaximized: overlay.winFullscreen === 1
+            isMaximized: overlay.winActuallyMaximized
         }
     }
 }

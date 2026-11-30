@@ -190,10 +190,46 @@ def unsnap_under_cursor(win, cx, cy, mx, my, mw, mh, bar_pos, panel_h=38):
     min_y = my + (float_bar_h + 28 if bar_pos == "top" else 0)
     rx = max(mx, min(mx + mw - rw, cx - rw // 2))
     ry = max(min_y, min(my + mh - rh, cy - 12))
-    subprocess.run(["hyprctl", "dispatch", f'hl.dsp.window.tag({{ tag = "-snapped", window = "{sel}" }})'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    lock_file = os.path.join(STATE_DIR, f"hypr-snap-lock-{addr}.json")
+    try:
+        if os.path.exists(lock_file):
+            os.remove(lock_file)
+    except Exception:
+        pass
+    for tag_flag in ("-snapped", "-maximized", "-compact-bar"):
+        if tag_flag.lstrip("-") in (win.get("tags") or []):
+            subprocess.run(["hyprctl", "dispatch", f'hl.dsp.window.tag({{ tag = "{tag_flag}", window = "{sel}" }})'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.run(["hyprctl", "dispatch", f'hl.dsp.window.resize({{ x = {rw}, y = {rh}, relative = false, window = "{sel}" }})'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.run(["hyprctl", "dispatch", f'hl.dsp.window.move({{ x = {rx}, y = {ry}, relative = false, window = "{sel}" }})'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.Popen(
+        ["quickshell", "ipc", "-p", os.path.expanduser("~/projects/ai-native-shell/shell/shell.qml"), "call", "shell", "syncWindowState"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     return [rw, rh]
+
+
+def read_lock_rect(addr):
+    if not addr:
+        return None
+    lock_file = os.path.join(STATE_DIR, f"hypr-snap-lock-{addr}.json")
+    if not os.path.exists(lock_file):
+        return None
+    try:
+        with open(lock_file, "r", encoding="utf-8") as fh:
+            d = json.load(fh)
+        return (int(d["x"]), int(d["y"]), int(d["w"]), int(d["h"]))
+    except Exception:
+        return None
+
+
+def lock_window_rect(addr, rect):
+    if not addr or not rect:
+        return
+    rx, ry, rw, rh = rect
+    sel = f"address:{addr}"
+    subprocess.run(["hyprctl", "dispatch", f'hl.dsp.window.resize({{ x = {rw}, y = {rh}, relative = false, window = "{sel}" }})'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(["hyprctl", "dispatch", f'hl.dsp.window.move({{ x = {rx}, y = {ry}, relative = false, window = "{sel}" }})'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def acquire_singleton():
@@ -237,8 +273,11 @@ def main():
     press_at = None
     press_sz = None
     press_tags = []
+    press_fs = 0
+    locked_rect = None
     dragging = False
     resizing = False
+    resize_locked = False
     unsnapped = False
     last_zone = ""
     last_mon = (0, 0, 1920, 1080)
@@ -267,6 +306,7 @@ def main():
             was_down = True
             dragging = False
             resizing = False
+            resize_locked = False
             unsnapped = False
             last_zone = ""
             bar_pos, panel_h = get_panel_config()
@@ -277,17 +317,64 @@ def main():
                 press_at = aw.get("at")
                 press_sz = aw.get("size")
                 press_tags = aw.get("tags") or []
+                press_fs = int(aw.get("fullscreen", 0) or 0)
+                if "maximized" in press_tags or "snapped" in press_tags or press_fs == 1:
+                    locked_rect = read_lock_rect(press_addr)
+                    if not locked_rect and press_at and press_sz:
+                        locked_rect = (int(press_at[0]), int(press_at[1]), int(press_sz[0]), int(press_sz[1]))
+                else:
+                    locked_rect = None
             else:
                 press_addr = ""
                 press_at = None
                 press_sz = None
                 press_tags = []
+                press_fs = 0
+                locked_rect = None
 
-        elif down and was_down and press_addr and not resizing:
+        elif down and was_down:
             aw = hypr_json(["activewindow"])
-            if aw and aw.get("address") == press_addr:
-                cur_at = aw.get("at")
-                cur_sz = aw.get("size")
+            if not aw or not aw.get("address") or (aw.get("workspace") or {}).get("name", "").startswith("special:"):
+                continue
+
+            cur_addr = aw["address"]
+            cur_at = aw.get("at")
+            cur_sz = aw.get("size")
+            cur_tags = aw.get("tags") or []
+            cur_fs = int(aw.get("fullscreen", 0) or 0)
+
+            # Focus may switch slightly after mouse press when clicking an inactive window's edge
+            if cur_addr != press_addr and not dragging and not resizing:
+                press_addr = cur_addr
+                press_at = cur_at
+                press_sz = cur_sz
+                press_tags = cur_tags
+                press_fs = cur_fs
+                if "maximized" in cur_tags or "snapped" in cur_tags or cur_fs == 1:
+                    locked_rect = read_lock_rect(cur_addr)
+                    if not locked_rect and cur_at and cur_sz:
+                        locked_rect = (int(cur_at[0]), int(cur_at[1]), int(cur_sz[0]), int(cur_sz[1]))
+                else:
+                    locked_rect = None
+
+            if cur_addr != press_addr:
+                continue
+
+            is_layout_locked = ("maximized" in cur_tags) or ("snapped" in cur_tags) or (cur_fs == 1)
+
+            # Lock maximized / snapped windows against edge/corner or CSD resize drags
+            if is_layout_locked and locked_rect and cur_sz and cur_at and not unsnapped:
+                lw, lh = locked_rect[2], locked_rect[3]
+                if abs(int(cur_sz[0]) - lw) > 2 or abs(int(cur_sz[1]) - lh) > 2:
+                    resizing = True
+                    resize_locked = True
+                    if last_zone:
+                        last_zone = ""
+                        emit({"type": "preview", "zone": ""})
+                    lock_window_rect(cur_addr, locked_rect)
+                    continue
+
+            if not resizing:
                 if cur_sz and press_sz and (abs(cur_sz[0] - press_sz[0]) > 2 or abs(cur_sz[1] - press_sz[1]) > 2):
                     resizing = True
                     if last_zone:
@@ -304,8 +391,9 @@ def main():
                         cx, cy = cpos
                         mx, my, mw, mh = monitor_for_cursor(monitors, cx, cy)
                         last_mon = (mx, my, mw, mh)
-                        if "snapped" in press_tags and not unsnapped:
+                        if ("snapped" in cur_tags or "maximized" in cur_tags) and not unsnapped:
                             unsnapped = True
+                            locked_rect = None
                             press_sz = unsnap_under_cursor(aw, cx, cy, mx, my, mw, mh, bar_pos, panel_h)
                             continue
                         zone = detect_hot_zone(cx, cy, mx, my, mw, mh, bar_pos, panel_h)
@@ -324,11 +412,26 @@ def main():
             snap_zone = last_zone
             mon_box = last_mon
             dragging_now = dragging and not resizing
+            restore_rect = locked_rect if resize_locked else None
             press_addr = ""
+            press_tags = []
+            press_fs = 0
+            locked_rect = None
             dragging = False
             resizing = False
+            resize_locked = False
             unsnapped = False
             last_zone = ""
+
+            if restore_rect and snapped_addr:
+                time.sleep(0.02)
+                lock_window_rect(snapped_addr, restore_rect)
+                subprocess.Popen(
+                    ["quickshell", "ipc", "-p", os.path.expanduser("~/projects/ai-native-shell/shell/shell.qml"), "call", "shell", "syncWindowState"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                continue
 
             if snap_zone:
                 emit({"type": "preview", "zone": ""})
