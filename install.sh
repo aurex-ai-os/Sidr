@@ -21,7 +21,7 @@ DATA_DIR="$HOME/.local/share/$APP_ID"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/$APP_ID"
 BACKUP_BASE="${XDG_STATE_HOME:-$HOME/.local/state}/$APP_ID/backups"
 
-MODE="full"         # full | deps | config | uninstall
+MODE="full"         # full | deps | config | sddm | uninstall
 AUTO_YES=false
 DRY_RUN=false
 SUDO_KEEPALIVE_PID=""
@@ -70,6 +70,7 @@ Usage: ./install.sh [OPTIONS]
 Subcommands (mutually exclusive; default runs full installation):
   --deps-only     Install core & optional system dependencies only
   --config-only   Deploy shell files, Hyprland drop-ins, and XDG assets only
+  --sddm-only     Deploy Sidr SDDM theme and set SDDM as primary login manager
   --uninstall     Restore latest backup manifest and remove deployed files
 
 Modifiers:
@@ -83,6 +84,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --deps-only)   MODE="deps"; shift ;;
         --config-only) MODE="config"; shift ;;
+        --sddm-only)   MODE="sddm"; shift ;;
         --uninstall)   MODE="uninstall"; shift ;;
         --yes|-y)      AUTO_YES=true; shift ;;
         --dry-run)     DRY_RUN=true; shift ;;
@@ -233,11 +235,15 @@ install_deps() {
             cat <<EOF
   Add these packages to your NixOS configuration.nix or home-manager flake:
     environment.systemPackages = with pkgs; [
-      hyprland quickshell qt6.qtsvg qt6.qtimageformats qt6.qtmultimedia
-      qt6.qt5compat pipewire wireplumber playerctl grim slurp wf-recorder
+      hyprland quickshell sddm qt6.qtsvg qt6.qtimageformats qt6.qtmultimedia
+      qt6.qt5compat qt6.qtdeclarative pipewire wireplumber playerctl grim slurp wf-recorder
       wl-clipboard cliphist imagemagick jq curl python3 tesseract kdialog
       ffmpeg inter nerd-fonts.jetbrains-mono mpvpaper hyprsunset brightnessctl
     ];
+    services.displayManager.sddm = {
+      enable = true;
+      wayland.enable = true;
+    };
   Or run imperatively:
     nix profile install nixpkgs#quickshell nixpkgs#hyprland nixpkgs#grim nixpkgs#slurp nixpkgs#wf-recorder nixpkgs#wl-clipboard nixpkgs#jq
 EOF
@@ -249,7 +255,7 @@ EOF
             $AUTO_YES && pac_flags+=(--noconfirm)
 
             local -a arch_core=(
-                hyprland qt6-svg qt6-imageformats qt6-multimedia qt6-5compat
+                hyprland sddm qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat
                 pipewire wireplumber playerctl grim slurp wf-recorder wl-clipboard
                 cliphist jq curl python imagemagick inter-font
                 ttf-jetbrains-mono-nerd brightnessctl bluez-utils networkmanager
@@ -302,7 +308,7 @@ EOF
                 run_with_retry "COPR quickshell" sudo dnf copr enable -y errornointernet/quickshell
             fi
             local -a fed_pkgs=(
-                quickshell hyprland qt6-qtsvg qt6-qtimageformats qt6-qtmultimedia
+                quickshell hyprland sddm qt6-qtdeclarative qt6-qtsvg qt6-qtimageformats qt6-qtmultimedia
                 qt6-qt5compat pipewire wireplumber playerctl grim slurp wf-recorder
                 wl-clipboard jq curl python3 rsms-inter-fonts jetbrains-mono-fonts
                 ImageMagick brightnessctl bluez NetworkManager tesseract kdialog
@@ -320,7 +326,8 @@ EOF
             run_with_retry "add PPA danklinux" sudo add-apt-repository -y ppa:avengemedia/danklinux
             run_with_retry "apt update after PPA" sudo apt-get update
             local -a ubu_pkgs=(
-                quickshell hyprland qt6-svg-dev qml6-module-qtquick-effects
+                quickshell hyprland sddm qml6-module-qtquick-effects
+                qml6-module-qtquick-layouts qt6-svg-dev
                 qml6-module-qt5compat-graphicaleffects qt6-image-formats-plugins
                 qt6-multimedia-dev pipewire wireplumber playerctl grim slurp
                 wf-recorder wl-clipboard jq curl python3 fonts-inter
@@ -350,7 +357,8 @@ EOF
             fi
             run_with_retry "apt update after OBS repo" sudo apt-get update
             local -a deb_pkgs=(
-                quickshell hyprland qt6-svg-dev qml6-module-qtquick-effects
+                quickshell hyprland sddm qml6-module-qtquick-effects
+                qml6-module-qtquick-layouts qt6-svg-dev
                 qml6-module-qt5compat-graphicaleffects qt6-image-formats-plugins
                 pipewire wireplumber playerctl grim slurp wf-recorder wl-clipboard
                 jq curl python3 fonts-inter fonts-jetbrains-mono imagemagick
@@ -370,7 +378,7 @@ EOF
             fi
             run_with_retry "zypper refresh" sudo zypper --gpg-auto-import-keys refresh
             local -a suse_pkgs=(
-                quickshell hyprland qt6-svg qt6-imageformats qt6-multimedia
+                quickshell hyprland sddm-qt6 qt6-declarative-imports qt6-svg qt6-imageformats qt6-multimedia
                 qt6-5compat pipewire wireplumber playerctl grim slurp wf-recorder
                 wl-clipboard jq curl python3 inter-fonts jetbrains-mono-fonts
                 ImageMagick brightnessctl bluez NetworkManager tesseract-ocr kdialog
@@ -380,7 +388,7 @@ EOF
         void)
             ensure_sudo
             local -a void_pkgs=(
-                hyprland qt6-svg qt6-imageformats qt6-multimedia qt6-5compat
+                hyprland sddm qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat
                 pipewire wireplumber playerctl grim slurp wf-recorder wl-clipboard
                 jq curl python3 font-inter nerd-fonts-symbols-ttf ImageMagick
                 brightnessctl NetworkManager tesseract kdialog ffmpeg
@@ -574,6 +582,114 @@ EOF
     fi
 }
 
+install_sddm() {
+    step_banner "Deploying Sidr SDDM Login Theme & Enabling Primary Display Manager"
+
+    local sddm_theme_src="$REPO_ROOT/integrations/sddm/sidr"
+    local sddm_theme_dst="/usr/share/sddm/themes/sidr"
+    local sddm_conf_dir="/etc/sddm.conf.d"
+    local sddm_conf_file="$sddm_conf_dir/10-sidr.conf"
+    local shell_cfg="$HOME/.config/ai-native-shell/config.json"
+
+    if [[ ! -d "$sddm_theme_src" ]]; then
+        err "Missing SDDM theme directory: $sddm_theme_src"
+        return 1
+    fi
+
+    ensure_sudo
+
+    if ! command -v sddm >/dev/null 2>&1; then
+        case "$DISTRO_FAMILY" in
+            arch)
+                local pac_flags=(--needed)
+                $AUTO_YES && pac_flags+=(--noconfirm)
+                run_with_retry "install sddm" sudo pacman -S "${pac_flags[@]}" sddm
+                ;;
+            fedora)
+                local dnf_flags=()
+                $AUTO_YES && dnf_flags+=(-y)
+                run_with_retry "install sddm" sudo dnf install "${dnf_flags[@]}" sddm
+                ;;
+            ubuntu|debian)
+                local apt_flags=()
+                $AUTO_YES && apt_flags+=(-y)
+                run_with_retry "install sddm" sudo apt-get install "${apt_flags[@]}" sddm
+                ;;
+            opensuse)
+                run_with_retry "install sddm" sudo zypper --non-interactive install -y sddm-qt6
+                ;;
+            void)
+                run_with_retry "install sddm" sudo xbps-install -Sy sddm
+                ;;
+            nixos)
+                warn "On NixOS, enable SDDM declaratively via services.displayManager.sddm.enable = true and theme packaging."
+                ;;
+        esac
+    fi
+
+    # Resolve user static wallpaper if available so greeter matches LockScreen without $HOME permission issues
+    local wall_src=""
+    if command -v jq >/dev/null 2>&1 && [[ -r "$shell_cfg" ]]; then
+        wall_src="$(jq -r '.theme.wallpaper_path // ""' "$shell_cfg" 2>/dev/null || true)"
+    fi
+    if [[ -z "$wall_src" || ! -r "$wall_src" ]] && [[ -r "/usr/share/wallpapers/City-Horizon/contents/images/1920x1080.jpg" ]]; then
+        wall_src="/usr/share/wallpapers/City-Horizon/contents/images/1920x1080.jpg"
+    fi
+
+    if $DRY_RUN; then
+        info "[DRY-RUN] sudo mkdir -p /usr/share/sddm/themes $sddm_conf_dir"
+        info "[DRY-RUN] sudo rm -rf $sddm_theme_dst && sudo cp -r $sddm_theme_src $sddm_theme_dst"
+        [[ -n "$wall_src" ]] && info "[DRY-RUN] sudo cp $wall_src $sddm_theme_dst/assets/wallpaper.jpg"
+        info "[DRY-RUN] Write $sddm_conf_file (Current=sidr)"
+    else
+        sudo mkdir -p /usr/share/sddm/themes "$sddm_conf_dir"
+        sudo rm -rf "$sddm_theme_dst"
+        sudo cp -r "$sddm_theme_src" "$sddm_theme_dst"
+        if [[ -n "$wall_src" && -r "$wall_src" ]]; then
+            sudo cp "$wall_src" "$sddm_theme_dst/assets/wallpaper.jpg"
+            sudo chmod 644 "$sddm_theme_dst/assets/wallpaper.jpg"
+        fi
+        sudo chmod -R a+rX "$sddm_theme_dst"
+
+        sudo tee "$sddm_conf_file" >/dev/null <<'EOF'
+# Sidr (ai-native-shell) — Primary SDDM Greeter Configuration
+[Theme]
+Current=sidr
+CursorTheme=breeze_cursors
+
+[Wayland]
+SessionDir=/usr/share/wayland-sessions
+EOF
+        ok "Installed Sidr SDDM theme -> $sddm_theme_dst ($sddm_conf_file)"
+    fi
+
+    # Switch systemd display-manager.service cleanly to sddm.service on next boot
+    if command -v systemctl >/dev/null 2>&1; then
+        local dm_symlink="/etc/systemd/system/display-manager.service"
+        local cur_dm=""
+        if [[ -L "$dm_symlink" ]]; then
+            cur_dm="$(basename "$(readlink -f "$dm_symlink" 2>/dev/null || true)")"
+        fi
+
+        if [[ "$cur_dm" == "sddm.service" ]]; then
+            ok "Primary display manager already set to sddm.service."
+        else
+            if [[ -n "$cur_dm" ]]; then
+                if $DRY_RUN; then
+                    info "[DRY-RUN] Record previous DM '$cur_dm' -> $DATA_DIR/previous-dm.txt"
+                    info "[DRY-RUN] sudo systemctl disable $cur_dm"
+                else
+                    mkdir -p "$DATA_DIR"
+                    printf '%s\n' "$cur_dm" > "$DATA_DIR/previous-dm.txt"
+                    sudo systemctl disable "$cur_dm" || warn "Could not disable $cur_dm"
+                fi
+            fi
+            run_cmd sudo systemctl enable sddm.service
+            ok "Configured sddm.service as primary display manager (takes effect on next boot/TTY switch)."
+        fi
+    fi
+}
+
 uninstall_files() {
     step_banner "Uninstalling Sidr & Restoring Latest Backup"
 
@@ -624,6 +740,20 @@ p.write_text(txt, encoding="utf-8")
         done
     fi
 
+    if [[ -e "/etc/sddm.conf.d/10-sidr.conf" || -d "/usr/share/sddm/themes/sidr" ]]; then
+        ensure_sudo
+        run_cmd sudo rm -f /etc/sddm.conf.d/10-sidr.conf
+        run_cmd sudo rm -rf /usr/share/sddm/themes/sidr
+        if [[ -f "$DATA_DIR/previous-dm.txt" ]]; then
+            local prev_dm
+            prev_dm="$(head -n1 "$DATA_DIR/previous-dm.txt" || true)"
+            if [[ -n "$prev_dm" && "$prev_dm" != "sddm.service" ]]; then
+                run_cmd sudo systemctl disable sddm.service || true
+                run_cmd sudo systemctl enable "$prev_dm" || true
+            fi
+        fi
+    fi
+
     ok "Uninstall complete. Your personal ~/.config/ai-native-shell/config.json was preserved."
 }
 
@@ -666,10 +796,14 @@ main() {
         config)
             install_files
             ;;
+        sddm)
+            install_sddm
+            ;;
         full)
             install_deps
             install_setups
             install_files
+            install_sddm
             ;;
     esac
 

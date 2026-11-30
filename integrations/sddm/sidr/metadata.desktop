@@ -1,0 +1,14 @@
+[SddmGreeterTheme]
+Name=Sidr
+Description=AI-native Sidr desktop login theme featuring animated Coucou Mochi greeting and user personalization
+Author=aurex-ai-os
+License=Proprietary
+Type=sddm-theme
+Version=1.0
+Website=https://github.com/aurex-ai-os/Sidr
+Screenshot=preview.png
+MainScript=Main.qml
+ConfigFile=theme.conf
+Theme-Id=sidr
+Theme-API=2.0
+QtVersion=6

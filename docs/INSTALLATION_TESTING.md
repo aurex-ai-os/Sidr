@@ -8,7 +8,7 @@
 
 | Distribution / Family | Installer Branch (`install.sh`) | Package Manager | Live Clean-VM Install Status | Dry-Run / Syntax Verified | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Garuda Linux** (Arch derivative) | `arch` | `pacman` + `paru` | **Tested on reference host** (`Garuda Linux`, `Hyprland v0.57.2`, `Quickshell 0.3.2`) | Yes (`./install.sh --dry-run` + `--uninstall --dry-run` exit `0`, `./scripts/doctor.sh` `37 OK \| 2 WARN \| 0 FIX`) | Reference development desktop |
+| **Garuda Linux** (Arch derivative) | `arch` | `pacman` + `paru` | **Tested on reference host** (`Garuda Linux`, `Hyprland v0.57.2`, `Quickshell 0.3.2`) | Yes (`--dry-run`, `--sddm-only --dry-run`, `--uninstall --dry-run` exit `0`, `./scripts/doctor.sh` `39 OK \| 6 WARN \| 0 FIX`) | Reference desktop (`sddm` setup ready via `./install.sh --sddm-only`) |
 | **Arch / CachyOS / EndeavourOS / Manjaro** | `arch` | `pacman` (+ `paru`/`yay`) | **Untested on clean machine** | Yes (`bash -n install.sh`) | Shares the `arch` installer branch (`quickshell` + Qt6 + AUR `mpvpaper`/`hyprsunset`) |
 | **Fedora** | `fedora` | `dnf` + COPR `errornointernet/quickshell` | **Untested live** | Yes (`bash -n install.sh`) | Static branch enables COPR repo and installs Qt6/Hyprland packages |
 | **Ubuntu / Pop!_OS / Mint** | `ubuntu` | `apt` + PPA `ppa:avengemedia/danklinux` | **Untested live** | Yes (`bash -n install.sh`) | Static branch adds `danklinux` PPA before `apt-get install` |
@@ -37,9 +37,9 @@
 - Exited `0`. *(Note: destructive `--uninstall` without `--dry-run` was not executed against the reference host's live config to avoid disrupting the active desktop session.)*
 
 ### `./scripts/doctor.sh` (Observed on `2026-11-30`)
-- Reported `Summary: 37 OK | 2 WARN | 0 FIX` (`[READY] Sidr environment is healthy and ready to launch`).
-- Confirmed active Hyprland session, Quickshell `0.3.2`, required QML modules (`Quickshell/Wayland`, `Quickshell/Hyprland`, `Quickshell/Services/Pam`, `Quickshell/Services/Mpris`, `QtQuick/Effects`), `Pydantic AI V2 Engine services/.venv (2.77.0)`, Inter & JetBrainsMono Nerd Font, and core QML entrypoints.
-- Remaining 2 `[WARN]` items are strictly optional extras (`hyprsunset` or `ollama` depending on configuration).
+- Reported `Summary: 39 OK | 6 WARN | 0 FIX` (`[READY] Sidr environment is healthy and ready to launch`).
+- Confirmed active Hyprland session, Quickshell `0.3.2`, required QML modules (`Quickshell/Wayland`, `Quickshell/Hyprland`, `Quickshell/Services/Pam`, `Quickshell/Services/Mpris`, `QtQuick/Effects`), `Pydantic AI V2 Engine services/.venv (2.77.0)`, Inter & JetBrainsMono Nerd Font, core QML entrypoints, and repo SDDM theme files (`Main.qml`, `SidrBuddyAvatar.qml`).
+- Remaining 6 `[WARN]` items correspond to optional tools (`hyprsunset`, `ollama`) and pending system SDDM deployment (`/usr/share/sddm/themes/sidr`, `/etc/sddm.conf.d/10-sidr.conf`, switching `plasmalogin.service` -> `sddm.service` via `./install.sh --sddm-only`).
 
 ---
 

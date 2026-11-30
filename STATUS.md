@@ -15,8 +15,8 @@
 | **Python Unit / Security / E2E** | `PYTHONPATH=services:services/src services/.venv/bin/pytest -q` | `37 passed` (`18` config, `12` AI runtime, `7` security & E2E) |
 | **Python Linter** | `services/.venv/bin/ruff check services/src services/sidr_ai services/tests` | `All checks passed!` (`0` errors) |
 | **Python Static Typing** | `services/.venv/bin/mypy services/src services/sidr_ai services/tests` | `Success: no issues found in 17 source files` |
-| **Installer Dry-Run** | `./install.sh --dry-run` / `./install.sh --uninstall --dry-run` | Exit `0` (Garuda Linux) |
-| **Environment Doctor** | `./scripts/doctor.sh` | `Summary: 37 OK \| 2 WARN \| 0 FIX` (`[READY]`) |
+| **Installer Dry-Run** | `./install.sh --dry-run` / `--sddm-only --dry-run` / `--uninstall --dry-run` | Exit `0` (Garuda Linux) |
+| **Environment Doctor** | `./scripts/doctor.sh` | `Summary: 39 OK \| 6 WARN \| 0 FIX` (`[READY]`) |
 | **Hyprland Config Syntax** | `Hyprland -c ~/.config/hypr/hyprland.lua --verify-config` | `config ok` |
 | **QML Static Lint** | `find shell -name '*.qml' -print0 \| xargs -0 -n1 qmllint` | Exit `0` (compositor singleton warnings only) |
 | **Benchmarks** | `./scripts/bench.sh` | Recorded in [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
@@ -80,14 +80,16 @@
   - [ ] `quickshell` runtime RSS (`~574 MiB`) is higher than minimal status bars due to embedded Qt6 effects and Mochi artwork.
 - **Evidence**: [`assets/screenshots/02-dynamic-notch-bento.png`](assets/screenshots/02-dynamic-notch-bento.png), [`assets/screenshots/03-mission-control.png`](assets/screenshots/03-mission-control.png), [`assets/screenshots/04-settings-hub.png`](assets/screenshots/04-settings-hub.png)
 
-### Installer, Doctor & Multi-Distro Support (`install.sh`, `scripts/doctor.sh`)
-- **Status**: **Garuda Verified; Non-Garuda Distro Branches Static / Unverified Live**
+### Installer, SDDM Login Theme & Multi-Distro Support (`install.sh`, `integrations/sddm/sidr/`, `scripts/doctor.sh`)
+- **Status**: **Theme Implemented + Qt6 Render-Verified (`qml6` preview) + Installer `--dry-run` Verified; Live Root `sddm` Enablement Pending User `sudo`**
 - **Verified**:
-  - [x] `./install.sh --dry-run`, `./install.sh --uninstall --dry-run`, `bash -n install.sh`, and `./scripts/doctor.sh` (`37 OK | 2 WARN | 0 FIX`) verified on Garuda Linux.
+  - [x] Custom Qt6 SDDM theme ([`integrations/sddm/sidr/Main.qml`](integrations/sddm/sidr/Main.qml) + [`SidrBuddyAvatar.qml`](integrations/sddm/sidr/SidrBuddyAvatar.qml)) renders cleanly via `/usr/bin/qml6` with Coucou Mochi pop-out greeting animation, user personalization, session selector, and wallpaper blur (`preview.png`).
+  - [x] `./install.sh --dry-run`, `./install.sh --sddm-only --dry-run`, `./install.sh --uninstall --dry-run`, `bash -n install.sh`, and `./scripts/doctor.sh` (`39 OK | 6 WARN | 0 FIX`) verified on Garuda Linux.
 - **Unverified / Known Limitations**:
+  - [ ] Live boot through `sddm.service` -> `/usr/share/sddm/themes/sidr` is unverified until `sddm` is installed with `sudo` (`./install.sh --sddm-only`) and rebooted.
   - [ ] Clean-VM end-to-end installations on vanilla Arch, Fedora, Ubuntu, Debian, openSUSE, Void, and NixOS have **not** been executed in clean environments yet.
   - [ ] Live destructive `--uninstall` rollback was dry-run tested rather than run destructively against the live workstation.
-- **Evidence**: [`docs/INSTALLATION_TESTING.md`](docs/INSTALLATION_TESTING.md)
+- **Evidence**: [`integrations/sddm/sidr/preview.png`](integrations/sddm/sidr/preview.png), [`docs/INSTALLATION_TESTING.md`](docs/INSTALLATION_TESTING.md)
 
 ---
 

@@ -161,13 +161,39 @@ if command -v fc-list >/dev/null 2>&1; then
         || report_fix "Font: JetBrainsMono NF" "Missing JetBrainsMono Nerd Font" "$(fix_cmd_for ttf-jetbrains-mono-nerd)"
 fi
 
-for f in "$REPO_ROOT/shell/shell.qml" "$REPO_ROOT/shell/settings-app.qml" "$REPO_ROOT/shell/modules/overview/MissionControl.qml" "$REPO_ROOT/shell/modules/lockscreen/LockScreen.qml"; do
+for f in "$REPO_ROOT/shell/shell.qml" "$REPO_ROOT/shell/settings-app.qml" "$REPO_ROOT/shell/modules/overview/MissionControl.qml" "$REPO_ROOT/shell/modules/lockscreen/LockScreen.qml" "$REPO_ROOT/integrations/sddm/sidr/Main.qml" "$REPO_ROOT/integrations/sddm/sidr/SidrBuddyAvatar.qml"; do
     if [[ -f "$f" ]]; then
         report_ok "File: $(basename "$f")" "Present"
     else
         report_fix "File: $(basename "$f")" "Missing $f" "Re-clone or verify repository checkout"
     fi
 done
+
+echo
+echo "${C_BOLD}5. Primary Login Manager (SDDM + Sidr Theme)${C_RESET}"
+check_bin "SDDM Greeter" "sddm" "sddm" false
+if [[ -L /etc/systemd/system/display-manager.service ]]; then
+    dm_unit="$(basename "$(readlink -f /etc/systemd/system/display-manager.service 2>/dev/null || true)")"
+    if [[ "$dm_unit" == "sddm.service" ]]; then
+        report_ok "Primary Display Manager" "sddm.service"
+    else
+        report_warn "Primary Display Manager" "Currently '$dm_unit' (run ./install.sh --sddm-only to switch to SDDM)"
+    fi
+else
+    report_warn "Primary Display Manager" "No display-manager.service symlink (run ./install.sh --sddm-only)"
+fi
+
+if [[ -f /usr/share/sddm/themes/sidr/Main.qml ]]; then
+    report_ok "SDDM Theme: sidr" "/usr/share/sddm/themes/sidr"
+else
+    report_warn "SDDM Theme: sidr" "Not deployed system-wide yet (run ./install.sh --sddm-only)"
+fi
+
+if [[ -f /etc/sddm.conf.d/10-sidr.conf ]] && grep -q '^Current=sidr' /etc/sddm.conf.d/10-sidr.conf; then
+    report_ok "SDDM Config" "/etc/sddm.conf.d/10-sidr.conf (Current=sidr)"
+else
+    report_warn "SDDM Config" "Current=sidr not active in /etc/sddm.conf.d/10-sidr.conf (run ./install.sh --sddm-only)"
+fi
 
 echo
 printf "Summary: %s%d OK%s | %s%d WARN%s | %s%d FIX%s\n" \
