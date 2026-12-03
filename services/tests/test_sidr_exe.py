@@ -829,3 +829,58 @@ def test_exe_icon_extraction_desktop_launcher_and_spotlight_ranking(
     mgr = WinePrefixManager(data_dir=fake_home / ".local" / "share" / "sidr", disk_cap_mb=1024)
     mgr.prune_prefixes(target_id="7z2606-x64-be8740")
     assert not desktop.exists()
+
+
+def test_appdata_roaming_discovery_and_nonzero_installer_registration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_home = tmp_path / "home"
+    pfx = (
+        fake_home
+        / ".local"
+        / "share"
+        / "sidr"
+        / "prefixes"
+        / "tlauncher-installer-2-1-1-0-9f18e5"
+    )
+    mc_dir = pfx / "drive_c" / "users" / "hell" / "AppData" / "Roaming" / ".minecraft"
+    mc_dir.mkdir(parents=True)
+    main_exe = _make_pe_with_png_icon(mc_dir / "TLauncher.exe")
+    # Pad primary EXE so size tie-break + compat penalty strongly select TLauncher.exe
+    main_exe.write_bytes(main_exe.read_bytes() + b"\x00" * 4096)
+    _make_pe_with_png_icon(mc_dir / "TLauncher32bit.exe")
+    _make_pe_with_png_icon(mc_dir / "TLauncher-win7.exe")
+
+    dl_dir = fake_home / "Downloads"
+    dl_dir.mkdir(parents=True)
+    installer = _make_pe_with_png_icon(dl_dir / "TLauncher-Installer-2.1.1.0.exe")
+    (pfx / ".sidr-prefix.json").write_text(
+        json.dumps(
+            {
+                "id": "tlauncher-installer-2-1-1-0-9f18e5",
+                "installer_exe_path": str(installer),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setenv("HOME", str(fake_home))
+    proc = subprocess.run(
+        [sys.executable, str(SPOTLIGHT_SCRIPT), "--files", "--query", "/exe", "--limit", "10"],
+        env={**os.environ, "HOME": str(fake_home), "XDG_CACHE_HOME": str(tmp_path / "cache")},
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert proc.returncode == 0
+    results = json.loads(proc.stdout).get("results", [])
+    assert [r["name"] for r in results] == ["TLauncher.exe"]
+    assert results[0]["displayName"] == "TLauncher"
+    assert results[0]["badge"] == "App · Wine"
+    assert results[0]["iconPath"].endswith(".png")
+
+    # Auto-generated desktop launcher must use friendly Name=TLauncher (not hidden .minecraft)
+    desk = fake_home / ".local" / "share" / "applications" / "sidr-win-tlauncher.desktop"
+    assert desk.is_file()
+    assert "Name=TLauncher\n" in desk.read_text(encoding="utf-8")

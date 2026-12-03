@@ -12,7 +12,7 @@
 
 | Check Suite | Exact Command | Latest Verified Result |
 | :--- | :--- | :--- |
-| **Python Unit / Security / E2E** | `uv --directory services run pytest -q tests` | `51 passed` (`18` config, `12` AI runtime, `7` security & E2E, `14` `.exe` layer) |
+| **Python Unit / Security / E2E** | `uv --directory services run pytest -q tests` | `52 passed` (`18` config, `12` AI runtime, `7` security & E2E, `15` `.exe` layer) |
 | **Python Linter** | `uv --directory services run ruff check .` | `All checks passed!` (`0` errors) |
 | **Python Static Typing** | `uv --directory services run mypy --strict sidr_exe sidr_ai src/ai_shell` | `Success: no issues found in 19 source files` |
 | **Installer Dry-Run** | `./install.sh --dry-run` / `--with-wine --no-sddm` / `--no-deps` / `./scripts/setup-binfmt.sh --dry-run` | Exit `0` (Garuda Linux) |
@@ -92,7 +92,7 @@
 - **Evidence**: [`integrations/sddm/sidr/preview.png`](integrations/sddm/sidr/preview.png), [`docs/INSTALLATION_TESTING.md`](docs/INSTALLATION_TESTING.md)
 
 ### Windows Apps (.exe) Compatibility Layer (`bin/hybrid-run`, `services/sidr_exe/`, `services/sidr_ai/exe_heal.py`, `scripts/setup-binfmt.sh`)
-- **Status**: **Implemented + Unit-Tested (`14` tests) + Statically Checked**
+- **Status**: **Implemented + Unit-Tested (`15` tests) + Statically Checked**
 - **Verified**:
   - [x] Zero-AI static PE/import/overlay analyzer ([`services/sidr_exe/analyzer.py`](services/sidr_exe/analyzer.py)) detecting Inno Setup, NSIS, MSI, Launch4j/JSmooth JAR overlays (with native `java -jar` fast-path), and deterministic DLL-to-`winetricks` mapping (`test_analyzer_inno_nsis_and_dll_mapping`, `test_analyzer_launch4j_jar_overlay_and_native_java`).
   - [x] On-demand Wine prefix manager ([`services/sidr_exe/manager.py`](services/sidr_exe/manager.py)) with `WINEDLLOVERRIDES="mscoree,mshtml="`, read-only `wine-base`, CoW provisioning (`cp --reflink=always` / hardlink + writable registry fallback), `L:\` home drive + `~/Desktop`/`Documents`/`Downloads` XDG symlinks + dotfile hiding, Dark/Light system theme `[Control Panel\Colors]` + ClearType/HiDPI `LogPixels` sync, `1024 MB` disk ceiling + LRU pruning, post-install `drive_c` `.exe` discovery + `sidr-win-*.desktop` generation + extracted PNG/ICO icons, and stray `wineserver -k` cleanup.

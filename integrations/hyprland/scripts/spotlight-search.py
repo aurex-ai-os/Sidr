@@ -318,6 +318,22 @@ _EXE_HELPER_RE = re.compile(
     r"^(unins\d*|uninstall|maintenancetool|vcredist.*|dxsetup|7zg|.*helper.*|.*updater.*|.*crash.*|.*reporter.*)\.exe$",
     re.I,
 )
+_EXE_COMPAT_RE = re.compile(r"(32bit|[-_]win7\b|compat|legacy)", re.I)
+_GENERIC_WIN_PARENTS = frozenset(
+    {
+        "program files",
+        "program files (x86)",
+        "bin",
+        "app",
+        "x64",
+        "x86",
+        "dist",
+        "appdata",
+        "roaming",
+        "local",
+        "programs",
+    }
+)
 
 
 def _alnum(text: str) -> str:
@@ -467,57 +483,88 @@ def collect_sidr_installed_exes() -> tuple[list[tuple[Path, bool]], set[str]]:
             continue
         _add(exe_p, pfx_dir)
 
-    # 2) Fallback scan for prefixes without a .desktop file: pick ONE primary GUI .exe per prefix
+    # 2) Fallback scan for prefixes without a .desktop file: walk non-Windows drive_c/ safely
+    skip_prefix_dirs = {
+        "windows",
+        "installer",
+        "temp",
+        "tmp",
+        "$recycle.bin",
+        "dosdevices",
+        "logs",
+        "cache",
+        "crashreports",
+        "microsoft",
+    }
+    prefix_roots: list[Path] = []
     if prefixes_dir.is_dir():
-        for pfx in sorted(prefixes_dir.iterdir()):
-            if not pfx.is_dir() or pfx.name in covered_prefixes:
+        prefix_roots.extend(
+            p for p in sorted(prefixes_dir.iterdir()) if p.is_dir() and p.name not in covered_prefixes
+        )
+    wine_default = home / ".wine"
+    if wine_default.is_dir() and wine_default.name not in covered_prefixes:
+        prefix_roots.append(wine_default)
+
+    for pfx in prefix_roots:
+        drive_c = pfx / "drive_c"
+        if not drive_c.is_dir():
+            continue
+        pfx_candidates: list[Path] = []
+        queue: list[tuple[Path, int]] = [(drive_c, 0)]
+        while queue:
+            cur, depth = queue.pop(0)
+            if depth > 6:
                 continue
-            pfx_candidates: list[Path] = []
-            for prog_rel in (
-                "drive_c/Program Files",
-                "drive_c/Program Files (x86)",
-                f"drive_c/users/{os.environ.get('USER') or home.name}/AppData/Local/Programs",
-            ):
-                prog_dir = pfx / prog_rel
-                if not prog_dir.is_dir():
-                    continue
-                queue: list[tuple[Path, int]] = [(prog_dir, 0)]
-                while queue:
-                    cur, depth = queue.pop(0)
-                    if depth > 3:
-                        continue
-                    try:
-                        with os.scandir(cur) as it:
-                            for entry in it:
-                                low = entry.name.lower()
-                                if depth == 0 and low in _WINE_STUB_DIRS:
-                                    continue
-                                ep = Path(entry.path)
-                                if entry.is_dir(follow_symlinks=False):
-                                    queue.append((ep, depth + 1))
-                                elif (
-                                    low.endswith(".exe")
-                                    and not _EXE_HELPER_RE.match(entry.name)
-                                    and _pe_subsystem(ep) != 3
-                                ):
-                                    pfx_candidates.append(ep)
-                    except OSError:
-                        continue
-            if pfx_candidates:
-                pfx_stem = pfx.name.split("-")[0].lower()
+            try:
+                with os.scandir(cur) as it:
+                    for entry in it:
+                        if entry.is_symlink():
+                            continue
+                        low = entry.name.lower()
+                        if low in skip_prefix_dirs or low in _WINE_STUB_DIRS:
+                            continue
+                        ep = Path(entry.path)
+                        if entry.is_dir(follow_symlinks=False):
+                            queue.append((ep, depth + 1))
+                        elif (
+                            low.endswith(".exe")
+                            and not _EXE_HELPER_RE.match(entry.name)
+                            and _pe_subsystem(ep) != 3
+                        ):
+                            pfx_candidates.append(ep)
+            except OSError:
+                continue
 
-                def _rank(ep: Path) -> tuple[int, int, int, int]:
-                    n_low = ep.stem.lower()
-                    is_gui = 1 if _pe_subsystem(ep) == 2 else 0
-                    fm_hit = 1 if (n_low.endswith("fm") or pfx_stem in n_low) else 0
-                    no_setup = 1 if ("install" not in n_low and "setup" not in n_low) else 0
-                    try:
-                        sz = ep.stat().st_size
-                    except OSError:
-                        sz = 0
-                    return (is_gui, fm_hit, no_setup, sz)
+        if pfx_candidates:
+            pfx_stem = pfx.name.split("-")[0].lower()
 
-                _add(max(pfx_candidates, key=_rank), pfx)
+            def _rank(ep: Path) -> tuple[int, int, int, int, int]:
+                n_low = ep.stem.lower()
+                is_gui = 1 if _pe_subsystem(ep) == 2 else 0
+                not_compat = 0 if _EXE_COMPAT_RE.search(n_low) else 1
+                fm_hit = 1 if (n_low.endswith("fm") or pfx_stem in n_low) else 0
+                no_setup = 1 if ("install" not in n_low and "setup" not in n_low) else 0
+                try:
+                    sz = ep.stat().st_size
+                except OSError:
+                    sz = 0
+                return (is_gui, not_compat, fm_hit, no_setup, sz)
+
+            best_exe = max(pfx_candidates, key=_rank)
+            _add(best_exe, pfx)
+            # Auto-register newly discovered Sidr prefix app into sidr-win-*.desktop + icons
+            if pfx.parent == prefixes_dir:
+                try:
+                    repo_services = Path(__file__).resolve().parents[3] / "services"
+                    if str(repo_services) not in sys.path:
+                        sys.path.insert(0, str(repo_services))
+                    from sidr_exe.manager import generate_desktop_entry
+
+                    app_title = best_exe.stem.replace("_", " ").strip() or pfx.name
+                    app_slug = re.sub(r"[^a-z0-9_-]+", "-", best_exe.stem.lower()).strip("-") or pfx.name
+                    generate_desktop_entry(app_title, app_slug, best_exe, pfx.name)
+                except Exception:
+                    pass
 
     return found, suppressed_setups
 
@@ -815,9 +862,17 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
 
     installed_list: list[tuple[Path, bool]] = []
     suppressed_setups: set[str] = set()
-    if parsed["kind"] == "exe" or parsed["ext"] == ".exe":
+    if parsed["kind"] == "exe" or parsed["ext"] == ".exe" or (
+        parsed["free"] and len(_alnum(parsed["free"])) >= 2 and not parsed["kind"]
+    ):
         installed_list, suppressed_setups = collect_sidr_installed_exes()
-        candidates = [*installed_list, *candidates]
+        if parsed["kind"] == "exe" or parsed["ext"] == ".exe":
+            candidates = [*installed_list, *candidates]
+        else:
+            q_a = _alnum(parsed["free"])
+            matched_apps = [it for it in installed_list if q_a in _alnum(str(it[0]))]
+            if matched_apps:
+                candidates = [*matched_apps, *candidates]
 
     results: list[dict[str, Any]] = []
     home = Path.home()
@@ -927,11 +982,22 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
             if is_installed_app:
                 parent_lbl = p.parent.name
                 base_title = desk_meta["name"] if desk_meta else p.stem
-                if parent_lbl and _alnum(parent_lbl) not in _alnum(base_title):
+                show_parent = (
+                    bool(parent_lbl)
+                    and not parent_lbl.startswith(".")
+                    and parent_lbl.lower() not in _GENERIC_WIN_PARENTS
+                    and _alnum(parent_lbl) not in _alnum(base_title)
+                )
+                if show_parent:
                     display_name = f"{parent_lbl} ({base_title})"
                 else:
                     display_name = base_title
-                rel_dir = f"Installed App · {parent_lbl or 'Wine'}"
+                loc_hint = (
+                    parent_lbl
+                    if (parent_lbl and not parent_lbl.startswith(".") and parent_lbl.lower() not in _GENERIC_WIN_PARENTS)
+                    else "Wine"
+                )
+                rel_dir = f"Installed App · {loc_hint}"
                 badge_str = "App · Wine"
                 if desk_meta and desk_meta.get("exec"):
                     exec_cmd = desk_meta["exec"]

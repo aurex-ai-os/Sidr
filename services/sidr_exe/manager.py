@@ -447,19 +447,32 @@ def _snapshot_drive_c_exes(prefix_dir: Path) -> set[Path]:
     if not drive_c.is_dir():
         return set()
     found: set[Path] = set()
+    skip_dirs = {
+        "windows",
+        "installer",
+        "temp",
+        "tmp",
+        "$recycle.bin",
+        "dosdevices",
+        "logs",
+        "cache",
+    }
     for dirpath, dirnames, filenames in os.walk(drive_c, followlinks=False):
-        rel = Path(dirpath).relative_to(drive_c)
+        dp = Path(dirpath)
+        rel = dp.relative_to(drive_c)
         rel_l = str(rel).lower()
         dirnames[:] = [
             d
             for d in dirnames
-            if d.lower() not in ("windows", "installer", "temp", "tmp", "$recycle.bin")
+            if d.lower() not in skip_dirs and not (dp / d).is_symlink()
         ]
         if rel_l.startswith("windows"):
             continue
         for fn in filenames:
             if fn.lower().endswith(".exe") and not _SKIP_INSTALLER_EXE_RE.search(fn):
-                found.add(Path(dirpath) / fn)
+                fp = dp / fn
+                if not fp.is_symlink():
+                    found.add(fp)
     return found
 
 
@@ -468,17 +481,31 @@ def _pick_primary_installed_exe(new_exes: list[Path], installer_stem: str) -> Pa
         return None
     clean_stem = re.sub(r"(setup|install|installer|x64|x86|\d+)", "", installer_stem.lower())
     clean_words = [w for w in re.split(r"[^a-z0-9]+", clean_stem) if len(w) >= 3]
+    compat_re = re.compile(r"(32bit|[-_]win7\b|compat|legacy)", re.I)
 
-    def score(p: Path) -> tuple[int, int, int]:
+    def score(p: Path) -> tuple[int, int, int, int]:
         p_low = str(p).lower()
         name_low = p.stem.lower()
-        in_prog = 1 if ("program files" in p_low or "appdata/local/programs" in p_low) else 0
+        not_compat = 0 if compat_re.search(name_low) else 1
+        in_prog = (
+            1
+            if any(
+                seg in p_low
+                for seg in (
+                    "program files",
+                    "appdata/local/programs",
+                    "appdata/roaming",
+                    "appdata/local",
+                )
+            )
+            else 0
+        )
         name_match = 1 if any(w in name_low for w in clean_words) else 0
         try:
             sz = p.stat().st_size
         except OSError:
             sz = 0
-        return (in_prog, name_match, sz)
+        return (not_compat, in_prog, name_match, sz)
 
     return max(new_exes, key=score)
 
@@ -710,10 +737,26 @@ def generate_desktop_entry(
     desktop_path = apps_dir / f"sidr-win-{safe_slug}.desktop"
 
     parent_name = installed_exe.parent.name
-    generic_parents = {"program files", "program files (x86)", "bin", "app", "x64", "x86", "dist"}
+    generic_parents = {
+        "program files",
+        "program files (x86)",
+        "bin",
+        "app",
+        "x64",
+        "x86",
+        "dist",
+        "appdata",
+        "roaming",
+        "local",
+        "programs",
+    }
     friendly_name = app_name
     extra_keywords: list[str] = [app_name, installed_exe.stem, "Windows", "EXE", "Wine"]
-    if parent_name and parent_name.lower() not in generic_parents:
+    if (
+        parent_name
+        and not parent_name.startswith(".")
+        and parent_name.lower() not in generic_parents
+    ):
         parent_alnum = re.sub(r"[^a-z0-9]+", "", parent_name.lower())
         extra_keywords.extend([parent_name, parent_alnum])
         if parent_alnum and parent_alnum not in re.sub(r"[^a-z0-9]+", "", app_name.lower()):
@@ -1404,9 +1447,37 @@ class WinePrefixManager:
                 meta["theme"] = mode
                 meta["dpi"] = dpi
                 self._write_prefix_meta(entry, meta)
+                self._sync_prefix_desktop_entry(entry, meta)
                 refreshed.append(entry.name)
 
         return {"ok": True, "refreshed": refreshed, "theme": mode, "dpi": dpi}
+
+    def _sync_prefix_desktop_entry(
+        self, prefix_dir: Path, meta: dict[str, Any] | None = None
+    ) -> Path | None:
+        """Ensure an installed GUI app in *prefix_dir* has a sidr-win-*.desktop launcher."""
+        pid = prefix_dir.name
+        apps_dir = Path.home() / ".local" / "share" / "applications"
+        if apps_dir.is_dir():
+            for desk in apps_dir.glob("sidr-win-*.desktop"):
+                with contextlib.suppress(OSError):
+                    if f"--prefix {pid}" in desk.read_text(encoding="utf-8", errors="ignore"):
+                        return desk
+        cands = sorted(_snapshot_drive_c_exes(prefix_dir))
+        if not cands:
+            return None
+        meta_obj = meta if meta is not None else self._read_prefix_meta(prefix_dir)
+        hint = str(meta_obj.get("name") or pid)
+        primary_exe = _pick_primary_installed_exe(cands, hint)
+        if primary_exe is None:
+            return None
+        orig = str(meta_obj.get("installer_exe_path") or meta_obj.get("exe_path") or "")
+        with contextlib.suppress(OSError):
+            if orig and primary_exe.resolve() == Path(orig).resolve():
+                return None
+        app_title = primary_exe.stem.replace("_", " ").strip() or hint
+        app_slug = re.sub(r"[^a-z0-9_-]+", "-", primary_exe.stem.lower()).strip("-") or pid
+        return generate_desktop_entry(app_title, app_slug, primary_exe, pid)
 
     def total_disk_bytes(self) -> int:
         total, seen_inodes = compute_dedup_tree_bytes([self.base_dir])
@@ -1925,7 +1996,7 @@ class WinePrefixManager:
 
         installed_exe_str = ""
         desktop_file_str = ""
-        if exit_code == 0 and _post_install_scan:
+        if _post_install_scan:
             post_exes = _snapshot_drive_c_exes(prefix_dir)
             new_exes = sorted(post_exes - pre_exes)
             primary_exe = _pick_primary_installed_exe(new_exes, target.stem)
@@ -1940,7 +2011,7 @@ class WinePrefixManager:
                 )
                 installed_exe_str = str(primary_exe)
                 desktop_file_str = str(desktop_path)
-                if auto_launch_installed:
+                if exit_code == 0 and auto_launch_installed:
                     self.run_exe(
                         primary_exe,
                         prefix_id=str(meta["id"]),
