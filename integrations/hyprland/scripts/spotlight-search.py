@@ -314,13 +314,30 @@ _ALNUM_RE = re.compile(r"[^a-z0-9]+")
 _WINE_STUB_DIRS = frozenset(
     {"common files", "internet explorer", "windows media player", "windows nt"}
 )
-_EXE_UNINSTALLER_RE = re.compile(
-    r"^(unins\d*|uninstall|maintenancetool|vcredist.*|dxsetup)\.exe$", re.I
+_EXE_HELPER_RE = re.compile(
+    r"^(unins\d*|uninstall|maintenancetool|vcredist.*|dxsetup|7zg|.*helper.*|.*updater.*|.*crash.*|.*reporter.*)\.exe$",
+    re.I,
 )
 
 
 def _alnum(text: str) -> str:
     return _ALNUM_RE.sub("", text.lower())
+
+
+def _pe_subsystem(exe_path: Path) -> int:
+    """Return PE OptionalHeader.Subsystem (2=GUI, 3=CUI, 0=unknown)."""
+    try:
+        with exe_path.open("rb") as fh:
+            head = fh.read(2048)
+        if len(head) < 0x40 or head[:2] != b"MZ":
+            return 0
+        e_lfanew = struct.unpack_from("<I", head, 0x3C)[0]
+        if e_lfanew + 96 > len(head) or head[e_lfanew : e_lfanew + 4] != b"PE\x00\x00":
+            return 0
+        opt_off = e_lfanew + 24
+        return int(struct.unpack_from("<H", head, opt_off + 68)[0])
+    except OSError:
+        return 0
 
 
 def _resolve_exe_icon(exe_path: Path) -> str:
@@ -372,6 +389,11 @@ def _read_sidr_win_desktop_map() -> dict[str, dict[str, str]]:
                 "exec": exec_line,
                 "icon": fields.get("Icon", ""),
                 "keywords": fields.get("Keywords", ""),
+                "prefix_id": (
+                    re.search(r"--prefix\s+([^\s'\"]+)", exec_line).group(1)
+                    if re.search(r"--prefix\s+([^\s'\"]+)", exec_line)
+                    else ""
+                ),
             }
         except OSError:
             continue
@@ -403,28 +425,59 @@ def _read_exe_search_blob(path: Path) -> str:
         return ""
 
 
-def collect_sidr_installed_exes() -> list[tuple[Path, bool]]:
-    """Collect installed Windows app .exe paths from Sidr CoW prefixes & desktop entries."""
+def collect_sidr_installed_exes() -> tuple[list[tuple[Path, bool]], set[str]]:
+    """Collect ONE primary GUI app .exe per installed Sidr Wine prefix + suppressed setup EXEs."""
     home = Path.home()
     prefixes_dir = home / ".local" / "share" / "sidr" / "prefixes"
-    apps_dir = home / ".local" / "share" / "applications"
+    win_desktops = _read_sidr_win_desktop_map()
     found: list[tuple[Path, bool]] = []
+    suppressed_setups: set[str] = set()
+    covered_prefixes: set[str] = set()
     seen: set[str] = set()
 
-    def _add(p: Path) -> None:
+    def _add(p: Path, pfx_dir: Path | None = None) -> None:
         try:
             rp = str(p.resolve())
         except OSError:
             rp = str(p)
-        if rp not in seen and p.is_file() and not _EXE_UNINSTALLER_RE.match(p.name):
+        if rp not in seen and p.is_file() and not _EXE_HELPER_RE.match(p.name):
             seen.add(rp)
             found.append((p, False))
+        if pfx_dir is not None:
+            covered_prefixes.add(pfx_dir.name)
+            meta_file = pfx_dir / ".sidr-prefix.json"
+            if meta_file.is_file():
+                try:
+                    meta_obj = json.loads(meta_file.read_text(encoding="utf-8"))
+                    for key in ("installer_exe_path", "exe_path"):
+                        setup_p = meta_obj.get(key, "")
+                        if setup_p:
+                            sp_res = Path(setup_p).resolve()
+                            if not _is_installed_prefix_exe(sp_res) and str(sp_res) not in seen:
+                                suppressed_setups.add(str(sp_res))
+                except Exception:
+                    pass
 
+    # 1) Prefer explicit sidr-win-*.desktop registered launchers (one per prefix)
+    for exe_resolved, dmeta in win_desktops.items():
+        exe_p = Path(exe_resolved)
+        pid = dmeta.get("prefix_id", "")
+        pfx_dir = (prefixes_dir / pid) if pid else None
+        if pid and pid in covered_prefixes:
+            continue
+        _add(exe_p, pfx_dir)
+
+    # 2) Fallback scan for prefixes without a .desktop file: pick ONE primary GUI .exe per prefix
     if prefixes_dir.is_dir():
-        for pfx in prefixes_dir.iterdir():
-            if not pfx.is_dir():
+        for pfx in sorted(prefixes_dir.iterdir()):
+            if not pfx.is_dir() or pfx.name in covered_prefixes:
                 continue
-            for prog_rel in ("drive_c/Program Files", "drive_c/Program Files (x86)"):
+            pfx_candidates: list[Path] = []
+            for prog_rel in (
+                "drive_c/Program Files",
+                "drive_c/Program Files (x86)",
+                f"drive_c/users/{os.environ.get('USER') or home.name}/AppData/Local/Programs",
+            ):
                 prog_dir = pfx / prog_rel
                 if not prog_dir.is_dir():
                     continue
@@ -442,25 +495,31 @@ def collect_sidr_installed_exes() -> list[tuple[Path, bool]]:
                                 ep = Path(entry.path)
                                 if entry.is_dir(follow_symlinks=False):
                                     queue.append((ep, depth + 1))
-                                elif low.endswith(".exe"):
-                                    _add(ep)
+                                elif (
+                                    low.endswith(".exe")
+                                    and not _EXE_HELPER_RE.match(entry.name)
+                                    and _pe_subsystem(ep) != 3
+                                ):
+                                    pfx_candidates.append(ep)
                     except OSError:
                         continue
+            if pfx_candidates:
+                pfx_stem = pfx.name.split("-")[0].lower()
 
-    if apps_dir.is_dir():
-        for desk in apps_dir.glob("sidr-win-*.desktop"):
-            try:
-                for line in desk.read_text(encoding="utf-8", errors="ignore").splitlines():
-                    if not line.startswith("Exec="):
-                        continue
-                    for match in re.finditer(r"'([^']+\.exe)'|\"([^\"]+\.exe)\"", line, re.I):
-                        exe_str = match.group(1) or match.group(2)
-                        if exe_str:
-                            _add(Path(exe_str))
-            except OSError:
-                continue
+                def _rank(ep: Path) -> tuple[int, int, int, int]:
+                    n_low = ep.stem.lower()
+                    is_gui = 1 if _pe_subsystem(ep) == 2 else 0
+                    fm_hit = 1 if (n_low.endswith("fm") or pfx_stem in n_low) else 0
+                    no_setup = 1 if ("install" not in n_low and "setup" not in n_low) else 0
+                    try:
+                        sz = ep.stat().st_size
+                    except OSError:
+                        sz = 0
+                    return (is_gui, fm_hit, no_setup, sz)
 
-    return found
+                _add(max(pfx_candidates, key=_rank), pfx)
+
+    return found, suppressed_setups
 
 
 def candidate_roots() -> list[Path]:
@@ -754,12 +813,22 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
             for cp in content_hits.keys():
                 candidates.append((Path(cp), False))
 
+    installed_list: list[tuple[Path, bool]] = []
+    suppressed_setups: set[str] = set()
     if parsed["kind"] == "exe" or parsed["ext"] == ".exe":
-        candidates.extend(collect_sidr_installed_exes())
+        installed_list, suppressed_setups = collect_sidr_installed_exes()
+        candidates = [*installed_list, *candidates]
 
     results: list[dict[str, Any]] = []
     home = Path.home()
     seen: set[str] = set()
+    win_desktops = _read_sidr_win_desktop_map() if (parsed["kind"] == "exe" or parsed["ext"] == ".exe") else {}
+    allow_setup_dups = any(w in raw_query.lower() for w in ("setup", "installer", "install"))
+    covered_pfx_names = {
+        Path(sp_item[0]).parts[Path(sp_item[0]).parts.index("prefixes") + 1]
+        for sp_item in installed_list
+        if "prefixes" in Path(sp_item[0]).parts
+    }
     need_full_text_verify = bool(parsed["exclude_terms"] or any(len(g) > 1 for g in parsed["or_groups"]))
 
     for p, is_d in candidates:
@@ -767,6 +836,19 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
         if sp in seen:
             continue
         seen.add(sp)
+        if not is_d and not allow_setup_dups and p.suffix.lower() == ".exe":
+            try:
+                p_res = str(p.resolve())
+                p_slug = (
+                    f"{re.sub(r'[^a-z0-9_-]+', '-', p.stem.lower()).strip('-')[:32] or 'windows-app'}-"
+                    f"{hashlib.sha256(p_res.encode('utf-8')).hexdigest()[:6]}"
+                )
+                if not _is_installed_prefix_exe(p) and (
+                    p_res in suppressed_setups or p_slug in covered_pfx_names
+                ):
+                    continue
+            except OSError:
+                pass
         try:
             st = p.stat()
         except OSError:
@@ -806,7 +888,8 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
 
         ext = "" if is_d else p.suffix.lower().lstrip(".")
         name_l = p.name.lower()
-        win_desktops = _read_sidr_win_desktop_map() if ext == "exe" else {}
+        if ext == "exe" and not win_desktops:
+            win_desktops = _read_sidr_win_desktop_map()
         resolved_sp = str(p.resolve()) if ext == "exe" else sp
         desk_meta = win_desktops.get(resolved_sp)
         is_installed_app = bool(desk_meta or (ext == "exe" and _is_installed_prefix_exe(p)))
@@ -829,11 +912,17 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
         badge_str = ""
         exec_cmd = ""
         icon_path = ""
+        prefix_id = ""
         if ext == "exe":
             icon_path = (
                 desk_meta["icon"]
                 if (desk_meta and desk_meta.get("icon", "").startswith("/"))
                 else _resolve_exe_icon(p)
+            )
+            parts = Path(sp).parts
+            prefix_id = (
+                (desk_meta.get("prefix_id") if desk_meta else "")
+                or (parts[parts.index("prefixes") + 1] if "prefixes" in parts else "")
             )
             if is_installed_app:
                 parent_lbl = p.parent.name
@@ -847,12 +936,10 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
                 if desk_meta and desk_meta.get("exec"):
                     exec_cmd = desk_meta["exec"]
                 else:
-                    parts = Path(sp).parts
-                    pid = parts[parts.index("prefixes") + 1] if "prefixes" in parts else ""
                     hrun = str(Path.home() / ".local" / "bin" / "hybrid-run")
                     exec_cmd = (
-                        f"{shlex.quote(hrun)} --prefix {shlex.quote(pid)} {shlex.quote(sp)}"
-                        if pid
+                        f"{shlex.quote(hrun)} --prefix {shlex.quote(prefix_id)} {shlex.quote(sp)}"
+                        if prefix_id
                         else f"{shlex.quote(hrun)} {shlex.quote(sp)}"
                     )
             else:
@@ -866,6 +953,7 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
             "ext": "folder" if is_d else (ext or "file"),
             "isDir": is_d,
             "isApp": is_installed_app,
+            "prefixId": prefix_id,
             "badge": badge_str,
             "execCmd": exec_cmd,
             "iconPath": icon_path,

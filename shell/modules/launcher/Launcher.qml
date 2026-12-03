@@ -400,6 +400,7 @@ PanelWindow {
                 path: f.path || "",
                 isDir: !!f.isDir,
                 isWinApp: isWinApp,
+                prefixId: f.prefixId || "",
                 desktopExec: f.execCmd || "",
                 ext: f.ext || "",
                 badge: badge,
@@ -1049,18 +1050,26 @@ PanelWindow {
         }
         if (item.kind === "file" && item.path) {
             const isExeTarget = String(item.ext || "").toLowerCase() === "exe" || String(item.path).toLowerCase().endsWith(".exe");
-            if (item.isWinApp && item.desktopExec) {
-                Quickshell.execDetached(["sh", "-c", item.desktopExec]);
-                launcher.showToast("Launching " + item.title + "…");
-            } else if (isExeTarget) {
-                Quickshell.execDetached([
-                    "sh", "-c",
-                    "if [ -x \"$1\" ]; then exec \"$1\" \"$2\"; else exec hybrid-run \"$2\"; fi",
-                    "sidr-hybrid-run",
-                    launcher.hybridRunBin,
-                    item.path
-                ]);
-                launcher.showToast("Launching via hybrid-run…");
+            if (isExeTarget) {
+                if (item.prefixId && item.prefixId !== "") {
+                    Quickshell.execDetached([
+                        "sh", "-c",
+                        "if [ -x \"$1\" ]; then exec \"$1\" --prefix \"$2\" \"$3\"; else exec hybrid-run --prefix \"$2\" \"$3\"; fi",
+                        "sidr-hybrid-run",
+                        launcher.hybridRunBin,
+                        item.prefixId,
+                        item.path
+                    ]);
+                } else {
+                    Quickshell.execDetached([
+                        "sh", "-c",
+                        "if [ -x \"$1\" ]; then exec \"$1\" \"$2\"; else exec hybrid-run \"$2\"; fi",
+                        "sidr-hybrid-run",
+                        launcher.hybridRunBin,
+                        item.path
+                    ]);
+                }
+                launcher.showToast("Launching " + (item.title || "app") + "…");
             } else {
                 Quickshell.execDetached(["xdg-open", item.path]);
             }

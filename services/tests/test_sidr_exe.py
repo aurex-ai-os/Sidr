@@ -755,10 +755,16 @@ def test_exe_icon_extraction_desktop_launcher_and_spotlight_ranking(
 ) -> None:
     fake_home = tmp_path / "home"
     pfx = fake_home / ".local" / "share" / "sidr" / "prefixes" / "7z2606-x64-be8740"
-    app_exe = _make_pe_with_png_icon(
-        (pfx / "drive_c" / "Program Files" / "7-Zip").mkdir(parents=True)
-        or (pfx / "drive_c" / "Program Files" / "7-Zip" / "7zFM.exe")
-    )
+    app_dir = pfx / "drive_c" / "Program Files" / "7-Zip"
+    app_dir.mkdir(parents=True)
+    app_exe = _make_pe_with_png_icon(app_dir / "7zFM.exe")
+    # Simulate CLI binary (Subsystem=3) and helper binary (7zG.exe) alongside 7zFM.exe
+    cui_exe = app_dir / "7z.exe"
+    cui_bytes = bytearray(app_exe.read_bytes())
+    struct.pack_into("<H", cui_bytes, 0x80 + 24 + 68, 3)
+    cui_exe.write_bytes(bytes(cui_bytes))
+    _make_pe_with_png_icon(app_dir / "7zG.exe")
+
     apps_dir = fake_home / ".local" / "share" / "applications"
     icons_dir = fake_home / ".local" / "share" / "sidr" / "icons"
     dl_dir = fake_home / "Downloads"
@@ -766,6 +772,10 @@ def test_exe_icon_extraction_desktop_launcher_and_spotlight_ranking(
     installer = _make_pe_with_png_icon(dl_dir / "7z2606-x64.exe")
     installer.write_bytes(
         installer.read_bytes() + b"\x00" * 64 + "ProductName\x007-Zip".encode("utf-16le")
+    )
+    (pfx / ".sidr-prefix.json").write_text(
+        json.dumps({"id": "7z2606-x64-be8740", "exe_path": str(installer)}),
+        encoding="utf-8",
     )
 
     monkeypatch.setenv("HOME", str(fake_home))
@@ -788,7 +798,7 @@ def test_exe_icon_extraction_desktop_launcher_and_spotlight_ranking(
     assert "7-Zip;" in desk_txt
     assert "7zip;" in desk_txt
 
-    # Verify Spotlight lists installed app FIRST with isApp=True and real iconPath
+    # Verify Spotlight lists ONLY ONE primary launcher (7-Zip), skipping CLI/helper duplicates
     proc = subprocess.run(
         [sys.executable, str(SPOTLIGHT_SCRIPT), "--files", "--query", "/exe 7zip", "--limit", "10"],
         env={**os.environ, "HOME": str(fake_home), "XDG_CACHE_HOME": str(tmp_path / "cache")},
@@ -799,8 +809,10 @@ def test_exe_icon_extraction_desktop_launcher_and_spotlight_ranking(
     )
     assert proc.returncode == 0
     results = json.loads(proc.stdout).get("results", [])
-    assert len(results) >= 2
+    names = [r["name"] for r in results]
+    assert names == ["7zFM.exe"]
     assert results[0]["isApp"] is True
+    assert results[0]["prefixId"] == "7z2606-x64-be8740"
     assert results[0]["displayName"] == "7-Zip (7zFM)"
     assert results[0]["iconPath"] == str(extracted)
     assert results[0]["badge"] == "App · Wine"

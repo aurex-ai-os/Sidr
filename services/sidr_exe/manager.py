@@ -1641,10 +1641,24 @@ class WinePrefixManager:
         now = time.time()
         meta_file = prefix_dir / META_FILENAME
         prev_meta = self._read_prefix_meta(prefix_dir) if meta_file.is_file() else {}
+        try:
+            in_prefix = exe_path.resolve().is_relative_to(prefix_dir.resolve())
+        except Exception:
+            in_prefix = str(exe_path).startswith(str(prefix_dir))
+        prev_exe = str(prev_meta.get("exe_path") or "")
+        installer_exe_path = str(
+            prev_meta.get("installer_exe_path")
+            or (
+                prev_exe
+                if prev_exe and not prev_exe.startswith(str(prefix_dir))
+                else ("" if in_prefix else str(exe_path))
+            )
+        )
         meta = {
             "id": app_id,
             "name": exe_path.stem or app_id,
             "exe_path": str(exe_path),
+            "installer_exe_path": installer_exe_path,
             "created_at": float(prev_meta.get("created_at") or now),
             "last_used": now,
             "dxvk": dxvk_active,
