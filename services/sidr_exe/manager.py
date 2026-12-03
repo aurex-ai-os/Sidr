@@ -11,6 +11,7 @@ import re
 import shlex
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import time
@@ -456,6 +457,207 @@ def _hybrid_run_exec() -> str:
     return "hybrid-run"
 
 
+def _extract_ico_bytes_from_pe(exe_path: Path) -> bytes | None:
+    """Extract the first RT_GROUP_ICON + RT_ICON frames from a PE binary as .ico bytes."""
+    try:
+        data = exe_path.read_bytes()
+    except OSError:
+        return None
+    if len(data) < 0x40 or data[:2] != b"MZ":
+        return None
+    e_lfanew = struct.unpack_from("<I", data, 0x3C)[0]
+    if e_lfanew + 24 > len(data) or data[e_lfanew : e_lfanew + 4] != b"PE\x00\x00":
+        return None
+    num_sections = struct.unpack_from("<H", data, e_lfanew + 6)[0]
+    opt_size = struct.unpack_from("<H", data, e_lfanew + 20)[0]
+    opt_off = e_lfanew + 24
+    if opt_off + opt_size > len(data) or opt_size < 128:
+        return None
+    magic = struct.unpack_from("<H", data, opt_off)[0]
+    if magic == 0x10B:
+        dd_off = opt_off + 96
+    elif magic == 0x20B:
+        dd_off = opt_off + 112
+    else:
+        return None
+    if dd_off + 24 > len(data):
+        return None
+    rsrc_rva, rsrc_sz = struct.unpack_from("<II", data, dd_off + 16)
+    if rsrc_rva == 0 or rsrc_sz == 0:
+        return None
+
+    sections: list[tuple[int, int, int, int]] = []
+    sec_off = opt_off + opt_size
+    for i in range(num_sections):
+        off = sec_off + i * 40
+        if off + 40 > len(data):
+            break
+        vsize, vaddr, rsize, rptr = struct.unpack_from("<IIII", data, off + 8)
+        sections.append((vaddr, max(vsize, rsize), rsize, rptr))
+
+    def rva_to_off(rva: int) -> int | None:
+        for vaddr, span, rsize, rptr in sections:
+            if vaddr <= rva < vaddr + span:
+                rel = rva - vaddr
+                if rel < rsize and rptr + rel < len(data):
+                    return rptr + rel
+        return None
+
+    rsrc_base = rva_to_off(rsrc_rva)
+    if rsrc_base is None:
+        return None
+
+    def read_dir(dir_off: int) -> list[tuple[int, int, bool]]:
+        if dir_off + 16 > len(data):
+            return []
+        named_cnt, id_cnt = struct.unpack_from("<HH", data, dir_off + 12)
+        total_cnt = min(named_cnt + id_cnt, 512)
+        entries: list[tuple[int, int, bool]] = []
+        base_e = dir_off + 16
+        for idx in range(total_cnt):
+            e_off = base_e + idx * 8
+            if e_off + 8 > len(data):
+                break
+            name_or_id, child_off = struct.unpack_from("<II", data, e_off)
+            is_dir = bool(child_off & 0x80000000)
+            entries.append((name_or_id, child_off & 0x7FFFFFFF, is_dir))
+        return entries
+
+    def read_leaf_bytes(leaf_off: int) -> bytes | None:
+        if leaf_off + 16 > len(data):
+            return None
+        d_rva, d_sz, _, _ = struct.unpack_from("<IIII", data, leaf_off)
+        f_off = rva_to_off(d_rva)
+        if f_off is None or d_sz == 0 or f_off + d_sz > len(data):
+            return None
+        return data[f_off : f_off + d_sz]
+
+    icon_blobs: dict[int, bytes] = {}
+    group_blob: bytes | None = None
+
+    for type_id, type_off, is_dir in read_dir(rsrc_base):
+        if not is_dir:
+            continue
+        if type_id == 3:  # RT_ICON
+            for icon_id, name_off, n_is_dir in read_dir(rsrc_base + type_off):
+                if not n_is_dir or (icon_id & 0x80000000):
+                    continue
+                for _, lang_off, l_is_dir in read_dir(rsrc_base + name_off):
+                    if not l_is_dir:
+                        blob = read_leaf_bytes(rsrc_base + lang_off)
+                        if blob:
+                            icon_blobs[icon_id] = blob
+                            break
+        elif type_id == 14 and group_blob is None:  # RT_GROUP_ICON
+            for _, name_off, n_is_dir in read_dir(rsrc_base + type_off):
+                if not n_is_dir:
+                    continue
+                for _, lang_off, l_is_dir in read_dir(rsrc_base + name_off):
+                    if not l_is_dir:
+                        blob = read_leaf_bytes(rsrc_base + lang_off)
+                        if blob and len(blob) >= 6:
+                            group_blob = blob
+                            break
+                if group_blob:
+                    break
+
+    if not group_blob or not icon_blobs:
+        return None
+    _, g_type, count = struct.unpack_from("<HHH", group_blob, 0)
+    if g_type != 1 or count == 0:
+        return None
+
+    frames: list[tuple[bytes, bytes]] = []
+    for idx in range(count):
+        e_off = 6 + idx * 14
+        if e_off + 14 > len(group_blob):
+            break
+        w, h, cc, res, planes, bpp, bytes_res, icon_id = struct.unpack_from(
+            "<BBBBHHIH", group_blob, e_off
+        )
+        raw_icon = icon_blobs.get(icon_id)
+        if not raw_icon:
+            continue
+        entry_hdr = struct.pack(
+            "<BBBBHHII", w, h, cc, res, planes, bpp, len(raw_icon), 0
+        )
+        frames.append((entry_hdr, raw_icon))
+        _ = bytes_res
+
+    if not frames:
+        return None
+    header = struct.pack("<HHH", 0, 1, len(frames))
+    offset = 6 + 16 * len(frames)
+    dir_chunks: list[bytes] = []
+    img_chunks: list[bytes] = []
+    for hdr, img in frames:
+        dir_chunks.append(hdr[:12] + struct.pack("<I", offset))
+        img_chunks.append(img)
+        offset += len(img)
+    return header + b"".join(dir_chunks) + b"".join(img_chunks)
+
+
+def extract_exe_icon(
+    exe_path: Path,
+    *,
+    icons_dir: Path | None = None,
+    slug: str | None = None,
+) -> Path | None:
+    """Extract highest-resolution app icon from a Windows PE .exe into a cached PNG/ICO."""
+    if not exe_path.is_file():
+        return None
+    target_dir = icons_dir or (Path.home() / ".local" / "share" / "sidr" / "icons")
+    digest = hashlib.sha1(str(exe_path).encode("utf-8")).hexdigest()[:8]
+    safe_slug = re.sub(r"[^a-z0-9_-]+", "-", (slug or exe_path.stem).lower()).strip("-") or "app"
+    out_png = target_dir / f"{safe_slug}-{digest}.png"
+    out_ico = target_dir / f"{safe_slug}-{digest}.ico"
+    try:
+        exe_mtime = exe_path.stat().st_mtime
+    except OSError:
+        exe_mtime = 0.0
+    for cached in (out_png, out_ico):
+        if cached.is_file() and cached.stat().st_size > 0 and cached.stat().st_mtime >= exe_mtime:
+            return cached
+
+    ico_bytes = _extract_ico_bytes_from_pe(exe_path)
+    if not ico_bytes:
+        return None
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    # Fast path: extract embedded 256px/PNG frame if present inside the ICO payload
+    count = struct.unpack_from("<HHH", ico_bytes, 0)[2]
+    best_png: bytes | None = None
+    best_area = -1
+    for i in range(count):
+        w, h, _, _, _, _, size, off = struct.unpack_from("<BBBBHHII", ico_bytes, 6 + i * 16)
+        payload = ico_bytes[off : off + size]
+        if payload.startswith(b"\x89PNG\r\n\x1a\n"):
+            area = (w or 256) * (h or 256)
+            if area > best_area:
+                best_area = area
+                best_png = payload
+    if best_png is not None:
+        out_png.write_bytes(best_png)
+        return out_png
+
+    magick_bin = shutil.which("magick")
+    if magick_bin:
+        with contextlib.suppress(Exception):
+            out_ico.write_bytes(ico_bytes)
+            res = subprocess.run(
+                [magick_bin, f"{out_ico}[0]", "-thumbnail", "64x64", str(out_png)],
+                capture_output=True,
+                timeout=3.0,
+                check=False,
+            )
+            if res.returncode == 0 and out_png.is_file() and out_png.stat().st_size > 0:
+                out_ico.unlink(missing_ok=True)
+                return out_png
+
+    out_ico.write_bytes(ico_bytes)
+    return out_ico
+
+
 def generate_desktop_entry(
     app_name: str,
     app_slug: str,
@@ -463,26 +665,43 @@ def generate_desktop_entry(
     prefix_id: str,
     *,
     applications_dir: Path | None = None,
+    icons_dir: Path | None = None,
 ) -> Path:
-    """Create a Spotlight-indexed .desktop launcher for a Wine-installed Windows app."""
+    """Create a Spotlight-indexed .desktop launcher with extracted icon for a Windows app."""
     apps_dir = applications_dir or (Path.home() / ".local" / "share" / "applications")
     apps_dir.mkdir(parents=True, exist_ok=True)
     safe_slug = re.sub(r"[^a-z0-9_-]+", "-", app_slug.lower()).strip("-") or "app"
     desktop_path = apps_dir / f"sidr-win-{safe_slug}.desktop"
+
+    parent_name = installed_exe.parent.name
+    generic_parents = {"program files", "program files (x86)", "bin", "app", "x64", "x86", "dist"}
+    friendly_name = app_name
+    extra_keywords: list[str] = [app_name, installed_exe.stem, "Windows", "EXE", "Wine"]
+    if parent_name and parent_name.lower() not in generic_parents:
+        parent_alnum = re.sub(r"[^a-z0-9]+", "", parent_name.lower())
+        extra_keywords.extend([parent_name, parent_alnum])
+        if parent_alnum and parent_alnum not in re.sub(r"[^a-z0-9]+", "", app_name.lower()):
+            friendly_name = f"{parent_name} ({app_name})" if len(app_name) <= 6 else parent_name
+
+    icon_path = extract_exe_icon(installed_exe, icons_dir=icons_dir, slug=safe_slug)
+    icon_val = str(icon_path) if icon_path is not None else "application-x-executable"
+
     hrun = _hybrid_run_exec()
     exec_line = (
         f"{shlex.quote(hrun)} --prefix {shlex.quote(prefix_id)} "
         f"{shlex.quote(str(installed_exe))}"
     )
+    kw_str = ";".join(dict.fromkeys(k for k in extra_keywords if k)) + ";"
     content = (
         "[Desktop Entry]\n"
         "Type=Application\n"
-        f"Name={app_name}\n"
+        f"Name={friendly_name}\n"
         f"Exec={exec_line}\n"
-        "Icon=application-x-executable\n"
+        f"Icon={icon_val}\n"
         "Terminal=false\n"
         "Categories=Utility;\n"
-        "Comment=Windows application managed by Sidr (0 MB idle RAM)\n"
+        f"Keywords={kw_str}\n"
+        f"Comment=Windows application ({parent_name}) managed by Sidr (0 MB idle RAM)\n"
     )
     desktop_path.write_text(content, encoding="utf-8")
     if shutil.which("update-desktop-database"):
@@ -1752,6 +1971,15 @@ class WinePrefixManager:
                 _make_tree_writable(self.base_dir)
                 shutil.rmtree(self.base_dir, ignore_errors=True)
                 removed.append("wine-base")
+
+        # Clean up orphaned .desktop launchers whose Wine prefix was just pruned
+        apps_dir = Path.home() / ".local" / "share" / "applications"
+        if removed and apps_dir.is_dir():
+            for desk in apps_dir.glob("sidr-win-*.desktop"):
+                with contextlib.suppress(OSError):
+                    txt = desk.read_text(encoding="utf-8", errors="ignore")
+                    if any(f"--prefix {rid}" in txt for rid in removed if rid != "wine-base"):
+                        desk.unlink(missing_ok=True)
 
         after_bytes = self.total_disk_bytes()
         reclaimed_mb = round(max(0, before_bytes - after_bytes) / (1024 * 1024), 1)

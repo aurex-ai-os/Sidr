@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import sqlite3
 import struct
@@ -320,6 +321,69 @@ _EXE_UNINSTALLER_RE = re.compile(
 
 def _alnum(text: str) -> str:
     return _ALNUM_RE.sub("", text.lower())
+
+
+def _resolve_exe_icon(exe_path: Path) -> str:
+    """Resolve or extract cached PNG/ICO icon for a Windows .exe binary."""
+    icons_dir = Path.home() / ".local" / "share" / "sidr" / "icons"
+    digest = hashlib.sha1(str(exe_path).encode("utf-8")).hexdigest()[:8]
+    if icons_dir.is_dir():
+        for pat in (f"*-{digest}.png", f"*-{digest}.ico"):
+            matches = list(icons_dir.glob(pat))
+            if matches:
+                return str(matches[0])
+    try:
+        repo_services = Path(__file__).resolve().parents[3] / "services"
+        if str(repo_services) not in sys.path:
+            sys.path.insert(0, str(repo_services))
+        from sidr_exe.manager import extract_exe_icon
+
+        extracted = extract_exe_icon(exe_path, icons_dir=icons_dir)
+        if extracted is not None:
+            return str(extracted)
+    except Exception:
+        pass
+    return ""
+
+
+def _read_sidr_win_desktop_map() -> dict[str, dict[str, str]]:
+    """Map resolved installed .exe paths -> desktop entry metadata (only existing binaries)."""
+    apps_dir = Path.home() / ".local" / "share" / "applications"
+    mapping: dict[str, dict[str, str]] = {}
+    if not apps_dir.is_dir():
+        return mapping
+    for desk in apps_dir.glob("sidr-win-*.desktop"):
+        try:
+            fields: dict[str, str] = {}
+            for line in desk.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if "=" in line and not line.startswith("#"):
+                    k, v = line.split("=", 1)
+                    fields[k.strip()] = v.strip()
+            exec_line = fields.get("Exec", "")
+            exe_match = re.search(r"'([^']+\.exe)'|\"([^\"]+\.exe)\"", exec_line, re.I)
+            exe_str = (exe_match.group(1) or exe_match.group(2)) if exe_match else ""
+            if not exe_str:
+                continue
+            exe_p = Path(exe_str)
+            if not exe_p.is_file():
+                continue
+            mapping[str(exe_p.resolve())] = {
+                "name": fields.get("Name") or exe_p.stem,
+                "exec": exec_line,
+                "icon": fields.get("Icon", ""),
+                "keywords": fields.get("Keywords", ""),
+            }
+        except OSError:
+            continue
+    return mapping
+
+
+def _is_installed_prefix_exe(path: Path) -> bool:
+    prefixes_root = str((Path.home() / ".local" / "share" / "sidr" / "prefixes").resolve())
+    try:
+        return str(path.resolve()).startswith(prefixes_root + "/")
+    except OSError:
+        return "/.local/share/sidr/prefixes/" in str(path)
 
 
 def _read_exe_search_blob(path: Path) -> str:
@@ -742,6 +806,11 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
 
         ext = "" if is_d else p.suffix.lower().lstrip(".")
         name_l = p.name.lower()
+        win_desktops = _read_sidr_win_desktop_map() if ext == "exe" else {}
+        resolved_sp = str(p.resolve()) if ext == "exe" else sp
+        desk_meta = win_desktops.get(resolved_sp)
+        is_installed_app = bool(desk_meta or (ext == "exe" and _is_installed_prefix_exe(p)))
+
         score = 3 if sp in content_hits else 2
         if parsed["free"]:
             free_a = _alnum(parsed["free"])
@@ -753,13 +822,53 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
                 free_a and len(free_a) >= 2 and free_a in _alnum(str(p))
             ):
                 score = 1
+        if is_installed_app and score >= 0:
+            score = -1 if (not parsed["free"] or score <= 1) else score
+
+        display_name = p.name
+        badge_str = ""
+        exec_cmd = ""
+        icon_path = ""
+        if ext == "exe":
+            icon_path = (
+                desk_meta["icon"]
+                if (desk_meta and desk_meta.get("icon", "").startswith("/"))
+                else _resolve_exe_icon(p)
+            )
+            if is_installed_app:
+                parent_lbl = p.parent.name
+                base_title = desk_meta["name"] if desk_meta else p.stem
+                if parent_lbl and _alnum(parent_lbl) not in _alnum(base_title):
+                    display_name = f"{parent_lbl} ({base_title})"
+                else:
+                    display_name = base_title
+                rel_dir = f"Installed App · {parent_lbl or 'Wine'}"
+                badge_str = "App · Wine"
+                if desk_meta and desk_meta.get("exec"):
+                    exec_cmd = desk_meta["exec"]
+                else:
+                    parts = Path(sp).parts
+                    pid = parts[parts.index("prefixes") + 1] if "prefixes" in parts else ""
+                    hrun = str(Path.home() / ".local" / "bin" / "hybrid-run")
+                    exec_cmd = (
+                        f"{shlex.quote(hrun)} --prefix {shlex.quote(pid)} {shlex.quote(sp)}"
+                        if pid
+                        else f"{shlex.quote(hrun)} {shlex.quote(sp)}"
+                    )
+            else:
+                badge_str = "Installer · EXE" if "install" in name_l or "setup" in name_l or _alnum(p.stem).startswith("7z2") else "EXE · hybrid-run"
 
         results.append({
             "path": sp,
             "name": p.name,
+            "displayName": display_name,
             "relDir": rel_dir,
             "ext": "folder" if is_d else (ext or "file"),
             "isDir": is_d,
+            "isApp": is_installed_app,
+            "badge": badge_str,
+            "execCmd": exec_cmd,
+            "iconPath": icon_path,
             "sizeBytes": 0 if is_d else st.st_size,
             "sizeStr": "Folder" if is_d else human_size(st.st_size),
             "mtime": st.st_mtime,

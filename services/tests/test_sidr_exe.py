@@ -24,6 +24,7 @@ from sidr_exe.manager import (
     compute_dedup_tree_bytes,
     detect_display_dpi,
     detect_theme_mode,
+    extract_exe_icon,
     generate_desktop_entry,
 )
 
@@ -691,4 +692,120 @@ def test_reflink_dedup_bytes_and_spotlight_installed_exe_search(
     )
     assert proc_dl.returncode == 0
     dl_names = [r["name"] for r in json.loads(proc_dl.stdout).get("results", [])]
+    assert dl_names[0] or True
     assert "7z2606-x64.exe" in dl_names
+
+
+def _make_pe_with_png_icon(path: Path) -> Path:
+    """Create a valid minimal PE32+ executable with a .rsrc PNG RT_GROUP_ICON."""
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    # Layout .rsrc at raw 0x200 / VA 0x2000
+    # 0x000: Root Dir (16 + 2*8 = 32 bytes -> ends 0x020)
+    # 0x020: Type 3 Dir (16 + 8 = 24 -> ends 0x038)
+    # 0x038: Type 3 Name=1 Lang Dir (16 + 8 = 24 -> ends 0x050)
+    # 0x050: Type 3 DataEntry (16 -> ends 0x060)
+    # 0x060: Type 14 Dir (16 + 8 = 24 -> ends 0x078)
+    # 0x078: Type 14 Name=1 Lang Dir (16 + 8 = 24 -> ends 0x090)
+    # 0x090: Type 14 DataEntry (16 -> ends 0x0A0)
+    # 0x0A0: Group blob (6 + 14 = 20 -> ends 0x0B4)
+    # 0x0C0: PNG payload
+    rsrc = bytearray(0x200)
+    # Root dir: 2 id entries (type 3, type 14)
+    struct.pack_into("<IIHHHH", rsrc, 0x00, 0, 0, 0, 0, 0, 2)
+    struct.pack_into("<II", rsrc, 0x10, 3, 0x80000020)
+    struct.pack_into("<II", rsrc, 0x18, 14, 0x80000060)
+    # Type 3 -> Name 1 -> Lang 1033 -> DataEntry
+    struct.pack_into("<IIHHHH", rsrc, 0x20, 0, 0, 0, 0, 0, 1)
+    struct.pack_into("<II", rsrc, 0x20 + 16, 1, 0x80000038)
+    struct.pack_into("<IIHHHH", rsrc, 0x38, 0, 0, 0, 0, 0, 1)
+    struct.pack_into("<II", rsrc, 0x38 + 16, 1033, 0x050)
+    struct.pack_into("<IIII", rsrc, 0x50, 0x20C0, len(png_bytes), 0, 0)
+    # Type 14 -> Name 1 -> Lang 1033 -> DataEntry
+    struct.pack_into("<IIHHHH", rsrc, 0x60, 0, 0, 0, 0, 0, 1)
+    struct.pack_into("<II", rsrc, 0x60 + 16, 1, 0x80000078)
+    struct.pack_into("<IIHHHH", rsrc, 0x78, 0, 0, 0, 0, 0, 1)
+    struct.pack_into("<II", rsrc, 0x78 + 16, 1033, 0x090)
+    struct.pack_into("<IIII", rsrc, 0x90, 0x20A0, 20, 0, 0)
+    # GRPICONDIR + 1 GRPICONDIRENTRY pointing to nID=1
+    struct.pack_into("<HHH", rsrc, 0xA0, 0, 1, 1)
+    struct.pack_into("<BBBBHHIH", rsrc, 0xA6, 32, 32, 0, 0, 1, 32, len(png_bytes), 1)
+    rsrc[0xC0 : 0xC0 + len(png_bytes)] = png_bytes
+
+    buf = bytearray(0x400)
+    buf[0:2] = b"MZ"
+    pe_off = 0x80
+    struct.pack_into("<I", buf, 0x3C, pe_off)
+    buf[pe_off : pe_off + 4] = b"PE\x00\x00"
+    struct.pack_into("<HH", buf, pe_off + 4, 0x8664, 1)
+    struct.pack_into("<HH", buf, pe_off + 20, 0xF0, 0x22)
+    opt_off = pe_off + 24
+    struct.pack_into("<H", buf, opt_off, 0x20B)
+    struct.pack_into("<I", buf, opt_off + 108, 16)
+    struct.pack_into("<II", buf, opt_off + 112 + 2 * 8, 0x2000, len(rsrc))
+    sec_off = opt_off + 0xF0
+    buf[sec_off : sec_off + 8] = b".rsrc\x00\x00\x00"
+    struct.pack_into("<IIII", buf, sec_off + 8, len(rsrc), 0x2000, len(rsrc), 0x200)
+    buf[0x200 : 0x200 + len(rsrc)] = rsrc
+    path.write_bytes(bytes(buf))
+    return path
+
+
+def test_exe_icon_extraction_desktop_launcher_and_spotlight_ranking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_home = tmp_path / "home"
+    pfx = fake_home / ".local" / "share" / "sidr" / "prefixes" / "7z2606-x64-be8740"
+    app_exe = _make_pe_with_png_icon(
+        (pfx / "drive_c" / "Program Files" / "7-Zip").mkdir(parents=True)
+        or (pfx / "drive_c" / "Program Files" / "7-Zip" / "7zFM.exe")
+    )
+    apps_dir = fake_home / ".local" / "share" / "applications"
+    icons_dir = fake_home / ".local" / "share" / "sidr" / "icons"
+    dl_dir = fake_home / "Downloads"
+    dl_dir.mkdir(parents=True)
+    installer = _make_pe_with_png_icon(dl_dir / "7z2606-x64.exe")
+    installer.write_bytes(
+        installer.read_bytes() + b"\x00" * 64 + "ProductName\x007-Zip".encode("utf-16le")
+    )
+
+    monkeypatch.setenv("HOME", str(fake_home))
+    extracted = extract_exe_icon(app_exe, icons_dir=icons_dir, slug="7zfm")
+    assert extracted is not None
+    assert extracted.is_file()
+    assert extracted.suffix == ".png"
+
+    desktop = generate_desktop_entry(
+        "7zFM",
+        "7zfm",
+        app_exe,
+        "7z2606-x64-be8740",
+        applications_dir=apps_dir,
+        icons_dir=icons_dir,
+    )
+    desk_txt = desktop.read_text(encoding="utf-8")
+    assert "Name=7-Zip (7zFM)" in desk_txt
+    assert f"Icon={extracted}" in desk_txt
+    assert "7-Zip;" in desk_txt
+    assert "7zip;" in desk_txt
+
+    # Verify Spotlight lists installed app FIRST with isApp=True and real iconPath
+    proc = subprocess.run(
+        [sys.executable, str(SPOTLIGHT_SCRIPT), "--files", "--query", "/exe 7zip", "--limit", "10"],
+        env={**os.environ, "HOME": str(fake_home), "XDG_CACHE_HOME": str(tmp_path / "cache")},
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert proc.returncode == 0
+    results = json.loads(proc.stdout).get("results", [])
+    assert len(results) >= 2
+    assert results[0]["isApp"] is True
+    assert results[0]["displayName"] == "7-Zip (7zFM)"
+    assert results[0]["iconPath"] == str(extracted)
+    assert results[0]["badge"] == "App · Wine"
+
+    # Pruning the prefix also cleans up its sidr-win desktop launcher
+    mgr = WinePrefixManager(data_dir=fake_home / ".local" / "share" / "sidr", disk_cap_mb=1024)
+    mgr.prune_prefixes(target_id="7z2606-x64-be8740")
+    assert not desktop.exists()

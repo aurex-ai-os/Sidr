@@ -382,23 +382,28 @@ PanelWindow {
             const isImg = ["png", "jpg", "jpeg", "webp", "gif", "svg"].indexOf(extLow) !== -1;
             const isExe = extLow === "exe";
             const isContent = f.matchKind === "content" && f.snippet && f.snippet !== "";
-            const badge = f.isDir ? "Folder" : (isExe ? "EXE · hybrid-run" : (isContent ? ("Match · " + (f.ext || "FILE").toUpperCase()) : (f.ext ? f.ext.toUpperCase() : "File")));
+            const isWinApp = !!f.isApp;
+            const badge = f.badge && f.badge !== ""
+                ? f.badge
+                : (f.isDir ? "Folder" : (isExe ? "EXE · hybrid-run" : (isContent ? ("Match · " + (f.ext || "FILE").toUpperCase()) : (f.ext ? f.ext.toUpperCase() : "File"))));
             const sub = isContent
                 ? ((f.relDir || "") + "  ·  " + f.snippet)
                 : ((f.relDir || "") + (f.sizeStr && !f.isDir ? ("  ·  " + f.sizeStr) : "") + (f.mtimeStr ? ("  ·  " + f.mtimeStr) : ""));
             out.push({
                 kind: "file",
-                score: (Number(f.score) || 2) * 100 + 30,
-                title: f.name || "",
+                score: (Number(f.score) || 0) * 100 + 30,
+                title: f.displayName || f.name || "",
                 subtitle: sub,
                 detail: (f.path || "") + (f.snippet ? ("\n" + f.snippet) : ""),
                 iconName: f.isDir ? "folder" : (isExe ? "window" : (isImg ? "image" : "search")),
-                iconSource: "",
+                iconSource: f.iconPath || "",
                 path: f.path || "",
                 isDir: !!f.isDir,
+                isWinApp: isWinApp,
+                desktopExec: f.execCmd || "",
                 ext: f.ext || "",
                 badge: badge,
-                badgeColor: (f.isDir || isExe) ? Tokens.accentBlue : (isContent ? Tokens.teal : (f.ext === "pdf" ? Tokens.peach : Tokens.subtext1)),
+                badgeColor: isWinApp ? Tokens.green : ((f.isDir || isExe) ? Tokens.accentBlue : (isContent ? Tokens.teal : (f.ext === "pdf" ? Tokens.peach : Tokens.subtext1))),
                 copyValue: f.path || ""
             });
         }
@@ -1044,7 +1049,10 @@ PanelWindow {
         }
         if (item.kind === "file" && item.path) {
             const isExeTarget = String(item.ext || "").toLowerCase() === "exe" || String(item.path).toLowerCase().endsWith(".exe");
-            if (isExeTarget) {
+            if (item.isWinApp && item.desktopExec) {
+                Quickshell.execDetached(["sh", "-c", item.desktopExec]);
+                launcher.showToast("Launching " + item.title + "…");
+            } else if (isExeTarget) {
                 Quickshell.execDetached([
                     "sh", "-c",
                     "if [ -x \"$1\" ]; then exec \"$1\" \"$2\"; else exec hybrid-run \"$2\"; fi",
@@ -2121,8 +2129,18 @@ PanelWindow {
                                                     anchors.centerIn: parent
                                                     width: 26
                                                     height: 26
-                                                    visible: delegateWrap.modelData.kind === "app" && delegateWrap.modelData.iconSource && delegateWrap.modelData.iconSource !== ""
-                                                    source: delegateWrap.modelData.iconSource ? Quickshell.iconPath(delegateWrap.modelData.iconSource, "application-x-executable") : ""
+                                                    visible: delegateWrap.modelData.iconSource && delegateWrap.modelData.iconSource !== "" && !String(delegateWrap.modelData.iconSource).startsWith("/")
+                                                    source: (delegateWrap.modelData.iconSource && !String(delegateWrap.modelData.iconSource).startsWith("/")) ? Quickshell.iconPath(delegateWrap.modelData.iconSource, "application-x-executable") : ""
+                                                }
+
+                                                Image {
+                                                    anchors.centerIn: parent
+                                                    width: 26
+                                                    height: 26
+                                                    fillMode: Image.PreserveAspectFit
+                                                    asynchronous: true
+                                                    visible: delegateWrap.modelData.iconSource && String(delegateWrap.modelData.iconSource).startsWith("/")
+                                                    source: (delegateWrap.modelData.iconSource && String(delegateWrap.modelData.iconSource).startsWith("/")) ? ("file://" + delegateWrap.modelData.iconSource) : ""
                                                 }
 
                                                 Rectangle {
@@ -2143,7 +2161,7 @@ PanelWindow {
                                                 Rectangle {
                                                     anchors.fill: parent
                                                     radius: 8
-                                                    visible: !delegateWrap.modelData.thumbPath && !(delegateWrap.modelData.kind === "app" && delegateWrap.modelData.iconSource && delegateWrap.modelData.iconSource !== "")
+                                                    visible: !delegateWrap.modelData.thumbPath && !(delegateWrap.modelData.iconSource && delegateWrap.modelData.iconSource !== "")
                                                     color: launcher.rgbaTint(delegateWrap.modelData.badgeColor || Tokens.accentMauve, delegateWrap.isHeroRow ? 0.24 : 0.16)
 
                                                     MonoIcon {
