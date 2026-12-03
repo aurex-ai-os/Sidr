@@ -549,8 +549,13 @@ def test_theme_sync_cleartype_and_hidpi_user_reg(tmp_path: Path) -> None:
 
     user_reg = (prefix_dir / "user.reg").read_text(encoding="utf-8")
     assert '"Window"="24 26 32"' in user_reg
+    assert '"MenuBar"="24 26 32"' in user_reg
+    assert '"InfoWindow"="32 35 44"' in user_reg
     assert '"WindowText"="230 234 242"' in user_reg
     assert '"Hilight"="59 130 246"' in user_reg
+    assert '"ThemeActive"="0"' in user_reg
+    assert '"FlatMenu"=dword:00000001' in user_reg
+    assert '"AppsUseLightTheme"=dword:00000000' in user_reg
     assert '"FontSmoothing"="2"' in user_reg
     assert '"FontSmoothingType"=dword:00000002' in user_reg
     assert '"FontSmoothingGamma"=dword:00000578' in user_reg
@@ -563,7 +568,10 @@ def test_theme_sync_cleartype_and_hidpi_user_reg(tmp_path: Path) -> None:
     updated_reg = (prefix_dir / "user.reg").read_text(encoding="utf-8")
     assert updated_reg.count("[Control Panel\\\\Colors]") == 1
     assert '"Window"="245 247 250"' in updated_reg
+    assert '"MenuBar"="245 247 250"' in updated_reg
     assert '"WindowText"="20 23 31"' in updated_reg
+    assert '"ThemeActive"="1"' in updated_reg
+    assert '"AppsUseLightTheme"=dword:00000001' in updated_reg
     assert '"LogPixels"=dword:00000060' in updated_reg
 
 
