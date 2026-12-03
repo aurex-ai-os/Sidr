@@ -892,14 +892,16 @@ EOF
 
     if $DRY_RUN; then
         info "[DRY-RUN] Install $desktop_target and $icon_target"
-        info "[DRY-RUN] Link ~/.local/bin/sidr -> $REPO_ROOT/scripts/sidr"
+        info "[DRY-RUN] Link ~/.local/bin/sidr -> $REPO_ROOT/bin/sidr"
         info "[DRY-RUN] Link ~/.local/bin/hybrid-run -> $REPO_ROOT/bin/hybrid-run"
     else
         sed "s|/home/hell/projects/ai-native-shell|$REPO_ROOT|g" \
             "$REPO_ROOT/integrations/applications/sidr-settings.desktop" > "$desktop_target"
         cp "$REPO_ROOT/integrations/icons/sidr-settings.svg" "$icon_target"
-        ln -sf "$REPO_ROOT/scripts/sidr" "$HOME/.local/bin/sidr"
-        chmod +x "$REPO_ROOT/scripts/sidr" || true
+        local sidr_src="$REPO_ROOT/bin/sidr"
+        [[ -f "$sidr_src" ]] || sidr_src="$REPO_ROOT/scripts/sidr"
+        ln -sf "$sidr_src" "$HOME/.local/bin/sidr"
+        chmod +x "$sidr_src" "$REPO_ROOT/scripts/sidr" 2>/dev/null || true
         if [[ -f "$REPO_ROOT/bin/hybrid-run" ]]; then
             ln -sf "$REPO_ROOT/bin/hybrid-run" "$HOME/.local/bin/hybrid-run"
             chmod +x "$REPO_ROOT/bin/hybrid-run" || true
@@ -1451,6 +1453,7 @@ main() {
             prompt_zen_choice
             install_deps
             install_setups
+            configure_exe_handlers
             [[ "$INSTALL_HERMES" == "true" ]] && install_hermes
             [[ "$INSTALL_ZEN" == "true" ]] && install_zen_browser
             ;;

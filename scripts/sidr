@@ -2,11 +2,4 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd -- "$(dirname -- "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-export PYTHONPATH="$REPO_ROOT/services:$REPO_ROOT/services/src${PYTHONPATH:+:$PYTHONPATH}"
-
-PY_BIN="$REPO_ROOT/services/.venv/bin/python"
-if [[ ! -x "$PY_BIN" ]]; then
-    PY_BIN="python3"
-fi
-
-exec "$PY_BIN" -m sidr_ai "$@"
+exec "$REPO_ROOT/bin/sidr" "$@"

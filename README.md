@@ -55,11 +55,12 @@ Start here to inspect verified capabilities, architecture boundaries, security i
 
 ## Quick Start
 
-### Check Your Environment First
+### Check & Self-Heal Your Environment First
 ```bash
 git clone https://github.com/aurex-ai-os/Sidr.git
 cd Sidr
-./scripts/doctor.sh
+./scripts/doctor.sh          # read-only audit (or: sidr doctor)
+./scripts/doctor.sh --fix    # auto-repair dirs, symlinks, .exe MIME, conflicts & deps
 ```
 
 ### Install Safely (Non-Destructive Dry Run First)
