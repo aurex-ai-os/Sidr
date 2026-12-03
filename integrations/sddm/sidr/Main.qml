@@ -54,6 +54,15 @@ Rectangle {
 
     readonly property string rawUserName: root.currentUserEntry ? (root.currentUserEntry.name || "user") : "user"
 
+    readonly property string currentUserIconSource: {
+        const rawIcon = (root.currentUserEntry && root.currentUserEntry.icon) ? String(root.currentUserEntry.icon).trim() : "";
+        if (rawIcon !== "") {
+            if (rawIcon.indexOf("file://") === 0 || rawIcon.indexOf("qrc:") === 0) return rawIcon;
+            if (rawIcon.charAt(0) === "/") return "file://" + rawIcon;
+        }
+        return root.rawUserName ? ("assets/user-" + root.rawUserName + ".face") : "";
+    }
+
     readonly property string friendlyUserName: {
         const rn = root.currentUserEntry && root.currentUserEntry.realName ? root.currentUserEntry.realName.trim() : "";
         const base = rn !== "" ? rn : root.rawUserName;
@@ -461,8 +470,8 @@ Rectangle {
             Rectangle {
                 id: userChip
                 implicitWidth: userChipRow.implicitWidth + 24
-                implicitHeight: 34
-                radius: 17
+                implicitHeight: 40
+                radius: 20
                 color: userChipMouse.containsMouse ? root.glassRecessed : "#6e1b212d"
                 border.width: 1
                 border.color: root.userMenuOpen ? root.accentCyan : root.rimSubtle
@@ -470,24 +479,69 @@ Rectangle {
                 RowLayout {
                     id: userChipRow
                     anchors.centerIn: parent
-                    spacing: 8
+                    spacing: 9
 
-                    Rectangle {
-                        Layout.preferredWidth: 20
-                        Layout.preferredHeight: 20
-                        radius: 10
-                        gradient: Gradient {
-                            GradientStop { position: 0.0; color: root.accentPrimary }
-                            GradientStop { position: 1.0; color: root.accentCyan }
+                    Item {
+                        Layout.preferredWidth: 28
+                        Layout.preferredHeight: 28
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 14
+                            visible: chipAvatarImg.status !== Image.Ready
+                            gradient: Gradient {
+                                GradientStop { position: 0.0; color: root.accentPrimary }
+                                GradientStop { position: 1.0; color: root.accentCyan }
+                            }
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: root.friendlyUserName.charAt(0)
+                                font.family: root.cfgFontSans
+                                font.pixelSize: 12
+                                font.weight: Font.Bold
+                                color: "#11111b"
+                            }
                         }
 
-                        Text {
-                            anchors.centerIn: parent
-                            text: root.friendlyUserName.charAt(0)
-                            font.family: root.cfgFontSans
-                            font.pixelSize: 11
-                            font.weight: Font.Bold
-                            color: "#11111b"
+                        Item {
+                            id: chipAvatarClipHost
+                            anchors.fill: parent
+                            visible: chipAvatarImg.status === Image.Ready
+
+                            Image {
+                                id: chipAvatarImg
+                                anchors.fill: parent
+                                source: root.currentUserIconSource
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                                cache: false
+                                visible: false
+                            }
+
+                            Rectangle {
+                                id: chipAvatarMask
+                                anchors.fill: parent
+                                radius: 14
+                                color: "#ffffff"
+                                layer.enabled: true
+                                visible: false
+                            }
+
+                            MultiEffect {
+                                anchors.fill: parent
+                                source: chipAvatarImg
+                                maskEnabled: true
+                                maskSource: chipAvatarMask
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 14
+                            color: "transparent"
+                            border.width: 1
+                            border.color: chipAvatarImg.status === Image.Ready ? root.accentCyan : "transparent"
                         }
                     }
 
@@ -547,22 +601,85 @@ Rectangle {
                             required property int index
                             required property string name
                             required property string realName
+                            required property string icon
+
+                            readonly property string itemIconUrl: {
+                                const ic = userDelegate.icon ? userDelegate.icon.trim() : "";
+                                if (ic !== "") {
+                                    if (ic.indexOf("file://") === 0 || ic.indexOf("qrc:") === 0) return ic;
+                                    if (ic.charAt(0) === "/") return "file://" + ic;
+                                }
+                                return userDelegate.name ? ("assets/user-" + userDelegate.name + ".face") : "";
+                            }
 
                             Layout.fillWidth: true
-                            height: 30
+                            height: 34
                             radius: 10
                             color: uItemMouse.containsMouse || userDelegate.index === root.currentUserIndex ? "#3388c0d0" : "transparent"
 
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.left: parent.left
-                                anchors.leftMargin: 10
-                                text: (userDelegate.realName && userDelegate.realName.trim() !== "")
-                                      ? (userDelegate.realName + " (" + userDelegate.name + ")")
-                                      : userDelegate.name
-                                font.family: root.cfgFontSans
-                                font.pixelSize: 12
-                                color: root.textPrimary
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 10
+                                spacing: 8
+
+                                Item {
+                                    Layout.preferredWidth: 22
+                                    Layout.preferredHeight: 22
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: 11
+                                        visible: uAvImg.status !== Image.Ready
+                                        color: "#3888c0d0"
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: (userDelegate.name || "U").charAt(0).toUpperCase()
+                                            font.family: root.cfgFontSans
+                                            font.pixelSize: 10
+                                            font.weight: Font.Bold
+                                            color: root.textPrimary
+                                        }
+                                    }
+
+                                    Image {
+                                        id: uAvImg
+                                        anchors.fill: parent
+                                        source: userDelegate.itemIconUrl
+                                        fillMode: Image.PreserveAspectCrop
+                                        asynchronous: true
+                                        visible: false
+                                    }
+
+                                    Rectangle {
+                                        id: uAvMask
+                                        anchors.fill: parent
+                                        radius: 11
+                                        color: "#ffffff"
+                                        layer.enabled: true
+                                        visible: false
+                                    }
+
+                                    MultiEffect {
+                                        anchors.fill: parent
+                                        visible: uAvImg.status === Image.Ready
+                                        source: uAvImg
+                                        maskEnabled: true
+                                        maskSource: uAvMask
+                                    }
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: (userDelegate.realName && userDelegate.realName.trim() !== "")
+                                          ? (userDelegate.realName + " (" + userDelegate.name + ")")
+                                          : userDelegate.name
+                                    font.family: root.cfgFontSans
+                                    font.pixelSize: 12
+                                    color: root.textPrimary
+                                    elide: Text.ElideRight
+                                }
                             }
 
                             MouseArea {

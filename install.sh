@@ -1062,6 +1062,21 @@ install_sddm() {
             sudo cp "$wall_src" "$sddm_theme_dst/assets/wallpaper.jpg"
             sudo chmod 644 "$sddm_theme_dst/assets/wallpaper.jpg"
         fi
+        local face_src=""
+        if command -v jq >/dev/null 2>&1 && [[ -r "$shell_cfg" ]]; then
+            face_src="$(jq -r '.profile.avatarPath // ""' "$shell_cfg" 2>/dev/null || true)"
+        fi
+        if [[ -z "$face_src" || ! -r "$face_src" ]]; then
+            for candidate_face in "$HOME/.face" "$HOME/.face.icon"; do
+                if [[ -r "$candidate_face" ]]; then
+                    face_src="$candidate_face"
+                    break
+                fi
+            done
+        fi
+        if [[ -n "$face_src" && -r "$face_src" && -x "$REPO_ROOT/scripts/sync-sddm-avatar.sh" ]]; then
+            sudo "$REPO_ROOT/scripts/sync-sddm-avatar.sh" "$USER" "$face_src" "$sddm_theme_src"
+        fi
         sudo chmod -R a+rX "$sddm_theme_dst"
 
         sudo tee "$sddm_conf_file" >/dev/null <<'EOF'

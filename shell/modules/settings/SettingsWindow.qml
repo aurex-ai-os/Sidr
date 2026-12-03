@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
+import Quickshell.Widgets
 import "../../themes"
 import "../../components"
 import "./components"
@@ -49,8 +50,10 @@ FloatingWindow {
     property string profileBio: ""
     property string profileAvatarPath: ""   // path to ~/.face or custom
     property string profileAvatarUrl: ""    // "file://" + path, "" if not set
+    property string _savedProfileAvatarPath: ""
     property string profileSaveStatus: ""   // feedback text after save
     property bool profileSaving: false
+    property int _avatarUrlRev: 0
 
     // Windows Apps (.exe) layer state (loaded lazily on Windows (.exe) tab)
     property var exeStatus: ({
@@ -184,6 +187,9 @@ FloatingWindow {
         if (win.activeTab === "exe") {
             win.loadExeStatus();
         }
+        if (win.profileUsername === "" || win.profileAvatarUrl === "") {
+            win.loadProfileData();
+        }
         Qt.callLater(function() {
             searchInput.forceActiveFocus();
         });
@@ -293,6 +299,7 @@ FloatingWindow {
                     win.configStore.applyLiveWallpaper(chosen);
                 } else if (win.browseKind === "avatar") {
                     win.profileAvatarPath = chosen;
+                    win._avatarUrlRev += 1;
                     win.profileAvatarUrl = "file://" + chosen;
                 }
             }
@@ -562,6 +569,7 @@ FloatingWindow {
                     win.profileDisplayName = obj.displayName || "";
                     win.profileBio = obj.bio || "";
                     win.profileAvatarPath = obj.avatarPath || "";
+                    win._savedProfileAvatarPath = win.profileAvatarPath;
                     win.profileAvatarUrl = win.profileAvatarPath !== "" ? ("file://" + win.profileAvatarPath) : "";
                     win._profileLoadedRev += 1;
                 } catch (e) {
@@ -578,9 +586,32 @@ FloatingWindow {
         onExited: function(exitCode, exitStatus) {
             win.profileSaving = false;
             if (exitCode === 0) {
-                win.profileSaveStatus = "✓ Profile saved";
+                const avatarChanged = win.profileAvatarPath.trim() !== "" && win.profileAvatarPath.trim() !== win._savedProfileAvatarPath;
+                win._savedProfileAvatarPath = win.profileAvatarPath.trim();
+                win._avatarUrlRev += 1;
+                if (avatarChanged) {
+                    win.syncAvatarToSddm(true);
+                } else {
+                    win.profileSaveStatus = "✓ Profile saved";
+                    profileSaveStatusTimer.restart();
+                }
             } else {
                 win.profileSaveStatus = "✗ Save failed";
+                profileSaveStatusTimer.restart();
+            }
+        }
+    }
+
+    Process {
+        id: sddmAvatarSyncProc
+        command: ["true"]
+        running: false
+        onExited: function(exitCode, exitStatus) {
+            win.profileSaving = false;
+            if (exitCode === 0) {
+                win.profileSaveStatus = "✓ Profile & SDDM avatar updated";
+            } else {
+                win.profileSaveStatus = "✓ Saved locally (SDDM requires authentication)";
             }
             profileSaveStatusTimer.restart();
         }
@@ -618,11 +649,13 @@ FloatingWindow {
             + "cfg.parent.mkdir(parents=True,exist_ok=True)\n"
             + "data=json.loads(cfg.read_text()) if cfg.is_file() else {}\n"
             + "data['profile']=profile\n"
-            + "if profile.get('avatarPath') and profile['avatarPath']!=str(Path.home()/'.face') and profile['avatarPath']!=str(Path.home()/'.face.icon'):\n"
-            + "  face_target=Path.home()/'.face'\n"
-            + "  if Path(profile['avatarPath']).is_file():\n"
-            + "    shutil.copy2(profile['avatarPath'],face_target)\n"
-            + "    os.chmod(face_target,0o644)\n"
+            + "av=profile.get('avatarPath','')\n"
+            + "if av and Path(av).is_file():\n"
+            + "  for fn in ('.face', '.face.icon'):\n"
+            + "    t=Path.home()/fn\n"
+            + "    if str(t)!=av:\n"
+            + "      shutil.copy2(av,t)\n"
+            + "    os.chmod(t,0o644)\n"
             + "tmp=cfg.with_suffix('.tmp')\n"
             + "tmp.write_text(json.dumps(data,indent=2)+'\\n')\n"
             + "os.replace(tmp,cfg)",
@@ -630,6 +663,30 @@ FloatingWindow {
         ];
         profileSaveProc.running = false;
         profileSaveProc.running = true;
+    }
+
+    function syncAvatarToSddm(fromSave) {
+        const av = win.profileAvatarPath.trim();
+        if (av === "") {
+            win.profileSaveStatus = "Choose an avatar image first";
+            profileSaveStatusTimer.restart();
+            return;
+        }
+        win.profileSaving = true;
+        win.profileSaveStatus = fromSave ? "Saved · Syncing SDDM avatar..." : "Syncing SDDM avatar...";
+        sddmAvatarSyncProc.command = [
+            "sh", "-c",
+            "SCRIPT=\"$HOME/projects/ai-native-shell/scripts/sync-sddm-avatar.sh\"; "
+            + "THEME=\"$HOME/projects/ai-native-shell/integrations/sddm/sidr\"; "
+            + "if command -v pkexec >/dev/null 2>&1; then "
+            + "pkexec \"$SCRIPT\" \"$USER\" \"$1\" \"$THEME\"; "
+            + "elif sudo -n true 2>/dev/null; then "
+            + "sudo -n \"$SCRIPT\" \"$USER\" \"$1\" \"$THEME\"; "
+            + "else exit 1; fi",
+            "_", av
+        ];
+        sddmAvatarSyncProc.running = false;
+        sddmAvatarSyncProc.running = true;
     }
 
     function browseAvatar() {
@@ -669,10 +726,14 @@ FloatingWindow {
     color: "#0A0B0E"
 
     onVisibleChanged: {
-        if (!visible && win.open) {
+        if (visible) {
+            win.loadProfileData();
+        } else if (!visible && win.open) {
             win.hide();
         }
     }
+
+    Component.onCompleted: win.loadProfileData()
 
     Item {
         id: rootFocus
@@ -866,7 +927,26 @@ FloatingWindow {
                                         color: "#F5F6F8"
                                     }
 
+                                    ClippingRectangle {
+                                        Layout.preferredWidth: 20
+                                        Layout.preferredHeight: 20
+                                        radius: 10
+                                        visible: navItem.modelData.id === "profile" && win.profileAvatarUrl !== ""
+                                        color: Tokens.glassElevated
+                                        border.width: 1
+                                        border.color: navItem.selected ? Tokens.accentMauve : Qt.rgba(1, 1, 1, 0.24)
+
+                                        Image {
+                                            anchors.fill: parent
+                                            source: win.profileAvatarUrl
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            cache: false
+                                        }
+                                    }
+
                                     MonoIcon {
+                                        visible: !(navItem.modelData.id === "profile" && win.profileAvatarUrl !== "")
                                         name: navItem.modelData.icon
                                         size: 15
                                         color: navItem.selected ? "#F5F6F8" : "#8E939C"
@@ -923,11 +1003,10 @@ FloatingWindow {
                                         Layout.fillWidth: true
                                         spacing: Tokens.spaceMd
 
-                                        Rectangle {
+                                        ClippingRectangle {
                                             Layout.preferredWidth: 80
                                             Layout.preferredHeight: 80
                                             radius: 40
-                                            clip: true
                                             color: Tokens.glassElevated
                                             border.width: 2
                                             border.color: Tokens.accentMauve
@@ -938,6 +1017,7 @@ FloatingWindow {
                                                 fillMode: Image.PreserveAspectCrop
                                                 visible: win.profileAvatarUrl !== ""
                                                 asynchronous: true
+                                                cache: false
                                             }
 
                                             Rectangle {
@@ -1165,6 +1245,36 @@ FloatingWindow {
                                                 enabled: !win.profileSaving
                                                 cursorShape: Qt.PointingHandCursor
                                                 onClicked: win.saveProfileData()
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            visible: win.profileAvatarUrl !== ""
+                                            implicitHeight: 36
+                                            implicitWidth: syncSddmLbl.implicitWidth + 20
+                                            radius: 10
+                                            color: syncSddmMouse.containsMouse ? Qt.rgba(0.533, 0.753, 0.816, 0.24) : Qt.rgba(0.533, 0.753, 0.816, 0.14)
+                                            border.color: Qt.rgba(0.533, 0.753, 0.816, 0.34)
+                                            border.width: 1
+                                            opacity: win.profileSaving ? 0.5 : 1.0
+
+                                            Text {
+                                                id: syncSddmLbl
+                                                anchors.centerIn: parent
+                                                text: "Sync Avatar to SDDM"
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: Tokens.fontSizeXs
+                                                font.weight: Font.DemiBold
+                                                color: Tokens.accentBlue
+                                            }
+
+                                            MouseArea {
+                                                id: syncSddmMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                enabled: !win.profileSaving
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: win.syncAvatarToSddm(false)
                                             }
                                         }
 
