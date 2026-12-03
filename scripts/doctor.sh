@@ -86,7 +86,13 @@ map_pkg() {
         fedora:ttf-jetbrains-mono-nerd|opensuse:ttf-jetbrains-mono-nerd) echo "jetbrains-mono-fonts" ;;
         ubuntu:ttf-jetbrains-mono-nerd|debian:ttf-jetbrains-mono-nerd) echo "fonts-jetbrains-mono" ;;
         nixos:ttf-jetbrains-mono-nerd)    echo "nerd-fonts.jetbrains-mono" ;;
-        ubuntu:bluez-utils|debian:bluez-utils|fedora:bluez-utils|opensuse:bluez-utils) echo "bluez" ;;
+        fedora:bluez-utils|opensuse:bluez-utils|ubuntu:bluez-utils|debian:bluez-utils) echo "bluez" ;;
+        fedora:python-gobject|opensuse:python-gobject|void:python-gobject) echo "python3-gobject" ;;
+        ubuntu:python-gobject|debian:python-gobject) echo "python3-gi" ;;
+        nixos:python-gobject) echo "python3Packages.pygobject3" ;;
+        fedora:breeze-icons|ubuntu:breeze-icons|debian:breeze-icons) echo "breeze-icon-theme" ;;
+        opensuse:breeze-icons) echo "breeze5-icons" ;;
+        nixos:breeze-icons) echo "kdePackages.breeze-icons" ;;
         fedora:wine-gecko)                echo "mingw32-wine-gecko mingw64-wine-gecko" ;;
         *)                                echo "$pkg" ;;
     esac
@@ -231,8 +237,8 @@ run_audit() {
     done
 
     if command -v qmllint >/dev/null 2>&1; then
-        if qmllint "$REPO_ROOT/shell/themes/Tokens.qml" "$REPO_ROOT/shell/components/StyledRect.qml" >/dev/null 2>&1; then
-            report_ok "qmllint Core Check" "Tokens.qml & StyledRect.qml clean"
+        if qmllint "$REPO_ROOT/shell/themes/Tokens.qml" "$REPO_ROOT/shell/components/StyledRect.qml" "$REPO_ROOT/shell/modules/desktop/DesktopOpenWithModal.qml" >/dev/null 2>&1; then
+            report_ok "qmllint Core Check" "Tokens.qml, StyledRect.qml & DesktopOpenWithModal.qml clean"
         else
             report_warn "qmllint Core Check" "Notices reported on core QML files"
         fi
@@ -277,12 +283,26 @@ run_audit() {
     check_bin "Brightness Control"    "brightnessctl" "brightnessctl"  false
     check_bin "Bluetooth CLI"         "bluetoothctl"  "bluez-utils"    false
     check_bin "Desktop Trash/Launch"  "gio"           "glib2"          true
+    check_bin "XDG MIME Tools"        "xdg-mime"      "xdg-utils"      true
+    check_bin "Browse File Picker"    "kdialog"       "kdialog"        false
     check_bin "Desktop Compress"      "zip"           "zip"            false
     check_bin "Spotlight (ripgrep)"   "rg"            "ripgrep"        false
     check_bin "Spotlight PDF Preview" "pdftoppm"      "poppler"        false
     check_bin "Color Picker"          "hyprpicker"    "hyprpicker"     false
     check_bin "Python 3 (AI Backend)" "python3"       "python"         true
     check_bin "Ollama (Local LLM)"    "ollama"        "ollama"         false
+
+    if command -v python3 >/dev/null 2>&1 && python3 -c "import gi; gi.require_version('Gio', '2.0'); from gi.repository import Gio" >/dev/null 2>&1; then
+        report_ok "Desktop MIME Icons (Gio)" "PyGObject Gio available (fast MIME & file-type icon lookup)"
+    else
+        report_warn "Desktop MIME Icons (Gio)" "PyGObject Gio not found; using extension fallback ($(fix_cmd_for python-gobject))"
+    fi
+
+    if [[ -d /usr/share/icons/breeze || -d /usr/share/icons/breeze-dark || -d /usr/share/icons/Papirus ]]; then
+        report_ok "XDG Icon Theme" "Breeze / Papirus MIME icons available"
+    else
+        report_warn "XDG Icon Theme" "No breeze/Papirus icon theme found ($(fix_cmd_for breeze-icons))"
+    fi
 
     if [[ -d "$HOME/.config/sidr" && -d "$HOME/.local/share/sidr" && -d "$HOME/.local/share/sidr/icons" && -d "$HOME/.local/bin" && -d "$HOME/.local/share/applications" ]]; then
         report_ok "Sidr State Dirs" "~/.config/sidr & ~/.local/share/sidr (+ icons) present"
@@ -330,6 +350,11 @@ run_audit() {
         "$REPO_ROOT/shell/shell.qml" \
         "$REPO_ROOT/shell/settings-app.qml" \
         "$REPO_ROOT/shell/modules/desktop/DesktopCanvas.qml" \
+        "$REPO_ROOT/shell/modules/desktop/DesktopContextMenu.qml" \
+        "$REPO_ROOT/shell/modules/desktop/DesktopInfoModal.qml" \
+        "$REPO_ROOT/shell/modules/desktop/DesktopOpenWithModal.qml" \
+        "$REPO_ROOT/shell/modules/desktop/desktop_items.py" \
+        "$REPO_ROOT/services/tests/test_desktop_items.py" \
         "$REPO_ROOT/shell/modules/widgets/DesktopWidgetWrapper.qml" \
         "$REPO_ROOT/shell/modules/widgets/DesktopWidgets.qml" \
         "$REPO_ROOT/shell/modules/overview/MissionControl.qml" \

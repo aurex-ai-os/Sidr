@@ -12,11 +12,11 @@
 
 | Check Suite | Exact Command | Latest Verified Result |
 | :--- | :--- | :--- |
-| **Python Unit / Security / E2E** | `uv --directory services run pytest -q tests` | `52 passed` (`18` config, `12` AI runtime, `7` security & E2E, `15` `.exe` layer) |
-| **Python Linter** | `uv --directory services run ruff check .` | `All checks passed!` (`0` errors) |
-| **Python Static Typing** | `uv --directory services run mypy --strict sidr_exe sidr_ai src/ai_shell` | `Success: no issues found in 19 source files` |
+| **Python Unit / Security / E2E** | `uv --directory services run pytest -q tests` | `60 passed` (`18` config, `8` desktop items, `12` AI runtime, `7` security & E2E, `15` `.exe` layer) |
+| **Python Linter** | `uv --directory services run ruff check . ../shell/modules/desktop/desktop_items.py` | `All checks passed!` (`0` errors) |
+| **Python Static Typing** | `uv --directory services run mypy --strict sidr_exe sidr_ai src/ai_shell ../shell/modules/desktop/desktop_items.py` | `Success: no issues found in 20 source files` |
 | **Installer Dry-Run** | `./install.sh --dry-run` / `--with-wine --no-sddm` / `--no-deps` / `./scripts/setup-binfmt.sh --dry-run` | Exit `0` (Garuda Linux) |
-| **Environment Doctor** | `./scripts/doctor.sh` / `./scripts/doctor.sh --fix --dry-run` / `sidr doctor` | `Summary: 62 OK \| 2 WARN \| 0 FIX` (`[READY]`) |
+| **Environment Doctor** | `./scripts/doctor.sh` / `./scripts/doctor.sh --fix --dry-run` / `sidr doctor` | `Summary: 71 OK \| 2 WARN \| 0 FIX` (`[READY]`) |
 | **Hyprland Config Syntax** | `Hyprland -c ~/.config/hypr/hyprland.lua --verify-config` | `config ok` |
 | **QML Static Lint** | `find shell -name '*.qml' -print0 \| xargs -0 -n1 qmllint` | Exit `0` (compositor singleton warnings only) |
 | **Benchmarks** | `./scripts/bench.sh` | Recorded in [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
@@ -73,7 +73,7 @@
 - **Status**: **Implemented + Statically Checked + Desktop-Verified (Garuda host)**
 - **Verified**:
   - [x] Top panel, Dynamic Notch, Dock (with extracted Windows `.exe` icons), Quick Settings, Snap Layouts, Window Switcher, Capture HUD, and Lock Screen render live under Quickshell on Garuda Wayland.
-  - [x] macOS Finder-style Interactive Desktop Canvas (`shell/modules/desktop/`): `~/Desktop` watcher via `FolderListModel`, persistent `desktop-layout.json` freeform/grid placement avoiding widget rects, left+right rubber-band marquee select (`>6px` menu suppression), right-drag drop menu (*Move/Copy/Alias/Open With*), collapsible Stacks, 7 color tags, `Space` Quick Look, `F2`/`Return` inline rename, `Delete` trash, View Options, and Get Info.
+  - [x] macOS Finder-style Interactive Desktop Canvas (`shell/modules/desktop/`): `~/Desktop` watcher via `FolderListModel`, persistent `desktop-layout.json` freeform/grid placement avoiding widget rects, left+right rubber-band marquee select (`>6px` menu suppression), right-drag drop menu (*Move/Copy/Alias/Open With*), collapsible Stacks, 7 color tags, `Space` Quick Look, `F2`/`Return` inline rename, `Delete` trash, View Options, Get Info, foreground-locked macOS **Open With / Choose Application** modal (`DesktopOpenWithModal.qml`, `WlrLayer.Overlay` + `WlrKeyboardFocus.Exclusive`), and full MIME/XDG file-type icons (`desktop_items.py` + `Gio`, unit-tested in `services/tests/test_desktop_items.py`).
   - [x] Modular Relocatable/Resizable/Toggleable Desktop Widgets (`shell/modules/widgets/DesktopWidgetWrapper.qml`, `DesktopWidgets.qml`): `Super + Shift + E` Liquid Glass edit mode (`widget-layout.json`), drag-to-reposition with optional grid snap, `Compact`/`Medium`/`Expanded` presets + corner resize handles, per-widget `Loader` unloading (`0` scene memory when disabled), and **Settings -> Desktop & Widgets** controls.
   - [x] `qmllint` cleanly validates all QML modules (excluding expected standalone `Quickshell.Hyprland` C++ plugin warnings).
 - **Unverified / Known Limitations**:
@@ -84,7 +84,7 @@
 - **Status**: **Theme Implemented + Qt6 Render-Verified (`qml6` preview) + Interactive Dependency Audit & `--dry-run` Verified; Live Root `sddm` Enablement Pending User `sudo`**
 - **Verified**:
   - [x] Custom Qt6 SDDM theme ([`integrations/sddm/sidr/Main.qml`](integrations/sddm/sidr/Main.qml) + [`SidrBuddyAvatar.qml`](integrations/sddm/sidr/SidrBuddyAvatar.qml)) renders cleanly via `/usr/bin/qml6` with Coucou Mochi pop-out greeting animation, user personalization, session selector, and wallpaper blur (`preview.png`).
-  - [x] `./install.sh --dry-run`, `./install.sh --dry-run --with-wine --no-sddm`, `./install.sh --dry-run --no-deps`, `bash -n install.sh`, `./scripts/doctor.sh --fix --dry-run`, and `sidr doctor` (`62 OK | 2 WARN | 0 FIX`; `wine`, `winetricks`, `binfmt_misc`, and XDG `.exe` MIME active) verified on Garuda Linux.
+  - [x] `./install.sh --dry-run`, `./install.sh --dry-run --with-wine --no-sddm`, `./install.sh --dry-run --no-deps`, `bash -n install.sh`, `./scripts/doctor.sh --fix --dry-run`, and `sidr doctor` (`71 OK | 2 WARN | 0 FIX`; `wine`, `winetricks`, `binfmt_misc`, `xdg-mime`, `Gio`, `breeze-icons`, and XDG `.exe` MIME active) verified on Garuda Linux.
 - **Unverified / Known Limitations**:
   - [ ] Live boot through `sddm.service` -> `/usr/share/sddm/themes/sidr` is unverified until `sddm` is installed with `sudo` (`./install.sh --sddm-only`) and rebooted.
   - [ ] Clean-VM end-to-end installations on vanilla Arch, Fedora, Ubuntu, Debian, openSUSE, Void, and NixOS have **not** been executed in clean environments yet.

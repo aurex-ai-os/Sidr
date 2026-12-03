@@ -281,6 +281,7 @@ audit_dependencies() {
         "hyprland|Hyprland hyprctl"
         "python3|python3"
         "gio|gio"
+        "xdg-utils|xdg-mime"
         "wl-clipboard|wl-copy"
         "grim|grim"
         "slurp|slurp"
@@ -366,6 +367,7 @@ _map_tool_to_pkg() {
         arch:hyprland)      echo "hyprland" ;;
         arch:python3)       echo "python" ;;
         arch:gio)           echo "glib2" ;;
+        arch:xdg-utils)     echo "xdg-utils" ;;
         arch:wl-clipboard)  echo "wl-clipboard" ;;
         arch:grim)          echo "grim" ;;
         arch:slurp)         echo "slurp" ;;
@@ -383,6 +385,7 @@ _map_tool_to_pkg() {
         fedora:hyprland)      echo "hyprland" ;;
         fedora:python3)       echo "python3" ;;
         fedora:gio)           echo "glib2" ;;
+        fedora:xdg-utils)     echo "xdg-utils" ;;
         fedora:wl-clipboard)  echo "wl-clipboard" ;;
         fedora:grim)          echo "grim" ;;
         fedora:slurp)         echo "slurp" ;;
@@ -400,6 +403,7 @@ _map_tool_to_pkg() {
         ubuntu:hyprland|debian:hyprland)           echo "hyprland" ;;
         ubuntu:python3|debian:python3)             echo "python3" ;;
         ubuntu:gio|debian:gio)                     echo "libglib2.0-bin" ;;
+        ubuntu:xdg-utils|debian:xdg-utils)         echo "xdg-utils" ;;
         ubuntu:wl-clipboard|debian:wl-clipboard)   echo "wl-clipboard" ;;
         ubuntu:grim|debian:grim)                   echo "grim" ;;
         ubuntu:slurp|debian:slurp)                 echo "slurp" ;;
@@ -416,6 +420,7 @@ _map_tool_to_pkg() {
         opensuse:hyprland)      echo "hyprland" ;;
         opensuse:python3)       echo "python3" ;;
         opensuse:gio)           echo "glib2-tools" ;;
+        opensuse:xdg-utils)     echo "xdg-utils" ;;
         opensuse:wl-clipboard)  echo "wl-clipboard" ;;
         opensuse:grim)          echo "grim" ;;
         opensuse:slurp)         echo "slurp" ;;
@@ -433,6 +438,7 @@ _map_tool_to_pkg() {
         nixos:hyprland)      echo "hyprland" ;;
         nixos:python3)       echo "python3" ;;
         nixos:gio)           echo "glib" ;;
+        nixos:xdg-utils)     echo "xdg-utils" ;;
         nixos:wl-clipboard)  echo "wl-clipboard" ;;
         nixos:grim)          echo "grim" ;;
         nixos:slurp)         echo "slurp" ;;
@@ -448,6 +454,7 @@ _map_tool_to_pkg() {
         void:hyprland)      echo "hyprland" ;;
         void:python3)       echo "python3" ;;
         void:gio)           echo "glib" ;;
+        void:xdg-utils)     echo "xdg-utils" ;;
         void:wl-clipboard)  echo "wl-clipboard" ;;
         void:grim)          echo "grim" ;;
         void:slurp)         echo "slurp" ;;
@@ -557,27 +564,27 @@ install_deps() {
     local -a core_extra=()
     case "$DISTRO_FAMILY" in
         arch)
-            core_extra=(qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat imagemagick zip inter-font ttf-jetbrains-mono-nerd xdg-desktop-portal-hyprland xdg-desktop-portal-gtk)
+            core_extra=(qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat imagemagick zip python-gobject breeze-icons inter-font ttf-jetbrains-mono-nerd xdg-desktop-portal-hyprland xdg-desktop-portal-gtk)
             $sddm_enabled && core_extra+=(sddm)
             ;;
         fedora)
-            core_extra=(qt6-qtdeclarative qt6-qtsvg qt6-qtimageformats qt6-qtmultimedia qt6-qt5compat ImageMagick zip rsms-inter-fonts jetbrains-mono-fonts xdg-desktop-portal-hyprland xdg-desktop-portal-gtk)
+            core_extra=(qt6-qtdeclarative qt6-qtsvg qt6-qtimageformats qt6-qtmultimedia qt6-qt5compat ImageMagick zip python3-gobject breeze-icon-theme rsms-inter-fonts jetbrains-mono-fonts xdg-desktop-portal-hyprland xdg-desktop-portal-gtk)
             $sddm_enabled && core_extra+=(sddm)
             ;;
         ubuntu|debian)
-            core_extra=(qml6-module-qtquick-effects qml6-module-qtquick-layouts qml6-module-qt-labs-folderlistmodel qt6-svg-dev qml6-module-qt5compat-graphicaleffects qt6-image-formats-plugins imagemagick zip fonts-inter fonts-jetbrains-mono xdg-desktop-portal-hyprland)
+            core_extra=(qml6-module-qtquick-effects qml6-module-qtquick-layouts qml6-module-qt-labs-folderlistmodel qt6-svg-dev qml6-module-qt5compat-graphicaleffects qt6-image-formats-plugins imagemagick zip python3-gi breeze-icon-theme fonts-inter fonts-jetbrains-mono xdg-desktop-portal-hyprland)
             $sddm_enabled && core_extra+=(sddm)
             ;;
         opensuse)
-            core_extra=(qt6-declarative-imports qt6-svg qt6-imageformats qt6-multimedia qt6-5compat ImageMagick zip inter-fonts jetbrains-mono-fonts)
+            core_extra=(qt6-declarative-imports qt6-svg qt6-imageformats qt6-multimedia qt6-5compat ImageMagick zip python3-gobject breeze5-icons inter-fonts jetbrains-mono-fonts)
             $sddm_enabled && core_extra+=(sddm-qt6)
             ;;
         void)
-            core_extra=(qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat ImageMagick zip font-inter)
+            core_extra=(qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat ImageMagick zip python3-gobject breeze-icons font-inter)
             $sddm_enabled && core_extra+=(sddm)
             ;;
         nixos)
-            core_extra=(qt6.qtsvg qt6.qtimageformats qt6.qtmultimedia qt6.qt5compat qt6.qtdeclarative imagemagick zip inter nerd-fonts.jetbrains-mono)
+            core_extra=(qt6.qtsvg qt6.qtimageformats qt6.qtmultimedia qt6.qt5compat qt6.qtdeclarative imagemagick zip python3Packages.pygobject3 kdePackages.breeze-icons inter nerd-fonts.jetbrains-mono)
             ;;
     esac
 
@@ -1219,7 +1226,7 @@ print_post_install_summary() {
     Alt + Tab                   Same-Workspace Window Switcher
 
   Desktop & Windows Features:
-    - Interactive Desktop: Right-click wallpaper for Stacks, Sort, View Options, New Folder/Note; Space for Quick Look
+    - Interactive Desktop: Right-click wallpaper for Stacks, Sort, View Options, New Folder/Note; Space for Quick Look; macOS Open With… modal + full MIME file-type icons
     - Windows (.exe) Layer: '/exe' in Scout, Dock extracted icons, Dark/Light & HiDPI ClearType sync, L:\ home drive
     - Hermes AI / Zen / SDDM: Installed when enabled, with automatic profile avatar & wallpaper sync
 

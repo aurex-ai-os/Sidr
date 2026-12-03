@@ -287,7 +287,7 @@ StyledRect {
                     { id: "drop_copy",  label: "Copy Here",         icon: "clipboard",danger: false },
                     { id: "drop_alias", label: "Create Alias Here", icon: "pin",      danger: false }
                 ];
-                if (menu.dropTargetItem && (menu.dropTargetItem.isDesktop || menu.dropTargetItem.ext === "exe")) {
+                if (menu.dropTargetItem && (menu.dropTargetItem.isDesktop || menu.dropTargetItem.ext === "exe" || menu.dropTargetItem.launchKind === "lnk")) {
                     out.unshift({
                         id: "drop_open_with",
                         label: "Open With " + (menu.dropTargetItem.displayName || menu.dropTargetItem.name || "App"),

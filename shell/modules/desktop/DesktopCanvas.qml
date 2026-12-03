@@ -23,6 +23,7 @@ PanelWindow {
     readonly property string layoutPath: canvas.homeDir + "/.local/share/sidr/desktop-layout.json"
     readonly property string scriptsDir: canvas.homeDir + "/.config/hypr/scripts"
     readonly property string hybridRunBin: canvas.homeDir + "/projects/ai-native-shell/bin/hybrid-run"
+    readonly property string desktopItemsPy: String(Qt.resolvedUrl("desktop_items.py")).replace(/^file:\/\//, "")
 
     readonly property bool iconsVisible: canvas.configStore ? canvas.configStore.showDesktopIcons : true
     readonly property int iconPx: canvas.configStore ? canvas.configStore.desktopIconSize : 56
@@ -66,6 +67,11 @@ PanelWindow {
     property var quickLookData: null
     property bool quickLookLoading: false
 
+    property bool openWithOpen: false
+    property var openWithTargetItem: null
+    property var openWithData: null
+    property bool openWithLoading: false
+
     property bool showMarquee: false
     property real marqueeStartX: 0
     property real marqueeStartY: 0
@@ -75,6 +81,7 @@ PanelWindow {
     property bool rightDraggingIcon: false
     property real rightDragX: 0
     property real rightDragY: 0
+    property string hoveredDropFolder: ""
 
     readonly property bool needsFocus: canvas.selectedNames.length > 0 || canvas.renamingName !== "" || canvas.menuOpen || canvas.quickLookOpen || canvas.viewOptionsOpen || canvas.getInfoOpen
 
@@ -102,6 +109,27 @@ PanelWindow {
         if (tagId === "purple") return "#A855F7";
         if (tagId === "gray") return "#94A3B8";
         return "";
+    }
+
+    function resolveItemThemeIcon(item) {
+        if (!item) return "";
+        const cands = [];
+        if (Array.isArray(item.iconCandidates)) {
+            for (let i = 0; i < item.iconCandidates.length; i++) {
+                cands.push(String(item.iconCandidates[i] || ""));
+            }
+        }
+        if (item.iconPath) cands.push(String(item.iconPath));
+        for (let i = 0; i < cands.length; i++) {
+            const c = cands[i];
+            if (c === "" || c.startsWith("/")) continue;
+            const resolved = Quickshell.iconPath(c, "");
+            if (resolved !== "") return resolved;
+        }
+        if (item.isDir) return Quickshell.iconPath("folder", "inode-directory");
+        const isApp = !!item.isDesktop || item.launchKind === "appimage" || item.launchKind === "native_exe";
+        if (isApp) return Quickshell.iconPath("application-x-executable", "");
+        return Quickshell.iconPath("text-x-generic", "application-octet-stream");
     }
 
     function intersectsWidgets(rx, ry, rw, rh) {
@@ -380,9 +408,76 @@ PanelWindow {
             canvas.rebuildDisplayItems();
             return;
         }
-        if (item.isDesktop) {
-            Quickshell.execDetached(["gio", "launch", item.path]);
-        } else if (String(item.ext || "").toLowerCase() === "exe") {
+
+        const lkind = String(item.launchKind || "");
+        const target = String(item.targetPath || item.path || "");
+
+        if (item.isDir || lkind === "dir") {
+            Quickshell.execDetached([
+                "sh", "-c",
+                "def=$(xdg-mime query default inode/directory 2>/dev/null || true); " +
+                "if [ -n \"$def\" ] && ! printf '%s' \"$def\" | grep -qiE 'kitty|alacritty|wezterm|foot|konsole|terminal'; then " +
+                "  exec xdg-open \"$1\"; " +
+                "elif command -v dolphin >/dev/null 2>&1; then " +
+                "  exec dolphin \"$1\"; " +
+                "else exec xdg-open \"$1\"; fi",
+                "sidr-open-dir",
+                target
+            ]);
+            return;
+        }
+
+        if (lkind === "desktop_link" || lkind === "url") {
+            if (item.launchUrl) {
+                Quickshell.execDetached(["xdg-open", item.launchUrl]);
+            }
+            return;
+        }
+
+        if (item.isDesktop || lkind === "desktop_app") {
+            Quickshell.execDetached([
+                "sh", "-c",
+                "gio launch \"$1\" 2>/dev/null || kioclient exec \"$1\"",
+                "sidr-open-desktop",
+                item.path
+            ]);
+            return;
+        }
+
+        if (lkind === "lnk") {
+            if (target.toLowerCase().endsWith(".exe")) {
+                const args = Array.isArray(item.launchArgs) ? item.launchArgs : [];
+                if (item.prefixId && item.prefixId !== "") {
+                    Quickshell.execDetached([
+                        "sh", "-c",
+                        "h=\"$1\"; pid=\"$2\"; exe=\"$3\"; shift 3; " +
+                        "if [ -x \"$h\" ]; then exec \"$h\" --prefix \"$pid\" \"$exe\" \"$@\"; " +
+                        "else exec hybrid-run --prefix \"$pid\" \"$exe\" \"$@\"; fi",
+                        "sidr-desktop-lnk",
+                        canvas.hybridRunBin,
+                        item.prefixId,
+                        target
+                    ].concat(args));
+                } else {
+                    Quickshell.execDetached([
+                        "sh", "-c",
+                        "h=\"$1\"; exe=\"$2\"; shift 2; " +
+                        "if [ -x \"$h\" ]; then exec \"$h\" \"$exe\" \"$@\"; " +
+                        "else exec hybrid-run \"$exe\" \"$@\"; fi",
+                        "sidr-desktop-lnk",
+                        canvas.hybridRunBin,
+                        target
+                    ].concat(args));
+                }
+                return;
+            }
+            if (target !== "" && target !== item.path) {
+                Quickshell.execDetached(["xdg-open", target]);
+                return;
+            }
+        }
+
+        if (lkind === "exe" || String(item.ext || "").toLowerCase() === "exe") {
             Quickshell.execDetached([
                 "sh", "-c",
                 "if [ -x \"$1\" ]; then exec \"$1\" \"$2\"; else exec hybrid-run \"$2\"; fi",
@@ -390,9 +485,25 @@ PanelWindow {
                 canvas.hybridRunBin,
                 item.path
             ]);
-        } else {
-            Quickshell.execDetached(["xdg-open", item.path]);
+            return;
         }
+
+        if (lkind === "appimage") {
+            Quickshell.execDetached([
+                "sh", "-c",
+                "chmod +x \"$1\" 2>/dev/null || true; exec \"$1\"",
+                "sidr-desktop-appimage",
+                item.path
+            ]);
+            return;
+        }
+
+        if (lkind === "native_exe") {
+            Quickshell.execDetached([item.path]);
+            return;
+        }
+
+        Quickshell.execDetached(["xdg-open", item.path]);
     }
 
     function triggerQuickLook(item) {
@@ -409,6 +520,52 @@ PanelWindow {
         qlProc.command = ["python3", canvas.scriptsDir + "/spotlight-search.py", "--preview", item.path];
         qlProc.running = false;
         qlProc.running = true;
+    }
+
+    function triggerOpenWith(item) {
+        if (!item || item.isStack) return;
+        canvas.menuOpen = false;
+        canvas.viewOptionsOpen = false;
+        canvas.getInfoOpen = false;
+        canvas.quickLookOpen = false;
+        canvas.openWithTargetItem = item;
+        canvas.openWithData = null;
+        canvas.openWithLoading = true;
+        canvas.openWithOpen = true;
+        openWithListProc.command = ["python3", canvas.desktopItemsPy, "open-with-list", item.path];
+        openWithListProc.running = false;
+        openWithListProc.running = true;
+    }
+
+    function executeOpenWith(payload, setDefaultOnly) {
+        if (!payload || !payload.targetPath) return;
+        const cmd = ["python3", canvas.desktopItemsPy, "open-with-launch", String(payload.targetPath)];
+        if (payload.desktopId) {
+            cmd.push("--desktop-id", String(payload.desktopId));
+        }
+        if (payload.desktopPath) {
+            cmd.push("--desktop-path", String(payload.desktopPath));
+        }
+        if (payload.customCmd) {
+            cmd.push("--custom-cmd", String(payload.customCmd));
+        }
+        if (payload.mimeType) {
+            cmd.push("--mime", String(payload.mimeType));
+        }
+        if (payload.alwaysOpen) {
+            cmd.push("--always");
+        }
+        if (payload.forceTerminal) {
+            cmd.push("--terminal");
+        }
+        if (setDefaultOnly) {
+            cmd.push("--set-default-only");
+            openWithDefaultProc.command = cmd;
+            openWithDefaultProc.running = false;
+            openWithDefaultProc.running = true;
+            return;
+        }
+        Quickshell.execDetached(cmd);
     }
 
     function trashSelected() {
@@ -483,7 +640,7 @@ PanelWindow {
         } else if (actionId === "open" && target) {
             canvas.openItem(target);
         } else if (actionId === "open_with" && target) {
-            Quickshell.execDetached(["sh", "-c", "command -v kdialog >/dev/null && kdialog --getopenurl \"$1\" || xdg-open \"$1\"", "ow", target.path]);
+            canvas.triggerOpenWith(target);
         } else if (actionId === "get_info" && target) {
             canvas.infoTargetItem = target;
             canvas.getInfoOpen = true;
@@ -520,6 +677,27 @@ PanelWindow {
             const srcPath = canvas.pendingDropSources[0].path;
             if (app.isDesktop) {
                 Quickshell.execDetached(["gio", "launch", app.path, srcPath]);
+            } else if (app.launchKind === "lnk" && app.targetPath && app.targetPath.toLowerCase().endsWith(".exe")) {
+                if (app.prefixId && app.prefixId !== "") {
+                    Quickshell.execDetached([
+                        "sh", "-c",
+                        "if [ -x \"$1\" ]; then exec \"$1\" --prefix \"$2\" \"$3\" \"$4\"; else exec hybrid-run --prefix \"$2\" \"$3\" \"$4\"; fi",
+                        "sidr-drop-lnk",
+                        canvas.hybridRunBin,
+                        app.prefixId,
+                        app.targetPath,
+                        srcPath
+                    ]);
+                } else {
+                    Quickshell.execDetached([
+                        "sh", "-c",
+                        "if [ -x \"$1\" ]; then exec \"$1\" \"$2\" \"$3\"; else exec hybrid-run \"$2\" \"$3\"; fi",
+                        "sidr-drop-lnk",
+                        canvas.hybridRunBin,
+                        app.targetPath,
+                        srcPath
+                    ]);
+                }
             } else if (app.ext === "exe") {
                 Quickshell.execDetached([
                     "sh", "-c",
@@ -642,42 +820,37 @@ PanelWindow {
     }
 
     Process {
+        id: openWithListProc
+        command: ["true"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                canvas.openWithLoading = false;
+                try {
+                    canvas.openWithData = JSON.parse((text || "").trim() || "{}");
+                } catch (e) {
+                    canvas.openWithData = { ok: false, error: "Failed to load applications", apps: [] };
+                }
+            }
+        }
+    }
+
+    Process {
+        id: openWithDefaultProc
+        command: ["true"]
+        running: false
+        onExited: {
+            if (canvas.openWithOpen && canvas.openWithTargetItem) {
+                openWithListProc.command = ["python3", canvas.desktopItemsPy, "open-with-list", canvas.openWithTargetItem.path];
+                openWithListProc.running = false;
+                openWithListProc.running = true;
+            }
+        }
+    }
+
+    Process {
         id: scanProc
-        command: [
-            "python3", "-c",
-            "import datetime,hashlib,json,os,pathlib,re,sys;" +
-            "d=pathlib.Path(sys.argv[1]); h=pathlib.Path.home(); icons=h/'.local'/'share'/'sidr'/'icons'; d.mkdir(parents=True,exist_ok=True);" +
-            "img_ext={'.png','.jpg','.jpeg','.webp','.gif','.svg','.bmp'}; doc_ext={'.pdf','.txt','.md','.doc','.docx','.odt','.rtf','.csv','.xlsx'}; arc_ext={'.zip','.tar','.gz','.xz','.zst','.7z','.rar'};" +
-            "out=[]\n" +
-            "def hsz(n):\n" +
-            "  v=float(n)\n" +
-            "  for u in ('B','KB','MB','GB'):\n" +
-            "    if v<1024 or u=='GB': return f'{int(v)} {u}' if u=='B' else f'{v:.1f} {u}'\n" +
-            "    v/=1024\n" +
-            "  return f'{n} B'\n" +
-            "for entry in sorted(d.iterdir(), key=lambda p:p.name.lower()):\n" +
-            "  if entry.name.startswith('.'): continue\n" +
-            "  try: st=entry.stat()\n" +
-            "  except OSError: continue\n" +
-            "  is_dir=entry.is_dir(); ext='' if is_dir else entry.suffix.lower(); ext_s=ext.lstrip('.');\n" +
-            "  is_desk=(not is_dir and ext=='.desktop'); disp=entry.name; ic=''; k_lbl=('Folder' if is_dir else (ext_s.upper()+' File' if ext_s else 'File'))\n" +
-            "  if is_desk:\n" +
-            "    for ln in entry.read_text(errors='ignore').splitlines():\n" +
-            "      if ln.startswith('Name='): disp=ln[5:].strip()\n" +
-            "      elif ln.startswith('Icon='): ic=ln[5:].strip()\n" +
-            "    k_lbl='Application Shortcut'\n" +
-            "  elif ext=='.exe':\n" +
-            "    dig=hashlib.sha1(str(entry).encode()).hexdigest()[:8]; k_lbl='Windows App (.exe)'\n" +
-            "    if icons.is_dir():\n" +
-            "      for p in icons.glob(f'*-{dig}.*'): ic=str(p); break\n" +
-            "  is_img=(not is_dir and ext in img_ext)\n" +
-            "  cat='Folders' if is_dir else ('Images' if is_img else ('Apps & EXEs' if (is_desk or ext=='.exe' or ext=='.appimage') else ('Documents' if ext in doc_ext else ('Archives' if ext in arc_ext else 'Other'))))\n" +
-            "  sz_s=(f'{sum(1 for _ in entry.iterdir())} items' if is_dir else hsz(st.st_size))\n" +
-            "  mt_s=datetime.datetime.fromtimestamp(st.st_mtime).strftime('%Y-%m-%d %H:%M')\n" +
-            "  out.append({'name':entry.name,'displayName':disp,'path':str(entry),'isDir':is_dir,'isDesktop':is_desk,'isImage':is_img,'iconPath':ic,'iconName':('folder' if is_dir else ('window' if ext=='.exe' else ('launcher' if is_desk else 'image' if is_img else 'search'))),'ext':ext_s,'kindLabel':k_lbl,'stackCategory':cat,'sizeBytes':0 if is_dir else st.st_size,'sizeStr':sz_s,'mtime':st.st_mtime,'mtimeStr':mt_s})\n" +
-            "print(json.dumps(out))",
-            canvas.desktopDir
-        ]
+        command: ["python3", canvas.desktopItemsPy, "scan", canvas.desktopDir]
         running: false
         stdout: StdioCollector {
             onStreamFinished: {
@@ -720,6 +893,7 @@ PanelWindow {
             canvas.menuOpen = false;
             canvas.viewOptionsOpen = false;
             canvas.getInfoOpen = false;
+            canvas.openWithOpen = false;
             canvas.renamingName = "";
             if (!(mouse.modifiers & Qt.ControlModifier)) {
                 canvas.selectedNames = [];
@@ -780,6 +954,7 @@ PanelWindow {
                 canvas.viewOptionsOpen = false;
                 canvas.getInfoOpen = false;
                 canvas.quickLookOpen = false;
+                canvas.openWithOpen = false;
                 canvas.selectedNames = [];
                 if (canvas.configStore && canvas.configStore.widgetEditMode) {
                     canvas.configStore.widgetEditMode = false;
@@ -789,8 +964,12 @@ PanelWindow {
                 const it = canvas.displayItems.find(function(x) { return x.name === canvas.primarySelectedName; });
                 if (it) canvas.triggerQuickLook(it);
                 event.accepted = true;
-            } else if ((event.key === Qt.Key_F2 || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && canvas.primarySelectedName !== "") {
+            } else if (event.key === Qt.Key_F2 && canvas.primarySelectedName !== "") {
                 canvas.renamingName = canvas.primarySelectedName;
+                event.accepted = true;
+            } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter || (event.key === Qt.Key_O && (event.modifiers & Qt.ControlModifier))) && canvas.primarySelectedName !== "") {
+                const it = canvas.displayItems.find(function(x) { return x.name === canvas.primarySelectedName; });
+                if (it) canvas.openItem(it);
                 event.accepted = true;
             } else if (event.key === Qt.Key_Delete && canvas.selectedNames.length > 0) {
                 canvas.trashSelected();
@@ -830,6 +1009,7 @@ PanelWindow {
             required property var modelData
             readonly property bool isSel: canvas.selectedNames.indexOf(iconTile.modelData.name) >= 0
             readonly property bool isRenaming: canvas.renamingName === iconTile.modelData.name
+            readonly property bool isDropTarget: canvas.hoveredDropFolder !== "" && canvas.hoveredDropFolder === iconTile.modelData.name
             readonly property string tagHex: canvas.tagColorHex(iconTile.modelData.tag || "")
 
             x: iconTile.modelData.x
@@ -850,11 +1030,13 @@ PanelWindow {
             Rectangle {
                 anchors.fill: parent
                 radius: 14
-                color: iconTile.isSel
-                       ? Qt.rgba(0.231, 0.510, 0.965, 0.28)
-                       : (iconMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : "transparent")
-                border.width: iconTile.isSel ? 1.5 : (iconMouse.containsMouse ? 1 : 0)
-                border.color: iconTile.isSel ? Tokens.accentBlue : Tokens.rimHighlight
+                color: iconTile.isDropTarget
+                       ? Qt.rgba(0.231, 0.510, 0.965, 0.36)
+                       : (iconTile.isSel
+                          ? Qt.rgba(0.231, 0.510, 0.965, 0.28)
+                          : (iconMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : "transparent"))
+                border.width: (iconTile.isSel || iconTile.isDropTarget) ? 1.5 : (iconMouse.containsMouse ? 1 : 0)
+                border.color: (iconTile.isSel || iconTile.isDropTarget) ? Tokens.accentBlue : Tokens.rimHighlight
             }
 
             ColumnLayout {
@@ -917,10 +1099,11 @@ PanelWindow {
                         id: desktopThemedIcon
                         anchors.centerIn: parent
                         implicitSize: canvas.iconPx - 4
-                        visible: !iconTile.modelData.isImage && !!iconTile.modelData.iconPath && !String(iconTile.modelData.iconPath).startsWith("/")
-                        source: (iconTile.modelData.iconPath && !String(iconTile.modelData.iconPath).startsWith("/"))
-                                ? Quickshell.iconPath(iconTile.modelData.iconPath, "application-x-executable")
-                                : ""
+                        readonly property string resolvedSource: canvas.resolveItemThemeIcon(iconTile.modelData)
+                        visible: !iconTile.modelData.isImage
+                                 && !(iconTile.modelData.iconPath && String(iconTile.modelData.iconPath).startsWith("/"))
+                                 && desktopThemedIcon.resolvedSource !== ""
+                        source: desktopThemedIcon.resolvedSource
                     }
 
                     // Fallback Liquid Glass vector glyph
@@ -930,13 +1113,36 @@ PanelWindow {
                         height: canvas.iconPx - 6
                         radius: 12
                         variant: "recessed"
-                        visible: !iconTile.modelData.isImage && (!iconTile.modelData.iconPath || (desktopThemedIcon.visible && desktopThemedIcon.status === Image.Null))
+                        visible: !iconTile.modelData.isImage
+                                 && !(iconTile.modelData.iconPath && String(iconTile.modelData.iconPath).startsWith("/"))
+                                 && (!desktopThemedIcon.visible || desktopThemedIcon.status === Image.Null)
 
                         MonoIcon {
                             anchors.centerIn: parent
-                            name: iconTile.modelData.iconName || (iconTile.modelData.isDir ? "folder" : "search")
+                            name: iconTile.modelData.iconName || (iconTile.modelData.isDir ? "folder" : "clipboard")
                             size: Math.round(canvas.iconPx * 0.48)
                             color: iconTile.modelData.isDir ? Tokens.accentBlue : Tokens.accentMauve
+                        }
+                    }
+
+                    // Shortcut arrow badge for .lnk / .desktop / .url
+                    Rectangle {
+                        visible: (!!iconTile.modelData.isShortcut || !!iconTile.modelData.isDesktop) && !iconTile.modelData.isStack
+                        anchors.left: parent.left
+                        anchors.bottom: parent.bottom
+                        width: 15
+                        height: 15
+                        radius: 4
+                        color: Qt.rgba(0.08, 0.10, 0.14, 0.86)
+                        border.width: 1
+                        border.color: Qt.rgba(1, 1, 1, 0.32)
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "↗"
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                            color: "#FFFFFF"
                         }
                     }
 
@@ -1063,6 +1269,7 @@ PanelWindow {
                     canvas.menuOpen = false;
                     canvas.viewOptionsOpen = false;
                     canvas.getInfoOpen = false;
+                    canvas.openWithOpen = false;
                     const gp = iconTile.mapToItem(null, mouse.x, mouse.y);
                     iconMouse.startGlobalX = gp.x;
                     iconMouse.startGlobalY = gp.y;
@@ -1107,6 +1314,8 @@ PanelWindow {
                             if (canvas.configStore && canvas.configStore.desktopSortBy !== "none") {
                                 canvas.configStore.desktopSortBy = "none";
                             }
+                            const dropFolder = canvas.itemAtPoint(gp.x, gp.y, canvas.selectedNames);
+                            canvas.hoveredDropFolder = (dropFolder && dropFolder.isDir && !dropFolder.isStack) ? dropFolder.name : "";
                             canvas.rebuildDisplayItems();
                         } else if (iconMouse.btnPressed === Qt.RightButton && !iconTile.modelData.isStack) {
                             canvas.rightDraggingIcon = true;
@@ -1120,10 +1329,37 @@ PanelWindow {
                     const gp = iconTile.mapToItem(null, mouse.x, mouse.y);
                     const wasRight = (iconMouse.btnPressed === Qt.RightButton);
                     const moved = iconMouse.dragMoved;
+                    const dropFolderName = canvas.hoveredDropFolder;
+                    canvas.hoveredDropFolder = "";
                     iconMouse.btnPressed = Qt.NoButton;
                     canvas.rightDraggingIcon = false;
 
                     if (moved && !wasRight && !iconTile.modelData.isStack) {
+                        if (dropFolderName !== "") {
+                            const targetFolder = canvas.displayItems.find(function(x) { return x.name === dropFolderName && x.isDir; });
+                            const movePaths = [];
+                            const nextPos = Object.assign({}, canvas.positionsMap || {});
+                            for (let i = 0; i < canvas.displayItems.length; i++) {
+                                const d = canvas.displayItems[i];
+                                if (!d.isStack && canvas.selectedNames.indexOf(d.name) >= 0 && d.name !== dropFolderName) {
+                                    movePaths.push(d.path);
+                                    delete nextPos[d.name];
+                                }
+                            }
+                            if (targetFolder && movePaths.length > 0) {
+                                canvas.positionsMap = nextPos;
+                                canvas.saveLayoutDebounced();
+                                canvas.selectedNames = [];
+                                canvas.primarySelectedName = "";
+                                opProc.command = [
+                                    "python3", "-c",
+                                    "import pathlib,shutil,sys; dst=pathlib.Path(sys.argv[1]); srcs=[pathlib.Path(s) for s in sys.argv[2:]]\nfor s in srcs:\n  if s.exists() and s.parent!=dst:\n    tgt=dst/s.name\n    if tgt.exists(): tgt=dst/(s.stem+' copy'+s.suffix)\n    shutil.move(str(s), str(tgt))",
+                                    targetFolder.path
+                                ].concat(movePaths);
+                                opProc.running = true;
+                                return;
+                            }
+                        }
                         canvas.saveLayoutDebounced();
                     } else if (wasRight && !moved && !iconTile.modelData.isStack) {
                         canvas.menuMode = "icon";
@@ -1231,8 +1467,92 @@ PanelWindow {
         anchors.centerIn: parent
         itemData: canvas.infoTargetItem
         onOpenRequested: function(it) { canvas.openItem(it); }
+        onOpenWithRequested: function(it) { canvas.triggerOpenWith(it); }
         onCopyPathRequested: function(p) { Quickshell.execDetached(["sh", "-c", "printf '%s' \"$1\" | wl-copy", "cp", p]); }
         onCloseRequested: canvas.getInfoOpen = false
+    }
+
+    // macOS Open With ("Choose Application") Dedicated Foreground Overlay Window
+    // Uses WlrLayer.Overlay + WlrKeyboardFocus.Exclusive so it always stays above all
+    // windows and blocks clicking, scrolling, or focusing anything else until closed.
+    PanelWindow {
+        id: openWithOverlayWin
+
+        visible: canvas.openWithOpen
+        screen: canvas.screen
+        exclusionMode: ExclusionMode.Ignore
+        color: "transparent"
+
+        anchors {
+            top: true
+            bottom: true
+            left: true
+            right: true
+        }
+
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "ai-native-shell-open-with"
+        WlrLayershell.keyboardFocus: canvas.openWithOpen ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+        onVisibleChanged: {
+            if (visible) {
+                Qt.callLater(function() {
+                    openWithOverlayRoot.forceActiveFocus();
+                    openWithModal.focusDefaultInput();
+                });
+            }
+        }
+
+        Shortcut {
+            sequence: "Escape"
+            enabled: canvas.openWithOpen
+            onActivated: canvas.openWithOpen = false
+        }
+
+        Item {
+            id: openWithOverlayRoot
+            anchors.fill: parent
+            focus: true
+
+            Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Escape) {
+                    canvas.openWithOpen = false;
+                    event.accepted = true;
+                }
+            }
+
+            // Full-screen modal backdrop that blocks all outside interaction until closed
+            Rectangle {
+                anchors.fill: parent
+                color: Qt.rgba(0.03, 0.04, 0.08, 0.42)
+
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.AllButtons
+                    hoverEnabled: true
+                    preventStealing: true
+                    onPressed: function(mouse) {
+                        mouse.accepted = true;
+                        openWithModal.triggerAttentionPulse();
+                    }
+                    onWheel: function(wheel) {
+                        wheel.accepted = true;
+                    }
+                }
+            }
+
+            DesktopOpenWithModal {
+                id: openWithModal
+                anchors.centerIn: parent
+                targetItem: canvas.openWithTargetItem
+                openWithData: canvas.openWithData
+                loading: canvas.openWithLoading
+                maxModalHeight: Math.max(460, (openWithOverlayWin.height > 0 ? openWithOverlayWin.height : 900) - 120)
+                onLaunchRequested: function(payload) { canvas.executeOpenWith(payload, false); }
+                onSetDefaultRequested: function(payload) { canvas.executeOpenWith(payload, true); }
+                onCloseRequested: canvas.openWithOpen = false
+            }
+        }
     }
 
     // Desktop Space Quick Look Preview (Reuses Launcher QuickLookPane.qml)

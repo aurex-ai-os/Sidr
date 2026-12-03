@@ -9,6 +9,7 @@ StyledRect {
 
     property var itemData: null
     signal openRequested(var itemData)
+    signal openWithRequested(var itemData)
     signal copyPathRequested(string path)
     signal closeRequested()
 
@@ -147,6 +148,29 @@ StyledRect {
                     onClicked: {
                         infoBox.openRequested(infoBox.itemData);
                         infoBox.closeRequested();
+                    }
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 30
+                radius: 10
+                color: Qt.rgba(1, 1, 1, 0.08)
+                border.width: 1
+                border.color: Tokens.rimHighlight
+                Text {
+                    anchors.centerIn: parent
+                    text: "Open With…"
+                    font.family: Tokens.fontSans; font.pixelSize: 12; color: Tokens.text
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        const target = infoBox.itemData;
+                        infoBox.closeRequested();
+                        if (target) infoBox.openWithRequested(target);
                     }
                 }
             }
