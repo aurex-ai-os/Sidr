@@ -850,6 +850,7 @@ $( [[ -f "$HOME/.local/share/hyprland-sidr/libsidr-minimize.so" ]] && echo "plug
 layerrule = blur on, ignore_alpha 0.2, match:namespace ^(quickshell|ai-native-shell.*)$
 layerrule = blur on, ignore_alpha 0.15, match:namespace ^ai-native-shell-overview$
 layerrule = no_screen_share on, match:namespace ^ai-native-shell-recording-indicator$
+windowrule = float on, center on, match:class ^(.*\.exe|wine.*|explorer\.exe)$
 EOF
         printf 'COPY|%s|\n' "$HYPR_CONF_DIR" >> "$manifest"
     fi

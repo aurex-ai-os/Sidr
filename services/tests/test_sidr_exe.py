@@ -18,7 +18,9 @@ from sidr_ai.exe_heal import analyze_exe_failure, emit_exe_diagnostic_event
 from sidr_exe.analyzer import analyze_exe, extract_jar_overlay
 from sidr_exe.manager import (
     BASE_DLL_OVERRIDES,
+    DXVK_DLL_OVERRIDES,
     WinePrefixManager,
+    _effective_dll_overrides,
     compute_dedup_tree_bytes,
     generate_desktop_entry,
 )
@@ -464,3 +466,54 @@ def test_post_install_discovery_desktop_and_autolaunch(
     )
     assert custom_desk.name == "sidr-win-custom-tool.desktop"
     assert "--prefix custom-123" in custom_desk.read_text(encoding="utf-8")
+
+
+def test_provision_fonts_symlinks_and_systemlink(tmp_path: Path) -> None:
+    sys_fonts = tmp_path / "sysfonts"
+    sys_fonts.mkdir()
+    for fname in (
+        "LiberationSans-Regular.ttf",
+        "DejaVuSans.ttf",
+        "NotoSans-Regular.ttf",
+        "NotoSansDevanagari-Regular.ttf",
+        "NotoSansSymbols2-Regular.ttf",
+    ):
+        (sys_fonts / fname).write_bytes(b"TTF")
+
+    prefix_dir = tmp_path / "pfx"
+    prefix_dir.mkdir()
+    sys_reg = prefix_dir / "system.reg"
+    sys_reg.write_text("WINE REGISTRY Version 2\n", encoding="utf-8")
+
+    WinePrefixManager.provision_fonts(prefix_dir, font_search_dirs=(sys_fonts,))
+
+    fonts_dir = prefix_dir / "drive_c" / "windows" / "Fonts"
+    assert (fonts_dir / ".sidr-fonts").read_text(encoding="utf-8").strip() == "2"
+    assert (fonts_dir / "arial.ttf").is_symlink()
+    assert (fonts_dir / "seguisym.ttf").is_symlink()
+    assert (fonts_dir / "NotoSansDevanagari-Regular.ttf").is_symlink()
+
+    reg_txt = sys_reg.read_text(encoding="utf-8")
+    assert '"SidrFontLink"="2"' in reg_txt
+    assert '"Segoe UI"="Arial"' in reg_txt
+    assert '"Arial"=str(7):' in reg_txt
+    assert "NotoSansDevanagari-Regular.ttf,Noto Sans Devanagari" in reg_txt
+    # Substituted faces must not appear in FontLink\\SystemLink (Wine ignores them)
+    sys_link_section = reg_txt.split("FontLink\\\\SystemLink", 1)[1]
+    assert '"Segoe UI"=str(7):' not in sys_link_section
+
+
+def test_effective_dll_overrides_respects_local_gecko(tmp_path: Path) -> None:
+    absent_dir = tmp_path / "missing-gecko"
+    assert _effective_dll_overrides(dxvk=False, gecko_dirs=(absent_dir,)) == BASE_DLL_OVERRIDES
+    assert _effective_dll_overrides(dxvk=True, gecko_dirs=(absent_dir,)) == DXVK_DLL_OVERRIDES
+
+    gecko_dir = tmp_path / "gecko"
+    gecko_dir.mkdir()
+    (gecko_dir / "wine-gecko-2.47.4-x86_64").mkdir()
+    assert _effective_dll_overrides(dxvk=False, gecko_dirs=(gecko_dir,)) == (
+        "mscoree,winemenubuilder.exe="
+    )
+    assert _effective_dll_overrides(dxvk=True, gecko_dirs=(gecko_dir,)) == (
+        "mscoree,winemenubuilder.exe=;d3d9,d3d10core,d3d11,dxgi=n,b"
+    )

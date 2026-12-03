@@ -24,6 +24,30 @@ DEFAULT_DISK_CAP_MB = 1024
 BASE_DLL_OVERRIDES = "mscoree,mshtml,winemenubuilder.exe="
 DXVK_DLL_OVERRIDES = "mscoree,mshtml,winemenubuilder.exe=;d3d9,d3d10core,d3d11,dxgi=n,b"
 DXVK_DLL_NAMES = ("d3d9.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll")
+
+
+SYSTEM_GECKO_DIRS = (Path("/usr/share/wine/gecko"), Path("/usr/share/wine-gecko"))
+
+
+def _has_system_gecko(gecko_dirs: tuple[Path, ...] = SYSTEM_GECKO_DIRS) -> bool:
+    """Return True when Wine Gecko is preinstalled locally (never triggers download popup)."""
+    for gecko_dir in gecko_dirs:
+        try:
+            if gecko_dir.is_dir() and any(gecko_dir.iterdir()):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _effective_dll_overrides(
+    *, dxvk: bool = False, gecko_dirs: tuple[Path, ...] = SYSTEM_GECKO_DIRS
+) -> str:
+    """Return WINEDLLOVERRIDES, keeping mshtml disabled unless local Gecko exists."""
+    overrides = DXVK_DLL_OVERRIDES if dxvk else BASE_DLL_OVERRIDES
+    if _has_system_gecko(gecko_dirs):
+        return overrides.replace(",mshtml,", ",")
+    return overrides
 USER_ISOLATE_DIRS = (
     "Desktop",
     "Documents",
@@ -373,7 +397,7 @@ class WinePrefixManager:
     ) -> dict[str, str]:
         env = os.environ.copy()
         env["WINEPREFIX"] = str(prefix_dir)
-        env["WINEDLLOVERRIDES"] = DXVK_DLL_OVERRIDES if dxvk else BASE_DLL_OVERRIDES
+        env["WINEDLLOVERRIDES"] = _effective_dll_overrides(dxvk=dxvk)
         env.setdefault("WINEDEBUG", "-all")
         env["WINEARCH"] = env.get("WINEARCH", "win64")
         if extra_env:
@@ -449,6 +473,165 @@ class WinePrefixManager:
                             child.unlink(missing_ok=True)
                     except OSError:
                         pass
+
+    @staticmethod
+    def provision_fonts(
+        prefix_dir: Path,
+        *,
+        font_search_dirs: tuple[Path, ...] | None = None,
+    ) -> None:
+        """Symlink Wine & Linux system fonts into drive_c/windows/Fonts (0 MB overhead)."""
+        fonts_dir = prefix_dir / "drive_c" / "windows" / "Fonts"
+        marker = fonts_dir / ".sidr-fonts"
+        font_version = "2"
+        if marker.is_file():
+            with contextlib.suppress(OSError):
+                if marker.read_text(encoding="utf-8", errors="ignore").strip() == font_version:
+                    return
+
+        fonts_dir.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(OSError):
+            os.chmod(fonts_dir, 0o755)
+
+        def link_font(src: Path, dest_name: str | None = None) -> Path | None:
+            if not src.is_file():
+                return None
+            dst = fonts_dir / (dest_name or src.name)
+            if dst.exists() or dst.is_symlink():
+                return dst
+            with contextlib.suppress(OSError):
+                dst.symlink_to(src)
+                return dst
+            return None
+
+        wine_fonts = Path("/usr/share/wine/fonts")
+        if wine_fonts.is_dir():
+            for fp in wine_fonts.iterdir():
+                if fp.suffix.lower() in (".ttf", ".ttc", ".otf", ".fon"):
+                    link_font(fp)
+
+        search_dirs = font_search_dirs or (
+            Path("/usr/share/fonts/liberation"),
+            Path("/usr/share/fonts/TTF"),
+            Path("/usr/share/fonts/noto"),
+            Path("/usr/share/fonts/noto-cjk"),
+            Path("/usr/share/fonts/truetype/liberation"),
+            Path("/usr/share/fonts/truetype/liberation2"),
+            Path("/usr/share/fonts/truetype/dejavu"),
+            Path("/usr/share/fonts/truetype/noto"),
+            Path("/usr/share/fonts/liberation-sans"),
+            Path("/usr/share/fonts/liberation-serif"),
+            Path("/usr/share/fonts/liberation-mono"),
+            Path("/usr/share/fonts/dejavu-sans-fonts"),
+            Path("/usr/share/fonts/dejavu-serif-fonts"),
+            Path("/usr/share/fonts/google-noto"),
+            Path("/usr/share/fonts/google-noto-vf"),
+            Path("/usr/share/fonts/google-noto-cjk"),
+        )
+        available_fonts: dict[str, Path] = {}
+        for sdir in search_dirs:
+            if sdir.is_dir():
+                with contextlib.suppress(OSError):
+                    for fp in sdir.iterdir():
+                        if (
+                            fp.suffix.lower() in (".ttf", ".ttc", ".otf")
+                            and fp.name not in available_fonts
+                        ):
+                            available_fonts[fp.name] = fp
+
+        def find_font(*filenames: str) -> Path | None:
+            for name in filenames:
+                if name in available_fonts:
+                    return available_fonts[name]
+                p = Path(name)
+                if p.is_absolute() and p.is_file():
+                    return p
+            return None
+
+        font_aliases: list[tuple[str, tuple[str, ...]]] = [
+            ("arial.ttf", ("LiberationSans-Regular.ttf", "DejaVuSans.ttf")),
+            ("arialbd.ttf", ("LiberationSans-Bold.ttf", "DejaVuSans-Bold.ttf")),
+            ("ariali.ttf", ("LiberationSans-Italic.ttf",)),
+            ("arialbi.ttf", ("LiberationSans-BoldItalic.ttf",)),
+            ("times.ttf", ("LiberationSerif-Regular.ttf", "DejaVuSerif.ttf")),
+            ("timesbd.ttf", ("LiberationSerif-Bold.ttf", "DejaVuSerif-Bold.ttf")),
+            ("cour.ttf", ("LiberationMono-Regular.ttf", "DejaVuSansMono.ttf")),
+            ("courbd.ttf", ("LiberationMono-Bold.ttf", "DejaVuSansMono-Bold.ttf")),
+            ("segoeui.ttf", ("NotoSans-Regular.ttf", "DejaVuSans.ttf")),
+            ("segoeuib.ttf", ("NotoSans-Bold.ttf", "DejaVuSans-Bold.ttf")),
+            ("seguisym.ttf", ("NotoSansSymbols2-Regular.ttf", "NotoSansSymbols-Regular.ttf")),
+            ("segmdl2.ttf", ("NotoSansSymbols2-Regular.ttf", "NotoSansSymbols-Regular.ttf")),
+            ("verdana.ttf", ("DejaVuSans.ttf", "NotoSans-Regular.ttf")),
+            ("verdanab.ttf", ("DejaVuSans-Bold.ttf", "NotoSans-Bold.ttf")),
+            ("calibri.ttf", ("LiberationSans-Regular.ttf", "NotoSans-Regular.ttf")),
+            ("calibrib.ttf", ("LiberationSans-Bold.ttf", "NotoSans-Bold.ttf")),
+        ]
+        for alias, candidates in font_aliases:
+            found = find_font(*candidates)
+            if found is not None:
+                link_font(found, alias)
+                link_font(found)
+
+        fallback_fonts: list[tuple[str, str]] = [
+            ("DejaVuSans.ttf", "DejaVu Sans"),
+            ("NotoSans-Regular.ttf", "Noto Sans"),
+            ("NotoSansDevanagariUI-Regular.ttf", "Noto Sans Devanagari UI"),
+            ("NotoSansDevanagari-Regular.ttf", "Noto Sans Devanagari"),
+            ("NotoSansSymbols-Regular.ttf", "Noto Sans Symbols"),
+            ("NotoSansSymbols2-Regular.ttf", "Noto Sans Symbols 2"),
+            ("NotoSansArabic-Regular.ttf", "Noto Sans Arabic"),
+            ("NotoKufiArabic-Regular.ttf", "Noto Kufi Arabic"),
+            ("NotoSansCJK-Regular.ttc", "Noto Sans CJK SC"),
+        ]
+        linked_fallbacks: list[str] = []
+        for fname, family in fallback_fonts:
+            found = find_font(fname)
+            if found is not None and link_font(found, fname) is not None:
+                linked_fallbacks.append(f"{fname},{family}")
+
+        sys_reg = prefix_dir / "system.reg"
+        if sys_reg.is_file():
+            with contextlib.suppress(OSError):
+                reg_txt = sys_reg.read_text(encoding="utf-8", errors="ignore")
+                if f'"SidrFontLink"="{font_version}"' not in reg_txt:
+                    sys_link_block = ""
+                    if linked_fallbacks:
+                        sys_link_items = "\\0".join(linked_fallbacks)
+                        sys_link_line = f'"{{face}}"=str(7):"{sys_link_items}\\0"\n'
+                        target_faces = (
+                            "Arial",
+                            "Liberation Sans",
+                            "Tahoma",
+                            "DejaVu Sans",
+                            "Noto Sans",
+                            "Times New Roman",
+                            "Courier New",
+                        )
+                        entries = "".join(
+                            sys_link_line.format(face=face) for face in target_faces
+                        )
+                        sys_link_block = (
+                            "\n[Software\\\\Microsoft\\\\Windows NT\\\\"
+                            "CurrentVersion\\\\FontLink\\\\SystemLink]\n"
+                            f"{entries}"
+                        )
+                    reg_patch = (
+                        "\n[Software\\\\Microsoft\\\\Windows NT\\\\"
+                        "CurrentVersion\\\\FontSubstitutes]\n"
+                        f'"SidrFontLink"="{font_version}"\n'
+                        '"Segoe UI"="Arial"\n'
+                        '"Calibri"="Arial"\n'
+                        '"Verdana"="Arial"\n'
+                        '"Microsoft Sans Serif"="Tahoma"\n'
+                        '"MS Shell Dlg"="Tahoma"\n'
+                        '"MS Shell Dlg 2"="Tahoma"\n'
+                        f"{sys_link_block}"
+                    )
+                    os.chmod(sys_reg, 0o644)
+                    sys_reg.write_text(reg_txt + reg_patch, encoding="utf-8")
+
+        with contextlib.suppress(OSError):
+            marker.write_text(f"{font_version}\n", encoding="utf-8")
 
     def total_disk_bytes(self) -> int:
         total, _ = compute_dedup_tree_bytes([self.base_dir, self.prefixes_dir])
@@ -546,6 +729,7 @@ class WinePrefixManager:
 
         self.strip_prefix_bloat(self.base_dir)
         self.isolate_prefix_home(self.base_dir)
+        self.provision_fonts(self.base_dir)
         _make_tree_readonly(self.base_dir)
         return self.base_dir
 
@@ -692,6 +876,8 @@ class WinePrefixManager:
 
         if use_iso and created_new:
             self.isolate_prefix_home(prefix_dir)
+
+        self.provision_fonts(prefix_dir)
 
         dxvk_active = self._apply_dxvk(prefix_dir, use_dxvk) if created_new else bool(
             self._read_prefix_meta(prefix_dir).get("dxvk", False)

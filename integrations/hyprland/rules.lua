@@ -21,11 +21,22 @@ hl.window_rule({
     no_focus = true,
 })
 
+-- Windows (.exe) / Wine apps: float centered at native requested resolution (never stretch fixed UIs)
+hl.window_rule({
+    name   = "windows-exe-native-floating",
+    match  = {
+        class      = "^(.*\\.exe|wine.*|explorer\\.exe)$",
+        fullscreen = false,
+    },
+    float  = true,
+    center = true,
+})
+
 -- Open standard application windows as medium centered floating windows by default
 -- (Super + Alt + Space still toggles any window between floating and tiled)
 hl.window_rule({
     name   = "default-medium-floating",
-    match  = { class = "^.+$", float = false, fullscreen = false },
+    match  = { class = "negative:^(|.*\\.exe|wine.*|explorer\\.exe)$", float = false, fullscreen = false },
     float  = true,
     size   = "68% 74%",
     center = true,
