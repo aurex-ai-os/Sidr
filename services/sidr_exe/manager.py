@@ -26,7 +26,11 @@ DXVK_DLL_OVERRIDES = "mscoree,mshtml,winemenubuilder.exe=;d3d9,d3d10core,d3d11,d
 DXVK_DLL_NAMES = ("d3d9.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll")
 
 
-SYSTEM_GECKO_DIRS = (Path("/usr/share/wine/gecko"), Path("/usr/share/wine-gecko"))
+SYSTEM_GECKO_DIRS = (
+    Path("/usr/share/wine/gecko"),
+    Path("/usr/share/wine-gecko"),
+    Path("/opt/wine/gecko"),
+)
 
 
 def _has_system_gecko(gecko_dirs: tuple[Path, ...] = SYSTEM_GECKO_DIRS) -> bool:

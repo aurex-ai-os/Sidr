@@ -318,6 +318,24 @@ audit_dependencies() {
             MISSING_WINE_TOOLS+=("$label")
         fi
     done
+
+    case "$DISTRO_FAMILY" in
+        arch|fedora|opensuse|void)
+            local has_gecko=false gdir
+            for gdir in /usr/share/wine/gecko /usr/share/wine-gecko /opt/wine/gecko; do
+                if [[ -d "$gdir" ]] && [[ -n "$(ls -A "$gdir" 2>/dev/null)" ]]; then
+                    has_gecko=true
+                    break
+                fi
+            done
+            if $has_gecko; then
+                ok "Optional (.exe): wine-gecko"
+            else
+                info "Optional (.exe) not present: wine-gecko (needed for embedded HTML panes)"
+                MISSING_WINE_TOOLS+=("wine-gecko")
+            fi
+            ;;
+    esac
 }
 
 _prompt_yn() {
@@ -355,6 +373,7 @@ _map_tool_to_pkg() {
         arch:playerctl)     echo "playerctl" ;;
         arch:pipewire)      echo "pipewire wireplumber" ;;
         arch:wine)          echo "wine" ;;
+        arch:wine-gecko)    echo "wine-gecko" ;;
         arch:winetricks)    echo "winetricks" ;;
         arch:wtype)         echo "wtype" ;;
 
@@ -370,6 +389,7 @@ _map_tool_to_pkg() {
         fedora:playerctl)     echo "playerctl" ;;
         fedora:pipewire)      echo "pipewire wireplumber pipewire-utils" ;;
         fedora:wine)          echo "wine" ;;
+        fedora:wine-gecko)    echo "mingw32-wine-gecko mingw64-wine-gecko" ;;
         fedora:winetricks)    echo "winetricks" ;;
         fedora:wtype)         echo "wtype" ;;
 
@@ -400,6 +420,7 @@ _map_tool_to_pkg() {
         opensuse:playerctl)     echo "playerctl" ;;
         opensuse:pipewire)      echo "pipewire wireplumber" ;;
         opensuse:wine)          echo "wine" ;;
+        opensuse:wine-gecko)    echo "wine-gecko" ;;
         opensuse:winetricks)    echo "winetricks" ;;
         opensuse:wtype)         echo "wtype" ;;
 
@@ -429,6 +450,7 @@ _map_tool_to_pkg() {
         void:playerctl)     echo "playerctl" ;;
         void:pipewire)      echo "pipewire wireplumber" ;;
         void:wine)          echo "wine" ;;
+        void:wine-gecko)    echo "wine-gecko" ;;
         void:winetricks)    echo "winetricks" ;;
         void:wtype)         echo "wtype" ;;
     esac
@@ -449,7 +471,7 @@ prompt_wine_choice() {
         info "Keeping lean base footprint: skipping optional Windows (.exe) tools (${MISSING_WINE_TOOLS[*]}). Pass --with-wine to include."
         return 0
     fi
-    if _prompt_yn "${C_BOLD}Optional Windows (.exe) Layer:${C_RESET} Install missing wine/winetricks/wtype (${MISSING_WINE_TOOLS[*]})? [y/N]: " "false"; then
+    if _prompt_yn "${C_BOLD}Optional Windows (.exe) Layer:${C_RESET} Install missing wine/winetricks/wine-gecko/wtype (${MISSING_WINE_TOOLS[*]})? [y/N]: " "false"; then
         INSTALL_WINE="true"
         ok "Optional Windows (.exe) tools selected."
     else

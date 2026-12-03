@@ -83,6 +83,7 @@ map_pkg() {
         ubuntu:ttf-jetbrains-mono-nerd|debian:ttf-jetbrains-mono-nerd) echo "fonts-jetbrains-mono" ;;
         nixos:ttf-jetbrains-mono-nerd)    echo "nerd-fonts.jetbrains-mono" ;;
         ubuntu:bluez-utils|debian:bluez-utils|fedora:bluez-utils|opensuse:bluez-utils) echo "bluez" ;;
+        fedora:wine-gecko)                echo "mingw32-wine-gecko mingw64-wine-gecko" ;;
         *)                                echo "$pkg" ;;
     esac
 }
@@ -102,9 +103,11 @@ fix_cmd_for() {
 }
 
 add_missing_pkg() {
-    local mapped
+    local mapped p
     mapped="$(map_pkg "$1")"
-    [[ " ${MISSING_PKGS[*]} " != *" $mapped "* ]] && MISSING_PKGS+=("$mapped")
+    for p in $mapped; do
+        [[ " ${MISSING_PKGS[*]} " != *" $p "* ]] && MISSING_PKGS+=("$p")
+    done
 }
 
 report_ok()   { PASS_COUNT=$((PASS_COUNT + 1)); printf "  %s[OK]%s   %-26s %s\n" "$C_GREEN" "$C_RESET" "$1" "$2"; }
@@ -372,6 +375,27 @@ run_audit() {
         report_warn "binfmt_misc (MZ)" "Not registered yet (optional: ./scripts/setup-binfmt.sh --install)"
     fi
     if command -v wine >/dev/null 2>&1 || command -v wine64 >/dev/null 2>&1; then
+        local gecko_found="" gdir
+        for gdir in /usr/share/wine/gecko /usr/share/wine-gecko /opt/wine/gecko; do
+            if [[ -d "$gdir" ]] && [[ -n "$(ls -A "$gdir" 2>/dev/null)" ]]; then
+                gecko_found="$gdir"
+                break
+            fi
+        done
+        if [[ -n "$gecko_found" ]]; then
+            report_ok "Wine Gecko (HTML)" "$gecko_found"
+        else
+            case "$DISTRO_FAMILY" in
+                arch|fedora|opensuse|void)
+                    add_missing_pkg "wine-gecko"
+                    report_fix "Wine Gecko (HTML)" "Missing wine-gecko (embedded WebBrowser/HTML panes render blank)" "$(fix_cmd_for wine-gecko)"
+                    ;;
+                *)
+                    report_warn "Wine Gecko (HTML)" "Missing Gecko runtime (embedded HTML panes render blank; run: winetricks gecko)"
+                    ;;
+            esac
+        fi
+
         local mime_desktop="$HOME/.local/share/applications/sidr-hybrid-run.desktop"
         if [[ -f "$mime_desktop" ]] \
             && grep -qF "Exec=$HOME/.local/bin/hybrid-run" "$mime_desktop" 2>/dev/null \
@@ -445,6 +469,27 @@ run_fixes() {
 
     # 4. Wine .exe MIME association & optional binfmt_misc
     if command -v wine >/dev/null 2>&1 || command -v wine64 >/dev/null 2>&1; then
+        local gecko_found="" gdir
+        for gdir in /usr/share/wine/gecko /usr/share/wine-gecko /opt/wine/gecko; do
+            if [[ -d "$gdir" ]] && [[ -n "$(ls -A "$gdir" 2>/dev/null)" ]]; then
+                gecko_found="$gdir"
+                break
+            fi
+        done
+        if [[ -n "$gecko_found" ]]; then
+            report_ok "Wine Gecko (HTML)" "$gecko_found"
+        else
+            case "$DISTRO_FAMILY" in
+                arch|fedora|opensuse|void)
+                    add_missing_pkg "wine-gecko"
+                    report_fix "Wine Gecko (HTML)" "Missing wine-gecko (embedded WebBrowser/HTML panes render blank)" "$(fix_cmd_for wine-gecko)"
+                    ;;
+                *)
+                    report_warn "Wine Gecko (HTML)" "Missing Gecko runtime (embedded HTML panes render blank; run: winetricks gecko)"
+                    ;;
+            esac
+        fi
+
         local mime_desktop="$HOME/.local/share/applications/sidr-hybrid-run.desktop"
         local -a exe_mimes=("application/x-ms-dos-executable" "application/x-msdownload" "application/x-msi")
         if $NEEDS_EXE_MIME; then
