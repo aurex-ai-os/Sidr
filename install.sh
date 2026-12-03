@@ -280,6 +280,7 @@ audit_dependencies() {
         "quickshell|quickshell"
         "hyprland|Hyprland hyprctl"
         "python3|python3"
+        "gio|gio"
         "wl-clipboard|wl-copy"
         "grim|grim"
         "slurp|slurp"
@@ -364,6 +365,7 @@ _map_tool_to_pkg() {
         arch:quickshell)    echo "quickshell" ;;
         arch:hyprland)      echo "hyprland" ;;
         arch:python3)       echo "python" ;;
+        arch:gio)           echo "glib2" ;;
         arch:wl-clipboard)  echo "wl-clipboard" ;;
         arch:grim)          echo "grim" ;;
         arch:slurp)         echo "slurp" ;;
@@ -380,6 +382,7 @@ _map_tool_to_pkg() {
         fedora:quickshell)    echo "quickshell" ;;
         fedora:hyprland)      echo "hyprland" ;;
         fedora:python3)       echo "python3" ;;
+        fedora:gio)           echo "glib2" ;;
         fedora:wl-clipboard)  echo "wl-clipboard" ;;
         fedora:grim)          echo "grim" ;;
         fedora:slurp)         echo "slurp" ;;
@@ -396,6 +399,7 @@ _map_tool_to_pkg() {
         ubuntu:quickshell|debian:quickshell)       echo "quickshell" ;;
         ubuntu:hyprland|debian:hyprland)           echo "hyprland" ;;
         ubuntu:python3|debian:python3)             echo "python3" ;;
+        ubuntu:gio|debian:gio)                     echo "libglib2.0-bin" ;;
         ubuntu:wl-clipboard|debian:wl-clipboard)   echo "wl-clipboard" ;;
         ubuntu:grim|debian:grim)                   echo "grim" ;;
         ubuntu:slurp|debian:slurp)                 echo "slurp" ;;
@@ -411,6 +415,7 @@ _map_tool_to_pkg() {
         opensuse:quickshell)    echo "quickshell" ;;
         opensuse:hyprland)      echo "hyprland" ;;
         opensuse:python3)       echo "python3" ;;
+        opensuse:gio)           echo "glib2-tools" ;;
         opensuse:wl-clipboard)  echo "wl-clipboard" ;;
         opensuse:grim)          echo "grim" ;;
         opensuse:slurp)         echo "slurp" ;;
@@ -427,6 +432,7 @@ _map_tool_to_pkg() {
         nixos:quickshell)    echo "quickshell" ;;
         nixos:hyprland)      echo "hyprland" ;;
         nixos:python3)       echo "python3" ;;
+        nixos:gio)           echo "glib" ;;
         nixos:wl-clipboard)  echo "wl-clipboard" ;;
         nixos:grim)          echo "grim" ;;
         nixos:slurp)         echo "slurp" ;;
@@ -441,6 +447,7 @@ _map_tool_to_pkg() {
 
         void:hyprland)      echo "hyprland" ;;
         void:python3)       echo "python3" ;;
+        void:gio)           echo "glib" ;;
         void:wl-clipboard)  echo "wl-clipboard" ;;
         void:grim)          echo "grim" ;;
         void:slurp)         echo "slurp" ;;
@@ -550,27 +557,27 @@ install_deps() {
     local -a core_extra=()
     case "$DISTRO_FAMILY" in
         arch)
-            core_extra=(qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat imagemagick inter-font ttf-jetbrains-mono-nerd xdg-desktop-portal-hyprland xdg-desktop-portal-gtk)
+            core_extra=(qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat imagemagick zip inter-font ttf-jetbrains-mono-nerd xdg-desktop-portal-hyprland xdg-desktop-portal-gtk)
             $sddm_enabled && core_extra+=(sddm)
             ;;
         fedora)
-            core_extra=(qt6-qtdeclarative qt6-qtsvg qt6-qtimageformats qt6-qtmultimedia qt6-qt5compat ImageMagick rsms-inter-fonts jetbrains-mono-fonts xdg-desktop-portal-hyprland xdg-desktop-portal-gtk)
+            core_extra=(qt6-qtdeclarative qt6-qtsvg qt6-qtimageformats qt6-qtmultimedia qt6-qt5compat ImageMagick zip rsms-inter-fonts jetbrains-mono-fonts xdg-desktop-portal-hyprland xdg-desktop-portal-gtk)
             $sddm_enabled && core_extra+=(sddm)
             ;;
         ubuntu|debian)
-            core_extra=(qml6-module-qtquick-effects qml6-module-qtquick-layouts qt6-svg-dev qml6-module-qt5compat-graphicaleffects qt6-image-formats-plugins imagemagick fonts-inter fonts-jetbrains-mono xdg-desktop-portal-hyprland)
+            core_extra=(qml6-module-qtquick-effects qml6-module-qtquick-layouts qml6-module-qt-labs-folderlistmodel qt6-svg-dev qml6-module-qt5compat-graphicaleffects qt6-image-formats-plugins imagemagick zip fonts-inter fonts-jetbrains-mono xdg-desktop-portal-hyprland)
             $sddm_enabled && core_extra+=(sddm)
             ;;
         opensuse)
-            core_extra=(qt6-declarative-imports qt6-svg qt6-imageformats qt6-multimedia qt6-5compat ImageMagick inter-fonts jetbrains-mono-fonts)
+            core_extra=(qt6-declarative-imports qt6-svg qt6-imageformats qt6-multimedia qt6-5compat ImageMagick zip inter-fonts jetbrains-mono-fonts)
             $sddm_enabled && core_extra+=(sddm-qt6)
             ;;
         void)
-            core_extra=(qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat ImageMagick font-inter)
+            core_extra=(qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat ImageMagick zip font-inter)
             $sddm_enabled && core_extra+=(sddm)
             ;;
         nixos)
-            core_extra=(qt6.qtsvg qt6.qtimageformats qt6.qtmultimedia qt6.qt5compat qt6.qtdeclarative imagemagick inter nerd-fonts.jetbrains-mono)
+            core_extra=(qt6.qtsvg qt6.qtimageformats qt6.qtmultimedia qt6.qt5compat qt6.qtdeclarative imagemagick zip inter nerd-fonts.jetbrains-mono)
             ;;
     esac
 
@@ -905,7 +912,7 @@ EOF
     fi
 
     # 3. Install Sidr Settings .desktop entry, CLI symlinks & state dirs
-    run_cmd mkdir -p "$SIDR_CFG_DIR" "$SIDR_DATA_DIR" "$HOME/.local/bin"
+    run_cmd mkdir -p "$SIDR_CFG_DIR" "$SIDR_DATA_DIR" "$SIDR_DATA_DIR/icons" "$HOME/.local/bin" "$HOME/Desktop"
     $DRY_RUN || chmod 700 "$SIDR_CFG_DIR" 2>/dev/null || true
 
     local desktop_target="$DESKTOP_DIR/sidr-settings.desktop"
@@ -924,7 +931,7 @@ EOF
         local sidr_src="$REPO_ROOT/bin/sidr"
         [[ -f "$sidr_src" ]] || sidr_src="$REPO_ROOT/scripts/sidr"
         ln -sf "$sidr_src" "$HOME/.local/bin/sidr"
-        chmod +x "$sidr_src" "$REPO_ROOT/scripts/sidr" 2>/dev/null || true
+        chmod +x "$sidr_src" "$REPO_ROOT/scripts/sidr" "$REPO_ROOT/scripts/sync-sddm-avatar.sh" 2>/dev/null || true
         if [[ -f "$REPO_ROOT/bin/hybrid-run" ]]; then
             ln -sf "$REPO_ROOT/bin/hybrid-run" "$HOME/.local/bin/hybrid-run"
             chmod +x "$REPO_ROOT/bin/hybrid-run" || true
@@ -1201,18 +1208,20 @@ print_post_install_summary() {
     printf "  %sZen Browser:%s %s\n\n" "$C_BOLD" "$C_RESET" "$zen_ver"
     cat <<EOF
   Keybindings Cheat-Sheet:
-    Super + Space / Super tap   App Launcher (>, :, <, @ modes)
+    Super + Space / Super tap   App Launcher / Sidr Scout (>, :, <, @, /exe)
     Super + Tab                 Mission Control Overview
     Super + L                   Native WlSessionLock + PAM Lock Screen
-    Super + I                   Sidr Settings Standalone App
+    Super + I                   Sidr Settings Hub (Profile, Desktop, Windows .exe)
+    Super + E                   Dolphin File Manager
+    Super + Shift + E           Toggle Desktop Widget Edit Mode (drag/resize/presets)
     Super + ,                   Quick Settings Control Popover
     Super + Shift + S / Print   Frozen-Screen Capture, OCR & Google Lens HUD
     Alt + Tab                   Same-Workspace Window Switcher
 
-  Additional Features:
-    - Hermes AI: Run 'hermes' in terminal for AI assistance
-    - Zen Browser: Privacy-focused browser with Firefox compatibility
-    - SDDM Login: Custom Sidr theme (if installed)
+  Desktop & Windows Features:
+    - Interactive Desktop: Right-click wallpaper for Stacks, Sort, View Options, New Folder/Note; Space for Quick Look
+    - Windows (.exe) Layer: '/exe' in Scout, Dock extracted icons, Dark/Light & HiDPI ClearType sync, L:\ home drive
+    - Hermes AI / Zen / SDDM: Installed when enabled, with automatic profile avatar & wallpaper sync
 
   Launch now: ./scripts/dev-shell.sh --replace
 EOF

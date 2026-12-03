@@ -16,7 +16,7 @@
 | **Python Linter** | `uv --directory services run ruff check .` | `All checks passed!` (`0` errors) |
 | **Python Static Typing** | `uv --directory services run mypy --strict sidr_exe sidr_ai src/ai_shell` | `Success: no issues found in 19 source files` |
 | **Installer Dry-Run** | `./install.sh --dry-run` / `--with-wine --no-sddm` / `--no-deps` / `./scripts/setup-binfmt.sh --dry-run` | Exit `0` (Garuda Linux) |
-| **Environment Doctor** | `./scripts/doctor.sh` / `./scripts/doctor.sh --fix --dry-run` / `sidr doctor` | `Summary: 52 OK \| 2 WARN \| 0 FIX` (`[READY]`) |
+| **Environment Doctor** | `./scripts/doctor.sh` / `./scripts/doctor.sh --fix --dry-run` / `sidr doctor` | `Summary: 62 OK \| 2 WARN \| 0 FIX` (`[READY]`) |
 | **Hyprland Config Syntax** | `Hyprland -c ~/.config/hypr/hyprland.lua --verify-config` | `config ok` |
 | **QML Static Lint** | `find shell -name '*.qml' -print0 \| xargs -0 -n1 qmllint` | Exit `0` (compositor singleton warnings only) |
 | **Benchmarks** | `./scripts/bench.sh` | Recorded in [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
@@ -84,7 +84,7 @@
 - **Status**: **Theme Implemented + Qt6 Render-Verified (`qml6` preview) + Interactive Dependency Audit & `--dry-run` Verified; Live Root `sddm` Enablement Pending User `sudo`**
 - **Verified**:
   - [x] Custom Qt6 SDDM theme ([`integrations/sddm/sidr/Main.qml`](integrations/sddm/sidr/Main.qml) + [`SidrBuddyAvatar.qml`](integrations/sddm/sidr/SidrBuddyAvatar.qml)) renders cleanly via `/usr/bin/qml6` with Coucou Mochi pop-out greeting animation, user personalization, session selector, and wallpaper blur (`preview.png`).
-  - [x] `./install.sh --dry-run`, `./install.sh --dry-run --with-wine --no-sddm`, `./install.sh --dry-run --no-deps`, `bash -n install.sh`, `./scripts/doctor.sh --fix --dry-run`, and `sidr doctor` (`52 OK | 2 WARN | 0 FIX`; `wine`, `winetricks`, `binfmt_misc`, and XDG `.exe` MIME active) verified on Garuda Linux.
+  - [x] `./install.sh --dry-run`, `./install.sh --dry-run --with-wine --no-sddm`, `./install.sh --dry-run --no-deps`, `bash -n install.sh`, `./scripts/doctor.sh --fix --dry-run`, and `sidr doctor` (`62 OK | 2 WARN | 0 FIX`; `wine`, `winetricks`, `binfmt_misc`, and XDG `.exe` MIME active) verified on Garuda Linux.
 - **Unverified / Known Limitations**:
   - [ ] Live boot through `sddm.service` -> `/usr/share/sddm/themes/sidr` is unverified until `sddm` is installed with `sudo` (`./install.sh --sddm-only`) and rebooted.
   - [ ] Clean-VM end-to-end installations on vanilla Arch, Fedora, Ubuntu, Debian, openSUSE, Void, and NixOS have **not** been executed in clean environments yet.

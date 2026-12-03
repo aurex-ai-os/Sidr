@@ -73,6 +73,10 @@ map_pkg() {
     case "$DISTRO_FAMILY:$pkg" in
         arch:python)                      echo "python" ;;
         fedora:python|ubuntu:python|debian:python|opensuse:python|void:python|nixos:python) echo "python3" ;;
+        fedora:glib2|opensuse:glib2)      echo "glib2" ;;
+        ubuntu:glib2|debian:glib2)        echo "libglib2.0-bin" ;;
+        void:glib2)                       echo "glib" ;;
+        nixos:glib2)                      echo "glib" ;;
         fedora:imagemagick|opensuse:imagemagick|void:imagemagick) echo "ImageMagick" ;;
         fedora:inter-font)                echo "rsms-inter-fonts" ;;
         ubuntu:inter-font|debian:inter-font) echo "fonts-inter" ;;
@@ -218,7 +222,7 @@ run_audit() {
     fi
 
     local qmod
-    for qmod in "Quickshell/Wayland" "Quickshell/Hyprland" "Quickshell/Services/Pam" "Quickshell/Services/Mpris" "QtQuick/Effects"; do
+    for qmod in "Quickshell/Wayland" "Quickshell/Hyprland" "Quickshell/Services/Pam" "Quickshell/Services/Mpris" "QtQuick/Effects" "Qt/labs/folderlistmodel"; do
         if [[ -d "/usr/lib/qt6/qml/$qmod" || -d "/usr/lib64/qt6/qml/$qmod" ]]; then
             report_ok "QML: $qmod" "Available"
         else
@@ -272,17 +276,19 @@ run_audit() {
     check_bin "Night Light (LUT)"     "hyprsunset"    "hyprsunset"     false
     check_bin "Brightness Control"    "brightnessctl" "brightnessctl"  false
     check_bin "Bluetooth CLI"         "bluetoothctl"  "bluez-utils"    false
+    check_bin "Desktop Trash/Launch"  "gio"           "glib2"          true
+    check_bin "Desktop Compress"      "zip"           "zip"            false
     check_bin "Spotlight (ripgrep)"   "rg"            "ripgrep"        false
     check_bin "Spotlight PDF Preview" "pdftoppm"      "poppler"        false
     check_bin "Color Picker"          "hyprpicker"    "hyprpicker"     false
     check_bin "Python 3 (AI Backend)" "python3"       "python"         true
     check_bin "Ollama (Local LLM)"    "ollama"        "ollama"         false
 
-    if [[ -d "$HOME/.config/sidr" && -d "$HOME/.local/share/sidr" && -d "$HOME/.local/bin" && -d "$HOME/.local/share/applications" ]]; then
-        report_ok "Sidr State Dirs" "~/.config/sidr & ~/.local/share/sidr present"
+    if [[ -d "$HOME/.config/sidr" && -d "$HOME/.local/share/sidr" && -d "$HOME/.local/share/sidr/icons" && -d "$HOME/.local/bin" && -d "$HOME/.local/share/applications" ]]; then
+        report_ok "Sidr State Dirs" "~/.config/sidr & ~/.local/share/sidr (+ icons) present"
     else
         NEEDS_DIRS=true
-        report_fix "Sidr State Dirs" "Missing ~/.config/sidr, ~/.local/share/sidr, or ~/.local/bin" "Run: ./scripts/doctor.sh --fix"
+        report_fix "Sidr State Dirs" "Missing ~/.config/sidr, ~/.local/share/sidr(/icons), or ~/.local/bin" "Run: ./scripts/doctor.sh --fix"
     fi
 
     if [[ -L "$HOME/.local/bin/sidr" && -x "$HOME/.local/bin/sidr" ]]; then
@@ -320,7 +326,17 @@ run_audit() {
     fi
 
     local f
-    for f in "$REPO_ROOT/shell/shell.qml" "$REPO_ROOT/shell/settings-app.qml" "$REPO_ROOT/shell/modules/overview/MissionControl.qml" "$REPO_ROOT/shell/modules/lockscreen/LockScreen.qml" "$REPO_ROOT/integrations/sddm/sidr/Main.qml" "$REPO_ROOT/integrations/sddm/sidr/SidrBuddyAvatar.qml"; do
+    for f in \
+        "$REPO_ROOT/shell/shell.qml" \
+        "$REPO_ROOT/shell/settings-app.qml" \
+        "$REPO_ROOT/shell/modules/desktop/DesktopCanvas.qml" \
+        "$REPO_ROOT/shell/modules/widgets/DesktopWidgetWrapper.qml" \
+        "$REPO_ROOT/shell/modules/widgets/DesktopWidgets.qml" \
+        "$REPO_ROOT/shell/modules/overview/MissionControl.qml" \
+        "$REPO_ROOT/shell/modules/lockscreen/LockScreen.qml" \
+        "$REPO_ROOT/integrations/sddm/sidr/Main.qml" \
+        "$REPO_ROOT/integrations/sddm/sidr/SidrBuddyAvatar.qml" \
+        "$REPO_ROOT/scripts/sync-sddm-avatar.sh"; do
         if [[ -f "$f" ]]; then
             report_ok "File: $(basename "$f")" "Present"
         else
@@ -353,6 +369,16 @@ run_audit() {
         report_ok "SDDM Config" "/etc/sddm.conf.d/10-sidr.conf (Current=sidr)"
     else
         report_warn "SDDM Config" "Current=sidr not active in /etc/sddm.conf.d/10-sidr.conf (run ./install.sh --sddm-only)"
+    fi
+
+    if [[ -f /usr/share/sddm/themes/sidr/Main.qml ]]; then
+        if [[ -f "$HOME/.face" || -f "$HOME/.face.icon" ]]; then
+            if [[ -f "/usr/share/sddm/faces/${USER}.face.icon" ]] && grep -q "currentUserIconSource" /usr/share/sddm/themes/sidr/Main.qml 2>/dev/null; then
+                report_ok "SDDM Profile Avatar" "/usr/share/sddm/faces/${USER}.face.icon & theme synced"
+            else
+                report_warn "SDDM Profile Avatar" "Update SDDM greeter avatar via Settings -> Sync Avatar to SDDM (or sudo ./scripts/sync-sddm-avatar.sh \"\$USER\" ~/.face ./integrations/sddm/sidr)"
+            fi
+        fi
     fi
 
     echo
@@ -422,6 +448,15 @@ run_audit() {
         report_ok "Wine Prefix Quota" "0 MB / 1024 MB (base prefix provisioned on first .exe launch)"
     fi
 
+    local win_app_count=0 win_icon_count=0
+    shopt -s nullglob
+    local -a win_apps=("$HOME/.local/share/applications"/sidr-win-*.desktop)
+    local -a win_icons=("$HOME/.local/share/sidr/icons"/*)
+    shopt -u nullglob
+    win_app_count="${#win_apps[@]}"
+    win_icon_count="${#win_icons[@]}"
+    report_ok "Windows App Launchers" "${win_app_count} registered desktop entries, ${win_icon_count} extracted icons"
+
     echo
     printf "Summary: %s%d OK%s | %s%d WARN%s | %s%d FIX%s\n" \
         "$C_GREEN" "$PASS_COUNT" "$C_RESET" \
@@ -433,10 +468,11 @@ run_fixes() {
     printf "\n%s%s==> Applying Self-Healing Fixes (--fix)%s\n" "$C_BOLD" "$C_BLUE" "$C_RESET"
 
     # 1. Directories & permissions
-    if $NEEDS_DIRS || [[ ! -d "$HOME/.config/sidr" || ! -d "$HOME/.local/share/sidr" || ! -d "$HOME/.local/bin" ]]; then
-        run_action mkdir -p "$HOME/.config/sidr" "$HOME/.local/share/sidr" "$HOME/.local/bin" "$HOME/.local/share/applications"
+    if $NEEDS_DIRS || [[ ! -d "$HOME/.config/sidr" || ! -d "$HOME/.local/share/sidr" || ! -d "$HOME/.local/share/sidr/icons" || ! -d "$HOME/.local/bin" ]]; then
+        run_action mkdir -p "$HOME/.config/sidr" "$HOME/.local/share/sidr" "$HOME/.local/share/sidr/icons" "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/Desktop"
         run_action chmod 700 "$HOME/.config/sidr"
     fi
+    [[ -f "$REPO_ROOT/scripts/sync-sddm-avatar.sh" ]] && run_action chmod +x "$REPO_ROOT/scripts/sync-sddm-avatar.sh"
 
     # 2. Repair symlinks & executable bits
     if $NEEDS_SYMLINKS || [[ ! -L "$HOME/.local/bin/sidr" || ! -L "$HOME/.local/bin/hybrid-run" ]]; then
@@ -469,27 +505,6 @@ run_fixes() {
 
     # 4. Wine .exe MIME association & optional binfmt_misc
     if command -v wine >/dev/null 2>&1 || command -v wine64 >/dev/null 2>&1; then
-        local gecko_found="" gdir
-        for gdir in /usr/share/wine/gecko /usr/share/wine-gecko /opt/wine/gecko; do
-            if [[ -d "$gdir" ]] && [[ -n "$(ls -A "$gdir" 2>/dev/null)" ]]; then
-                gecko_found="$gdir"
-                break
-            fi
-        done
-        if [[ -n "$gecko_found" ]]; then
-            report_ok "Wine Gecko (HTML)" "$gecko_found"
-        else
-            case "$DISTRO_FAMILY" in
-                arch|fedora|opensuse|void)
-                    add_missing_pkg "wine-gecko"
-                    report_fix "Wine Gecko (HTML)" "Missing wine-gecko (embedded WebBrowser/HTML panes render blank)" "$(fix_cmd_for wine-gecko)"
-                    ;;
-                *)
-                    report_warn "Wine Gecko (HTML)" "Missing Gecko runtime (embedded HTML panes render blank; run: winetricks gecko)"
-                    ;;
-            esac
-        fi
-
         local mime_desktop="$HOME/.local/share/applications/sidr-hybrid-run.desktop"
         local -a exe_mimes=("application/x-ms-dos-executable" "application/x-msdownload" "application/x-msi")
         if $NEEDS_EXE_MIME; then
