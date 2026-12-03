@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Widgets
 import Quickshell.Hyprland
@@ -16,22 +17,45 @@ PanelWindow {
     property var items: []
     property int selectedIndex: 0
     property bool _cancelled: false
-    property bool _stepped: false
 
     readonly property var selectedItem: (switcher.selectedIndex >= 0 && switcher.selectedIndex < switcher.items.length)
                                         ? switcher.items[switcher.selectedIndex]
                                         : null
 
+    readonly property int cardWidth: switcher.items.length > 5 ? 216 : 244
+    readonly property int cardHeight: switcher.items.length > 5 ? 162 : 178
+    readonly property int cardSpacing: 12
+    readonly property int gridColumns: Math.max(1, Math.min(Math.max(1, switcher.items.length), Math.min(5, Math.floor((Math.max(640, switcher.width) - 120) / (switcher.cardWidth + switcher.cardSpacing)))))
+
+    readonly property string minWsMapPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/sidr-minimized-ws.tsv"
+
+    FileView {
+        id: minWsFile
+        path: switcher.minWsMapPath
+        watchChanges: true
+        printErrors: false
+    }
+
     Connections {
         target: Hyprland
         function onRawEvent(event) {
-            if (!event || event.name !== "submap") return;
+            if (!event) return;
+            const en = String(event.name || "");
+            if (en === "activewindowv2" || en === "openwindow" || en === "closewindow" || en === "movewindow" || en === "changefloatingmode") {
+                Hyprland.refreshToplevels();
+                return;
+            }
+            if (en !== "submap") return;
             const mapName = String(event.data || "").trim();
             if (mapName === "alttab") {
                 switcher._cancelled = false;
                 if (!switcher.open) {
-                    // First Alt+Tab: instantly switch to previous window
-                    switcher.openOrStep(1);
+                    switcher.openBrowse(1);
+                }
+            } else if (mapName === "alttab_prev") {
+                switcher._cancelled = false;
+                if (!switcher.open) {
+                    switcher.openBrowse(-1);
                 }
             } else if (mapName === "alttab_cancel") {
                 switcher._cancelled = true;
@@ -39,22 +63,21 @@ PanelWindow {
             } else if (mapName === "" || mapName === "reset") {
                 if (switcher._cancelled) {
                     switcher._cancelled = false;
-                } else if (switcher.open && !switcher._stepped) {
-                    // Quick tap Alt+Tab: we opened but never stepped, so focus selected item
-                    const rec = switcher.selectedItem;
-                    if (rec) {
-                        // Ensure focus happens even if previous attempt didn't complete
-                        // (in case of race conditions with submap reset)
-                        Qt.callLater(function() {
-                            switcher.focusRecord(rec);
-                        });
-                    }
+                    switcher.open = false;
+                    return;
                 }
-                // Always close the UI on reset
-                switcher.open = false;
-                switcher._stepped = false;
+                if (switcher.open) {
+                    switcher.confirm(true);
+                }
             }
         }
+    }
+
+    function normalizeAddr(raw) {
+        if (!raw) return "";
+        let s = String(raw).trim().toLowerCase();
+        if (s !== "" && !s.startsWith("0x")) s = "0x" + s;
+        return s;
     }
 
     function normalizeAppId(raw) {
@@ -102,9 +125,36 @@ PanelWindow {
         return 0;
     }
 
+    function parseSpecialMinOriginMap() {
+        const map = {};
+        try {
+            minWsFile.reload();
+            const txt = String(minWsFile.text() || "");
+            const lines = txt.split(/\r?\n/);
+            for (let i = 0; i < lines.length; i++) {
+                const parts = lines[i].split("\t");
+                if (parts.length === 2) {
+                    const addr = switcher.normalizeAddr(parts[0]);
+                    const ws = parseInt(parts[1], 10);
+                    if (addr !== "" && !isNaN(ws)) {
+                        map[addr] = ws;
+                    }
+                }
+            }
+        } catch (e) {
+            // Ignore missing or empty origin map
+        }
+        return map;
+    }
+
     function rebuildItems() {
         Hyprland.refreshToplevels();
         const activeWsId = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1;
+        const activeMonId = (Hyprland.focusedMonitor && typeof Hyprland.focusedMonitor.id === "number")
+                            ? Hyprland.focusedMonitor.id
+                            : -1;
+        const activeAddr = Hyprland.activeToplevel ? switcher.normalizeAddr(Hyprland.activeToplevel.address) : "";
+        const originWsMap = switcher.parseSpecialMinOriginMap();
         const tls = Hyprland.toplevels ? Hyprland.toplevels.values : [];
         const visibleList = [];
 
@@ -116,67 +166,74 @@ PanelWindow {
 
             const wsName = switcher.workspaceNameFor(tl);
             const wsId = switcher.workspaceIdFor(tl);
+            const addr = switcher.normalizeAddr(tl.address || ipc.address || "");
             const tags = Array.isArray(ipc.tags) ? ipc.tags : [];
             const hasMinTag = tags.indexOf("sidr-minimized") >= 0 || tags.indexOf("sidr-minimized*") >= 0;
-            const isMin = (wsName === "special:minimized") || !!ipc.hidden || hasMinTag;
-            const onActiveWs = (wsId === activeWsId);
-            if (!isMin && (wsName.startsWith("special:") || !onActiveWs)) continue;
-            if (isMin && wsName !== "special:minimized" && !onActiveWs) continue;
+            const isSpecialMin = (wsName === "special:minimized");
+            const isMin = isSpecialMin || !!ipc.hidden || hasMinTag;
+
+            // Strict active workspace & active monitor isolation
+            if (isSpecialMin) {
+                if (originWsMap[addr] !== activeWsId) continue;
+            } else {
+                if (wsName.startsWith("special:") || wsId !== activeWsId) continue;
+                if (activeMonId >= 0 && typeof ipc.monitor === "number" && ipc.monitor !== activeMonId) continue;
+            }
 
             const aid = switcher.toplevelAppId(tl);
-            const entry = switcher.lookupDesktopEntry(aid);
-            const focusId = (typeof ipc.focusHistoryID === "number") ? ipc.focusHistoryID : (tl.activated ? 0 : 999);
+            if (ipc.acceptsInput === false && aid === "" && !tl.title) continue;
 
-            const rec = {
+            const entry = switcher.lookupDesktopEntry(aid);
+            const isCurrentActive = (!isMin) && ((activeAddr !== "" && addr === activeAddr) || (activeAddr === "" && !!tl.activated));
+            const focusId = isCurrentActive ? -1 : ((typeof ipc.focusHistoryID === "number") ? ipc.focusHistoryID : 999);
+
+            visibleList.push({
                 tl: tl,
+                addr: addr,
+                waylandHandle: tl.wayland ? tl.wayland : null,
                 appId: aid,
                 entry: entry,
                 displayName: (entry && entry.name) ? entry.name : (aid || "Window"),
                 title: tl.title || ((entry && entry.name) ? entry.name : (aid || "Window")),
-                wsId: isMin && wsName === "special:minimized" ? activeWsId : wsId,
+                wsId: isSpecialMin ? activeWsId : wsId,
+                wsName: wsName,
                 minimized: isMin,
+                isCurrentActive: isCurrentActive,
                 focusHistoryID: focusId
-            };
-            visibleList.push(rec);
+            });
         }
 
         visibleList.sort(function(a, b) {
+            if (a.isCurrentActive !== b.isCurrentActive) return a.isCurrentActive ? -1 : 1;
             if (a.minimized !== b.minimized) return a.minimized ? 1 : -1;
             return a.focusHistoryID - b.focusHistoryID;
         });
 
         switcher.items = visibleList;
-        
-        console.log("DEBUG rebuildItems: " + visibleList.length + " items");
-        for (let i = 0; i < visibleList.length; i++) {
-            console.log("DEBUG rebuildItems: [" + i + "] " + visibleList[i].appId + " (fhID: " + visibleList[i].focusHistoryID + ")");
+    }
+
+    // Open preview panel immediately and highlight candidate WITHOUT switching windows yet
+    function openBrowse(delta) {
+        switcher.rebuildItems();
+        const len = switcher.items.length;
+        if (len === 0) {
+            switcher.open = false;
+            Hyprland.dispatch(Hyprland.usingLua ? "hl.dsp.submap(\"reset\")" : "submap reset");
+            return;
         }
+        if (len === 1) {
+            switcher.selectedIndex = 0;
+        } else if (delta >= 0) {
+            switcher.selectedIndex = 1;
+        } else {
+            switcher.selectedIndex = len - 1;
+        }
+        switcher.open = true;
     }
 
     function openOrStep(delta) {
         if (!switcher.open) {
-            switcher.rebuildItems();
-            const len = switcher.items.length;
-            if (len === 0) {
-                Hyprland.dispatch(Hyprland.usingLua ? "hl.dsp.submap(\"reset\")" : "submap reset");
-                return;
-            }
-            if (len === 1) {
-                switcher.selectedIndex = 0;
-            } else if (delta >= 0) {
-                switcher.selectedIndex = 1;
-            } else {
-                switcher.selectedIndex = len - 1;
-            }
-            const rec = switcher.selectedItem;
-            if (rec) {
-                // Focus immediately on selection - instant switch
-                // The panel will be shown if user keeps Alt pressed
-                switcher.focusRecord(rec);
-            }
-            switcher._stepped = false;
-            // Only open the panel if we're in "stepping" mode (Alt held + Tab pressed)
-            // For instant switch on quick tap, don't open panel
+            switcher.openBrowse(delta);
             return;
         }
         const len = switcher.items.length;
@@ -184,45 +241,44 @@ PanelWindow {
             switcher.cancel(false);
             return;
         }
-        switcher._stepped = true;
         switcher.selectedIndex = ((switcher.selectedIndex + delta) % len + len) % len;
-        
-        // Open panel when stepping through windows
-        switcher.open = true;
-        
-        // Focus immediately when stepping through windows
-        const rec = switcher.selectedItem;
-        if (rec) {
-            switcher.focusRecord(rec);
+    }
+
+    function stepRow(rowDelta) {
+        if (!switcher.open) {
+            switcher.openBrowse(rowDelta >= 0 ? 1 : -1);
+            return;
+        }
+        const len = switcher.items.length;
+        if (len <= 1) return;
+        const cols = switcher.gridColumns;
+        const nextIdx = switcher.selectedIndex + (rowDelta * cols);
+        if (nextIdx >= 0 && nextIdx < len) {
+            switcher.selectedIndex = nextIdx;
+        } else {
+            switcher.selectedIndex = ((nextIdx % len) + len) % len;
         }
     }
 
     function startReverse() {
         if (!switcher.open) {
-            switcher.openOrStep(-1);
+            switcher.openBrowse(-1);
             return;
         }
         const len = switcher.items.length;
-        if (len > 1 && !switcher._stepped) {
-            switcher.selectedIndex = len - 1;
-        } else if (len > 0) {
-            switcher._stepped = true;
+        if (len > 0) {
             switcher.selectedIndex = ((switcher.selectedIndex - 1) % len + len) % len;
         }
     }
 
     function focusRecord(rec) {
-        if (!rec || !rec.tl) return;
+        if (!rec) return;
         const tl = rec.tl;
-        let addr = tl.address || "";
+        const addr = rec.addr || switcher.normalizeAddr(tl ? tl.address : "");
         if (addr !== "") {
-            if (!addr.startsWith("0x")) {
-                addr = "0x" + addr;
-            }
-            const targetWs = rec.minimized
-                             ? (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1)
-                             : (rec.wsId || (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1));
-            // Unset fullscreen/maximized lock on any other window on targetWs so switched window appears on top
+            const targetWs = rec.wsId || (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1);
+
+            // Exit exclusive fullscreen (mode 2) on sibling windows on the same workspace so target appears on top
             const tls = Hyprland.toplevels ? Hyprland.toplevels.values : [];
             for (let i = 0; i < tls.length; i++) {
                 const other = tls[i];
@@ -230,31 +286,38 @@ PanelWindow {
                 const otherWs = switcher.workspaceIdFor(other);
                 const otherFs = other.lastIpcObject.fullscreen || 0;
                 if (otherWs === targetWs && otherFs === 2) {
-                    let oAddr = other.address || "";
-                    if (oAddr !== "") {
-                        if (!oAddr.startsWith("0x")) oAddr = "0x" + oAddr;
-                        Hyprland.dispatch("fullscreen 0");
-                    }
+                    Hyprland.dispatch(Hyprland.usingLua
+                                      ? "hl.dsp.window.fullscreen({ mode = \"fullscreen\", action = \"unset\" })"
+                                      : "fullscreen 0");
                 }
             }
+
             if (rec.minimized) {
-                Quickshell.execDetached([
-                    (Quickshell.env("HOME") || "") + "/.config/hypr/scripts/restore-minimized.sh",
-                    "address:" + addr
-                ]);
+                if (rec.wsName === "special:minimized") {
+                    Quickshell.execDetached([
+                        (Quickshell.env("HOME") || "") + "/.config/hypr/scripts/restore-minimized.sh",
+                        "address:" + addr
+                    ]);
+                } else {
+                    Hyprland.dispatch("sidr:restore address:" + addr);
+                    Hyprland.dispatch(Hyprland.usingLua
+                                      ? "hl.dsp.focus({ window = \"address:" + addr + "\" })"
+                                      : ("focuswindow address:" + addr));
+                    Hyprland.dispatch(Hyprland.usingLua
+                                      ? "hl.dsp.window.alter_zorder({ mode = \"top\", window = \"address:" + addr + "\" })"
+                                      : ("alterzorder top,address:" + addr));
+                }
                 return;
             }
-            // Use simpler dispatch commands that work reliably
+
             if (Hyprland.usingLua) {
-                // Lua version
                 Hyprland.dispatch("hl.dsp.focus({ window = \"address:" + addr + "\" })");
                 Hyprland.dispatch("hl.dsp.window.alter_zorder({ mode = \"top\", window = \"address:" + addr + "\" })");
             } else {
-                // Standard Hyprland dispatch
                 Hyprland.dispatch("focuswindow address:" + addr);
                 Hyprland.dispatch("alterzorder top,address:" + addr);
             }
-        } else if (tl.wayland) {
+        } else if (tl && tl.wayland) {
             tl.wayland.activate();
         }
     }
@@ -262,7 +325,6 @@ PanelWindow {
     function confirm(fromSubmapEvent) {
         const rec = switcher.selectedItem;
         switcher.open = false;
-        switcher._stepped = false;
         if (!fromSubmapEvent) {
             Hyprland.dispatch(Hyprland.usingLua ? "hl.dsp.submap(\"reset\")" : "submap reset");
         }
@@ -273,7 +335,6 @@ PanelWindow {
 
     function cancel(fromSubmapEvent) {
         switcher.open = false;
-        switcher._stepped = false;
         if (!fromSubmapEvent) {
             Hyprland.dispatch(Hyprland.usingLua ? "hl.dsp.submap(\"reset\")" : "submap reset");
         }
@@ -297,10 +358,10 @@ PanelWindow {
     Item {
         anchors.fill: parent
 
-        // Click outside cancels switcher and guarantees submap resets
+        // Click outside cancels switcher and leaves original window focused
         MouseArea {
             anchors.fill: parent
-            onClicked: switcher.cancel()
+            onClicked: switcher.cancel(false)
         }
 
         StyledRect {
@@ -308,9 +369,9 @@ PanelWindow {
             anchors.centerIn: parent
             variant: "popup"
             radius: 22
-            implicitWidth: Math.min(Math.max(320, hudCol.implicitWidth + Tokens.spaceLg * 2), switcher.width - 80)
-            implicitHeight: hudCol.implicitHeight + Tokens.spaceLg * 2
-            scale: switcher.open ? 1.0 : 0.94
+            implicitWidth: Math.min(Math.max(360, hudCol.implicitWidth + Tokens.spaceLg * 2), switcher.width - 64)
+            implicitHeight: Math.min(hudCol.implicitHeight + Tokens.spaceLg * 2, switcher.height - 64)
+            scale: switcher.open ? 1.0 : 0.96
             opacity: switcher.open ? 1.0 : 0.0
 
             Behavior on scale {
@@ -331,10 +392,12 @@ PanelWindow {
                 anchors.centerIn: parent
                 spacing: Tokens.spaceMd
 
-                RowLayout {
-                    id: iconRow
+                GridLayout {
+                    id: cardGrid
                     Layout.alignment: Qt.AlignHCenter
-                    spacing: 10
+                    columns: switcher.gridColumns
+                    columnSpacing: switcher.cardSpacing
+                    rowSpacing: switcher.cardSpacing
 
                     Repeater {
                         model: switcher.items
@@ -345,83 +408,135 @@ PanelWindow {
                             required property int index
                             readonly property bool isSelected: cardSlot.index === switcher.selectedIndex
 
-                            implicitWidth: 84
-                            implicitHeight: 92
+                            implicitWidth: switcher.cardWidth
+                            implicitHeight: switcher.cardHeight
+                            scale: cardSlot.isSelected ? 1.03 : 1.0
+                            z: cardSlot.isSelected ? 2 : 1
+
+                            Behavior on scale {
+                                NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
+                            }
 
                             Rectangle {
                                 id: tileBg
                                 anchors.fill: parent
-                                radius: 16
+                                radius: 14
                                 color: cardSlot.isSelected
-                                       ? "#2cffffff"
-                                       : (cardMouse.containsMouse ? Tokens.pillHover : "transparent")
+                                       ? "#26ffffff"
+                                       : (cardMouse.containsMouse ? "#1affffff" : "#0effffff")
                                 border.width: cardSlot.isSelected ? 2 : 1
-                                border.color: cardSlot.isSelected ? Tokens.accentMauve : "transparent"
-                                opacity: cardSlot.modelData.minimized ? 0.78 : 1.0
+                                border.color: cardSlot.isSelected ? Tokens.accentMauve : Tokens.rimHighlight
+                                opacity: cardSlot.modelData.minimized ? 0.84 : 1.0
 
                                 Behavior on color { ColorAnimation { duration: Tokens.animFast } }
                                 Behavior on border.color { ColorAnimation { duration: Tokens.animFast } }
 
                                 ColumnLayout {
-                                    anchors.centerIn: parent
+                                    anchors.fill: parent
+                                    anchors.margins: 8
                                     spacing: 6
-                                    width: parent.width - 10
 
-                                    Item {
-                                        Layout.alignment: Qt.AlignHCenter
-                                        implicitWidth: 46
-                                        implicitHeight: 46
+                                    // Compact header: app icon + title + MIN indicator
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
 
-                                        IconImage {
-                                            id: appIcon
-                                            anchors.centerIn: parent
-                                            implicitSize: 44
-                                            asynchronous: false
-                                            source: (cardSlot.modelData.entry && cardSlot.modelData.entry.icon)
-                                                    ? Quickshell.iconPath(cardSlot.modelData.entry.icon, "application-x-executable")
-                                                    : Quickshell.iconPath(cardSlot.modelData.appId, "application-x-executable")
+                                        Item {
+                                            implicitWidth: 18
+                                            implicitHeight: 18
+
+                                            IconImage {
+                                                id: smallIcon
+                                                anchors.centerIn: parent
+                                                implicitSize: 18
+                                                asynchronous: false
+                                                source: (cardSlot.modelData.entry && cardSlot.modelData.entry.icon)
+                                                        ? Quickshell.iconPath(cardSlot.modelData.entry.icon, "application-x-executable")
+                                                        : Quickshell.iconPath(cardSlot.modelData.appId, "application-x-executable")
+                                            }
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                visible: smallIcon.status !== Image.Ready
+                                                text: "󰣆"
+                                                font.family: Tokens.fontMono
+                                                font.pixelSize: 14
+                                                color: cardSlot.isSelected ? Tokens.accentMauve : Tokens.text
+                                            }
                                         }
 
                                         Text {
-                                            anchors.centerIn: parent
-                                            visible: appIcon.status !== Image.Ready
-                                            text: "󰣆"
-                                            font.family: Tokens.fontMono
-                                            font.pixelSize: 28
-                                            color: cardSlot.isSelected ? Tokens.accentMauve : Tokens.text
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                            text: cardSlot.modelData.title
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: cardSlot.isSelected ? Font.Bold : Font.Medium
+                                            color: cardSlot.isSelected ? Tokens.text : Tokens.subtext1
                                         }
 
                                         Rectangle {
                                             visible: cardSlot.modelData.minimized
-                                            width: 14
-                                            height: 14
-                                            radius: 7
-                                            anchors.right: parent.right
-                                            anchors.bottom: parent.bottom
+                                            radius: 6
                                             color: Tokens.yellow
-                                            border.width: 1
-                                            border.color: Tokens.base
+                                            implicitHeight: 16
+                                            implicitWidth: minTxt.implicitWidth + 8
 
                                             Text {
+                                                id: minTxt
                                                 anchors.centerIn: parent
-                                                text: "−"
-                                                font.family: Tokens.fontSans
-                                                font.pixelSize: 10
+                                                text: "MIN"
+                                                font.family: Tokens.fontMono
+                                                font.pixelSize: 9
                                                 font.weight: Font.Bold
                                                 color: "#3b2400"
                                             }
                                         }
                                     }
 
-                                    Text {
+                                    // Live Wayland thumbnail preview box
+                                    Item {
                                         Layout.fillWidth: true
-                                        horizontalAlignment: Text.AlignHCenter
-                                        elide: Text.ElideRight
-                                        text: cardSlot.modelData.displayName
-                                        font.family: Tokens.fontSans
-                                        font.pixelSize: Tokens.fontSizeXs
-                                        font.weight: cardSlot.isSelected ? Font.Bold : Font.Medium
-                                        color: cardSlot.isSelected ? Tokens.text : Tokens.subtext1
+                                        Layout.fillHeight: true
+                                        clip: true
+
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: 10
+                                            color: Tokens.base
+                                            border.width: 1
+                                            border.color: Tokens.rimSubtle
+
+                                            IconImage {
+                                                id: largeIcon
+                                                anchors.centerIn: parent
+                                                implicitSize: 44
+                                                asynchronous: false
+                                                opacity: cardSlot.modelData.minimized ? 0.90 : 0.72
+                                                source: (cardSlot.modelData.entry && cardSlot.modelData.entry.icon)
+                                                        ? Quickshell.iconPath(cardSlot.modelData.entry.icon, "application-x-executable")
+                                                        : Quickshell.iconPath(cardSlot.modelData.appId, "application-x-executable")
+                                            }
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                visible: largeIcon.status !== Image.Ready
+                                                text: "󰣆"
+                                                font.family: Tokens.fontMono
+                                                font.pixelSize: 32
+                                                color: cardSlot.isSelected ? Tokens.accentMauve : Tokens.subtext0
+                                            }
+                                        }
+
+                                        ScreencopyView {
+                                            id: livePreview
+                                            anchors.fill: parent
+                                            anchors.margins: 1
+                                            captureSource: cardSlot.modelData.waylandHandle
+                                            live: switcher.open && !cardSlot.modelData.minimized
+                                            paintCursor: false
+                                            visible: switcher.open && !cardSlot.modelData.minimized && cardSlot.modelData.waylandHandle !== null && livePreview.hasContent
+                                        }
                                     }
                                 }
                             }
@@ -434,7 +549,7 @@ PanelWindow {
                                 onEntered: switcher.selectedIndex = cardSlot.index
                                 onClicked: {
                                     switcher.selectedIndex = cardSlot.index;
-                                    switcher.confirm();
+                                    switcher.confirm(false);
                                 }
                             }
                         }
@@ -456,7 +571,7 @@ PanelWindow {
                             id: badgeTxt
                             anchors.centerIn: parent
                             text: (switcher.selectedItem && switcher.selectedItem.minimized)
-                                  ? "MIN"
+                                  ? "MINIMIZED"
                                   : ("WS " + (switcher.selectedItem ? switcher.selectedItem.wsId : 1))
                             font.family: Tokens.fontMono
                             font.pixelSize: 10
@@ -476,7 +591,7 @@ PanelWindow {
                     }
 
                     Text {
-                        text: "Tab / Shift+Tab"
+                        text: "Tab / Arrows • Release Alt to switch • Esc cancel"
                         font.family: Tokens.fontSans
                         font.pixelSize: 10
                         color: Tokens.overlay0

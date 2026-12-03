@@ -544,6 +544,14 @@ ShellRoot {
             windowSwitcher.startReverse();
         }
 
+        function altTabUp(): void {
+            windowSwitcher.stepRow(-1);
+        }
+
+        function altTabDown(): void {
+            windowSwitcher.stepRow(1);
+        }
+
         function altTabConfirm(): void {
             windowSwitcher.confirm(false);
         }
