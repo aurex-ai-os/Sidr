@@ -322,6 +322,23 @@ def _alnum(text: str) -> str:
     return _ALNUM_RE.sub("", text.lower())
 
 
+def _read_exe_search_blob(path: Path) -> str:
+    """Read UTF-16LE + Latin-1 strings from first/last 64 KB of an .exe (ProductName/VersionInfo)."""
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as fh:
+            head = fh.read(65536)
+            tail = b""
+            if size > 65536:
+                fh.seek(max(65536, size - 65536))
+                tail = fh.read(65536)
+        raw = head + tail
+        # Keep printable ASCII runs and UTF-16LE ASCII-range text (e.g. "7-Zip" in VERSIONINFO)
+        return raw.decode("utf-16le", errors="ignore") + "\n" + raw.decode("latin1", errors="ignore")
+    except OSError:
+        return ""
+
+
 def collect_sidr_installed_exes() -> list[tuple[Path, bool]]:
     """Collect installed Windows app .exe paths from Sidr CoW prefixes & desktop entries."""
     home = Path.home()
@@ -704,7 +721,19 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
                 c_text = snippet + " " + " ".join(needles if not parsed["contains"] else [parsed["contains"]])
 
         if not match_filters(p, is_d, st, parsed, content_text=c_text):
-            continue
+            # Fallback for /exe queries: check PE header/resource metadata (e.g. "7-Zip" in 7z2606-x64.exe)
+            if (
+                not is_d
+                and p.suffix.lower() == ".exe"
+                and (parsed["kind"] == "exe" or parsed["ext"] == ".exe")
+                and parsed["or_groups"]
+                and c_text is None
+            ):
+                pe_blob = _read_exe_search_blob(p)
+                if not (pe_blob and match_filters(p, is_d, st, parsed, content_text=pe_blob)):
+                    continue
+            else:
+                continue
         try:
             rel_parent = str(p.parent.relative_to(home))
             rel_dir = "~" if rel_parent == "." else f"~/{rel_parent}"

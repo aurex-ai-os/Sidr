@@ -677,3 +677,18 @@ def test_reflink_dedup_bytes_and_spotlight_installed_exe_search(
     names = [r["name"] for r in json.loads(proc.stdout).get("results", [])]
     assert "7zFM.exe" in names
     assert "unins000.exe" not in names
+
+    # Also match installers in ~/Downloads via PE VersionInfo metadata ("7-Zip" in UTF-16LE)
+    dl_installer = fake_home / "Downloads" / "7z2606-x64.exe"
+    dl_installer.write_bytes(b"MZ" + b"\x00" * 1024 + "ProductName\x007-Zip".encode("utf-16le"))
+    proc_dl = subprocess.run(
+        [sys.executable, str(SPOTLIGHT_SCRIPT), "--files", "--query", "/exe 7zip", "--limit", "10"],
+        env={**os.environ, "HOME": str(fake_home), "XDG_CACHE_HOME": str(tmp_path / "cache")},
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert proc_dl.returncode == 0
+    dl_names = [r["name"] for r in json.loads(proc_dl.stdout).get("results", [])]
+    assert "7z2606-x64.exe" in dl_names
