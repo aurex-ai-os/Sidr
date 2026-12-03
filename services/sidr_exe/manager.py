@@ -546,17 +546,43 @@ def _make_tree_readonly(root: Path) -> None:
             pass
 
 
+def _collect_reflink_sigs(root: Path) -> set[tuple[str, int, int]]:
+    """Collect (rel_path, size, mtime_ns) signatures of unmodified base-prefix files."""
+    sigs: set[tuple[str, int, int]] = set()
+    if not root.is_dir():
+        return sigs
+    for dirpath, _dirnames, filenames in os.walk(root, followlinks=False):
+        for fn in filenames:
+            fp = Path(dirpath) / fn
+            try:
+                st = fp.lstat()
+            except OSError:
+                continue
+            if stat.S_ISLNK(st.st_mode):
+                continue
+            try:
+                rel = os.path.relpath(fp, root)
+            except ValueError:
+                continue
+            sigs.add((rel, int(st.st_size), int(getattr(st, "st_mtime_ns", 0))))
+    return sigs
+
+
 def compute_dedup_tree_bytes(
     roots: list[Path],
     *,
     exclude_inodes: set[tuple[int, int]] | None = None,
+    exclude_reflink_sigs: set[tuple[str, int, int]] | None = None,
+    reflink_base: Path | None = None,
 ) -> tuple[int, set[tuple[int, int]]]:
-    """Return deduplicated allocated bytes (falling back to st_size for 0-block small files)."""
+    """Return deduplicated allocated bytes (counting hardlinks and CoW reflinks once)."""
     seen: set[tuple[int, int]] = set(exclude_inodes) if exclude_inodes else set()
+    sigs = exclude_reflink_sigs
     total = 0
     for root in roots:
         if not root.exists():
             continue
+        rel_anchor = reflink_base or root
         for dirpath, _dirnames, filenames in os.walk(root, followlinks=False):
             for fn in filenames:
                 fp = Path(dirpath) / fn
@@ -570,6 +596,15 @@ def compute_dedup_tree_bytes(
                 if key in seen:
                     continue
                 seen.add(key)
+                if sigs is not None:
+                    with contextlib.suppress(ValueError):
+                        sig = (
+                            os.path.relpath(fp, root if rel_anchor == reflink_base else rel_anchor),
+                            int(st.st_size),
+                            int(getattr(st, "st_mtime_ns", 0)),
+                        )
+                        if sig in sigs:
+                            continue
                 blocks_bytes = getattr(st, "st_blocks", 0) * 512
                 total += blocks_bytes if blocks_bytes > 0 else st.st_size
     return total, seen
@@ -1111,7 +1146,21 @@ class WinePrefixManager:
         return {"ok": True, "refreshed": refreshed, "theme": mode, "dpi": dpi}
 
     def total_disk_bytes(self) -> int:
-        total, _ = compute_dedup_tree_bytes([self.base_dir, self.prefixes_dir])
+        total, seen_inodes = compute_dedup_tree_bytes([self.base_dir])
+        if not self.prefixes_dir.is_dir():
+            return total
+        base_sigs = _collect_reflink_sigs(self.base_dir)
+        for entry in sorted(self.prefixes_dir.iterdir()):
+            if not entry.is_dir():
+                continue
+            meta = self._read_prefix_meta(entry)
+            use_reflink = meta.get("cow_mode") != "copy"
+            delta, seen_inodes = compute_dedup_tree_bytes(
+                [entry],
+                exclude_inodes=seen_inodes,
+                exclude_reflink_sigs=base_sigs if use_reflink else None,
+            )
+            total += delta
         return total
 
     def _read_prefix_meta(self, prefix_dir: Path) -> dict[str, Any]:
@@ -1145,13 +1194,19 @@ class WinePrefixManager:
         if not self.prefixes_dir.is_dir():
             return []
         _, base_inodes = compute_dedup_tree_bytes([self.base_dir])
+        base_sigs = _collect_reflink_sigs(self.base_dir)
         items: list[dict[str, Any]] = []
         for entry in sorted(self.prefixes_dir.iterdir()):
             if not entry.is_dir():
                 continue
             meta = self._read_prefix_meta(entry)
             apparent_bytes, _ = compute_dedup_tree_bytes([entry])
-            unique_bytes, _ = compute_dedup_tree_bytes([entry], exclude_inodes=base_inodes)
+            use_reflink = meta.get("cow_mode") != "copy"
+            unique_bytes, _ = compute_dedup_tree_bytes(
+                [entry],
+                exclude_inodes=base_inodes,
+                exclude_reflink_sigs=base_sigs if use_reflink else None,
+            )
             items.append(
                 {
                     "id": entry.name,
@@ -1344,12 +1399,17 @@ class WinePrefixManager:
         use_iso = self.config.isolate_home if isolate_home is None else isolate_home
 
         created_new = not prefix_dir.exists()
+        prev_meta = (
+            self._read_prefix_meta(prefix_dir)
+            if (not created_new and (prefix_dir / META_FILENAME).is_file())
+            else {}
+        )
         if created_new:
             # Ensure we have room before creating a new CoW prefix
             self.enforce_disk_ceiling(reserve_bytes=4 * 1024 * 1024)
             cow_mode = self._copy_cow_prefix(self.base_dir, prefix_dir)
         else:
-            cow_mode = "existing"
+            cow_mode = str(prev_meta.get("cow_mode") or "existing")
 
         if use_iso and created_new:
             self.isolate_prefix_home(prefix_dir)

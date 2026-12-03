@@ -625,3 +625,55 @@ def test_xdg_links_safe_drive_cli_path_translation_and_refresh(
     refreshed = mgr.refresh_prefixes()
     assert refreshed["ok"] is True
     assert Path(res["prefix"]).name in refreshed["refreshed"]
+
+
+def test_reflink_dedup_bytes_and_spotlight_installed_exe_search(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = tmp_path / "sidr-data" / "wine-base"
+    (base / "drive_c" / "windows").mkdir(parents=True)
+    base_dll = base / "drive_c" / "windows" / "kernel32.dll"
+    base_dll.write_bytes(b"X" * 65536)
+    base_st = base_dll.stat()
+
+    pfx = tmp_path / "sidr-data" / "prefixes" / "app-1"
+    (pfx / "drive_c" / "windows").mkdir(parents=True)
+    # Different inode but identical (rel_path, size, mtime_ns) simulates Btrfs reflink clone
+    cloned_dll = pfx / "drive_c" / "windows" / "kernel32.dll"
+    cloned_dll.write_bytes(b"X" * 65536)
+    os.utime(cloned_dll, ns=(base_st.st_atime_ns, base_st.st_mtime_ns))
+
+    app_dir = pfx / "drive_c" / "Program Files" / "7-Zip"
+    app_dir.mkdir(parents=True)
+    sevenzip_exe = app_dir / "7zFM.exe"
+    sevenzip_exe.write_bytes(b"MZ" + b"0" * 4096)
+    unins_exe = app_dir / "unins000.exe"
+    unins_exe.write_bytes(b"MZ" + b"0" * 2048)
+
+    mgr = WinePrefixManager(data_dir=tmp_path / "sidr-data", disk_cap_mb=1024)
+    pfx_list = mgr.list_prefixes()
+    assert len(pfx_list) == 1
+    assert pfx_list[0]["unique_bytes"] < 32768
+    assert mgr.total_disk_bytes() < 131072
+
+    # Verify Scout /exe 7zip discovers 7-Zip/7zFM.exe and excludes unins000.exe
+    fake_home = tmp_path / "fake-home"
+    (fake_home / ".local" / "share" / "sidr").mkdir(parents=True)
+    (fake_home / ".local" / "share" / "sidr" / "prefixes").symlink_to(
+        tmp_path / "sidr-data" / "prefixes"
+    )
+    (fake_home / "Downloads").mkdir()
+    monkeypatch.setenv("HOME", str(fake_home))
+
+    proc = subprocess.run(
+        [sys.executable, str(SPOTLIGHT_SCRIPT), "--files", "--query", "/exe 7zip", "--limit", "10"],
+        env={**os.environ, "HOME": str(fake_home), "XDG_CACHE_HOME": str(tmp_path / "cache")},
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert proc.returncode == 0
+    names = [r["name"] for r in json.loads(proc.stdout).get("results", [])]
+    assert "7zFM.exe" in names
+    assert "unins000.exe" not in names

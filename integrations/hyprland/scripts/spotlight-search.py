@@ -309,6 +309,79 @@ def detect_backend() -> str:
     return "scandir"
 
 
+_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+_WINE_STUB_DIRS = frozenset(
+    {"common files", "internet explorer", "windows media player", "windows nt"}
+)
+_EXE_UNINSTALLER_RE = re.compile(
+    r"^(unins\d*|uninstall|maintenancetool|vcredist.*|dxsetup)\.exe$", re.I
+)
+
+
+def _alnum(text: str) -> str:
+    return _ALNUM_RE.sub("", text.lower())
+
+
+def collect_sidr_installed_exes() -> list[tuple[Path, bool]]:
+    """Collect installed Windows app .exe paths from Sidr CoW prefixes & desktop entries."""
+    home = Path.home()
+    prefixes_dir = home / ".local" / "share" / "sidr" / "prefixes"
+    apps_dir = home / ".local" / "share" / "applications"
+    found: list[tuple[Path, bool]] = []
+    seen: set[str] = set()
+
+    def _add(p: Path) -> None:
+        try:
+            rp = str(p.resolve())
+        except OSError:
+            rp = str(p)
+        if rp not in seen and p.is_file() and not _EXE_UNINSTALLER_RE.match(p.name):
+            seen.add(rp)
+            found.append((p, False))
+
+    if prefixes_dir.is_dir():
+        for pfx in prefixes_dir.iterdir():
+            if not pfx.is_dir():
+                continue
+            for prog_rel in ("drive_c/Program Files", "drive_c/Program Files (x86)"):
+                prog_dir = pfx / prog_rel
+                if not prog_dir.is_dir():
+                    continue
+                queue: list[tuple[Path, int]] = [(prog_dir, 0)]
+                while queue:
+                    cur, depth = queue.pop(0)
+                    if depth > 3:
+                        continue
+                    try:
+                        with os.scandir(cur) as it:
+                            for entry in it:
+                                low = entry.name.lower()
+                                if depth == 0 and low in _WINE_STUB_DIRS:
+                                    continue
+                                ep = Path(entry.path)
+                                if entry.is_dir(follow_symlinks=False):
+                                    queue.append((ep, depth + 1))
+                                elif low.endswith(".exe"):
+                                    _add(ep)
+                    except OSError:
+                        continue
+
+    if apps_dir.is_dir():
+        for desk in apps_dir.glob("sidr-win-*.desktop"):
+            try:
+                for line in desk.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    if not line.startswith("Exec="):
+                        continue
+                    for match in re.finditer(r"'([^']+\.exe)'|\"([^\"]+\.exe)\"", line, re.I):
+                        exe_str = match.group(1) or match.group(2)
+                        if exe_str:
+                            _add(Path(exe_str))
+            except OSError:
+                continue
+
+    return found
+
+
 def candidate_roots() -> list[Path]:
     home = Path.home()
     roots: list[Path] = []
@@ -404,6 +477,7 @@ def match_filters(
 
     full_l = str(path).lower()
     combined_l = (full_l + "\n" + content_text.lower()) if content_text else full_l
+    combined_a = _alnum(combined_l)
     for ex in parsed["exclude_terms"]:
         if ex in combined_l:
             return False
@@ -412,7 +486,11 @@ def match_filters(
     if or_groups:
         matched_any_group = False
         for grp in or_groups:
-            if all(term in combined_l for term in grp):
+            if all(
+                (term in combined_l)
+                or (len(_alnum(term)) >= 2 and _alnum(term) in combined_a)
+                for term in grp
+            ):
                 matched_any_group = True
                 break
         if not matched_any_group:
@@ -595,6 +673,9 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
             for cp in content_hits.keys():
                 candidates.append((Path(cp), False))
 
+    if parsed["kind"] == "exe" or parsed["ext"] == ".exe":
+        candidates.extend(collect_sidr_installed_exes())
+
     results: list[dict[str, Any]] = []
     home = Path.home()
     seen: set[str] = set()
@@ -633,10 +714,16 @@ def search_files(raw_query: str, excludes_csv: str, limit: int, sort_by: str = "
         ext = "" if is_d else p.suffix.lower().lstrip(".")
         name_l = p.name.lower()
         score = 3 if sp in content_hits else 2
-        if parsed["free"] and name_l.startswith(parsed["free"]):
-            score = 0
-        elif parsed["free"] and parsed["free"] in name_l:
-            score = 1
+        if parsed["free"]:
+            free_a = _alnum(parsed["free"])
+            if name_l.startswith(parsed["free"]) or (
+                free_a and _alnum(p.parent.name + p.name).startswith(free_a)
+            ):
+                score = 0
+            elif parsed["free"] in name_l or (
+                free_a and len(free_a) >= 2 and free_a in _alnum(str(p))
+            ):
+                score = 1
 
         results.append({
             "path": sp,
