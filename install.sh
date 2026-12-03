@@ -18,6 +18,8 @@ HYPR_LUA_CONF="$HOME/.config/hypr/hyprland.lua"
 DESKTOP_DIR="$HOME/.local/share/applications"
 ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
 DATA_DIR="$HOME/.local/share/$APP_ID"
+SIDR_CFG_DIR="$HOME/.config/sidr"
+SIDR_DATA_DIR="$HOME/.local/share/sidr"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/$APP_ID"
 BACKUP_BASE="${XDG_STATE_HOME:-$HOME/.local/state}/$APP_ID/backups"
 
@@ -25,6 +27,8 @@ MODE="full"         # full | deps | config | sddm | uninstall
 INSTALL_SDDM="ask"  # ask | true | false
 INSTALL_HERMES="ask"  # ask | true | false
 INSTALL_ZEN="ask"     # ask | true | false
+INSTALL_WINE="ask"    # ask | true | false
+SKIP_DEPS=false
 AUTO_YES=false
 DRY_RUN=false
 SUDO_KEEPALIVE_PID=""
@@ -33,6 +37,9 @@ DISTRO_ID="unknown"
 DISTRO_VERSION_ID=""
 DISTRO_NAME="Linux"
 PKG_MGR="unknown"
+AUR_HELPER=""
+MISSING_REQ_TOOLS=()
+MISSING_WINE_TOOLS=()
 
 # Colors (disabled automatically when not a TTY)
 if [[ -t 1 ]]; then
@@ -77,13 +84,16 @@ Subcommands (mutually exclusive; default runs full installation):
   --uninstall     Restore latest backup manifest and remove deployed files
 
 Modifiers:
+  --no-deps       Skip system dependency installation cleanly
   --with-sddm     Include Sidr SDDM login theme + primary DM setup without prompting
   --no-sddm       Skip SDDM installation/configuration during install
   --with-hermes   Include Hermes AI agent installation and setup without prompting
   --no-hermes     Skip Hermes AI agent installation
   --with-zen      Include Zen browser installation and set as default without prompting
   --no-zen        Skip Zen browser installation
-  --yes, -y       Non-interactive mode (accept defaults automatically; enables SDDM, Hermes, and Zen unless --no-* flags)
+  --with-wine     Include optional Windows (.exe) tools (wine, winetricks, wtype)
+  --no-wine       Skip optional Windows (.exe) tools
+  --yes, -y       Non-interactive mode (auto-accept required deps & defaults; keeps wine optional unless --with-wine)
   --dry-run       Preview every step and command without making changes
   -h, --help      Show this help message and exit
 EOF
@@ -95,12 +105,15 @@ while [[ $# -gt 0 ]]; do
         --config-only) MODE="config"; shift ;;
         --sddm-only)   MODE="sddm"; INSTALL_SDDM="true"; shift ;;
         --uninstall)   MODE="uninstall"; shift ;;
+        --no-deps)     SKIP_DEPS=true; shift ;;
         --with-sddm)   INSTALL_SDDM="true"; shift ;;
         --no-sddm)     INSTALL_SDDM="false"; shift ;;
         --with-hermes) INSTALL_HERMES="true"; shift ;;
         --no-hermes)   INSTALL_HERMES="false"; shift ;;
         --with-zen)    INSTALL_ZEN="true"; shift ;;
         --no-zen)      INSTALL_ZEN="false"; shift ;;
+        --with-wine)   INSTALL_WINE="true"; shift ;;
+        --no-wine)     INSTALL_WINE="false"; shift ;;
         --yes|-y)      AUTO_YES=true; shift ;;
         --dry-run)     DRY_RUN=true; shift ;;
         -h|--help)     usage; exit 0 ;;
@@ -239,64 +252,386 @@ detect_distro() {
                 ;;
         esac
     fi
+
+    if [[ "$DISTRO_FAMILY" == "arch" ]]; then
+        if command -v paru >/dev/null 2>&1; then
+            AUR_HELPER="paru"
+        elif command -v yay >/dev/null 2>&1; then
+            AUR_HELPER="yay"
+        fi
+    fi
+}
+
+_has_any_bin() {
+    local b
+    for b in "$@"; do
+        if command -v "$b" >/dev/null 2>&1; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+audit_dependencies() {
+    MISSING_REQ_TOOLS=()
+    MISSING_WINE_TOOLS=()
+
+    local -a req_checks=(
+        "quickshell|quickshell"
+        "hyprland|Hyprland hyprctl"
+        "python3|python3"
+        "wl-clipboard|wl-copy"
+        "grim|grim"
+        "slurp|slurp"
+        "jq|jq"
+        "curl|curl"
+        "brightnessctl|brightnessctl"
+        "playerctl|playerctl"
+        "pipewire|pw-play paplay wpctl"
+    )
+    local entry label bins
+    for entry in "${req_checks[@]}"; do
+        label="${entry%%|*}"
+        bins="${entry#*|}"
+        # shellcheck disable=SC2086
+        if _has_any_bin $bins; then
+            ok "Required: $label"
+        else
+            warn "Missing required: $label"
+            MISSING_REQ_TOOLS+=("$label")
+        fi
+    done
+
+    local -a wine_checks=(
+        "wine|wine wine64"
+        "winetricks|winetricks"
+        "wtype|wtype"
+    )
+    for entry in "${wine_checks[@]}"; do
+        label="${entry%%|*}"
+        bins="${entry#*|}"
+        # shellcheck disable=SC2086
+        if _has_any_bin $bins; then
+            ok "Optional (.exe): $label"
+        else
+            info "Optional (.exe) not present: $label"
+            MISSING_WINE_TOOLS+=("$label")
+        fi
+    done
+}
+
+_prompt_yn() {
+    local prompt_text="$1"
+    local default_yes="$2" # "true" for [Y/n], "false" for [y/N]
+    if $AUTO_YES; then
+        [[ "$default_yes" == "true" ]] && return 0 || return 1
+    fi
+    if $DRY_RUN || [[ ! -t 0 ]]; then
+        [[ "$default_yes" == "true" ]] && return 0 || return 1
+    fi
+    local reply=""
+    printf "\n%s" "$prompt_text"
+    read -r reply || reply=""
+    case "${reply,,}" in
+        y|yes) return 0 ;;
+        n|no)  return 1 ;;
+        *)     [[ "$default_yes" == "true" ]] && return 0 || return 1 ;;
+    esac
+}
+
+_map_tool_to_pkg() {
+    local family="$1"
+    local tool="$2"
+    case "$family:$tool" in
+        arch:quickshell)    echo "quickshell" ;;
+        arch:hyprland)      echo "hyprland" ;;
+        arch:python3)       echo "python" ;;
+        arch:wl-clipboard)  echo "wl-clipboard" ;;
+        arch:grim)          echo "grim" ;;
+        arch:slurp)         echo "slurp" ;;
+        arch:jq)            echo "jq" ;;
+        arch:curl)          echo "curl" ;;
+        arch:brightnessctl) echo "brightnessctl" ;;
+        arch:playerctl)     echo "playerctl" ;;
+        arch:pipewire)      echo "pipewire wireplumber" ;;
+        arch:wine)          echo "wine" ;;
+        arch:winetricks)    echo "winetricks" ;;
+        arch:wtype)         echo "wtype" ;;
+
+        fedora:quickshell)    echo "quickshell" ;;
+        fedora:hyprland)      echo "hyprland" ;;
+        fedora:python3)       echo "python3" ;;
+        fedora:wl-clipboard)  echo "wl-clipboard" ;;
+        fedora:grim)          echo "grim" ;;
+        fedora:slurp)         echo "slurp" ;;
+        fedora:jq)            echo "jq" ;;
+        fedora:curl)          echo "curl" ;;
+        fedora:brightnessctl) echo "brightnessctl" ;;
+        fedora:playerctl)     echo "playerctl" ;;
+        fedora:pipewire)      echo "pipewire wireplumber pipewire-utils" ;;
+        fedora:wine)          echo "wine" ;;
+        fedora:winetricks)    echo "winetricks" ;;
+        fedora:wtype)         echo "wtype" ;;
+
+        ubuntu:quickshell|debian:quickshell)       echo "quickshell" ;;
+        ubuntu:hyprland|debian:hyprland)           echo "hyprland" ;;
+        ubuntu:python3|debian:python3)             echo "python3" ;;
+        ubuntu:wl-clipboard|debian:wl-clipboard)   echo "wl-clipboard" ;;
+        ubuntu:grim|debian:grim)                   echo "grim" ;;
+        ubuntu:slurp|debian:slurp)                 echo "slurp" ;;
+        ubuntu:jq|debian:jq)                       echo "jq" ;;
+        ubuntu:curl|debian:curl)                   echo "curl" ;;
+        ubuntu:brightnessctl|debian:brightnessctl) echo "brightnessctl" ;;
+        ubuntu:playerctl|debian:playerctl)         echo "playerctl" ;;
+        ubuntu:pipewire|debian:pipewire)           echo "pipewire wireplumber pulseaudio-utils" ;;
+        ubuntu:wine|debian:wine)                   echo "wine" ;;
+        ubuntu:winetricks|debian:winetricks)       echo "winetricks" ;;
+        ubuntu:wtype|debian:wtype)                 echo "wtype" ;;
+
+        opensuse:quickshell)    echo "quickshell" ;;
+        opensuse:hyprland)      echo "hyprland" ;;
+        opensuse:python3)       echo "python3" ;;
+        opensuse:wl-clipboard)  echo "wl-clipboard" ;;
+        opensuse:grim)          echo "grim" ;;
+        opensuse:slurp)         echo "slurp" ;;
+        opensuse:jq)            echo "jq" ;;
+        opensuse:curl)          echo "curl" ;;
+        opensuse:brightnessctl) echo "brightnessctl" ;;
+        opensuse:playerctl)     echo "playerctl" ;;
+        opensuse:pipewire)      echo "pipewire wireplumber" ;;
+        opensuse:wine)          echo "wine" ;;
+        opensuse:winetricks)    echo "winetricks" ;;
+        opensuse:wtype)         echo "wtype" ;;
+
+        nixos:quickshell)    echo "quickshell" ;;
+        nixos:hyprland)      echo "hyprland" ;;
+        nixos:python3)       echo "python3" ;;
+        nixos:wl-clipboard)  echo "wl-clipboard" ;;
+        nixos:grim)          echo "grim" ;;
+        nixos:slurp)         echo "slurp" ;;
+        nixos:jq)            echo "jq" ;;
+        nixos:curl)          echo "curl" ;;
+        nixos:brightnessctl) echo "brightnessctl" ;;
+        nixos:playerctl)     echo "playerctl" ;;
+        nixos:pipewire)      echo "pipewire wireplumber" ;;
+        nixos:wine)          echo "wineWowPackages.stable" ;;
+        nixos:winetricks)    echo "winetricks" ;;
+        nixos:wtype)         echo "wtype" ;;
+
+        void:hyprland)      echo "hyprland" ;;
+        void:python3)       echo "python3" ;;
+        void:wl-clipboard)  echo "wl-clipboard" ;;
+        void:grim)          echo "grim" ;;
+        void:slurp)         echo "slurp" ;;
+        void:jq)            echo "jq" ;;
+        void:curl)          echo "curl" ;;
+        void:brightnessctl) echo "brightnessctl" ;;
+        void:playerctl)     echo "playerctl" ;;
+        void:pipewire)      echo "pipewire wireplumber" ;;
+        void:wine)          echo "wine" ;;
+        void:winetricks)    echo "winetricks" ;;
+        void:wtype)         echo "wtype" ;;
+    esac
+}
+
+prompt_wine_choice() {
+    if [[ "$INSTALL_WINE" != "ask" ]]; then
+        [[ "$INSTALL_WINE" == "true" ]] && info "Optional Windows (.exe) support enabled via CLI flag."
+        [[ "$INSTALL_WINE" == "false" ]] && info "Skipping optional Windows (.exe) tools (--no-wine)."
+        return 0
+    fi
+    if (( ${#MISSING_WINE_TOOLS[@]} == 0 )); then
+        INSTALL_WINE="false"
+        return 0
+    fi
+    if $DRY_RUN || $AUTO_YES || [[ ! -t 0 ]]; then
+        INSTALL_WINE="false"
+        info "Keeping lean base footprint: skipping optional Windows (.exe) tools (${MISSING_WINE_TOOLS[*]}). Pass --with-wine to include."
+        return 0
+    fi
+    if _prompt_yn "${C_BOLD}Optional Windows (.exe) Layer:${C_RESET} Install missing wine/winetricks/wtype (${MISSING_WINE_TOOLS[*]})? [y/N]: " "false"; then
+        INSTALL_WINE="true"
+        ok "Optional Windows (.exe) tools selected."
+    else
+        INSTALL_WINE="false"
+        info "Skipping optional Windows (.exe) tools (base footprint remains 0 MB Wine overhead)."
+    fi
+}
+
+cleanup_conflicting_notifiers() {
+    local -a conflicts=()
+    local -a active_procs=()
+    local -a active_units=()
+    local svc
+    for svc in dunst mako swaync fnott; do
+        if pgrep -x "$svc" >/dev/null 2>&1; then
+            active_procs+=("$svc")
+            conflicts+=("$svc")
+        fi
+        if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+            if systemctl --user is-enabled "${svc}.service" >/dev/null 2>&1 || systemctl --user is-active "${svc}.service" >/dev/null 2>&1; then
+                active_units+=("${svc}.service")
+                [[ " ${conflicts[*]} " != *" $svc "* ]] && conflicts+=("$svc")
+            fi
+        fi
+    done
+
+    if (( ${#conflicts[@]} == 0 )); then
+        ok "No conflicting notification daemons running (Quickshell owns org.freedesktop.Notifications)."
+        return 0
+    fi
+
+    warn "Conflicting notification daemon(s) detected: ${conflicts[*]}"
+    if $DRY_RUN; then
+        info "[DRY-RUN] Would prompt to stop/mask: ${conflicts[*]} so Quickshell claims org.freedesktop.Notifications."
+        return 0
+    fi
+
+    if _prompt_yn "${C_BOLD}Notification Ownership:${C_RESET} Stop & mask conflicting daemon(s) (${conflicts[*]}) so Sidr owns notifications? [Y/n]: " "true"; then
+        for svc in "${active_procs[@]}"; do
+            pkill -x "$svc" 2>/dev/null || true
+        done
+        for svc in "${active_units[@]}"; do
+            systemctl --user disable --now "$svc" 2>/dev/null || true
+            systemctl --user mask "$svc" 2>/dev/null || true
+        done
+        ok "Stopped & masked conflicting notification daemon(s): ${conflicts[*]}"
+    else
+        warn "Leaving ${conflicts[*]} active — Quickshell may not claim org.freedesktop.Notifications."
+    fi
 }
 
 install_deps() {
-    step_banner "Step 1/4 — Installing Dependencies ($DISTRO_NAME / $PKG_MGR)"
+    step_banner "Step 1/4 — Auditing & Installing Dependencies ($DISTRO_NAME / $PKG_MGR)"
+
+    audit_dependencies
+    if $SKIP_DEPS; then
+        info "Skipping system dependency installation (--no-deps)."
+        return 0
+    fi
+
+    prompt_wine_choice
 
     local sddm_enabled=false
     [[ "$INSTALL_SDDM" == "true" ]] && sddm_enabled=true
 
+    local -a batch_pkgs=()
+    local t mapped p
+    for t in "${MISSING_REQ_TOOLS[@]}"; do
+        mapped="$(_map_tool_to_pkg "$DISTRO_FAMILY" "$t")"
+        for p in $mapped; do
+            [[ " ${batch_pkgs[*]} " != *" $p "* ]] && batch_pkgs+=("$p")
+        done
+    done
+
+    # Core Qt6 / portal / font runtime packages ensured when installing required deps or SDDM
+    local -a core_extra=()
+    case "$DISTRO_FAMILY" in
+        arch)
+            core_extra=(qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat imagemagick inter-font ttf-jetbrains-mono-nerd xdg-desktop-portal-hyprland xdg-desktop-portal-gtk)
+            $sddm_enabled && core_extra+=(sddm)
+            ;;
+        fedora)
+            core_extra=(qt6-qtdeclarative qt6-qtsvg qt6-qtimageformats qt6-qtmultimedia qt6-qt5compat ImageMagick rsms-inter-fonts jetbrains-mono-fonts xdg-desktop-portal-hyprland xdg-desktop-portal-gtk)
+            $sddm_enabled && core_extra+=(sddm)
+            ;;
+        ubuntu|debian)
+            core_extra=(qml6-module-qtquick-effects qml6-module-qtquick-layouts qt6-svg-dev qml6-module-qt5compat-graphicaleffects qt6-image-formats-plugins imagemagick fonts-inter fonts-jetbrains-mono xdg-desktop-portal-hyprland)
+            $sddm_enabled && core_extra+=(sddm)
+            ;;
+        opensuse)
+            core_extra=(qt6-declarative-imports qt6-svg qt6-imageformats qt6-multimedia qt6-5compat ImageMagick inter-fonts jetbrains-mono-fonts)
+            $sddm_enabled && core_extra+=(sddm-qt6)
+            ;;
+        void)
+            core_extra=(qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat ImageMagick font-inter)
+            $sddm_enabled && core_extra+=(sddm)
+            ;;
+        nixos)
+            core_extra=(qt6.qtsvg qt6.qtimageformats qt6.qtmultimedia qt6.qt5compat qt6.qtdeclarative imagemagick inter nerd-fonts.jetbrains-mono)
+            ;;
+    esac
+
+    if (( ${#MISSING_REQ_TOOLS[@]} > 0 )) || $sddm_enabled; then
+        for p in "${core_extra[@]}"; do
+            if (( ${#MISSING_REQ_TOOLS[@]} > 0 )) || [[ "$p" == "sddm" || "$p" == "sddm-qt6" ]]; then
+                [[ " ${batch_pkgs[*]} " != *" $p "* ]] && batch_pkgs+=("$p")
+            fi
+        done
+    fi
+
+    local -a wine_pkgs=()
+    if [[ "$INSTALL_WINE" == "true" ]]; then
+        for t in "${MISSING_WINE_TOOLS[@]}"; do
+            mapped="$(_map_tool_to_pkg "$DISTRO_FAMILY" "$t")"
+            for p in $mapped; do
+                [[ " ${wine_pkgs[*]} " != *" $p "* ]] && wine_pkgs+=("$p")
+            done
+        done
+    fi
+
+    if (( ${#batch_pkgs[@]} == 0 && ${#wine_pkgs[@]} == 0 )); then
+        ok "All required dependencies are already installed (0 packages needed)."
+        return 0
+    fi
+
+    local do_req=false
+    if (( ${#batch_pkgs[@]} > 0 )); then
+        if $DRY_RUN; then
+            do_req=true
+        elif _prompt_yn "${C_BOLD}Required Dependencies:${C_RESET} Install (${batch_pkgs[*]}) in a single batched command via $PKG_MGR? [Y/n]: " "true"; then
+            do_req=true
+        else
+            warn "Skipped required dependency install per user choice."
+        fi
+    fi
+
+    local -a all_pkgs=()
+    $do_req && all_pkgs+=("${batch_pkgs[@]}")
+    if (( ${#wine_pkgs[@]} > 0 )); then
+        all_pkgs+=("${wine_pkgs[@]}")
+    fi
+
+    if (( ${#all_pkgs[@]} == 0 )); then
+        return 0
+    fi
+
     case "$DISTRO_FAMILY" in
         nixos)
-            warn "Immutable Nix store detected ($DISTRO_NAME)."
-            cat <<EOF
-  Add these packages to your NixOS configuration.nix or home-manager flake:
-    environment.systemPackages = with pkgs; [
-      hyprland quickshell qt6.qtsvg qt6.qtimageformats qt6.qtmultimedia
-      qt6.qt5compat qt6.qtdeclarative pipewire wireplumber playerctl grim slurp wf-recorder
-      wl-clipboard cliphist imagemagick jq curl python3 tesseract kdialog
-      ffmpeg inter nerd-fonts.jetbrains-mono mpvpaper hyprsunset brightnessctl
-    ];
-EOF
-            if $sddm_enabled; then
-                cat <<EOF
-    # Optional Sidr SDDM primary display manager:
-    services.displayManager.sddm = {
-      enable = true;
-      wayland.enable = true;
-    };
-EOF
+            if command -v nix >/dev/null 2>&1; then
+                local -a nix_refs=()
+                for p in "${all_pkgs[@]}"; do
+                    nix_refs+=("nixpkgs#$p")
+                done
+                if $DRY_RUN; then
+                    run_cmd nix profile install "${nix_refs[@]}"
+                elif nix profile --help >/dev/null 2>&1; then
+                    run_with_retry "nix profile install" nix profile install "${nix_refs[@]}"
+                elif command -v nix-env >/dev/null 2>&1; then
+                    local -a nix_attrs=()
+                    for p in "${all_pkgs[@]}"; do
+                        nix_attrs+=(-iA "nixos.$p")
+                    done
+                    run_with_retry "nix-env install" nix-env "${nix_attrs[@]}"
+                fi
+            else
+                warn "Nix CLI not found; add packages (${all_pkgs[*]}) to configuration.nix."
             fi
-            cat <<EOF
-  Or run imperatively:
-    nix profile install nixpkgs#quickshell nixpkgs#hyprland nixpkgs#grim nixpkgs#slurp nixpkgs#wf-recorder nixpkgs#wl-clipboard nixpkgs#jq
-EOF
-            return 0
             ;;
         arch)
             ensure_sudo
             local pac_flags=(--needed)
             $AUTO_YES && pac_flags+=(--noconfirm)
-
-            local -a arch_core=(
-                hyprland qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat
-                pipewire wireplumber playerctl grim slurp wf-recorder wl-clipboard
-                cliphist jq curl python imagemagick inter-font
-                ttf-jetbrains-mono-nerd brightnessctl bluez-utils networkmanager
-                tesseract kdialog ffmpeg xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
-            )
-            $sddm_enabled && arch_core+=(sddm)
-            local -a aur_needed=()
             local -a repo_avail=()
+            local -a aur_needed=()
 
             if $DRY_RUN; then
-                run_cmd sudo pacman -Syu "${pac_flags[@]}" quickshell "${arch_core[@]}"
-                run_cmd paru -S --needed mpvpaper hyprsunset
+                run_cmd sudo pacman -Syu "${pac_flags[@]}" "${all_pkgs[@]}"
+                [[ -n "$AUR_HELPER" ]] && info "[DRY-RUN] AUR fallback (${AUR_HELPER}) available for any non-repo packages."
                 return 0
             fi
 
-            for pkg in quickshell "${arch_core[@]}" mpvpaper hyprsunset; do
+            for pkg in "${all_pkgs[@]}"; do
                 if pacman -Si "$pkg" >/dev/null 2>&1; then
                     repo_avail+=("$pkg")
                 else
@@ -305,23 +640,16 @@ EOF
             done
 
             if (( ${#repo_avail[@]} > 0 )); then
-                run_with_retry "pacman core packages" sudo pacman -S "${pac_flags[@]}" "${repo_avail[@]}"
+                run_with_retry "pacman batched install" sudo pacman -S "${pac_flags[@]}" "${repo_avail[@]}"
             fi
-
             if (( ${#aur_needed[@]} > 0 )); then
-                local aur_helper=""
-                if command -v paru >/dev/null 2>&1; then
-                    aur_helper="paru"
-                elif command -v yay >/dev/null 2>&1; then
-                    aur_helper="yay"
-                fi
-                if [[ -n "$aur_helper" ]]; then
+                if [[ -n "$AUR_HELPER" ]]; then
                     local aur_flags=(--needed)
                     $AUTO_YES && aur_flags+=(--noconfirm)
-                    run_with_retry "$aur_helper AUR packages" "$aur_helper" -S "${aur_flags[@]}" "${aur_needed[@]}" || true
+                    run_with_retry "$AUR_HELPER AUR packages" "$AUR_HELPER" -S "${aur_flags[@]}" "${aur_needed[@]}" || true
                 else
                     warn "No AUR helper (paru/yay) found for: ${aur_needed[*]}"
-                    warn "Install manually when ready: yay -S ${aur_needed[*]}"
+                    warn "Install manually when ready: paru -S ${aur_needed[*]}"
                 fi
             fi
             ;;
@@ -333,67 +661,44 @@ EOF
                 info "Enabling Fedora COPR repo errornointernet/quickshell..."
                 run_with_retry "COPR quickshell" sudo dnf copr enable -y errornointernet/quickshell
             fi
-            local -a fed_pkgs=(
-                quickshell hyprland qt6-qtdeclarative qt6-qtsvg qt6-qtimageformats qt6-qtmultimedia
-                qt6-qt5compat pipewire wireplumber playerctl grim slurp wf-recorder
-                wl-clipboard jq curl python3 rsms-inter-fonts jetbrains-mono-fonts
-                ImageMagick brightnessctl bluez NetworkManager tesseract kdialog
-                ffmpeg-free xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
-            )
-            $sddm_enabled && fed_pkgs+=(sddm)
-            run_with_retry "dnf package install" sudo dnf install "${dnf_flags[@]}" "${fed_pkgs[@]}"
+            run_with_retry "dnf batched install" sudo dnf install "${dnf_flags[@]}" "${all_pkgs[@]}"
             ;;
         ubuntu)
             ensure_sudo
             local apt_flags=()
             $AUTO_YES && apt_flags+=(-y)
-            run_with_retry "apt update & software-properties-common" sudo apt-get update
-            run_with_retry "install add-apt-repository" sudo apt-get install -y software-properties-common
-            info "Enabling Ubuntu PPA ppa:avengemedia/danklinux for Quickshell..."
-            run_with_retry "add PPA danklinux" sudo add-apt-repository -y ppa:avengemedia/danklinux
-            run_with_retry "apt update after PPA" sudo apt-get update
-            local -a ubu_pkgs=(
-                quickshell hyprland qml6-module-qtquick-effects
-                qml6-module-qtquick-layouts qt6-svg-dev
-                qml6-module-qt5compat-graphicaleffects qt6-image-formats-plugins
-                qt6-multimedia-dev pipewire wireplumber playerctl grim slurp
-                wf-recorder wl-clipboard jq curl python3 fonts-inter
-                fonts-jetbrains-mono imagemagick brightnessctl bluez
-                network-manager tesseract-ocr kdialog ffmpeg xdg-desktop-portal-hyprland
-            )
-            $sddm_enabled && ubu_pkgs+=(sddm)
-            run_with_retry "apt install dependencies" sudo apt-get install "${apt_flags[@]}" "${ubu_pkgs[@]}"
+            if ! command -v quickshell >/dev/null 2>&1; then
+                run_with_retry "apt update & software-properties-common" sudo apt-get update
+                run_with_retry "install add-apt-repository" sudo apt-get install -y software-properties-common
+                info "Enabling Ubuntu PPA ppa:avengemedia/danklinux for Quickshell..."
+                run_with_retry "add PPA danklinux" sudo add-apt-repository -y ppa:avengemedia/danklinux
+            fi
+            run_with_retry "apt update" sudo apt-get update
+            run_with_retry "apt batched install" sudo apt-get install "${apt_flags[@]}" "${all_pkgs[@]}"
             ;;
         debian)
             ensure_sudo
             local apt_flags=()
             $AUTO_YES && apt_flags+=(-y)
-            local deb_ver="${DISTRO_VERSION_ID:-12}"
-            local obs_suite="Debian_${deb_ver}"
-            [[ "${DISTRO_ID,,}" == "debian" && -z "${DISTRO_VERSION_ID:-}" ]] && obs_suite="Debian_Testing"
-            local obs_base="https://download.opensuse.org/repositories/home:/AvengeMedia:/danklinux/${obs_suite}"
-            info "Configuring OBS repository ($obs_suite) for Quickshell on Debian..."
-            run_with_retry "apt base prerequisites" sudo apt-get update
-            run_with_retry "apt curl gnupg" sudo apt-get install -y curl gnupg ca-certificates
-            if $DRY_RUN; then
-                info "[DRY-RUN] curl -fsSL ${obs_base}/Release.key | gpg --dearmor | sudo tee /usr/share/keyrings/danklinux-obs.gpg"
-                info "[DRY-RUN] write /etc/apt/sources.list.d/home:AvengeMedia:danklinux.list"
-            else
-                curl -fsSL "${obs_base}/Release.key" | gpg --dearmor | sudo tee /usr/share/keyrings/danklinux-obs.gpg >/dev/null
-                printf 'deb [signed-by=/usr/share/keyrings/danklinux-obs.gpg] %s/ /\n' "$obs_base" \
-                    | sudo tee /etc/apt/sources.list.d/home:AvengeMedia:danklinux.list >/dev/null
+            if ! command -v quickshell >/dev/null 2>&1; then
+                local deb_ver="${DISTRO_VERSION_ID:-12}"
+                local obs_suite="Debian_${deb_ver}"
+                [[ "${DISTRO_ID,,}" == "debian" && -z "${DISTRO_VERSION_ID:-}" ]] && obs_suite="Debian_Testing"
+                local obs_base="https://download.opensuse.org/repositories/home:/AvengeMedia:/danklinux/${obs_suite}"
+                info "Configuring OBS repository ($obs_suite) for Quickshell on Debian..."
+                run_with_retry "apt base prerequisites" sudo apt-get update
+                run_with_retry "apt curl gnupg" sudo apt-get install -y curl gnupg ca-certificates
+                if $DRY_RUN; then
+                    info "[DRY-RUN] curl -fsSL ${obs_base}/Release.key | gpg --dearmor | sudo tee /usr/share/keyrings/danklinux-obs.gpg"
+                    info "[DRY-RUN] write /etc/apt/sources.list.d/home:AvengeMedia:danklinux.list"
+                else
+                    curl -fsSL "${obs_base}/Release.key" | gpg --dearmor | sudo tee /usr/share/keyrings/danklinux-obs.gpg >/dev/null
+                    printf 'deb [signed-by=/usr/share/keyrings/danklinux-obs.gpg] %s/ /\n' "$obs_base" \
+                        | sudo tee /etc/apt/sources.list.d/home:AvengeMedia:danklinux.list >/dev/null
+                fi
             fi
-            run_with_retry "apt update after OBS repo" sudo apt-get update
-            local -a deb_pkgs=(
-                quickshell hyprland qml6-module-qtquick-effects
-                qml6-module-qtquick-layouts qt6-svg-dev
-                qml6-module-qt5compat-graphicaleffects qt6-image-formats-plugins
-                pipewire wireplumber playerctl grim slurp wf-recorder wl-clipboard
-                jq curl python3 fonts-inter fonts-jetbrains-mono imagemagick
-                brightnessctl bluez network-manager tesseract-ocr kdialog ffmpeg
-            )
-            $sddm_enabled && deb_pkgs+=(sddm)
-            run_with_retry "apt install Debian packages" sudo apt-get install "${apt_flags[@]}" "${deb_pkgs[@]}"
+            run_with_retry "apt update" sudo apt-get update
+            run_with_retry "apt batched install" sudo apt-get install "${apt_flags[@]}" "${all_pkgs[@]}"
             ;;
         opensuse)
             ensure_sudo
@@ -406,38 +711,26 @@ EOF
                 run_cmd sudo zypper addrepo -f "$obs_url"
             fi
             run_with_retry "zypper refresh" sudo zypper --gpg-auto-import-keys refresh
-            local -a suse_pkgs=(
-                quickshell hyprland qt6-declarative-imports qt6-svg qt6-imageformats qt6-multimedia
-                qt6-5compat pipewire wireplumber playerctl grim slurp wf-recorder
-                wl-clipboard jq curl python3 inter-fonts jetbrains-mono-fonts
-                ImageMagick brightnessctl bluez NetworkManager tesseract-ocr kdialog
-            )
-            $sddm_enabled && suse_pkgs+=(sddm-qt6)
-            run_with_retry "zypper install" sudo zypper "${zyp_flags[@]}" install -y "${suse_pkgs[@]}"
+            run_with_retry "zypper batched install" sudo zypper "${zyp_flags[@]}" install -y "${all_pkgs[@]}"
             ;;
         void)
             ensure_sudo
-            local -a void_pkgs=(
-                hyprland qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat
-                pipewire wireplumber playerctl grim slurp wf-recorder wl-clipboard
-                jq curl python3 font-inter nerd-fonts-symbols-ttf ImageMagick
-                brightnessctl NetworkManager tesseract kdialog ffmpeg
-            )
-            $sddm_enabled && void_pkgs+=(sddm)
-            run_with_retry "xbps-install core" sudo xbps-install -Sy "${void_pkgs[@]}"
+            run_with_retry "xbps-install batched" sudo xbps-install -Sy "${all_pkgs[@]}"
             warn "On Void Linux, build quickshell from source if not packaged in xbps."
             ;;
         *)
-            warn "Unrecognized distro ($DISTRO_NAME). Install Hyprland, Quickshell, Qt6 SVG/Effects, PipeWire, grim, slurp, wf-recorder, wl-clipboard, jq, ImageMagick, Inter & JetBrainsMono Nerd Font manually."
+            warn "Unrecognized distro ($DISTRO_NAME). Install manually: ${all_pkgs[*]}"
             ;;
     esac
     ok "Dependency phase complete."
 }
 
 install_setups() {
-    step_banner "Step 2/4 — Enabling User Audio, Hardware Groups & Runtime Directories"
+    step_banner "Step 2/4 — Enabling User Audio, Notification Ownership & Runtime Directories"
 
-    run_cmd mkdir -p "$DATA_DIR" "$CACHE_DIR" "$BACKUP_BASE" "$DESKTOP_DIR" "$ICON_DIR"
+    run_cmd mkdir -p "$DATA_DIR" "$SIDR_CFG_DIR" "$SIDR_DATA_DIR" "$HOME/.local/bin" "$CACHE_DIR" "$BACKUP_BASE" "$DESKTOP_DIR" "$ICON_DIR"
+    $DRY_RUN || chmod 700 "$SIDR_CFG_DIR" 2>/dev/null || true
+    cleanup_conflicting_notifiers
 
     if command -v systemctl >/dev/null 2>&1; then
         if systemctl --user show-environment >/dev/null 2>&1; then
@@ -588,7 +881,10 @@ EOF
         info "No ~/.config/hypr/hyprland.conf yet — launch manually via ./scripts/dev-shell.sh or source $HYPR_CONF_DIR/main.conf."
     fi
 
-    # 3. Install Sidr Settings .desktop entry & bespoke SVG icon
+    # 3. Install Sidr Settings .desktop entry, CLI symlinks & state dirs
+    run_cmd mkdir -p "$SIDR_CFG_DIR" "$SIDR_DATA_DIR" "$HOME/.local/bin"
+    $DRY_RUN || chmod 700 "$SIDR_CFG_DIR" 2>/dev/null || true
+
     local desktop_target="$DESKTOP_DIR/sidr-settings.desktop"
     local icon_target="$ICON_DIR/sidr-settings.svg"
     backup_target_to_manifest "$desktop_target" "$backup_dir" "$manifest" "COPY"
@@ -602,7 +898,6 @@ EOF
         sed "s|/home/hell/projects/ai-native-shell|$REPO_ROOT|g" \
             "$REPO_ROOT/integrations/applications/sidr-settings.desktop" > "$desktop_target"
         cp "$REPO_ROOT/integrations/icons/sidr-settings.svg" "$icon_target"
-        mkdir -p "$HOME/.local/bin"
         ln -sf "$REPO_ROOT/scripts/sidr" "$HOME/.local/bin/sidr"
         chmod +x "$REPO_ROOT/scripts/sidr" || true
         if [[ -f "$REPO_ROOT/bin/hybrid-run" ]]; then
@@ -976,6 +1271,12 @@ prompt_sddm_choice() {
         return 0
     fi
 
+    if $DRY_RUN; then
+        INSTALL_SDDM="false"
+        info "[DRY-RUN] Optional SDDM setup skipped by default (use --with-sddm to preview)."
+        return 0
+    fi
+
     if [[ ! -t 0 ]]; then
         local reply=""
         if read -r -t 1 reply 2>/dev/null; then
@@ -1024,9 +1325,9 @@ prompt_hermes_choice() {
         return 0
     fi
 
-    if [[ ! -t 0 ]]; then
+    if $DRY_RUN || [[ ! -t 0 ]]; then
         INSTALL_HERMES="false"
-        info "Non-interactive input detected: skipping optional Hermes installation."
+        info "Skipping optional Hermes installation (pass --with-hermes to include)."
         return 0
     fi
 
@@ -1058,9 +1359,9 @@ prompt_zen_choice() {
         return 0
     fi
 
-    if [[ ! -t 0 ]]; then
+    if $DRY_RUN || [[ ! -t 0 ]]; then
         INSTALL_ZEN="false"
-        info "Non-interactive input detected: skipping optional Zen browser installation."
+        info "Skipping optional Zen browser installation (pass --with-zen to include)."
         return 0
     fi
 

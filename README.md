@@ -68,7 +68,7 @@ cd Sidr
 ./install.sh
 ```
 
-Useful installer flags: `--deps-only`, `--config-only`, `--sddm-only`, `--with-sddm`, `--no-sddm`, `--dry-run`, `--yes`, `--uninstall`. (`./install.sh` interactively asks whether to install and set up SDDM as your primary login manager.)  
+Useful installer flags: `--deps-only`, `--config-only`, `--sddm-only`, `--no-deps`, `--with-sddm`, `--no-sddm`, `--with-wine`, `--no-wine`, `--with-hermes`, `--no-hermes`, `--with-zen`, `--no-zen`, `--dry-run`, `--yes` / `-y`, `--uninstall`. (`./install.sh` audits required tools `[Y/n]` separately from optional Windows `.exe` `wine` support `[y/N]` to keep the base footprint lean.)  
 *(Note: Tested live on Garuda Linux; Arch/Fedora/Ubuntu/Debian/openSUSE/Void/NixOS branches have static syntax checks only — see [docs/INSTALLATION_TESTING.md](docs/INSTALLATION_TESTING.md).)*
 
 ### Launch or Reload Inside Hyprland

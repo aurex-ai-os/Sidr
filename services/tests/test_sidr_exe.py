@@ -107,6 +107,15 @@ def _make_mock_wine_env(tmp_path: Path, *, exit_code: int = 0, stderr_msg: str =
         encoding="utf-8",
     )
     wineserver_script.chmod(0o755)
+
+    wineboot_script = bin_dir / "wineboot"
+    wineboot_script.write_text(
+        "#!/usr/bin/env python3\n"
+        "import os, subprocess, sys\n"
+        f"subprocess.run([{str(wine_script)!r}, 'wineboot', *sys.argv[1:]], check=True)\n",
+        encoding="utf-8",
+    )
+    wineboot_script.chmod(0o755)
     return bin_dir
 
 
