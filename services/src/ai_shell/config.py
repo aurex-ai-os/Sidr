@@ -344,6 +344,30 @@ class AiConfig:
 
 
 @dataclass(slots=True)
+class ExeConfig:
+    """Zero-idle-RAM Windows (.exe) Wine/DXVK compatibility layer settings."""
+
+    dxvk_enabled: bool = True
+    isolate_home: bool = True
+    auto_heal_enabled: bool = True
+    disk_cap_mb: int = 1024
+
+    def validate(self) -> None:
+        if not isinstance(self.dxvk_enabled, bool):
+            raise ConfigValidationError("exe.dxvk_enabled must be a boolean")
+        if not isinstance(self.isolate_home, bool):
+            raise ConfigValidationError("exe.isolate_home must be a boolean")
+        if not isinstance(self.auto_heal_enabled, bool):
+            raise ConfigValidationError("exe.auto_heal_enabled must be a boolean")
+        if (
+            isinstance(self.disk_cap_mb, bool)
+            or not isinstance(self.disk_cap_mb, int)
+            or not (128 <= self.disk_cap_mb <= 1024)
+        ):
+            raise ConfigValidationError("exe.disk_cap_mb must be an integer between 128 and 1024")
+
+
+@dataclass(slots=True)
 class ShellConfig:
     """Root validated configuration for ai-native-shell."""
 
@@ -353,6 +377,7 @@ class ShellConfig:
     panel: PanelConfig = field(default_factory=PanelConfig)
     spotlight: SpotlightConfig = field(default_factory=SpotlightConfig)
     ai: AiConfig = field(default_factory=AiConfig)
+    exe: ExeConfig = field(default_factory=ExeConfig)
     safety: SafetyPolicyConfig = field(default_factory=SafetyPolicyConfig)
 
     def validate(self) -> None:
@@ -366,6 +391,7 @@ class ShellConfig:
         self.panel.validate()
         self.spotlight.validate()
         self.ai.validate()
+        self.exe.validate()
         self.safety.validate()
 
     def to_dict(self) -> dict[str, Any]:
@@ -385,7 +411,7 @@ class ShellConfig:
             raise ConfigValidationError("Root config must be a JSON/TOML object")
 
         allowed_top = {
-            "schema_version", "ai_enabled", "theme", "panel", "spotlight", "ai", "safety"
+            "schema_version", "ai_enabled", "theme", "panel", "spotlight", "ai", "exe", "safety"
         }
         unknown = set(data.keys()) - allowed_top
         if unknown:
@@ -395,6 +421,7 @@ class ShellConfig:
         panel_raw = _expect_mapping(data.get("panel", {}), "panel")
         spotlight_raw = _expect_mapping(data.get("spotlight", {}), "spotlight")
         ai_raw = _expect_mapping(data.get("ai", {}), "ai")
+        exe_raw = _expect_mapping(data.get("exe", {}), "exe")
         safety_raw = _expect_mapping(data.get("safety", {}), "safety")
 
         if "max_autonomous_tier" in safety_raw:
@@ -429,6 +456,7 @@ class ShellConfig:
                 panel=PanelConfig(**panel_raw),
                 spotlight=SpotlightConfig(**spotlight_raw),
                 ai=AiConfig(**ai_raw),
+                exe=ExeConfig(**exe_raw),
                 safety=SafetyPolicyConfig(**safety_raw),
             )
         except TypeError as exc:

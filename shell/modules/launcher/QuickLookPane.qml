@@ -18,6 +18,8 @@ StyledRect {
 
     readonly property string itemKind: activeItem ? (activeItem.kind || "") : ""
     readonly property string fileKind: previewData && previewData.ok ? (previewData.kind || "binary") : ""
+    readonly property bool isExeFile: itemKind === "file" && (fileKind === "exe" || (activeItem && String(activeItem.ext || "").toLowerCase() === "exe"))
+    readonly property var peInfo: (previewData && previewData.peInfo) ? previewData.peInfo : null
     readonly property var codeLines: {
         if (!previewData || !previewData.previewText)
             return [];
@@ -82,6 +84,7 @@ StyledRect {
                         if (root.itemKind === "file") {
                             if (root.fileKind === "dir") return "folder";
                             if (root.fileKind === "image") return "image";
+                            if (root.fileKind === "exe") return "window";
                             return "search";
                         }
                         if (root.itemKind === "clipboard") return "clipboard";
@@ -172,6 +175,14 @@ StyledRect {
                         pills.push({ label: root.previewData.pageCount + (root.previewData.pageCount === 1 ? " page" : " pages"), accent: Tokens.peach });
                     if (root.previewData.lineCount && root.previewData.lineCount > 0)
                         pills.push({ label: root.previewData.lineCount + " lines", accent: Tokens.accentMauve });
+                    if (root.peInfo && root.peInfo.valid) {
+                        if (root.peInfo.arch)
+                            pills.push({ label: root.peInfo.arch, accent: Tokens.accentBlue });
+                        if (root.peInfo.peFormat)
+                            pills.push({ label: root.peInfo.peFormat, accent: Tokens.teal });
+                        if (root.peInfo.subsystem)
+                            pills.push({ label: root.peInfo.subsystem, accent: Tokens.accentMauve });
+                    }
                     if (root.previewData.perms)
                         pills.push({ label: "mode " + root.previewData.perms, accent: Tokens.subtext0 });
                     if (root.previewData.mtimeStr)
@@ -429,6 +440,16 @@ StyledRect {
                     text: {
                         if (root.itemKind === "file" && root.previewData && !root.previewData.ok)
                             return root.previewData.error || "Unable to preview this file.";
+                        if (root.itemKind === "file" && root.fileKind === "exe") {
+                            if (root.peInfo && root.peInfo.valid) {
+                                return "Windows Portable Executable (" + (root.peInfo.isDll ? "DLL" : "Application") + ")\n"
+                                    + "Architecture: " + (root.peInfo.arch || "Unknown") + " (" + (root.peInfo.peFormat || "PE") + ")\n"
+                                    + "Subsystem: " + (root.peInfo.subsystem || "Unknown") + "\n"
+                                    + "Sections: " + (root.peInfo.sections || 0) + "  ·  Entry RVA: " + (root.peInfo.entryRva || "0x0") + "\n"
+                                    + "Runner: hybrid-run (CoW Wine prefix · Z:\\ isolated · 0 MB idle RAM)";
+                            }
+                            return "Windows .exe executable (" + (root.peInfo && root.peInfo.error ? root.peInfo.error : "PE header") + "). Press Enter to run with hybrid-run.";
+                        }
                         if (root.itemKind === "file" && root.fileKind === "binary")
                             return "Binary or non-text file. Press Enter to open with your default application or Ctrl+R to reveal in your file manager.";
                         if (root.activeItem && root.activeItem.detail)
@@ -541,7 +562,9 @@ StyledRect {
                     spacing: 5
 
                     Text {
-                        text: root.itemKind === "clipboard" ? "Paste / Copy ↵" : "Open ↵"
+                        text: root.isExeFile
+                              ? "Run with hybrid-run ↵"
+                              : (root.itemKind === "clipboard" ? "Paste / Copy ↵" : "Open ↵")
                         font.family: Tokens.fontSans
                         font.pixelSize: Tokens.fontSizeXs
                         font.weight: Font.DemiBold

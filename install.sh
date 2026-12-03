@@ -597,6 +597,7 @@ EOF
     if $DRY_RUN; then
         info "[DRY-RUN] Install $desktop_target and $icon_target"
         info "[DRY-RUN] Link ~/.local/bin/sidr -> $REPO_ROOT/scripts/sidr"
+        info "[DRY-RUN] Link ~/.local/bin/hybrid-run -> $REPO_ROOT/bin/hybrid-run"
     else
         sed "s|/home/hell/projects/ai-native-shell|$REPO_ROOT|g" \
             "$REPO_ROOT/integrations/applications/sidr-settings.desktop" > "$desktop_target"
@@ -604,12 +605,19 @@ EOF
         mkdir -p "$HOME/.local/bin"
         ln -sf "$REPO_ROOT/scripts/sidr" "$HOME/.local/bin/sidr"
         chmod +x "$REPO_ROOT/scripts/sidr" || true
+        if [[ -f "$REPO_ROOT/bin/hybrid-run" ]]; then
+            ln -sf "$REPO_ROOT/bin/hybrid-run" "$HOME/.local/bin/hybrid-run"
+            chmod +x "$REPO_ROOT/bin/hybrid-run" || true
+        fi
         command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
         command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
     fi
     ok "Desktop entry, Sidr Settings icon, and Sidr AI CLI installed."
     if ! command -v ollama >/dev/null 2>&1; then
         info "Optional local LLM: install 'ollama' cleanly if you want local models beyond Offline Diagnostics."
+    fi
+    if ! command -v wine >/dev/null 2>&1; then
+        info "Optional Windows (.exe) layer: install 'wine' and run './scripts/setup-binfmt.sh' to execute .exe apps directly."
     fi
 }
 
@@ -770,6 +778,7 @@ p.write_text(txt, encoding="utf-8")
             [[ -e "$p" || -L "$p" ]] && run_cmd rm -rf "$p"
         done
     fi
+    [[ -L "$HOME/.local/bin/hybrid-run" ]] && run_cmd rm -f "$HOME/.local/bin/hybrid-run"
 
     if [[ -e "/etc/sddm.conf.d/10-sidr.conf" || -d "/usr/share/sddm/themes/sidr" ]]; then
         ensure_sudo

@@ -26,7 +26,7 @@ addopts = "-v"
 [tool.ruff]
 target-version = "py312"
 line-length = 100
-src = ["src", "sidr_ai", "tests"]
+src = ["src", "sidr_ai", "sidr_exe", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
@@ -35,4 +35,4 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 python_version = "3.12"
 strict = true
 mypy_path = "src:."
-files = ["src", "sidr_ai", "tests"]
+files = ["src", "sidr_ai", "sidr_exe", "tests"]

@@ -8,15 +8,15 @@
 - **Hardware**: Intel Core i7-12700F, 31 GiB RAM, NVIDIA GeForce RTX 3050 (`620.73.04`)
 - **Compositor & Shell**: `Hyprland v0.57.2`, `Quickshell 0.3.2`, Qt `6.12`
 - **Python Toolchain**: `Python 3.14` (`services/.venv`), `pytest 9.2.0`, `ruff 0.17.6`, `mypy 2.4.0 --strict`, `Pydantic AI 2.77.0`
-- **Baseline Verification Date**: `2026-11-30`
+- **Baseline Verification Date**: `2026-12-03`
 
 | Check Suite | Exact Command | Latest Verified Result |
 | :--- | :--- | :--- |
-| **Python Unit / Security / E2E** | `PYTHONPATH=services:services/src services/.venv/bin/pytest -q` | `37 passed` (`18` config, `12` AI runtime, `7` security & E2E) |
-| **Python Linter** | `services/.venv/bin/ruff check services/src services/sidr_ai services/tests` | `All checks passed!` (`0` errors) |
-| **Python Static Typing** | `services/.venv/bin/mypy services/src services/sidr_ai services/tests` | `Success: no issues found in 17 source files` |
-| **Installer Dry-Run** | `./install.sh --dry-run` / `--sddm-only --dry-run` / `--uninstall --dry-run` | Exit `0` (Garuda Linux) |
-| **Environment Doctor** | `./scripts/doctor.sh` | `Summary: 39 OK \| 6 WARN \| 0 FIX` (`[READY]`) |
+| **Python Unit / Security / E2E** | `PYTHONPATH=services:services/src services/.venv/bin/pytest -q` | `42 passed` (`18` config, `12` AI runtime, `7` security & E2E, `5` Phase 5 `.exe` layer) |
+| **Python Linter** | `services/.venv/bin/ruff check services/src services/sidr_ai services/sidr_exe services/tests` | `All checks passed!` (`0` errors) |
+| **Python Static Typing** | `services/.venv/bin/mypy --config-file services/pyproject.toml services/src services/sidr_ai services/sidr_exe services/tests` | `Success: no issues found in 21 source files` |
+| **Installer Dry-Run** | `./install.sh --dry-run` / `./scripts/setup-binfmt.sh --dry-run` | Exit `0` (Garuda Linux) |
+| **Environment Doctor** | `./scripts/doctor.sh` | `Summary: 46 OK \| 5 WARN \| 0 FIX` (`[READY]`) |
 | **Hyprland Config Syntax** | `Hyprland -c ~/.config/hypr/hyprland.lua --verify-config` | `config ok` |
 | **QML Static Lint** | `find shell -name '*.qml' -print0 \| xargs -0 -n1 qmllint` | Exit `0` (compositor singleton warnings only) |
 | **Benchmarks** | `./scripts/bench.sh` | Recorded in [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
@@ -90,6 +90,16 @@
   - [ ] Clean-VM end-to-end installations on vanilla Arch, Fedora, Ubuntu, Debian, openSUSE, Void, and NixOS have **not** been executed in clean environments yet.
   - [ ] Live destructive `--uninstall` rollback was dry-run tested rather than run destructively against the live workstation.
 - **Evidence**: [`integrations/sddm/sidr/preview.png`](integrations/sddm/sidr/preview.png), [`docs/INSTALLATION_TESTING.md`](docs/INSTALLATION_TESTING.md)
+
+### Windows Apps (.exe) Compatibility Layer (`bin/hybrid-run`, `services/sidr_exe/`, `services/sidr_ai/exe_heal.py`, `scripts/setup-binfmt.sh`)
+- **Status**: **Implemented + Unit-Tested (`5` tests) + Statically Checked; Live Host Wine Execution Unverified (`wine` not installed on reference host)**
+- **Verified**:
+  - [x] On-demand Wine prefix manager ([`services/sidr_exe/manager.py`](services/sidr_exe/manager.py)) with `WINEDLLOVERRIDES="mscoree,mshtml="`, read-only `wine-base`, CoW provisioning (`cp --reflink=always` / hardlink + writable registry fallback), `Z:\` & user folder isolation, `1024 MB` disk ceiling + LRU auto-pruning, Vulkan/DXVK vs `wined3d` detection, and stray `wineserver -k` cleanup tested via mock Wine binaries (`test_wine_prefix_manager_cow_isolation_quota_and_cleanup`, `test_disk_ceiling_prunes_oldest_prefix`).
+  - [x] PE32/PE32+ header parser (`parse_pe_header`), `/exe` Scout filter, and `Run with hybrid-run` Quick Look / launcher integration verified via `spotlight-search.py` & `test_pe_header_quicklook_and_exe_search`.
+  - [x] Missing-DLL / non-zero exit auto-heal diagnostic & `SafetyBroker` approval queuing (`test_exe_auto_heal_missing_dll_queues_and_executes_approval`) targeting Right-Dock AI Buddy Pill.
+  - [x] Settings Hub **Windows (.exe)** tab (`MB / 1024 MB` quota bar, DXVK/`Z:\` isolation/Auto-Heal toggles, prefix list, Prune action) and `scripts/setup-binfmt.sh --status` / `--dry-run`.
+- **Unverified / Known Limitations**:
+  - [ ] Live `.exe` launch against real `wine`/`winetricks` and `sudo ./scripts/setup-binfmt.sh` kernel `binfmt_misc` registration remain unverified on this host until `wine` is installed.
 
 ---
 

@@ -66,6 +66,7 @@ PanelWindow {
 
     readonly property string homeDir: Quickshell.env("HOME") || ""
     readonly property string scriptsDir: homeDir + "/.config/hypr/scripts"
+    readonly property string hybridRunBin: homeDir + "/projects/ai-native-shell/bin/hybrid-run"
     readonly property string statePath: homeDir + "/.local/share/sidr/launcher-state.json"
 
     // Config flags with safe defaults
@@ -377,9 +378,11 @@ PanelWindow {
         const lim = Math.min(limit, launcher.fileResults.length);
         for (let i = 0; i < lim; i++) {
             const f = launcher.fileResults[i];
-            const isImg = ["png", "jpg", "jpeg", "webp", "gif", "svg"].indexOf((f.ext || "").toLowerCase()) !== -1;
+            const extLow = (f.ext || "").toLowerCase();
+            const isImg = ["png", "jpg", "jpeg", "webp", "gif", "svg"].indexOf(extLow) !== -1;
+            const isExe = extLow === "exe";
             const isContent = f.matchKind === "content" && f.snippet && f.snippet !== "";
-            const badge = f.isDir ? "Folder" : (isContent ? ("Match · " + (f.ext || "FILE").toUpperCase()) : (f.ext ? f.ext.toUpperCase() : "File"));
+            const badge = f.isDir ? "Folder" : (isExe ? "EXE · hybrid-run" : (isContent ? ("Match · " + (f.ext || "FILE").toUpperCase()) : (f.ext ? f.ext.toUpperCase() : "File")));
             const sub = isContent
                 ? ((f.relDir || "") + "  ·  " + f.snippet)
                 : ((f.relDir || "") + (f.sizeStr && !f.isDir ? ("  ·  " + f.sizeStr) : "") + (f.mtimeStr ? ("  ·  " + f.mtimeStr) : ""));
@@ -389,13 +392,13 @@ PanelWindow {
                 title: f.name || "",
                 subtitle: sub,
                 detail: (f.path || "") + (f.snippet ? ("\n" + f.snippet) : ""),
-                iconName: f.isDir ? "folder" : (isImg ? "image" : "search"),
+                iconName: f.isDir ? "folder" : (isExe ? "window" : (isImg ? "image" : "search")),
                 iconSource: "",
                 path: f.path || "",
                 isDir: !!f.isDir,
                 ext: f.ext || "",
                 badge: badge,
-                badgeColor: f.isDir ? Tokens.accentBlue : (isContent ? Tokens.teal : (f.ext === "pdf" ? Tokens.peach : Tokens.subtext1)),
+                badgeColor: (f.isDir || isExe) ? Tokens.accentBlue : (isContent ? Tokens.teal : (f.ext === "pdf" ? Tokens.peach : Tokens.subtext1)),
                 copyValue: f.path || ""
             });
         }
@@ -1040,7 +1043,19 @@ PanelWindow {
             return;
         }
         if (item.kind === "file" && item.path) {
-            Quickshell.execDetached(["xdg-open", item.path]);
+            const isExeTarget = String(item.ext || "").toLowerCase() === "exe" || String(item.path).toLowerCase().endsWith(".exe");
+            if (isExeTarget) {
+                Quickshell.execDetached([
+                    "sh", "-c",
+                    "if [ -x \"$1\" ]; then exec \"$1\" \"$2\"; else exec hybrid-run \"$2\"; fi",
+                    "sidr-hybrid-run",
+                    launcher.hybridRunBin,
+                    item.path
+                ]);
+                launcher.showToast("Launching via hybrid-run…");
+            } else {
+                Quickshell.execDetached(["xdg-open", item.path]);
+            }
             launcher.hide();
             return;
         }

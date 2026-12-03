@@ -78,6 +78,12 @@ Item {
     property bool aiMemoryPaused: false
     property string aiApprovalStrictness: "balanced"
 
+    // Phase 5 Windows (.exe) compatibility layer
+    property bool exeDxvkEnabled: true
+    property bool exeIsolateHome: true
+    property bool exeAutoHealEnabled: true
+    property int exeDiskCapMb: 1024
+
     property bool loadedFromFile: false
     property var _lastParsedRaw: ({})
     property double _lastSelfWriteMs: 0
@@ -168,6 +174,10 @@ Item {
         store.aiModel = "";
         store.aiMemoryPaused = false;
         store.aiApprovalStrictness = "balanced";
+        store.exeDxvkEnabled = true;
+        store.exeIsolateHome = true;
+        store.exeAutoHealEnabled = true;
+        store.exeDiskCapMb = 1024;
         store.loadedFromFile = false;
         store._lastParsedRaw = {};
     }
@@ -322,6 +332,13 @@ Item {
             store.aiMemoryPaused = (typeof aiSec.memory_paused === "boolean") ? aiSec.memory_paused : false;
             store.aiApprovalStrictness = (aiSec.approval_strictness === "strict") ? "strict" : "balanced";
 
+            const exeSec = (typeof parsed.exe === "object" && parsed.exe !== null) ? parsed.exe : {};
+            store.exeDxvkEnabled = (typeof exeSec.dxvk_enabled === "boolean") ? exeSec.dxvk_enabled : true;
+            store.exeIsolateHome = (typeof exeSec.isolate_home === "boolean") ? exeSec.isolate_home : true;
+            store.exeAutoHealEnabled = (typeof exeSec.auto_heal_enabled === "boolean") ? exeSec.auto_heal_enabled : true;
+            const dCap = exeSec.disk_cap_mb;
+            store.exeDiskCapMb = (typeof dCap === "number" && Number.isInteger(dCap) && dCap >= 128 && dCap <= 1024) ? dCap : 1024;
+
             store.loadedFromFile = true;
         } catch (err) {
             console.warn("[ConfigStore] Malformed config.json (" + err + "); falling back to defaults.");
@@ -401,6 +418,12 @@ Item {
         baseObj.ai.model = store.aiModel;
         baseObj.ai.memory_paused = store.aiMemoryPaused;
         baseObj.ai.approval_strictness = store.aiApprovalStrictness;
+
+        baseObj.exe = (typeof baseObj.exe === "object" && baseObj.exe !== null) ? baseObj.exe : {};
+        baseObj.exe.dxvk_enabled = store.exeDxvkEnabled;
+        baseObj.exe.isolate_home = store.exeIsolateHome;
+        baseObj.exe.auto_heal_enabled = store.exeAutoHealEnabled;
+        baseObj.exe.disk_cap_mb = store.exeDiskCapMb;
 
         baseObj.safety = (typeof baseObj.safety === "object" && baseObj.safety !== null) ? baseObj.safety : {
             local_only: true,

@@ -200,6 +200,32 @@ else
 fi
 
 echo
+echo "${C_BOLD}6. Windows Apps (.exe) Compatibility Layer (Optional)${C_RESET}"
+check_bin "Wine Runtime"       "wine"         "wine"          false
+check_bin "Winetricks"         "winetricks"   "winetricks"    false
+check_bin "Vulkan Info"        "vulkaninfo"   "vulkan-tools"  false
+if [[ -x "$REPO_ROOT/bin/hybrid-run" ]]; then
+    report_ok "hybrid-run" "$REPO_ROOT/bin/hybrid-run"
+else
+    report_warn "hybrid-run" "Missing executable $REPO_ROOT/bin/hybrid-run"
+fi
+if [[ -f /proc/sys/fs/binfmt_misc/sidr-exe ]] && grep -qi "enabled" /proc/sys/fs/binfmt_misc/sidr-exe 2>/dev/null; then
+    report_ok "binfmt_misc (MZ)" "Active (/proc/sys/fs/binfmt_misc/sidr-exe)"
+else
+    report_warn "binfmt_misc (MZ)" "Not registered yet (optional: ./scripts/setup-binfmt.sh)"
+fi
+if [[ -d "$HOME/.local/share/sidr/wine-base" ]]; then
+    sidr_wine_mb="$(du -sm "$HOME/.local/share/sidr/wine-base" "$HOME/.local/share/sidr/prefixes" 2>/dev/null | awk '{sum+=$1} END {print sum+0}')"
+    if (( sidr_wine_mb <= 1024 )); then
+        report_ok "Wine Prefix Quota" "${sidr_wine_mb} MB / 1024 MB"
+    else
+        report_warn "Wine Prefix Quota" "${sidr_wine_mb} MB exceeds 1024 MB cap (run hybrid-run --prune)"
+    fi
+else
+    report_ok "Wine Prefix Quota" "0 MB / 1024 MB (base prefix provisioned on first .exe launch)"
+fi
+
+echo
 printf "Summary: %s%d OK%s | %s%d WARN%s | %s%d FIX%s\n" \
     "$C_GREEN" "$PASS_COUNT" "$C_RESET" \
     "$C_YELLOW" "$WARN_COUNT" "$C_RESET" \

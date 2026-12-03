@@ -52,6 +52,24 @@ FloatingWindow {
     property string profileSaveStatus: ""   // feedback text after save
     property bool profileSaving: false
 
+    // Windows Apps (.exe) layer state (loaded lazily on Windows (.exe) tab)
+    property var exeStatus: ({
+        total_mb: 0,
+        limit_mb: 1024,
+        base_mb: 0,
+        base_exists: false,
+        wine_installed: false,
+        wine_bin: "",
+        vulkan_available: false,
+        dxvk_available: false,
+        backend: "wined3d",
+        binfmt_registered: false,
+        binfmt_conf_exists: false,
+        prefixes: []
+    })
+    property bool exeBusy: false
+    property string exeStatusMsg: ""
+
     signal wifiRequested()
     signal closedRequested()
 
@@ -65,6 +83,7 @@ FloatingWindow {
         { id: "interface",  label: "Interface",     icon: "sliders" },
         { id: "spotlight",  label: "Scout",         icon: "search" },
         { id: "ai",         label: "Services & AI", icon: "cpu" },
+        { id: "exe",        label: "Windows (.exe)", icon: "window" },
         { id: "advanced",   label: "Advanced",      icon: "lock" },
         { id: "about",      label: "About",         icon: "info" }
     ]
@@ -161,6 +180,9 @@ FloatingWindow {
         }
         if (!pluginCheckProc.running) {
             pluginCheckProc.running = true;
+        }
+        if (win.activeTab === "exe") {
+            win.loadExeStatus();
         }
         Qt.callLater(function() {
             searchInput.forceActiveFocus();
@@ -404,6 +426,62 @@ FloatingWindow {
         aiProbeProc.running = true;
     }
 
+    Process {
+        id: exeStatusProc
+        command: ["sh", "-c", "\"$HOME/projects/ai-native-shell/bin/hybrid-run\" --status"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    if (obj && obj.ok) win.exeStatus = obj;
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: exePruneProc
+        command: ["true"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                win.exeBusy = false;
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    if (obj && obj.ok) {
+                        win.exeStatusMsg = "Reclaimed " + Number(obj.reclaimed_mb || 0).toFixed(1) + " MB (" + (obj.removed ? obj.removed.length : 0) + " prefix(es))";
+                    }
+                } catch (e) {}
+                win.loadExeStatus();
+            }
+        }
+        onExited: win.exeBusy = false
+    }
+
+    function loadExeStatus() {
+        exeStatusProc.running = false;
+        exeStatusProc.running = true;
+    }
+
+    function pruneExePrefixes(targetId) {
+        if (win.exeBusy) return;
+        win.exeBusy = true;
+        win.exeStatusMsg = "Pruning...";
+        if (targetId && targetId !== "") {
+            exePruneProc.command = [
+                "sh", "-c",
+                "\"$HOME/projects/ai-native-shell/bin/hybrid-run\" --prune \"$1\"",
+                "sidr-prune",
+                String(targetId)
+            ];
+        } else {
+            exePruneProc.command = ["sh", "-c", "\"$HOME/projects/ai-native-shell/bin/hybrid-run\" --prune"];
+        }
+        exePruneProc.running = false;
+        exePruneProc.running = true;
+    }
+
     function saveAiSecretsAndProbe() {
         const payload = JSON.stringify({
             GEMINI_API_KEY: win.aiKeyGemini.trim(),
@@ -546,6 +624,7 @@ FloatingWindow {
     onActiveTabChanged: {
         if (activeTab === "ai") win.loadAiSecretsAndProbe();
         if (activeTab === "profile") win.loadProfileData();
+        if (activeTab === "exe") win.loadExeStatus();
     }
 
     Process {
@@ -3099,6 +3178,319 @@ FloatingWindow {
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: Quickshell.execDetached(["sh", "-c", "python3 \"$HOME/.config/hypr/scripts/sidr-clipboard.py\" --clear; cliphist wipe && wl-copy -c && rm -rf \"$HOME/.cache/ai-native-shell/clip-videos\" \"$HOME/.cache/ai-native-shell/clip-thumbs\""])
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 7.5 WINDOWS APPS (.EXE) TAB
+                            SettingsCard {
+                                visible: win.matchesSearch("exe", "windows apps exe wine dxvk wined3d binfmt prefix prune hybrid-run 1024 mb isolate")
+                                title: "Windows Apps (.exe)"
+                                subtitle: "Zero-idle-RAM Wine + CoW prefixes capped at 1024 MB with Z:\\ isolation & AI auto-heal"
+
+                                // Live MB / 1024 MB storage ceiling bar
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: quotaCol.implicitHeight + Tokens.spaceSm * 2
+                                    radius: 12
+                                    color: Tokens.glassRecessed
+                                    border.color: Qt.rgba(1, 1, 1, 0.06)
+                                    border.width: 1
+
+                                    ColumnLayout {
+                                        id: quotaCol
+                                        anchors.fill: parent
+                                        anchors.margins: Tokens.spaceSm
+                                        spacing: 6
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: "Prefix Storage Quota (Base: " + Number(win.exeStatus.base_mb || 0).toFixed(1) + " MB)"
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: Tokens.fontSizeXs
+                                                font.weight: Font.Medium
+                                                color: Tokens.text
+                                            }
+                                            Text {
+                                                readonly property real usedMb: Number(win.exeStatus.total_mb || 0)
+                                                readonly property int capMb: Number(win.exeStatus.limit_mb || 1024)
+                                                text: usedMb.toFixed(1) + " MB / " + capMb + " MB"
+                                                font.family: Tokens.fontMono
+                                                font.pixelSize: 11
+                                                font.weight: Font.DemiBold
+                                                color: (usedMb / Math.max(1, capMb)) > 0.9
+                                                       ? Tokens.red
+                                                       : ((usedMb / Math.max(1, capMb)) > 0.75 ? Tokens.peach : Tokens.teal)
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            id: quotaTrack
+                                            Layout.fillWidth: true
+                                            implicitHeight: 8
+                                            radius: 4
+                                            color: Tokens.surface0
+
+                                            Rectangle {
+                                                readonly property real ratio: Math.max(0, Math.min(1, Number(win.exeStatus.total_mb || 0) / Math.max(1, Number(win.exeStatus.limit_mb || 1024))))
+                                                height: parent.height
+                                                width: Math.round(quotaTrack.width * ratio)
+                                                radius: 4
+                                                color: ratio > 0.9 ? Tokens.red : (ratio > 0.75 ? Tokens.peach : Tokens.teal)
+
+                                                Behavior on width {
+                                                    enabled: !(win.configStore && (win.configStore.reducedMotion || win.configStore.potatoMode)) && !Tokens.reducedMotion
+                                                    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                                                }
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: Tokens.spaceSm
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: "Wine: " + (win.exeStatus.wine_installed ? (win.exeStatus.wine_bin || "Ready") : "Not installed")
+                                                      + "  ·  Backend: " + String(win.exeStatus.backend || "wined3d").toUpperCase()
+                                                      + "  ·  binfmt_misc: " + (win.exeStatus.binfmt_registered ? "Active (MZ)" : "Inactive")
+                                                font.family: Tokens.fontMono
+                                                font.pixelSize: 10
+                                                color: Tokens.subtext1
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Prefer DXVK (Vulkan)"
+                                    description: "Use DXVK when Vulkan & DXVK DLLs are detected; otherwise fall back to wined3d"
+                                    iconName: "gpu"
+                                    checked: win.configStore ? win.configStore.exeDxvkEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.exeDxvkEnabled = val;
+                                            win.configStore.saveConfig();
+                                            win.loadExeStatus();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Isolate Home & Z:\\ Drive"
+                                    description: "Block Z:\\ root access and symlinked ~/Desktop, Documents, Downloads in Wine prefixes"
+                                    iconName: "lock"
+                                    checked: win.configStore ? win.configStore.exeIsolateHome : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.exeIsolateHome = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "AI Auto-Heal Diagnostics"
+                                    description: "Send missing-DLL & crash fix proposals to the Right-Dock AI Buddy Pill"
+                                    iconName: "sparkles"
+                                    checked: win.configStore ? win.configStore.exeAutoHealEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.exeAutoHealEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Tokens.spaceSm
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 32
+                                        radius: 10
+                                        color: exeRefreshMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+                                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "Refresh Status"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.Medium
+                                            color: Tokens.text
+                                        }
+
+                                        MouseArea {
+                                            id: exeRefreshMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win.loadExeStatus()
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 32
+                                        radius: 10
+                                        color: exeBinfmtMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+                                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: win.exeStatus.binfmt_registered ? "binfmt_misc Active" : "Register MZ binfmt"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.Medium
+                                            color: win.exeStatus.binfmt_registered ? Tokens.green : Tokens.accentBlue
+                                        }
+
+                                        MouseArea {
+                                            id: exeBinfmtMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: Quickshell.execDetached([
+                                                "kitty", "--title", "Sidr binfmt_misc Setup", "-e", "bash", "-c",
+                                                "bash \"$HOME/projects/ai-native-shell/scripts/setup-binfmt.sh\"; echo; read -n 1 -s -r -p 'Press any key to close...'"
+                                            ])
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 32
+                                        radius: 10
+                                        color: exePruneAllMouse.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.24) : Qt.rgba(0.957, 0.314, 0.369, 0.14)
+                                        border.color: Qt.rgba(0.957, 0.314, 0.369, 0.28)
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: win.exeBusy ? "Pruning…" : "Prune Prefixes"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.DemiBold
+                                            color: "#FCA5A5"
+                                        }
+
+                                        MouseArea {
+                                            id: exePruneAllMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win.pruneExePrefixes("")
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    visible: win.exeStatusMsg !== ""
+                                    text: win.exeStatusMsg
+                                    font.family: Tokens.fontMono
+                                    font.pixelSize: 10
+                                    color: Tokens.teal
+                                }
+
+                                // Provisioned Per-App Prefixes List
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    Text {
+                                        text: "Provisioned App Prefixes (" + (Array.isArray(win.exeStatus.prefixes) ? win.exeStatus.prefixes.length : 0) + ")"
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: Tokens.fontSizeXs
+                                        font.weight: Font.DemiBold
+                                        color: Tokens.subtext1
+                                    }
+
+                                    Text {
+                                        visible: !Array.isArray(win.exeStatus.prefixes) || win.exeStatus.prefixes.length === 0
+                                        text: "No per-app prefixes provisioned yet. Launch any .exe from Scout (/exe) or hybrid-run."
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: Tokens.fontSizeXs
+                                        color: Tokens.overlay0
+                                        wrapMode: Text.WordWrap
+                                        Layout.fillWidth: true
+                                    }
+
+                                    Repeater {
+                                        model: Array.isArray(win.exeStatus.prefixes) ? win.exeStatus.prefixes : []
+
+                                        delegate: Rectangle {
+                                            id: prefixRow
+                                            required property var modelData
+                                            Layout.fillWidth: true
+                                            implicitHeight: 40
+                                            radius: 10
+                                            color: Tokens.glassRecessed
+                                            border.color: Qt.rgba(1, 1, 1, 0.05)
+                                            border.width: 1
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 10
+                                                anchors.rightMargin: 8
+                                                spacing: 8
+
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 1
+
+                                                    Text {
+                                                        text: String(prefixRow.modelData.name || prefixRow.modelData.id || "app")
+                                                        font.family: Tokens.fontSans
+                                                        font.pixelSize: Tokens.fontSizeXs
+                                                        font.weight: Font.Medium
+                                                        color: Tokens.text
+                                                        elide: Text.ElideRight
+                                                        Layout.fillWidth: true
+                                                    }
+
+                                                    Text {
+                                                        text: (prefixRow.modelData.dxvk ? "DXVK" : "wined3d")
+                                                              + "  ·  " + Number(prefixRow.modelData.unique_mb || 0).toFixed(1) + " MB unique"
+                                                              + "  ·  " + (prefixRow.modelData.isolated_home ? "Z:\\ isolated" : "Home exposed")
+                                                        font.family: Tokens.fontMono
+                                                        font.pixelSize: 10
+                                                        color: Tokens.subtext0
+                                                        elide: Text.ElideRight
+                                                        Layout.fillWidth: true
+                                                    }
+                                                }
+
+                                                Rectangle {
+                                                    implicitWidth: 54
+                                                    implicitHeight: 24
+                                                    radius: 6
+                                                    color: prefixDelMouse.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.25) : Tokens.surface0
+
+                                                    Text {
+                                                        anchors.centerIn: parent
+                                                        text: "Remove"
+                                                        font.family: Tokens.fontSans
+                                                        font.pixelSize: 10
+                                                        color: "#FCA5A5"
+                                                    }
+
+                                                    MouseArea {
+                                                        id: prefixDelMouse
+                                                        anchors.fill: parent
+                                                        hoverEnabled: true
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: win.pruneExePrefixes(String(prefixRow.modelData.id || ""))
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }

@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
@@ -42,6 +43,8 @@ KIND_EXTS: dict[str, set[str]] = {
         ".css", ".html", ".sql",
     },
     "archive": {".zip", ".tar", ".gz", ".xz", ".zst", ".7z", ".rar"},
+    "exe": {".exe"},
+    "windows": {".exe"},
 }
 
 TEXT_PREVIEW_EXTS = KIND_EXTS["code"] | {
@@ -208,6 +211,7 @@ def parse_query(raw_query: str) -> dict[str, Any]:
         "/video": "video",
         "/audio": "audio",
         "/folder": "folder",
+        "/exe": "exe",
     }
 
     negate_next = False
@@ -698,6 +702,71 @@ def render_pdf_preview(path: Path, st: os.stat_result) -> tuple[str, int]:
     return (str(out_png) if out_png.is_file() else "", pages)
 
 
+def parse_pe_header(path: Path) -> dict[str, Any]:
+    """Parse Windows PE/COFF header (arch, PE32/PE32+, subsystem, DLL flag, sections)."""
+    machine_map = {
+        0x014C: "x86 (32-bit)",
+        0x8664: "x86_64 (64-bit)",
+        0xAA64: "ARM64",
+        0x01C0: "ARM",
+        0x01C4: "ARMv7",
+        0x0200: "IA-64",
+    }
+    subsystem_map = {
+        1: "Native",
+        2: "Windows GUI",
+        3: "Console (CUI)",
+        5: "OS/2 CUI",
+        7: "POSIX CUI",
+        9: "Windows CE",
+        10: "EFI App",
+        11: "EFI Boot Driver",
+        12: "EFI Runtime Driver",
+        14: "Xbox",
+    }
+    try:
+        with path.open("rb") as fh:
+            dos = fh.read(64)
+            if len(dos) < 64 or dos[:2] != b"MZ":
+                return {"valid": False, "error": "Missing MZ magic header"}
+            pe_offset = struct.unpack_from("<I", dos, 0x3C)[0]
+            fh.seek(pe_offset)
+            pe_sig = fh.read(4)
+            if pe_sig != b"PE\x00\x00":
+                return {"valid": False, "error": "DOS/non-PE MZ binary"}
+            coff = fh.read(20)
+            if len(coff) < 20:
+                return {"valid": False, "error": "Truncated COFF header"}
+            machine, num_sections, _ts, _sym, _nsym, opt_size, chars = struct.unpack("<HHIIIHH", coff)
+            opt = fh.read(min(opt_size, 96))
+            pe_format = "Unknown"
+            subsystem = "Unknown"
+            entry_rva = 0
+            if len(opt) >= 24:
+                magic = struct.unpack_from("<H", opt, 0)[0]
+                entry_rva = struct.unpack_from("<I", opt, 16)[0]
+                if magic == 0x10B:
+                    pe_format = "PE32"
+                elif magic == 0x20B:
+                    pe_format = "PE32+"
+                if len(opt) >= 70:
+                    sub_id = struct.unpack_from("<H", opt, 68)[0]
+                    subsystem = subsystem_map.get(sub_id, f"Subsystem {sub_id}")
+            is_dll = bool(chars & 0x2000)
+            return {
+                "valid": True,
+                "arch": machine_map.get(machine, f"0x{machine:04x}"),
+                "machineHex": f"0x{machine:04x}",
+                "peFormat": pe_format,
+                "subsystem": subsystem,
+                "isDll": is_dll,
+                "sections": num_sections,
+                "entryRva": f"0x{entry_rva:08x}",
+            }
+    except OSError as exc:
+        return {"valid": False, "error": str(exc)}
+
+
 def quicklook_preview(target: str) -> dict[str, Any]:
     p = Path(os.path.expanduser(target))
     if not p.exists():
@@ -750,6 +819,10 @@ def quicklook_preview(target: str) -> dict[str, Any]:
     if ext == ".pdf":
         thumb, pages = render_pdf_preview(p, st)
         return {**base, "kind": "pdf", "thumbPath": thumb, "pageCount": pages}
+
+    if ext == ".exe":
+        pe_info = parse_pe_header(p)
+        return {**base, "kind": "exe", "ext": "exe", "peInfo": pe_info}
 
     # Attempt clean text/code inspection (even extensionless config scripts)
     try:

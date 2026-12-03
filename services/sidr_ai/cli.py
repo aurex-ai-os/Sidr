@@ -15,6 +15,7 @@ from .agent import AgentRequest, SidrAgentRunner
 from .broker import SafetyBroker
 from .conversations import ConversationStore
 from .events import emit_event
+from .exe_heal import emit_exe_diagnostic_event
 from .hooks import install_all_hooks
 from .omniroute import (
     get_status as omniroute_status,
@@ -321,6 +322,25 @@ def cmd_convo(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_exe_heal(args: argparse.Namespace) -> int:
+    stderr_txt = args.stderr
+    if not stderr_txt and args.stderr_file:
+        p = Path(args.stderr_file)
+        if p.is_file():
+            stderr_txt = p.read_text(encoding="utf-8", errors="ignore")
+    res = emit_exe_diagnostic_event(
+        exe_path=args.exe,
+        exit_code=args.exit_code,
+        stderr_text=stderr_txt,
+        dxvk_active=bool(args.dxvk),
+        disk_over_cap=bool(args.disk_over_cap),
+        prefix_id=args.prefix,
+        dispatch_ipc=not bool(args.no_ipc),
+    )
+    print(json.dumps(res, ensure_ascii=False))
+    return 0
+
+
 def cmd_omniroute(args: argparse.Namespace) -> int:
     act = args.omni_action
     if act == "status":
@@ -413,6 +433,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_c_del = convo_sub.add_parser("delete", help="Delete a saved conversation")
     p_c_del.add_argument("--id", required=True)
 
+    p_heal = sub.add_parser(
+        "exe-heal", help="Diagnose failed .exe launch and emit approval card to Dock AI Pill"
+    )
+    p_heal.add_argument("--exe", required=True)
+    p_heal.add_argument("--exit-code", type=int, default=1)
+    p_heal.add_argument("--stderr", default="")
+    p_heal.add_argument("--stderr-file", default="")
+    p_heal.add_argument("--prefix", default="")
+    p_heal.add_argument("--dxvk", action="store_true")
+    p_heal.add_argument("--disk-over-cap", action="store_true")
+    p_heal.add_argument("--no-ipc", action="store_true")
+
     return parser
 
 
@@ -435,6 +467,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_omniroute(args)
     if args.command == "convo":
         return cmd_convo(args)
+    if args.command == "exe-heal":
+        return cmd_exe_heal(args)
     return 1
 
 

@@ -326,6 +326,7 @@ function formatKindChip(k) {
         "doc": "Documents", "document": "Documents", "text": "Text",
         "video": "Movies", "movie": "Movies", "audio": "Music", "music": "Music",
         "folder": "Folders", "code": "Code", "archive": "Archives",
+        "exe": "Windows (.exe)", "windows": "Windows (.exe)",
         "app": "Apps", "application": "Apps"
     };
     return m[String(k || "").toLowerCase()] || String(k || "").toUpperCase();
@@ -364,7 +365,7 @@ function parseQueryMeta(rawQuery) {
         if (tl === "/settings") { slashShortcutMode = "settings"; chips.push({ label: "Scope: Settings", kind: "scope" }); continue; }
         if (tl === "/clip") { slashShortcutMode = "clipboard"; chips.push({ label: "Scope: Clipboard", kind: "scope" }); continue; }
         if (tl === "/web") { slashShortcutMode = "web"; chips.push({ label: "Scope: Web", kind: "scope" }); continue; }
-        if (tl === "/pdf" || tl === "/img" || tl === "/doc" || tl === "/video" || tl === "/audio" || tl === "/folder") {
+        if (tl === "/pdf" || tl === "/img" || tl === "/doc" || tl === "/video" || tl === "/audio" || tl === "/folder" || tl === "/exe") {
             var sk = tl.slice(1);
             kindFilter = sk;
             chips.push({ label: "Kind: " + formatKindChip(sk), kind: "filter" });
