@@ -77,6 +77,63 @@ PanelWindow {
     property var ipcSpecialMinSet: ({})
     property var _pendingMinMap: ({})
     property bool _repollPending: false
+    property var exeIconMap: ({})
+
+    function lookupExeIcon(appId, titleHint) {
+        const keys = [];
+        const cleanId = String(appId || "").toLowerCase().replace(/\.exe$/i, "").replace(/[^a-z0-9]+/g, "");
+        const cleanTitle = String(titleHint || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+        if (cleanId) keys.push(cleanId);
+        if (cleanTitle) keys.push(cleanTitle);
+        const map = dock.exeIconMap || {};
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i];
+            if (map[k]) return map[k];
+            for (const mk in map) {
+                if (k.length >= 3 && (mk.indexOf(k) === 0 || k.indexOf(mk) === 0)) {
+                    return map[mk];
+                }
+            }
+        }
+        return "";
+    }
+
+    Process {
+        id: exeIconsProc
+        command: [
+            "python3", "-c",
+            "import json,os,pathlib,re;" +
+            "h=pathlib.Path.home(); out={};" +
+            "icons=h/'.local'/'share'/'sidr'/'icons'; apps=h/'.local'/'share'/'applications';" +
+            "\nif icons.is_dir():\n" +
+            "  for f in sorted(icons.iterdir(), key=lambda x:x.stat().st_mtime):\n" +
+            "    if f.suffix.lower() in ('.png','.ico'):\n" +
+            "      k=re.sub(r'-[0-9a-f]{8}$','',f.stem.lower()); k=re.sub(r'[^a-z0-9]+','',k);\n" +
+            "      if k: out[k]=str(f)\n" +
+            "\nif apps.is_dir():\n" +
+            "  for d in apps.glob('sidr-win-*.desktop'):\n" +
+            "    ic=''; nm=''\n" +
+            "    for ln in d.read_text(errors='ignore').splitlines():\n" +
+            "      if ln.startswith('Icon='): ic=ln[5:].strip()\n" +
+            "      elif ln.startswith('Exec='):\n" +
+            "        m=re.search(r\"([^/'\\\"]+\\.exe)\",ln,re.I)\n" +
+            "        if m: nm=re.sub(r'[^a-z0-9]+','',m.group(1).lower().replace('.exe',''))\n" +
+            "    if ic and ic.startswith('/') and nm: out[nm]=ic\n" +
+            "print(json.dumps(out))"
+        ]
+        running: true
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    if (obj && typeof obj === "object") {
+                        dock.exeIconMap = obj;
+                        dock._geomTick++;
+                    }
+                } catch (e) {}
+            }
+        }
+    }
 
     function setOptimisticState(addrKeyStr, stateName) {
         if (!addrKeyStr || addrKeyStr === "") return;
@@ -817,10 +874,16 @@ PanelWindow {
 
             if (!grouped[aid]) {
                 const entry = dock.lookupDesktopEntry(aid);
+                let ic = (entry && entry.icon) ? String(entry.icon) : "";
+                if (ic === "" || aid.endsWith(".exe")) {
+                    const exeIc = dock.lookupExeIcon(aid, tl.title || "");
+                    if (exeIc !== "") ic = exeIc;
+                    else if (!exeIconsProc.running && aid.endsWith(".exe")) exeIconsProc.running = true;
+                }
                 grouped[aid] = {
                     appId: aid,
                     isPinned: !!pinSet[aid],
-                    iconName: (entry && entry.icon) ? String(entry.icon) : "",
+                    iconName: ic,
                     displayName: (entry && entry.name) ? entry.name : aid,
                     windows: [],
                     visibleWindows: [],
@@ -852,10 +915,15 @@ PanelWindow {
             const mAid = mRec.appId || (mAddr !== "" ? ("win-" + mAddr) : "");
             if (!mAid) continue;
             if (!grouped[mAid]) {
+                let minIc = mRec.iconName || "";
+                if (minIc === "" || mAid.endsWith(".exe")) {
+                    const exeMinIc = dock.lookupExeIcon(mAid, mRec.displayName || "");
+                    if (exeMinIc !== "") minIc = exeMinIc;
+                }
                 grouped[mAid] = {
                     appId: mAid,
                     isPinned: !!pinSet[mAid],
-                    iconName: mRec.iconName || "",
+                    iconName: minIc,
                     displayName: mRec.displayName || mAid,
                     windows: [],
                     visibleWindows: [],
@@ -1054,14 +1122,28 @@ PanelWindow {
                             anchors.centerIn: parent
                             implicitSize: dock.iconPx
                             asynchronous: false
-                            source: (appSlot.modelData.iconName && appSlot.modelData.iconName !== "")
+                            visible: !(appSlot.modelData.iconName && String(appSlot.modelData.iconName).startsWith("/"))
+                            source: (appSlot.modelData.iconName && appSlot.modelData.iconName !== "" && !String(appSlot.modelData.iconName).startsWith("/"))
                                     ? Quickshell.iconPath(appSlot.modelData.iconName, "application-x-executable")
                                     : Quickshell.iconPath(appSlot.modelData.appId, "application-x-executable")
                         }
 
+                        Image {
+                            id: appFileIcon
+                            anchors.centerIn: parent
+                            width: dock.iconPx
+                            height: dock.iconPx
+                            fillMode: Image.PreserveAspectFit
+                            asynchronous: true
+                            visible: !!(appSlot.modelData.iconName && String(appSlot.modelData.iconName).startsWith("/"))
+                            source: (appSlot.modelData.iconName && String(appSlot.modelData.iconName).startsWith("/"))
+                                    ? ("file://" + appSlot.modelData.iconName)
+                                    : ""
+                        }
+
                         Text {
                             anchors.centerIn: parent
-                            visible: appIcon.status !== Image.Ready
+                            visible: (appFileIcon.visible ? (appFileIcon.status !== Image.Ready) : (appIcon.status !== Image.Ready))
                             text: "󰣆"
                             font.family: Tokens.fontMono
                             font.pixelSize: 24

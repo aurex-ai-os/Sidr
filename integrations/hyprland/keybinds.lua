@@ -24,6 +24,7 @@ hl.bind(mainMod .. " + Tab",     hl.dsp.exec_cmd(qsIpc .. "toggleOverview"),    
 -- Core Applications
 hl.bind(mainMod .. " + Return", hl.dsp.exec_cmd(terminal),               { desc = "Open terminal (Kitty)" })
 hl.bind(mainMod .. " + E",      hl.dsp.exec_cmd(fileManager),            { desc = "Open file manager (Dolphin)" })
+hl.bind(mainMod .. " + SHIFT + E", hl.dsp.exec_cmd(qsIpc .. "toggleWidgetEditMode"), { desc = "Toggle Desktop Widget Edit Mode" })
 hl.bind(mainMod .. " + B",      hl.dsp.exec_cmd(browser),                { desc = "Open default browser (Zen)" })
 hl.bind(mainMod .. " + T",      hl.dsp.exec_cmd(terminal .. " -e btop"), { desc = "System monitor (btop)" })
 

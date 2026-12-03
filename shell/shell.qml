@@ -11,6 +11,7 @@ import "./modules/osd"
 import "./modules/notifications"
 import "./modules/dock"
 import "./modules/quicksettings"
+import "./modules/desktop"
 import "./modules/widgets"
 import "./modules/capture"
 import "./modules/window-controls"
@@ -203,6 +204,14 @@ ShellRoot {
             "infinity"
         ]
         running: cfgStore.caffeineEnabled
+    }
+
+    DesktopCanvas {
+        configStore: cfgStore
+        onWallpaperSettingsRequested: root.launchSettingsApp("background")
+        onAiSendRequested: function(promptText) {
+            dock.openAiWithPrompt(promptText);
+        }
     }
 
     DesktopWidgets {
@@ -467,6 +476,24 @@ ShellRoot {
 
         function toggleDockAutoHide(): void {
             cfgStore.setDockAutoHide(!cfgStore.dockAutoHide);
+        }
+
+        function toggleWidgetEditMode(): void {
+            quickSettings.hide();
+            notifCenter.hide();
+            launcher.hide();
+            if (!cfgStore.showDesktopWidgets) {
+                cfgStore.showDesktopWidgets = true;
+                cfgStore.saveConfig();
+            }
+            cfgStore.widgetEditMode = !cfgStore.widgetEditMode;
+            cfgStore.widgetActionName = cfgStore.widgetEditMode ? "editOn" : "editOff";
+            cfgStore.widgetActionSeq = cfgStore.widgetActionSeq + 1;
+        }
+
+        function resetDesktopLayouts(): void {
+            cfgStore.resetWidgetLayout();
+            cfgStore.resetDesktopLayout();
         }
 
         function toggleMusicPopup(): void {

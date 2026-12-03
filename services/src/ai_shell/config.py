@@ -125,6 +125,17 @@ class PanelConfig:
     widget_weather_enabled: bool = True
     widget_scratchpad_enabled: bool = True
     widget_rings_enabled: bool = True
+    widget_clock_size: str = "medium"
+    widget_media_size: str = "medium"
+    widget_weather_size: str = "medium"
+    widget_scratchpad_size: str = "medium"
+    widget_rings_size: str = "medium"
+    show_desktop_icons: bool = True
+    desktop_icon_size: int = 56
+    desktop_grid_spacing: int = 24
+    desktop_use_stacks: bool = False
+    desktop_show_item_info: bool = True
+    desktop_sort_by: str = "none"
     weather_location: str = "Udaipur"
     weather_lat: float = 24.5854
     weather_lon: float = 73.7125

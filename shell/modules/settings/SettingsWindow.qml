@@ -78,7 +78,7 @@ FloatingWindow {
         { id: "quick",      label: "Quick",         icon: "sparkles" },
         { id: "general",    label: "General",       icon: "settings" },
         { id: "bar",        label: "Bar",           icon: "fullscreen" },
-        { id: "background", label: "Background",    icon: "image" },
+        { id: "background", label: "Desktop",        icon: "image" },
         { id: "themes",     label: "Themes",        icon: "palette" },
         { id: "interface",  label: "Interface",     icon: "sliders" },
         { id: "spotlight",  label: "Scout",         icon: "search" },
@@ -2009,13 +2009,65 @@ FloatingWindow {
                             }
 
                             SettingsCard {
-                                visible: win.matchesSearch("background", "background desktop clock widget position top left center right wallpaper brush media weather scratchpad rings")
-                                title: "Desktop Widget Stack"
-                                subtitle: "Configure borderless editorial clock and modular frosted-glass desktop cards"
+                                visible: win.matchesSearch("background", "background desktop icons stacks size widgets edit layout clock position wallpaper brush media weather scratchpad rings")
+                                title: "Desktop & Widgets"
+                                subtitle: "Configure interactive desktop icons, stacks, and relocatable Liquid Glass widgets"
 
                                 SettingsToggleRow {
-                                    label: "Show Desktop Widget Stack"
-                                    description: "Master toggle for desktop clock and stacked widget cards"
+                                    label: "Show Desktop Icons"
+                                    description: "Display files, folders, stacks, and .desktop/.exe shortcuts on desktop"
+                                    checked: win.configStore ? win.configStore.showDesktopIcons : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.showDesktopIcons = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsSliderRow {
+                                    label: "Desktop Icon Size"
+                                    description: "Scale desktop icons from compact 36 px tiles to 96 px thumbnails"
+                                    from: 36
+                                    to: 96
+                                    stepSize: 4
+                                    suffix: " px"
+                                    value: win.configStore ? win.configStore.desktopIconSize : 56
+                                    onValueEdited: function(v) {
+                                        if (win.configStore) {
+                                            win.configStore.desktopIconSize = Math.round(v);
+                                            win.configStore.scheduleSave();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Use Category Stacks"
+                                    description: "Group desktop files into collapsible Images, Docs, Apps, and Archives stacks"
+                                    checked: win.configStore ? win.configStore.desktopUseStacks : false
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.desktopUseStacks = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Show Item Info"
+                                    description: "Display file size or folder item count beneath desktop labels"
+                                    checked: win.configStore ? win.configStore.desktopShowItemInfo : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.desktopShowItemInfo = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Show Desktop Widgets"
+                                    description: "Master toggle for relocatable frosted-glass desktop widgets (0 MB when off)"
                                     checked: win.configStore ? win.configStore.showDesktopWidgets : true
                                     onToggled: function(val) {
                                         if (win.configStore) {
@@ -2025,78 +2077,137 @@ FloatingWindow {
                                     }
                                 }
 
-                                SettingsSegmentedRow {
-                                    label: "Stack Position"
-                                    currentValue: win.configStore ? win.configStore.desktopClockPosition : "top-left"
-                                    options: [
-                                        { value: "top-left", label: "Top Left" },
-                                        { value: "top-center", label: "Top Center" },
-                                        { value: "top-right", label: "Top Right" }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 10
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 34
+                                        radius: 10
+                                        color: editWidgetsMouse.containsMouse ? Qt.rgba(0.231, 0.510, 0.965, 0.24) : Qt.rgba(0.231, 0.510, 0.965, 0.14)
+                                        border.color: Qt.rgba(0.231, 0.510, 0.965, 0.34)
+                                        border.width: 1
+
+                                        Behavior on color {
+                                            enabled: !(Tokens.reducedMotion || (win.configStore ? win.configStore.potatoMode : false))
+                                            ColorAnimation { duration: 130 }
+                                        }
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "Edit Widgets (Super + Shift + E)"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.DemiBold
+                                            color: Tokens.accentBlue
+                                        }
+
+                                        MouseArea {
+                                            id: editWidgetsMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (win.configStore && !win.configStore.showDesktopWidgets) {
+                                                    win.configStore.showDesktopWidgets = true;
+                                                    win.configStore.saveConfig();
+                                                }
+                                                if (win.configStore) {
+                                                    win.configStore.widgetEditMode = !win.configStore.widgetEditMode;
+                                                }
+                                                Quickshell.execDetached([
+                                                    "sh", "-c",
+                                                    "quickshell ipc -p \"$HOME/projects/ai-native-shell/shell/shell.qml\" call shell toggleWidgetEditMode"
+                                                ]);
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        implicitWidth: 132
+                                        implicitHeight: 34
+                                        radius: 10
+                                        color: resetDesktopMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.07)
+                                        border.color: Qt.rgba(1, 1, 1, 0.18)
+                                        border.width: 1
+
+                                        Behavior on color {
+                                            enabled: !(Tokens.reducedMotion || (win.configStore ? win.configStore.potatoMode : false))
+                                            ColorAnimation { duration: 130 }
+                                        }
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "Reset Layout"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.DemiBold
+                                            color: Tokens.text
+                                        }
+
+                                        MouseArea {
+                                            id: resetDesktopMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (win.configStore) {
+                                                    win.configStore.resetWidgetLayout();
+                                                    win.configStore.resetDesktopLayout();
+                                                }
+                                                Quickshell.execDetached([
+                                                    "sh", "-c",
+                                                    "quickshell ipc -p \"$HOME/projects/ai-native-shell/shell/shell.qml\" call shell resetDesktopLayouts"
+                                                ]);
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Repeater {
+                                    model: [
+                                        { key: "clock", label: "Editorial Clock", desc: "Translucent date & clock card", enabledKey: "widgetClockEnabled", sizeKey: "widgetClockSize" },
+                                        { key: "media", label: "Brush Media Card", desc: "Music player with album & particle effects", enabledKey: "widgetMediaEnabled", sizeKey: "widgetMediaSize" },
+                                        { key: "weather", label: "Weather", desc: "Current temperature, hi/low, wind & humidity", enabledKey: "widgetWeatherEnabled", sizeKey: "widgetWeatherSize" },
+                                        { key: "scratchpad", label: "Scratchpad", desc: "Focus notes synced with scratchpad.md", enabledKey: "widgetScratchpadEnabled", sizeKey: "widgetScratchpadSize" },
+                                        { key: "rings", label: "System Monitor", desc: "CPU, RAM, and RTX GPU telemetry gauges", enabledKey: "widgetRingsEnabled", sizeKey: "widgetRingsSize" }
                                     ]
-                                    onSelected: function(v) {
-                                        if (win.configStore) {
-                                            win.configStore.desktopClockPosition = v;
-                                            win.configStore.saveConfig();
-                                        }
-                                    }
-                                }
 
-                                SettingsToggleRow {
-                                    label: "Editorial Clock"
-                                    description: "Large translucent clock & date above the stack"
-                                    checked: win.configStore ? win.configStore.widgetClockEnabled : true
-                                    onToggled: function(val) {
-                                        if (win.configStore) {
-                                            win.configStore.widgetClockEnabled = val;
-                                            win.configStore.saveConfig();
-                                        }
-                                    }
-                                }
+                                    delegate: ColumnLayout {
+                                        id: widgetPrefItem
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        spacing: 4
 
-                                SettingsToggleRow {
-                                    label: "Brush Media Card"
-                                    description: "Dry-brush typography player with floating music note particles"
-                                    checked: win.configStore ? win.configStore.widgetMediaEnabled : true
-                                    onToggled: function(val) {
-                                        if (win.configStore) {
-                                            win.configStore.widgetMediaEnabled = val;
-                                            win.configStore.saveConfig();
-                                        }
-                                    }
-                                }
+                                        readonly property bool widgetEnabled: win.configStore ? Boolean(win.configStore[modelData.enabledKey]) : true
+                                        readonly property string sizePreset: win.configStore ? String(win.configStore[modelData.sizeKey] || "medium") : "medium"
 
-                                SettingsToggleRow {
-                                    label: "Weather"
-                                    description: "Jaipur current temperature, hi/low, wind and humidity"
-                                    checked: win.configStore ? win.configStore.widgetWeatherEnabled : true
-                                    onToggled: function(val) {
-                                        if (win.configStore) {
-                                            win.configStore.widgetWeatherEnabled = val;
-                                            win.configStore.saveConfig();
+                                        SettingsToggleRow {
+                                            label: widgetPrefItem.modelData.label
+                                            description: widgetPrefItem.modelData.desc
+                                            checked: widgetPrefItem.widgetEnabled
+                                            onToggled: function(val) {
+                                                if (win.configStore) {
+                                                    win.configStore.setWidgetEnabled(widgetPrefItem.modelData.key, val);
+                                                }
+                                            }
                                         }
-                                    }
-                                }
 
-                                SettingsToggleRow {
-                                    label: "Scratchpad"
-                                    description: "Quick focus notes synced with scratchpad.md"
-                                    checked: win.configStore ? win.configStore.widgetScratchpadEnabled : true
-                                    onToggled: function(val) {
-                                        if (win.configStore) {
-                                            win.configStore.widgetScratchpadEnabled = val;
-                                            win.configStore.saveConfig();
-                                        }
-                                    }
-                                }
-
-                                SettingsToggleRow {
-                                    label: "Hardware Rings"
-                                    description: "Circular gauges for CPU, RAM, and RTX 3050 GPU load/temp"
-                                    checked: win.configStore ? win.configStore.widgetRingsEnabled : true
-                                    onToggled: function(val) {
-                                        if (win.configStore) {
-                                            win.configStore.widgetRingsEnabled = val;
-                                            win.configStore.saveConfig();
+                                        SettingsSegmentedRow {
+                                            visible: widgetPrefItem.widgetEnabled
+                                            label: widgetPrefItem.modelData.label + " Size"
+                                            currentValue: widgetPrefItem.sizePreset
+                                            options: [
+                                                { value: "compact", label: "Compact" },
+                                                { value: "medium", label: "Medium" },
+                                                { value: "expanded", label: "Expanded" }
+                                            ]
+                                            onSelected: function(v) {
+                                                if (win.configStore) {
+                                                    win.configStore.setWidgetSizePreset(widgetPrefItem.modelData.key, v);
+                                                }
+                                            }
                                         }
                                     }
                                 }

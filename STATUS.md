@@ -12,9 +12,9 @@
 
 | Check Suite | Exact Command | Latest Verified Result |
 | :--- | :--- | :--- |
-| **Python Unit / Security / E2E** | `PYTHONPATH=services:services/src services/.venv/bin/pytest -q` | `45 passed` (`18` config, `12` AI runtime, `7` security & E2E, `8` Phase 5 `.exe` layer) |
-| **Python Linter** | `services/.venv/bin/ruff check services/src services/sidr_ai services/sidr_exe services/tests` | `All checks passed!` (`0` errors) |
-| **Python Static Typing** | `services/.venv/bin/mypy --config-file services/pyproject.toml services/src services/sidr_ai services/sidr_exe services/tests` | `Success: no issues found in 23 source files` |
+| **Python Unit / Security / E2E** | `uv --directory services run pytest -q tests` | `51 passed` (`18` config, `12` AI runtime, `7` security & E2E, `14` `.exe` layer) |
+| **Python Linter** | `uv --directory services run ruff check .` | `All checks passed!` (`0` errors) |
+| **Python Static Typing** | `uv --directory services run mypy --strict sidr_exe sidr_ai src/ai_shell` | `Success: no issues found in 19 source files` |
 | **Installer Dry-Run** | `./install.sh --dry-run` / `--with-wine --no-sddm` / `--no-deps` / `./scripts/setup-binfmt.sh --dry-run` | Exit `0` (Garuda Linux) |
 | **Environment Doctor** | `./scripts/doctor.sh` / `./scripts/doctor.sh --fix --dry-run` / `sidr doctor` | `Summary: 52 OK \| 2 WARN \| 0 FIX` (`[READY]`) |
 | **Hyprland Config Syntax** | `Hyprland -c ~/.config/hypr/hyprland.lua --verify-config` | `config ok` |
@@ -69,15 +69,15 @@
   - Config JSON schema keys retain internal `spotlight.*` names for backward compatibility.
 - **Evidence**: [`docs/decisions/0003-search-architecture.md`](docs/decisions/0003-search-architecture.md), [`assets/screenshots/01-desktop-overview.png`](assets/screenshots/01-desktop-overview.png)
 
-### Desktop Shell UI, Notch, Dock, Capture, Control Center & Settings (`shell/`)
+### Desktop Shell UI, Interactive Desktop Canvas, Widgets, Dock & Settings (`shell/`)
 - **Status**: **Implemented + Statically Checked + Desktop-Verified (Garuda host)**
 - **Verified**:
-  - [x] Top panel, Dynamic Notch (window controls, clipboard, system vitals, AI assistant & agent feed), Dock, Quick Settings, Snap Layouts, Window Switcher, Capture HUD (selectable System Audio + Microphone recording), and Lock Screen render live under Quickshell `0.3.2` on Garuda Wayland (`573.8 MiB` RSS).
-  - [x] Mission Control IPC round-trip (`98 ms` open+close) measured via `scripts/bench.sh`.
-  - [x] `qmllint` exits `0` across `shell/`.
+  - [x] Top panel, Dynamic Notch, Dock (with extracted Windows `.exe` icons), Quick Settings, Snap Layouts, Window Switcher, Capture HUD, and Lock Screen render live under Quickshell on Garuda Wayland.
+  - [x] macOS Finder-style Interactive Desktop Canvas (`shell/modules/desktop/`): `~/Desktop` watcher via `FolderListModel`, persistent `desktop-layout.json` freeform/grid placement avoiding widget rects, left+right rubber-band marquee select (`>6px` menu suppression), right-drag drop menu (*Move/Copy/Alias/Open With*), collapsible Stacks, 7 color tags, `Space` Quick Look, `F2`/`Return` inline rename, `Delete` trash, View Options, and Get Info.
+  - [x] Modular Relocatable/Resizable/Toggleable Desktop Widgets (`shell/modules/widgets/DesktopWidgetWrapper.qml`, `DesktopWidgets.qml`): `Super + Shift + E` Liquid Glass edit mode (`widget-layout.json`), drag-to-reposition with optional grid snap, `Compact`/`Medium`/`Expanded` presets + corner resize handles, per-widget `Loader` unloading (`0` scene memory when disabled), and **Settings -> Desktop & Widgets** controls.
+  - [x] `qmllint` cleanly validates all QML modules (excluding expected standalone `Quickshell.Hyprland` C++ plugin warnings).
 - **Unverified / Known Limitations**:
-  - [ ] No automated headless QML / Wayland screenshot CI harness yet; visual behavior is verified on the reference single/multi-monitor Garuda setup only.
-  - [ ] `quickshell` runtime RSS (`~574 MiB`) is higher than minimal status bars due to embedded Qt6 effects and Mochi artwork.
+  - [ ] No automated headless QML / Wayland screenshot CI harness yet; interactive desktop canvas & drag behaviors were statically verified and live-reloaded on Garuda Wayland.
 - **Evidence**: [`assets/screenshots/02-dynamic-notch-bento.png`](assets/screenshots/02-dynamic-notch-bento.png), [`assets/screenshots/03-mission-control.png`](assets/screenshots/03-mission-control.png), [`assets/screenshots/04-settings-hub.png`](assets/screenshots/04-settings-hub.png)
 
 ### Installer, SDDM Login Theme & Multi-Distro Support (`install.sh`, `integrations/sddm/sidr/`, `scripts/doctor.sh`)
@@ -92,13 +92,13 @@
 - **Evidence**: [`integrations/sddm/sidr/preview.png`](integrations/sddm/sidr/preview.png), [`docs/INSTALLATION_TESTING.md`](docs/INSTALLATION_TESTING.md)
 
 ### Windows Apps (.exe) Compatibility Layer (`bin/hybrid-run`, `services/sidr_exe/`, `services/sidr_ai/exe_heal.py`, `scripts/setup-binfmt.sh`)
-- **Status**: **Implemented + Unit-Tested (`8` tests) + Statically Checked**
+- **Status**: **Implemented + Unit-Tested (`14` tests) + Statically Checked**
 - **Verified**:
   - [x] Zero-AI static PE/import/overlay analyzer ([`services/sidr_exe/analyzer.py`](services/sidr_exe/analyzer.py)) detecting Inno Setup, NSIS, MSI, Launch4j/JSmooth JAR overlays (with native `java -jar` fast-path), and deterministic DLL-to-`winetricks` mapping (`test_analyzer_inno_nsis_and_dll_mapping`, `test_analyzer_launch4j_jar_overlay_and_native_java`).
-  - [x] On-demand Wine prefix manager ([`services/sidr_exe/manager.py`](services/sidr_exe/manager.py)) with `WINEDLLOVERRIDES="mscoree,mshtml="`, read-only `wine-base`, CoW provisioning (`cp --reflink=always` / hardlink + writable registry fallback), `Z:\` & user folder isolation, `1024 MB` disk ceiling + LRU auto-pruning, post-install `drive_c` `.exe` discovery + `sidr-win-*.desktop` generation + auto-launch (`test_post_install_discovery_desktop_and_autolaunch`), and stray `wineserver -k` cleanup.
-  - [x] PE32/PE32+ header parser (`parse_pe_header`), `/exe` Scout filter, and `Run with hybrid-run` Quick Look / launcher integration verified via `spotlight-search.py` & `test_pe_header_quicklook_and_exe_search`.
+  - [x] On-demand Wine prefix manager ([`services/sidr_exe/manager.py`](services/sidr_exe/manager.py)) with `WINEDLLOVERRIDES="mscoree,mshtml="`, read-only `wine-base`, CoW provisioning (`cp --reflink=always` / hardlink + writable registry fallback), `L:\` home drive + `~/Desktop`/`Documents`/`Downloads` XDG symlinks + dotfile hiding, Dark/Light system theme `[Control Panel\Colors]` + ClearType/HiDPI `LogPixels` sync, `1024 MB` disk ceiling + LRU pruning, post-install `drive_c` `.exe` discovery + `sidr-win-*.desktop` generation + extracted PNG/ICO icons, and stray `wineserver -k` cleanup.
+  - [x] PE32/PE32+ header parser (`parse_pe_header`), `/exe` Scout filter, Dock `.exe` icon lookup, and `Run with hybrid-run` launcher integration verified via `spotlight-search.py` & `test_pe_header_quicklook_and_exe_search`.
   - [x] Missing-DLL / non-zero exit auto-heal diagnostic & `SafetyBroker` approval queuing (`test_exe_auto_heal_missing_dll_queues_and_executes_approval`) targeting Right-Dock AI Buddy Pill.
-  - [x] Settings Hub **Windows (.exe)** tab (`MB / 1024 MB` quota bar, DXVK/`Z:\` isolation/Auto-Heal toggles, prefix list, Prune action) and `scripts/setup-binfmt.sh --status` / `--dry-run`.
+  - [x] Settings Hub **Windows (.exe)** tab (`MB / 1024 MB` quota bar, DXVK/`Z:\` isolation/Auto-Heal toggles, prefix list, Refresh Theme & Links, Prune action) and `scripts/setup-binfmt.sh --status` / `--dry-run`.
 - **Unverified / Known Limitations**:
   - [ ] End-to-end live installer runs against third-party Windows `.exe` payloads depend on host `wine`/`winetricks` and target app compatibility.
 

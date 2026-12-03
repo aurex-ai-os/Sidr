@@ -42,6 +42,23 @@ Item {
     property bool widgetWeatherEnabled: true
     property bool widgetScratchpadEnabled: true
     property bool widgetRingsEnabled: true
+    property string widgetClockSize: "medium"
+    property string widgetMediaSize: "medium"
+    property string widgetWeatherSize: "medium"
+    property string widgetScratchpadSize: "medium"
+    property string widgetRingsSize: "medium"
+    property bool widgetEditMode: false
+    property bool showDesktopIcons: true
+    property int desktopIconSize: 56
+    property int desktopGridSpacing: 24
+    property bool desktopUseStacks: false
+    property bool desktopShowItemInfo: true
+    property string desktopSortBy: "none"
+    property var desktopWidgetRects: []
+    property int desktopActionSeq: 0
+    property string desktopActionName: ""
+    property string widgetActionName: ""
+    property int widgetActionSeq: 0
     property string weatherLocation: "Udaipur"
     property real weatherLat: 24.5854
     property real weatherLon: 73.7125
@@ -144,6 +161,17 @@ Item {
         store.widgetWeatherEnabled = true;
         store.widgetScratchpadEnabled = true;
         store.widgetRingsEnabled = true;
+        store.widgetClockSize = "medium";
+        store.widgetMediaSize = "medium";
+        store.widgetWeatherSize = "medium";
+        store.widgetScratchpadSize = "medium";
+        store.widgetRingsSize = "medium";
+        store.showDesktopIcons = true;
+        store.desktopIconSize = 56;
+        store.desktopGridSpacing = 24;
+        store.desktopUseStacks = false;
+        store.desktopShowItemInfo = true;
+        store.desktopSortBy = "none";
         store.weatherLocation = "Udaipur";
         store.weatherLat = 24.5854;
         store.weatherLon = 73.7125;
@@ -257,6 +285,19 @@ Item {
             store.widgetWeatherEnabled = (typeof panel.widget_weather_enabled === "boolean") ? panel.widget_weather_enabled : true;
             store.widgetScratchpadEnabled = (typeof panel.widget_scratchpad_enabled === "boolean") ? panel.widget_scratchpad_enabled : true;
             store.widgetRingsEnabled = (typeof panel.widget_rings_enabled === "boolean") ? panel.widget_rings_enabled : true;
+            store.widgetClockSize = (panel.widget_clock_size === "compact" || panel.widget_clock_size === "expanded") ? panel.widget_clock_size : "medium";
+            store.widgetMediaSize = (panel.widget_media_size === "compact" || panel.widget_media_size === "expanded") ? panel.widget_media_size : "medium";
+            store.widgetWeatherSize = (panel.widget_weather_size === "compact" || panel.widget_weather_size === "expanded") ? panel.widget_weather_size : "medium";
+            store.widgetScratchpadSize = (panel.widget_scratchpad_size === "compact" || panel.widget_scratchpad_size === "expanded") ? panel.widget_scratchpad_size : "medium";
+            store.widgetRingsSize = (panel.widget_rings_size === "compact" || panel.widget_rings_size === "expanded") ? panel.widget_rings_size : "medium";
+            store.showDesktopIcons = (typeof panel.show_desktop_icons === "boolean") ? panel.show_desktop_icons : true;
+            const dIconSz = panel.desktop_icon_size;
+            store.desktopIconSize = (typeof dIconSz === "number" && dIconSz >= 36 && dIconSz <= 96) ? Math.round(dIconSz) : 56;
+            const dGridSp = panel.desktop_grid_spacing;
+            store.desktopGridSpacing = (typeof dGridSp === "number" && dGridSp >= 12 && dGridSp <= 64) ? Math.round(dGridSp) : 24;
+            store.desktopUseStacks = (typeof panel.desktop_use_stacks === "boolean") ? panel.desktop_use_stacks : false;
+            store.desktopShowItemInfo = (typeof panel.desktop_show_item_info === "boolean") ? panel.desktop_show_item_info : true;
+            store.desktopSortBy = (typeof panel.desktop_sort_by === "string" && panel.desktop_sort_by !== "") ? panel.desktop_sort_by : "none";
             const wLoc = panel.weather_location;
             store.weatherLocation = (typeof wLoc === "string" && wLoc.trim() !== "") ? wLoc.trim() : "Udaipur";
             const wLat = panel.weather_lat;
@@ -384,6 +425,17 @@ Item {
         baseObj.panel.widget_weather_enabled = store.widgetWeatherEnabled;
         baseObj.panel.widget_scratchpad_enabled = store.widgetScratchpadEnabled;
         baseObj.panel.widget_rings_enabled = store.widgetRingsEnabled;
+        baseObj.panel.widget_clock_size = store.widgetClockSize;
+        baseObj.panel.widget_media_size = store.widgetMediaSize;
+        baseObj.panel.widget_weather_size = store.widgetWeatherSize;
+        baseObj.panel.widget_scratchpad_size = store.widgetScratchpadSize;
+        baseObj.panel.widget_rings_size = store.widgetRingsSize;
+        baseObj.panel.show_desktop_icons = store.showDesktopIcons;
+        baseObj.panel.desktop_icon_size = store.desktopIconSize;
+        baseObj.panel.desktop_grid_spacing = store.desktopGridSpacing;
+        baseObj.panel.desktop_use_stacks = store.desktopUseStacks;
+        baseObj.panel.desktop_show_item_info = store.desktopShowItemInfo;
+        baseObj.panel.desktop_sort_by = store.desktopSortBy;
         baseObj.panel.weather_location = store.weatherLocation;
         baseObj.panel.weather_lat = Math.round(store.weatherLat * 10000) / 10000;
         baseObj.panel.weather_lon = Math.round(store.weatherLon * 10000) / 10000;
@@ -523,6 +575,53 @@ Item {
         if (store.showDesktopWidgets === val) return;
         store.showDesktopWidgets = val;
         store.scheduleSave();
+    }
+
+    function setWidgetEnabled(widgetId, enabled) {
+        const val = !!enabled;
+        if (widgetId === "clock") store.widgetClockEnabled = val;
+        else if (widgetId === "media") store.widgetMediaEnabled = val;
+        else if (widgetId === "weather") store.widgetWeatherEnabled = val;
+        else if (widgetId === "scratchpad") store.widgetScratchpadEnabled = val;
+        else if (widgetId === "rings") store.widgetRingsEnabled = val;
+        store.scheduleSave();
+    }
+
+    function setWidgetSizePreset(widgetId, preset) {
+        const p = (preset === "compact" || preset === "expanded") ? preset : "medium";
+        if (widgetId === "clock") store.widgetClockSize = p;
+        else if (widgetId === "media") store.widgetMediaSize = p;
+        else if (widgetId === "weather") store.widgetWeatherSize = p;
+        else if (widgetId === "scratchpad") store.widgetScratchpadSize = p;
+        else if (widgetId === "rings") store.widgetRingsSize = p;
+        store.scheduleSave();
+    }
+
+    function resetWidgetLayout() {
+        store.widgetClockEnabled = true;
+        store.widgetMediaEnabled = true;
+        store.widgetWeatherEnabled = true;
+        store.widgetScratchpadEnabled = true;
+        store.widgetRingsEnabled = true;
+        store.widgetClockSize = "medium";
+        store.widgetMediaSize = "medium";
+        store.widgetWeatherSize = "medium";
+        store.widgetScratchpadSize = "medium";
+        store.widgetRingsSize = "medium";
+        store.saveConfig();
+        store.widgetActionName = "reset";
+        store.widgetActionSeq++;
+    }
+
+    function resetDesktopLayout() {
+        store.desktopIconSize = 56;
+        store.desktopGridSpacing = 24;
+        store.desktopUseStacks = false;
+        store.desktopShowItemInfo = true;
+        store.desktopSortBy = "none";
+        store.saveConfig();
+        store.desktopActionName = "reset";
+        store.desktopActionSeq++;
     }
 
     function setClock24h(enabled) {
