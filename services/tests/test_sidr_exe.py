@@ -8,16 +8,19 @@ import os
 import struct
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 from typing import Any
 
 import pytest
 from sidr_ai.agent import SidrAgentRunner
 from sidr_ai.exe_heal import analyze_exe_failure, emit_exe_diagnostic_event
+from sidr_exe.analyzer import analyze_exe, extract_jar_overlay
 from sidr_exe.manager import (
     BASE_DLL_OVERRIDES,
     WinePrefixManager,
     compute_dedup_tree_bytes,
+    generate_desktop_entry,
 )
 
 from ai_shell.config import ConfigValidationError, ExeConfig, ShellConfig
@@ -220,7 +223,8 @@ def test_wine_prefix_manager_cow_isolation_quota_and_cleanup(
 
     # Prune cleans up prefix cleanly
     pruned = mgr.prune_prefixes()
-    assert pruned["removed"] == ["mygame"]
+    assert len(pruned["removed"]) == 1
+    assert pruned["removed"][0].startswith("mygame-")
     assert mgr.list_prefixes() == []
 
 
@@ -288,3 +292,175 @@ def test_exe_auto_heal_missing_dll_queues_and_executes_approval(tmp_path: Path) 
     res = runner.resume_deferred(payload["request_id"], approve=False, emit_stdout=False)
     assert res["ok"] is True
     assert res["approved"] is False
+
+
+def _make_pe_with_imports_and_overlay(
+    path: Path,
+    *,
+    imports: list[str] | None = None,
+    overlay: bytes = b"",
+    subsystem: int = 2,
+) -> Path:
+    """Build a valid PE32+ image with a real .idata import table and optional overlay."""
+    buf = bytearray(0x400)
+    buf[0:2] = b"MZ"
+    pe_off = 0x80
+    struct.pack_into("<I", buf, 0x3C, pe_off)
+    buf[pe_off : pe_off + 4] = b"PE\x00\x00"
+    opt_size = 240
+    # 1 section: .idata at RVA 0x1000 -> file offset 0x200, size 0x200
+    struct.pack_into("<HHIIIHH", buf, pe_off + 4, 0x8664, 1, 0, 0, 0, opt_size, 0x0002)
+    opt_off = pe_off + 24
+    struct.pack_into("<H", buf, opt_off, 0x20B)  # PE32+
+    struct.pack_into("<H", buf, opt_off + 68, subsystem)
+
+    imp_list = imports or []
+    if imp_list:
+        # Import Directory DataDirectory[1] at opt_off + 112 + 8
+        struct.pack_into("<II", buf, opt_off + 120, 0x1000, len(imp_list) * 20 + 20)
+        str_cursor = 0x200 + (len(imp_list) + 1) * 20
+        for idx, dll in enumerate(imp_list):
+            desc_off = 0x200 + idx * 20
+            name_rva = 0x1000 + (str_cursor - 0x200)
+            struct.pack_into("<IIIII", buf, desc_off, 0, 0, 0, name_rva, 0x1000)
+            raw_name = dll.encode("ascii") + b"\x00"
+            buf[str_cursor : str_cursor + len(raw_name)] = raw_name
+            str_cursor += len(raw_name)
+
+    sec_off = opt_off + opt_size
+    struct.pack_into("<8sIIII", buf, sec_off, b".idata\x00\x00", 0x200, 0x1000, 0x200, 0x200)
+    path.write_bytes(bytes(buf) + overlay)
+    return path
+
+
+def test_analyzer_inno_nsis_and_dll_mapping(tmp_path: Path) -> None:
+    inno = _make_pe_with_imports_and_overlay(
+        tmp_path / "AppSetup.exe",
+        imports=["vcruntime140.dll", "d3d11.dll", "gdiplus.dll"],
+        overlay=b"PADDING" + b"Inno Setup Setup Data (6.2.0)" + b"\x00" * 32,
+    )
+    a_inno = analyze_exe(inno)
+    assert a_inno.valid_pe is True
+    assert a_inno.installer_type == "inno"
+    assert a_inno.is_installer is True
+    assert a_inno.needs_dxvk is True
+    assert a_inno.winetricks_verbs == ["vcrun2022", "dxvk", "gdiplus", "corefonts"]
+
+    nsis = _make_pe_with_imports_and_overlay(
+        tmp_path / "GameInstall.exe",
+        imports=["msvcr120.dll", "mscoree.dll"],
+        overlay=b"\xef\xbe\xad\xdeNullsoftInst" + b"\x00" * 32,
+    )
+    a_nsis = analyze_exe(nsis)
+    assert a_nsis.installer_type == "nsis"
+    assert a_nsis.is_installer is True
+    assert a_nsis.needs_dotnet is True
+    assert "vcrun2013" in a_nsis.winetricks_verbs
+    assert "dotnet48" in a_nsis.winetricks_verbs
+
+
+def test_analyzer_launch4j_jar_overlay_and_native_java(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jar_buf = tmp_path / "payload.jar"
+    with zipfile.ZipFile(jar_buf, "w") as zf:
+        zf.writestr("META-INF/MANIFEST.MF", "Main-Class: org.tlauncher.Main\n")
+        zf.writestr("org/tlauncher/Main.class", b"\xca\xfe\xba\xbe")
+
+    l4j_exe = _make_pe_with_imports_and_overlay(
+        tmp_path / "TLauncher.exe",
+        overlay=b"Launch4j\x00" + jar_buf.read_bytes(),
+    )
+    info = analyze_exe(l4j_exe)
+    assert info.is_java_wrapper is True
+    assert info.java_wrapper_kind == "launch4j"
+    assert info.has_jar_overlay is True
+
+    extracted = extract_jar_overlay(l4j_exe, tmp_path / "cache")
+    assert extracted is not None and extracted.is_file()
+
+    # Mock native java binary -> runs directly without provisioning Wine
+    bin_dir = tmp_path / "java-bin"
+    bin_dir.mkdir()
+    java_log = tmp_path / "java_runs.txt"
+    java_mock = bin_dir / "java"
+    java_mock.write_text(
+        "#!/usr/bin/env python3\n"
+        "import pathlib, sys\n"
+        f"pathlib.Path({str(java_log)!r}).write_text(' '.join(sys.argv[1:]))\n",
+        encoding="utf-8",
+    )
+    java_mock.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ.get('PATH', '')}")
+
+    mgr = WinePrefixManager(data_dir=tmp_path / "sidr-data")
+    res = mgr.run_exe(l4j_exe, ["--nogui"], auto_heal=False)
+    assert res["ok"] is True
+    assert res["runner"] == "native-java"
+    assert "-jar" in java_log.read_text(encoding="utf-8")
+
+
+def test_post_install_discovery_desktop_and_autolaunch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir = _make_mock_wine_env(tmp_path, exit_code=0)
+    # Upgrade mock wine64 to drop an installed app .exe on installer run
+    wine_bin = bin_dir / "wine64"
+    orig = wine_bin.read_text(encoding="utf-8")
+    patched = orig.replace(
+        "    sys.exit(0)",
+        "    sys.exit(0)\n"
+        "if 'MyAppSetup.exe' in ' '.join(sys.argv[1:]):\n"
+        "    app_dir = pfx / 'drive_c' / 'Program Files' / 'MyApp'\n"
+        "    app_dir.mkdir(parents=True, exist_ok=True)\n"
+        "    (app_dir / 'MyApp.exe').write_bytes(b'MZ' + b'0' * 1024)\n"
+        "    (app_dir / 'unins000.exe').write_bytes(b'MZ' + b'0' * 512)\n"
+        "    sys.exit(0)",
+        1,
+    )
+    wine_bin.write_text(patched, encoding="utf-8")
+    wine_bin.chmod(0o755)
+
+    wtricks = bin_dir / "winetricks"
+    wtricks_log = tmp_path / "winetricks.log"
+    wtricks.write_text(
+        "#!/usr/bin/env python3\n"
+        "import pathlib, sys\n"
+        f"with pathlib.Path({str(wtricks_log)!r}).open('a') as fh:\n"
+        "    fh.write(' '.join(sys.argv[1:]) + '\\n')\n",
+        encoding="utf-8",
+    )
+    wtricks.chmod(0o755)
+
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ.get('PATH', '')}")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    (tmp_path / "home" / ".local" / "share" / "applications").mkdir(parents=True)
+
+    setup_exe = _make_pe_with_imports_and_overlay(
+        tmp_path / "MyAppSetup.exe",
+        imports=["vcruntime140.dll"],
+        overlay=b"Inno Setup Setup Data (6.2.0)",
+    )
+    mgr = WinePrefixManager(data_dir=tmp_path / "sidr-data", disk_cap_mb=1024)
+    res = mgr.run_exe(setup_exe, auto_heal=False)
+    assert res["ok"] is True
+    assert wtricks_log.read_text(encoding="utf-8").strip() == "-q vcrun2022"
+    assert res["installed_exe"].endswith("Program Files/MyApp/MyApp.exe")
+    desktop = Path(res["desktop_file"])
+    assert desktop.is_file()
+    assert "hybrid-run" in desktop.read_text(encoding="utf-8")
+
+    # Ensure primary installed app was auto-launched after installer finished
+    wine_log = (tmp_path / "wine_invocations.log").read_text(encoding="utf-8")
+    assert "MyApp.exe" in wine_log
+
+    # Also test generate_desktop_entry directly
+    custom_desk = generate_desktop_entry(
+        "Custom Tool",
+        "custom-tool",
+        Path("/tmp/Custom.exe"),
+        "custom-123",
+        applications_dir=tmp_path / "apps",
+    )
+    assert custom_desk.name == "sidr-win-custom-tool.desktop"
+    assert "--prefix custom-123" in custom_desk.read_text(encoding="utf-8")

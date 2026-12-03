@@ -1,0 +1,386 @@
+"""Zero-AI deterministic static PE header, import table, and overlay/installer analyzer."""
+
+from __future__ import annotations
+
+import hashlib
+import shutil
+import struct
+import zipfile
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, BinaryIO
+
+# Deterministic DLL -> winetricks verb mapping (no network AI calls)
+IMPORT_DLL_VERB_MAP: dict[str, list[str]] = {
+    "vcruntime140.dll": ["vcrun2022"],
+    "vcruntime140_1.dll": ["vcrun2022"],
+    "msvcp140.dll": ["vcrun2022"],
+    "msvcp140_1.dll": ["vcrun2022"],
+    "concrt140.dll": ["vcrun2022"],
+    "vcomp140.dll": ["vcrun2022"],
+    "ucrtbase.dll": ["vcrun2022"],
+    "mfc140u.dll": ["vcrun2022"],
+    "mfc140.dll": ["vcrun2022"],
+    "vcruntime120.dll": ["vcrun2013"],
+    "msvcr120.dll": ["vcrun2013"],
+    "msvcp120.dll": ["vcrun2013"],
+    "msvcr100.dll": ["vcrun2010"],
+    "msvcp100.dll": ["vcrun2010"],
+    "d3d9.dll": ["dxvk"],
+    "d3d10core.dll": ["dxvk"],
+    "d3d11.dll": ["dxvk"],
+    "dxgi.dll": ["dxvk"],
+    "d3dx9_43.dll": ["d3dx9"],
+    "d3dx9_42.dll": ["d3dx9"],
+    "d3dcompiler_47.dll": ["d3dcompiler_47"],
+    "d3dcompiler_43.dll": ["d3dcompiler_43"],
+    "xinput1_3.dll": ["xinput"],
+    "xaudio2_7.dll": ["xact"],
+    "gdiplus.dll": ["gdiplus", "corefonts"],
+    "dwrite.dll": ["corefonts"],
+    "usp10.dll": ["corefonts"],
+    "mscoree.dll": ["dotnet48"],
+}
+
+VERB_ESTIMATED_MB: dict[str, int] = {
+    "vcrun2022": 45,
+    "vcrun2013": 25,
+    "vcrun2010": 20,
+    "dxvk": 0,
+    "d3dx9": 35,
+    "d3dcompiler_47": 8,
+    "d3dcompiler_43": 8,
+    "xinput": 5,
+    "xact": 15,
+    "gdiplus": 10,
+    "corefonts": 15,
+    "dotnet48": 450,
+}
+
+_MACHINE_MAP: dict[int, str] = {
+    0x014C: "x86",
+    0x8664: "x86_64",
+    0xAA64: "arm64",
+    0x01C4: "armv7",
+}
+
+_SUBSYSTEM_MAP: dict[int, str] = {
+    1: "native",
+    2: "gui",
+    3: "cui",
+    9: "wince",
+    10: "efi",
+}
+
+_OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+_INNO_SIGS = (
+    b"Inno Setup Setup Data",
+    b"Inno Setup Messages",
+    b"JR.Inno.Setup",
+)
+_NSIS_SIGS = (
+    b"NullsoftInst",
+    b"Nullsoft.NSIS",
+)
+_JAVA_WRAPPER_SIGS = (
+    b"Launch4j",
+    b"net.sf.launch4j",
+    b"JSmooth",
+    b"org/tlauncher",
+    b"META-INF/MANIFEST.MF",
+)
+
+
+@dataclass(slots=True)
+class _PESection:
+    name: str
+    virtual_size: int
+    virtual_address: int
+    raw_size: int
+    raw_offset: int
+
+
+@dataclass(slots=True)
+class ExeAnalysis:
+    """Deterministic static analysis result for a Windows .exe or .msi binary."""
+
+    path: str
+    valid_pe: bool = False
+    is_msi: bool = False
+    arch: str = "unknown"
+    pe_format: str = "unknown"
+    subsystem: str = "unknown"
+    is_dll: bool = False
+    installer_type: str = ""  # "" | "inno" | "nsis" | "msi"
+    is_installer: bool = False
+    is_java_wrapper: bool = False
+    java_wrapper_kind: str = ""  # "" | "launch4j" | "jsmooth" | "jar-overlay"
+    has_jar_overlay: bool = False
+    native_java_available: bool = False
+    overlay_offset: int = 0
+    overlay_size: int = 0
+    imports: list[str] = field(default_factory=list)
+    needs_dxvk: bool = False
+    needs_dotnet: bool = False
+    winetricks_verbs: list[str] = field(default_factory=list)
+    estimated_runtime_mb: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _rva_to_offset(rva: int, sections: list[_PESection]) -> int | None:
+    if rva <= 0:
+        return None
+    for sec in sections:
+        span = max(sec.virtual_size, sec.raw_size)
+        if sec.virtual_address <= rva < sec.virtual_address + span:
+            off = sec.raw_offset + (rva - sec.virtual_address)
+            return off if off >= 0 else None
+    return None
+
+
+def _read_cstr(fh: BinaryIO, offset: int, max_len: int = 128) -> str:
+    fh.seek(offset)
+    raw = fh.read(max_len)
+    end = raw.find(b"\x00")
+    if end != -1:
+        raw = raw[:end]
+    return raw.decode("ascii", errors="ignore").strip()
+
+
+def _map_imports(imports: list[str]) -> tuple[list[str], bool, bool]:
+    verbs: list[str] = []
+    needs_dxvk = False
+    needs_dotnet = False
+    for dll in imports:
+        low = dll.lower()
+        mapped = IMPORT_DLL_VERB_MAP.get(low)
+        if not mapped and low.startswith("d3dx9_"):
+            mapped = ["d3dx9"]
+        if not mapped:
+            continue
+        for verb in mapped:
+            if verb == "dxvk":
+                needs_dxvk = True
+            if verb == "dotnet48":
+                needs_dotnet = True
+            if verb not in verbs:
+                verbs.append(verb)
+    return verbs, needs_dxvk, needs_dotnet
+
+
+def _scan_chunks_for_markers(chunks: list[bytes]) -> tuple[str, str]:
+    installer = ""
+    java_kind = ""
+    for chunk in chunks:
+        if not installer:
+            if any(sig in chunk for sig in _INNO_SIGS):
+                installer = "inno"
+            elif any(sig in chunk for sig in _NSIS_SIGS):
+                installer = "nsis"
+        if not java_kind:
+            if b"Launch4j" in chunk or b"net.sf.launch4j" in chunk:
+                java_kind = "launch4j"
+            elif b"JSmooth" in chunk:
+                java_kind = "jsmooth"
+            elif any(sig in chunk for sig in _JAVA_WRAPPER_SIGS):
+                java_kind = "jar-overlay"
+        if installer and java_kind:
+            break
+    return installer, java_kind
+
+
+def analyze_exe(target: str | Path) -> ExeAnalysis:
+    """Inspect PE headers, import DLLs, and overlay/resource markers in <10 ms."""
+    p = Path(target)
+    res = ExeAnalysis(
+        path=str(p),
+        native_java_available=shutil.which("java") is not None,
+    )
+    if not p.is_file():
+        return res
+
+    try:
+        file_size = p.stat().st_size
+    except OSError:
+        return res
+
+    try:
+        with p.open("rb") as fh:
+            head = fh.read(min(65536, file_size))
+            if p.suffix.lower() == ".msi" or head.startswith(_OLE_MAGIC):
+                res.is_msi = True
+                res.installer_type = "msi"
+                res.is_installer = True
+                return res
+
+            if len(head) < 64 or head[:2] != b"MZ":
+                return res
+
+            pe_off = struct.unpack_from("<I", head, 0x3C)[0]
+            if pe_off + 24 > file_size:
+                return res
+
+            fh.seek(pe_off)
+            if fh.read(4) != b"PE\x00\x00":
+                return res
+
+            coff = fh.read(20)
+            if len(coff) < 20:
+                return res
+            machine, num_sec, _ts, _sym, _nsym, opt_size, chars = struct.unpack("<HHIIIHH", coff)
+            res.valid_pe = True
+            res.arch = _MACHINE_MAP.get(machine, f"0x{machine:04x}")
+            res.is_dll = bool(chars & 0x2000)
+
+            opt_off = pe_off + 24
+            fh.seek(opt_off)
+            opt = fh.read(min(opt_size, 256))
+            import_rva = 0
+            clr_rva = 0
+
+            if len(opt) >= 24:
+                magic = struct.unpack_from("<H", opt, 0)[0]
+                is_pe32_plus = magic == 0x20B
+                res.pe_format = (
+                    "PE32+" if is_pe32_plus else ("PE32" if magic == 0x10B else "unknown")
+                )
+                if len(opt) >= 70:
+                    sub_id = struct.unpack_from("<H", opt, 68)[0]
+                    res.subsystem = _SUBSYSTEM_MAP.get(sub_id, f"sub_{sub_id}")
+
+                dd_base = 112 if is_pe32_plus else 96
+                if len(opt) >= dd_base + 16:
+                    import_rva = struct.unpack_from("<I", opt, dd_base + 8)[0]
+                if len(opt) >= dd_base + 15 * 8:
+                    clr_rva = struct.unpack_from("<I", opt, dd_base + 14 * 8)[0]
+
+            # Parse section headers
+            sec_off = opt_off + opt_size
+            sections: list[_PESection] = []
+            max_raw_end = sec_off + (min(num_sec, 64) * 40)
+            fh.seek(sec_off)
+            sec_blob = fh.read(min(num_sec, 64) * 40)
+            for idx in range(len(sec_blob) // 40):
+                raw_sec = sec_blob[idx * 40 : (idx + 1) * 40]
+                name_bytes, v_sz, v_addr, r_sz, r_off = struct.unpack_from("<8sIIII", raw_sec, 0)
+                sec_name = name_bytes.split(b"\x00", 1)[0].decode("ascii", errors="ignore")
+                sections.append(
+                    _PESection(
+                        name=sec_name,
+                        virtual_size=v_sz,
+                        virtual_address=v_addr,
+                        raw_size=r_sz,
+                        raw_offset=r_off,
+                    )
+                )
+                if r_off > 0 and r_sz > 0:
+                    max_raw_end = max(max_raw_end, r_off + r_sz)
+
+            if 0 < max_raw_end < file_size:
+                res.overlay_offset = max_raw_end
+                res.overlay_size = file_size - max_raw_end
+
+            # Parse PE Import Directory DLL names
+            imports: list[str] = []
+            seen_imp: set[str] = set()
+            imp_file_off = _rva_to_offset(import_rva, sections)
+            if imp_file_off is not None and imp_file_off + 20 <= file_size:
+                for idx in range(256):
+                    desc_off = imp_file_off + idx * 20
+                    if desc_off + 20 > file_size:
+                        break
+                    fh.seek(desc_off)
+                    desc = fh.read(20)
+                    if len(desc) < 20:
+                        break
+                    oft, _td, _fc, name_rva, ft = struct.unpack("<IIIII", desc)
+                    if oft == 0 and name_rva == 0 and ft == 0:
+                        break
+                    name_off = _rva_to_offset(name_rva, sections)
+                    if name_off is not None and name_off < file_size:
+                        dll_name = _read_cstr(fh, name_off)
+                        if dll_name and dll_name.lower() not in seen_imp:
+                            seen_imp.add(dll_name.lower())
+                            imports.append(dll_name)
+
+            if clr_rva > 0 and "mscoree.dll" not in seen_imp:
+                imports.append("mscoree.dll")
+                seen_imp.add("mscoree.dll")
+
+            res.imports = imports
+            verbs, needs_dxvk, needs_dotnet = _map_imports(imports)
+            res.winetricks_verbs = verbs
+            res.needs_dxvk = needs_dxvk
+            res.needs_dotnet = needs_dotnet
+
+            # Collect bounded signature chunks (header + .rsrc + overlay head + file tail)
+            chunks: list[bytes] = [head]
+            for sec in sections:
+                if sec.name == ".rsrc" and sec.raw_offset > 0 and sec.raw_size > 0:
+                    fh.seek(sec.raw_offset)
+                    chunks.append(fh.read(min(sec.raw_size, 524288)))
+
+            overlay_head = b""
+            if res.overlay_offset > 0 and res.overlay_size > 0:
+                fh.seek(res.overlay_offset)
+                overlay_head = fh.read(min(res.overlay_size, 524288))
+                chunks.append(overlay_head)
+
+            if file_size > 65536:
+                fh.seek(max(0, file_size - 65536))
+                chunks.append(fh.read(65536))
+
+            installer, java_kind = _scan_chunks_for_markers(chunks)
+            res.installer_type = installer
+            res.is_installer = bool(installer)
+
+            if overlay_head.startswith(b"PK\x03\x04"):
+                res.has_jar_overlay = True
+                if not java_kind:
+                    java_kind = "jar-overlay"
+            elif b"PK\x03\x04" in overlay_head and b"META-INF/" in overlay_head:
+                res.has_jar_overlay = True
+                if not java_kind:
+                    java_kind = "launch4j"
+
+            if java_kind:
+                res.is_java_wrapper = True
+                res.java_wrapper_kind = java_kind
+
+            est_mb = sum(VERB_ESTIMATED_MB.get(v, 10) for v in res.winetricks_verbs)
+            res.estimated_runtime_mb = est_mb
+    except OSError:
+        return res
+
+    return res
+
+
+def extract_jar_overlay(exe_path: Path, cache_dir: Path) -> Path | None:
+    """Extract embedded ZIP/JAR overlay from a Launch4j/JSmooth .exe if valid."""
+    analysis = analyze_exe(exe_path)
+    if not analysis.has_jar_overlay or analysis.overlay_offset <= 0:
+        return None
+
+    try:
+        with exe_path.open("rb") as fh:
+            fh.seek(analysis.overlay_offset)
+            data = fh.read()
+        pk_idx = data.find(b"PK\x03\x04")
+        if pk_idx < 0:
+            return None
+        jar_bytes = data[pk_idx:]
+        digest = hashlib.sha256(jar_bytes[:4096] + str(len(jar_bytes)).encode()).hexdigest()[:12]
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        jar_path = cache_dir / f"{exe_path.stem.lower()}-{digest}.jar"
+        if not jar_path.is_file() or jar_path.stat().st_size != len(jar_bytes):
+            jar_path.write_bytes(jar_bytes)
+        with zipfile.ZipFile(jar_path, "r") as zf:
+            names = zf.namelist()
+            if not any(n.endswith(".class") or n == "META-INF/MANIFEST.MF" for n in names):
+                jar_path.unlink(missing_ok=True)
+                return None
+        return jar_path
+    except Exception:
+        return None

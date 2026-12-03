@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -15,6 +17,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from .analyzer import VERB_ESTIMATED_MB, ExeAnalysis, analyze_exe, extract_jar_overlay
 
 DEFAULT_DISK_CAP_MB = 1024
 BASE_DLL_OVERRIDES = "mscoree,mshtml="
@@ -162,8 +166,106 @@ def is_binfmt_registered() -> bool:
 
 def slugify_app_id(exe_path: Path) -> str:
     stem = exe_path.stem.lower()
-    slug = re.sub(r"[^a-z0-9_-]+", "-", stem).strip("-")
-    return slug or "windows-app"
+    slug = re.sub(r"[^a-z0-9_-]+", "-", stem).strip("-") or "windows-app"
+    digest = hashlib.sha256(str(exe_path).encode("utf-8")).hexdigest()[:6]
+    return f"{slug[:32]}-{digest}"
+
+
+_SKIP_INSTALLER_EXE_RE = re.compile(
+    r"(^unins|uninstall|vc_redist|vcredist|dxsetup|ndp\d|dotnetfx|crashpad|update|setup)",
+    re.IGNORECASE,
+)
+
+
+def _snapshot_drive_c_exes(prefix_dir: Path) -> set[Path]:
+    drive_c = prefix_dir / "drive_c"
+    if not drive_c.is_dir():
+        return set()
+    found: set[Path] = set()
+    for dirpath, dirnames, filenames in os.walk(drive_c, followlinks=False):
+        rel = Path(dirpath).relative_to(drive_c)
+        rel_l = str(rel).lower()
+        dirnames[:] = [
+            d
+            for d in dirnames
+            if d.lower() not in ("windows", "installer", "temp", "tmp", "$recycle.bin")
+        ]
+        if rel_l.startswith("windows"):
+            continue
+        for fn in filenames:
+            if fn.lower().endswith(".exe") and not _SKIP_INSTALLER_EXE_RE.search(fn):
+                found.add(Path(dirpath) / fn)
+    return found
+
+
+def _pick_primary_installed_exe(new_exes: list[Path], installer_stem: str) -> Path | None:
+    if not new_exes:
+        return None
+    clean_stem = re.sub(r"(setup|install|installer|x64|x86|\d+)", "", installer_stem.lower())
+    clean_words = [w for w in re.split(r"[^a-z0-9]+", clean_stem) if len(w) >= 3]
+
+    def score(p: Path) -> tuple[int, int, int]:
+        p_low = str(p).lower()
+        name_low = p.stem.lower()
+        in_prog = 1 if ("program files" in p_low or "appdata/local/programs" in p_low) else 0
+        name_match = 1 if any(w in name_low for w in clean_words) else 0
+        try:
+            sz = p.stat().st_size
+        except OSError:
+            sz = 0
+        return (in_prog, name_match, sz)
+
+    return max(new_exes, key=score)
+
+
+def _hybrid_run_exec() -> str:
+    local_bin = Path.home() / ".local" / "bin" / "hybrid-run"
+    if local_bin.is_file():
+        return str(local_bin)
+    repo_bin = Path(__file__).resolve().parents[2] / "bin" / "hybrid-run"
+    if repo_bin.is_file():
+        return str(repo_bin)
+    return "hybrid-run"
+
+
+def generate_desktop_entry(
+    app_name: str,
+    app_slug: str,
+    installed_exe: Path,
+    prefix_id: str,
+    *,
+    applications_dir: Path | None = None,
+) -> Path:
+    """Create a Spotlight-indexed .desktop launcher for a Wine-installed Windows app."""
+    apps_dir = applications_dir or (Path.home() / ".local" / "share" / "applications")
+    apps_dir.mkdir(parents=True, exist_ok=True)
+    safe_slug = re.sub(r"[^a-z0-9_-]+", "-", app_slug.lower()).strip("-") or "app"
+    desktop_path = apps_dir / f"sidr-win-{safe_slug}.desktop"
+    hrun = _hybrid_run_exec()
+    exec_line = (
+        f"{shlex.quote(hrun)} --prefix {shlex.quote(prefix_id)} "
+        f"{shlex.quote(str(installed_exe))}"
+    )
+    content = (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        f"Name={app_name}\n"
+        f"Exec={exec_line}\n"
+        "Icon=application-x-executable\n"
+        "Terminal=false\n"
+        "Categories=Utility;\n"
+        "Comment=Windows application managed by Sidr (0 MB idle RAM)\n"
+    )
+    desktop_path.write_text(content, encoding="utf-8")
+    if shutil.which("update-desktop-database"):
+        with contextlib.suppress(Exception):
+            subprocess.run(
+                ["update-desktop-database", str(apps_dir)],
+                capture_output=True,
+                timeout=3.0,
+                check=False,
+            )
+    return desktop_path
 
 
 def _make_tree_writable(root: Path) -> None:
@@ -637,6 +739,66 @@ class WinePrefixManager:
         d_drive.symlink_to(resolved_exe.parent)
         return f"D:\\{resolved_exe.name}"
 
+    def _provision_verbs(
+        self,
+        prefix_dir: Path,
+        meta: dict[str, Any],
+        analysis: ExeAnalysis,
+        *,
+        allow_heavy_prompt: bool = True,
+    ) -> list[str]:
+        """Auto-install required winetricks verbs deterministically within disk cap."""
+        installed: list[str] = list(meta.get("installed_verbs") or [])
+        needed = [
+            v for v in analysis.winetricks_verbs if v != "dxvk" and v not in installed
+        ]
+        if not needed:
+            return []
+
+        wtricks = shutil.which("winetricks")
+        if not wtricks:
+            return []
+
+        applied: list[str] = []
+        env = self._base_env(prefix_dir, dxvk=bool(meta.get("dxvk", False)))
+        env["DISPLAY"] = env.get("DISPLAY", "")
+
+        for verb in needed:
+            est_bytes = VERB_ESTIMATED_MB.get(verb, 15) * 1024 * 1024
+            if self.total_disk_bytes() + est_bytes > self.disk_cap_bytes:
+                self.enforce_disk_ceiling(reserve_bytes=est_bytes)
+            if verb == "dotnet48" and allow_heavy_prompt and sys.stdin.isatty():
+                sys.stderr.write(
+                    f"[hybrid-run] {Path(analysis.path).name} imports mscoree.dll (.NET). "
+                    "Install dotnet48 (~450 MB) in isolated prefix? [y/N]: "
+                )
+                sys.stderr.flush()
+                ans = sys.stdin.readline().strip().lower()
+                if ans not in ("y", "yes"):
+                    continue
+
+            try:
+                res = subprocess.run(
+                    [wtricks, "-q", verb],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=180.0,
+                    check=False,
+                )
+                self._wait_wineserver(prefix_dir)
+                if res.returncode == 0:
+                    applied.append(verb)
+                    installed.append(verb)
+            finally:
+                self._kill_wineserver(prefix_dir)
+
+        if applied:
+            meta["installed_verbs"] = installed
+            self._write_prefix_meta(prefix_dir, meta)
+            self.enforce_disk_ceiling()
+        return applied
+
     def run_exe(
         self,
         exe_path: str | Path,
@@ -646,13 +808,39 @@ class WinePrefixManager:
         dxvk: bool | None = None,
         isolate_home: bool | None = None,
         auto_heal: bool | None = None,
+        force_wine: bool = False,
+        auto_launch_installed: bool = True,
+        _post_install_scan: bool = True,
     ) -> dict[str, Any]:
         target = Path(os.path.expanduser(str(exe_path)))
         if not target.is_file():
             return {"ok": False, "exit_code": 2, "error": f"Executable not found: {target}"}
 
+        analysis = analyze_exe(target)
+
+        # Native Linux Java fast-path for Launch4j/JSmooth JAR wrappers (0 MB Wine footprint)
+        if analysis.is_java_wrapper and analysis.has_jar_overlay and not force_wine:
+            java_bin = shutil.which("java")
+            if java_bin:
+                jar_cache = self.data_dir / "jar-cache"
+                jar_path = extract_jar_overlay(target, jar_cache)
+                if jar_path is not None:
+                    proc_j = subprocess.run(
+                        [java_bin, "-jar", str(jar_path), *(app_args or [])],
+                        cwd=str(target.parent),
+                        check=False,
+                    )
+                    return {
+                        "ok": proc_j.returncode == 0,
+                        "exit_code": int(proc_j.returncode),
+                        "runner": "native-java",
+                        "jar_path": str(jar_path),
+                        "analysis": analysis.to_dict(),
+                    }
+
         use_iso = self.config.isolate_home if isolate_home is None else isolate_home
         use_heal = self.config.auto_heal_enabled if auto_heal is None else auto_heal
+        eff_dxvk = True if (dxvk is None and analysis.needs_dxvk) else dxvk
 
         wine_bin = find_wine_bin()
         if not wine_bin:
@@ -665,9 +853,10 @@ class WinePrefixManager:
             prefix_dir, meta = self.provision_app_prefix(
                 target,
                 prefix_id=prefix_id,
-                dxvk=dxvk,
+                dxvk=eff_dxvk,
                 isolate_home=use_iso,
             )
+            self._provision_verbs(prefix_dir, meta, analysis)
         except DiskCeilingExceededError as exc:
             if use_heal:
                 self._emit_heal(str(target), 28, str(exc), wine_installed=True, disk_over_cap=True)
@@ -677,9 +866,13 @@ class WinePrefixManager:
                 self._emit_heal(str(target), 1, str(exc), wine_installed=True)
             return {"ok": False, "exit_code": 1, "error": str(exc)}
 
+        pre_exes = _snapshot_drive_c_exes(prefix_dir) if _post_install_scan else set()
         wine_target = self._prepare_launch_target(prefix_dir, target, isolate_home=use_iso)
         env = self._base_env(prefix_dir, dxvk=bool(meta.get("dxvk", False)))
-        cmd = [wine_bin, wine_target, *(app_args or [])]
+        if analysis.installer_type == "msi":
+            cmd = [wine_bin, "msiexec", "/i", wine_target, *(app_args or [])]
+        else:
+            cmd = [wine_bin, wine_target, *(app_args or [])]
 
         stderr_tail = ""
         exit_code = 1
@@ -701,6 +894,34 @@ class WinePrefixManager:
         finally:
             self._kill_wineserver(prefix_dir)
 
+        installed_exe_str = ""
+        desktop_file_str = ""
+        if exit_code == 0 and _post_install_scan:
+            post_exes = _snapshot_drive_c_exes(prefix_dir)
+            new_exes = sorted(post_exes - pre_exes)
+            primary_exe = _pick_primary_installed_exe(new_exes, target.stem)
+            if primary_exe is not None and primary_exe.resolve() != target.resolve():
+                app_title = primary_exe.stem.replace("_", " ").strip() or target.stem
+                app_slug = re.sub(r"[^a-z0-9_-]+", "-", primary_exe.stem.lower()).strip("-")
+                desktop_path = generate_desktop_entry(
+                    app_title,
+                    app_slug or str(meta["id"]),
+                    primary_exe,
+                    str(meta["id"]),
+                )
+                installed_exe_str = str(primary_exe)
+                desktop_file_str = str(desktop_path)
+                if auto_launch_installed:
+                    self.run_exe(
+                        primary_exe,
+                        prefix_id=str(meta["id"]),
+                        dxvk=eff_dxvk,
+                        isolate_home=use_iso,
+                        auto_heal=use_heal,
+                        force_wine=force_wine,
+                        _post_install_scan=False,
+                    )
+
         if exit_code != 0 and use_heal:
             self._emit_heal(
                 str(target),
@@ -717,6 +938,9 @@ class WinePrefixManager:
             "prefix": str(prefix_dir),
             "dxvk": bool(meta.get("dxvk", False)),
             "isolated_home": use_iso,
+            "analysis": analysis.to_dict(),
+            "installed_exe": installed_exe_str,
+            "desktop_file": desktop_file_str,
         }
 
     @staticmethod
@@ -846,8 +1070,26 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Force wined3d OpenGL backend")
     p.add_argument("--expose-home", action="store_true",
                    help="Disable Z:\\ and home folder isolation for this run")
-    p.add_argument("--no-heal", action="store_true",
-                   help="Suppress AI auto-heal event emission on failure")
+    p.add_argument(
+        "--no-heal",
+        action="store_true",
+        help="Suppress AI auto-heal event emission on failure",
+    )
+    p.add_argument(
+        "--analyze",
+        action="store_true",
+        help="Run deterministic PE/installer/overlay static analysis and print JSON",
+    )
+    p.add_argument(
+        "--force-wine",
+        action="store_true",
+        help="Bypass native Java fast-path for Launch4j/JAR wrappers",
+    )
+    p.add_argument(
+        "--no-auto-launch",
+        action="store_true",
+        help="Do not auto-launch newly installed .exe after installer finishes",
+    )
     p.add_argument("--prefix", default=None, help="Explicit prefix ID override")
     p.add_argument("exe", nargs="?", help="Path to Windows .exe executable")
     p.add_argument("app_args", nargs=argparse.REMAINDER, help="Arguments passed to the .exe")
@@ -873,6 +1115,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 2
 
+    if args.analyze:
+        print(json.dumps(analyze_exe(Path(os.path.expanduser(args.exe))).to_dict(), indent=2))
+        return 0
+
     res = mgr.run_exe(
         args.exe,
         args.app_args,
@@ -880,6 +1126,8 @@ def main(argv: list[str] | None = None) -> int:
         dxvk=args.dxvk,
         isolate_home=False if args.expose_home else None,
         auto_heal=False if args.no_heal else None,
+        force_wine=bool(args.force_wine),
+        auto_launch_installed=not bool(args.no_auto_launch),
     )
     if not res.get("ok") and res.get("error"):
         sys.stderr.write(f"[hybrid-run] {res['error']}\n")
