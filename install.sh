@@ -911,8 +911,62 @@ EOF
     if ! command -v ollama >/dev/null 2>&1; then
         info "Optional local LLM: install 'ollama' cleanly if you want local models beyond Offline Diagnostics."
     fi
-    if ! command -v wine >/dev/null 2>&1; then
+    configure_exe_handlers
+}
+
+configure_exe_handlers() {
+    if ! command -v wine >/dev/null 2>&1 && ! command -v wine64 >/dev/null 2>&1 && [[ "$INSTALL_WINE" != "true" ]]; then
         info "Optional Windows (.exe) layer: install 'wine' and run './scripts/setup-binfmt.sh' to execute .exe apps directly."
+        return 0
+    fi
+
+    local mime_desktop="$DESKTOP_DIR/sidr-hybrid-run.desktop"
+    local -a exe_mimes=(
+        "application/x-ms-dos-executable"
+        "application/x-msdownload"
+        "application/x-msi"
+    )
+
+    if $DRY_RUN; then
+        info "[DRY-RUN] Write $mime_desktop (Exec=$HOME/.local/bin/hybrid-run %f, NoDisplay=true)"
+        info "[DRY-RUN] xdg-mime default sidr-hybrid-run.desktop ${exe_mimes[*]}"
+        info "[DRY-RUN] update-desktop-database $DESKTOP_DIR"
+        if [[ -x "$REPO_ROOT/scripts/setup-binfmt.sh" ]]; then
+            info "[DRY-RUN] $REPO_ROOT/scripts/setup-binfmt.sh --install (registers :sidr-exe:M::MZ::/usr/local/bin/hybrid-run:)"
+        fi
+        return 0
+    fi
+
+    mkdir -p "$DESKTOP_DIR"
+    cat > "$mime_desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Sidr Hybrid Wine Runner
+Exec=$HOME/.local/bin/hybrid-run %f
+MimeType=application/x-ms-dos-executable;application/x-msdownload;application/x-msi;
+NoDisplay=true
+Terminal=false
+EOF
+
+    if command -v xdg-mime >/dev/null 2>&1; then
+        xdg-mime default sidr-hybrid-run.desktop "${exe_mimes[@]}" >/dev/null 2>&1 || warn "xdg-mime default registration failed."
+    fi
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
+    fi
+    ok "Registered sidr-hybrid-run.desktop as default .exe/.msi handler (prevents raw ~/.wine Mono popups)."
+
+    if [[ -x "$REPO_ROOT/scripts/setup-binfmt.sh" ]]; then
+        if [[ -f /proc/sys/fs/binfmt_misc/sidr-exe ]] && grep -qi "enabled" /proc/sys/fs/binfmt_misc/sidr-exe 2>/dev/null; then
+            ok "binfmt_misc (MZ) already active."
+        elif $AUTO_YES && command -v sudo >/dev/null 2>&1; then
+            ensure_sudo
+            "$REPO_ROOT/scripts/setup-binfmt.sh" --install || warn "setup-binfmt.sh --install failed; run manually later."
+        elif [[ -t 0 ]] && _prompt_yn "${C_BOLD}Kernel binfmt_misc:${C_RESET} Register MZ magic bytes via ./scripts/setup-binfmt.sh --install (sudo)? [y/N]: " "false"; then
+            "$REPO_ROOT/scripts/setup-binfmt.sh" --install || warn "setup-binfmt.sh --install failed; run manually later."
+        else
+            info "Skipped binfmt_misc registration (run anytime: ./scripts/setup-binfmt.sh --install)."
+        fi
     fi
 }
 
@@ -1074,6 +1128,7 @@ p.write_text(txt, encoding="utf-8")
         done
     fi
     [[ -L "$HOME/.local/bin/hybrid-run" ]] && run_cmd rm -f "$HOME/.local/bin/hybrid-run"
+    [[ -f "$DESKTOP_DIR/sidr-hybrid-run.desktop" ]] && run_cmd rm -f "$DESKTOP_DIR/sidr-hybrid-run.desktop"
 
     if [[ -e "/etc/sddm.conf.d/10-sidr.conf" || -d "/usr/share/sddm/themes/sidr" ]]; then
         ensure_sudo

@@ -214,6 +214,15 @@ if [[ -f /proc/sys/fs/binfmt_misc/sidr-exe ]] && grep -qi "enabled" /proc/sys/fs
 else
     report_warn "binfmt_misc (MZ)" "Not registered yet (optional: ./scripts/setup-binfmt.sh)"
 fi
+if command -v wine >/dev/null 2>&1 || command -v wine64 >/dev/null 2>&1; then
+    if [[ -f "$HOME/.local/share/applications/sidr-hybrid-run.desktop" ]] \
+        && command -v xdg-mime >/dev/null 2>&1 \
+        && [[ "$(xdg-mime query default application/x-ms-dos-executable 2>/dev/null || true)" == "sidr-hybrid-run.desktop" ]]; then
+        report_ok "XDG .exe MIME Handler" "sidr-hybrid-run.desktop"
+    else
+        report_warn "XDG .exe MIME Handler" "sidr-hybrid-run.desktop not set as default (run ./install.sh --config-only)"
+    fi
+fi
 if [[ -d "$HOME/.local/share/sidr/wine-base" ]]; then
     sidr_wine_mb="$(du -sm "$HOME/.local/share/sidr/wine-base" "$HOME/.local/share/sidr/prefixes" 2>/dev/null | awk '{sum+=$1} END {print sum+0}')"
     if (( sidr_wine_mb <= 1024 )); then
