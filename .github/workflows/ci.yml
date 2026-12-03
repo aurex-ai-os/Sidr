@@ -28,16 +28,18 @@ jobs:
       - name: Run pytest (config, AI runtime, security & E2E suites)
         env:
           PYTHONPATH: services:services/src
-        run: pytest -q
+        run: pytest -q services/tests
 
       - name: Run ruff lint
-        run: ruff check services/src services/sidr_ai services/tests
+        run: ruff check services/src services/sidr_ai services/sidr_exe services/tests
 
       - name: Run mypy strict type check
-        run: mypy services/src services/sidr_ai services/tests
+        env:
+          MYPYPATH: services:services/src
+        run: mypy --config-file services/pyproject.toml services/src services/sidr_ai services/sidr_exe services/tests
 
       - name: Verify Python bytecode compilation
-        run: python -m compileall -q services/src services/sidr_ai integrations/hyprland/scripts/spotlight-search.py
+        run: python -m compileall -q services/src services/sidr_ai services/sidr_exe integrations/hyprland/scripts/spotlight-search.py
 
   shell-scripts:
     runs-on: ubuntu-latest
@@ -48,14 +50,17 @@ jobs:
       - name: Validate shell script syntax
         run: |
           bash -n install.sh \
+            bin/hybrid-run \
+            bin/sidr \
             scripts/bench.sh \
             scripts/capture-showcase.sh \
             scripts/dev-shell.sh \
             scripts/doctor.sh \
             scripts/open-settings.sh \
+            scripts/setup-binfmt.sh \
             scripts/sidr
 
       - name: Verify installer non-root safety guard
         run: |
-          grep -q 'EUID -eq 0' install.sh
+          grep -Eq 'EUID.*-eq 0' install.sh
           grep -q -- '--dry-run' install.sh
