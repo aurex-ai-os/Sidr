@@ -52,15 +52,61 @@ def _effective_dll_overrides(
     if _has_system_gecko(gecko_dirs):
         return overrides.replace(",mshtml,", ",")
     return overrides
-USER_ISOLATE_DIRS = (
+USER_XDG_DIRS = (
     "Desktop",
     "Documents",
     "Downloads",
     "Music",
     "Pictures",
     "Videos",
-    "Templates",
 )
+USER_ISOLATE_DIRS = (*USER_XDG_DIRS, "Templates")
+SENSITIVE_DOT_DIRS = frozenset(
+    {
+        ".ssh",
+        ".gnupg",
+        ".config",
+        ".local",
+        ".pki",
+        ".mozilla",
+        ".thunderbird",
+        ".netrc",
+        ".aws",
+        ".kube",
+    }
+)
+WIN32_THEME_PALETTES: dict[str, dict[str, str]] = {
+    "dark": {
+        "Window": "24 26 32",
+        "WindowText": "230 234 242",
+        "ButtonFace": "32 35 44",
+        "ButtonText": "230 234 242",
+        "ButtonHilight": "52 56 68",
+        "ButtonShadow": "16 18 22",
+        "Menu": "24 26 32",
+        "MenuText": "230 234 242",
+        "Hilight": "59 130 246",
+        "HilightText": "255 255 255",
+        "Scrollbar": "24 26 32",
+        "AppWorkSpace": "20 22 28",
+        "GrayText": "138 144 158",
+    },
+    "light": {
+        "Window": "245 247 250",
+        "WindowText": "20 23 31",
+        "ButtonFace": "236 240 245",
+        "ButtonText": "20 23 31",
+        "ButtonHilight": "255 255 255",
+        "ButtonShadow": "203 211 224",
+        "Menu": "245 247 250",
+        "MenuText": "20 23 31",
+        "Hilight": "59 130 246",
+        "HilightText": "255 255 255",
+        "Scrollbar": "235 238 244",
+        "AppWorkSpace": "228 232 238",
+        "GrayText": "115 123 138",
+    },
+}
 STRIP_SUBDIRS = (
     "drive_c/windows/Installer",
     "drive_c/windows/temp",
@@ -110,6 +156,160 @@ def load_exe_runtime_config(config_path: Path | None = None) -> ExeRuntimeConfig
         )
     except Exception:
         return ExeRuntimeConfig()
+
+
+def detect_theme_mode(config_path: Path | None = None) -> str:
+    """Detect Sidr dark/light theme mode via config files and gsettings."""
+    cfg_candidates = (
+        [config_path]
+        if config_path is not None
+        else [
+            Path.home() / ".config" / "ai-native-shell" / "config.json",
+            Path.home() / ".config" / "sidr" / "config.json",
+        ]
+    )
+    for cfg in cfg_candidates:
+        if cfg.is_file():
+            try:
+                raw = json.loads(cfg.read_text(encoding="utf-8"))
+                theme_sec = raw.get("theme") if isinstance(raw, dict) else None
+                if isinstance(theme_sec, dict):
+                    for key in ("mode", "color_scheme", "colorScheme", "preset", "name"):
+                        val = str(theme_sec.get(key) or "").strip().lower()
+                        if "light" in val:
+                            return "light"
+                        if "dark" in val and key in ("mode", "color_scheme", "colorScheme"):
+                            return "dark"
+            except Exception:
+                pass
+
+    if shutil.which("gsettings"):
+        with contextlib.suppress(Exception):
+            res = subprocess.run(
+                ["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
+                capture_output=True,
+                text=True,
+                timeout=1.5,
+                check=False,
+            )
+            if "prefer-light" in (res.stdout or "").lower():
+                return "light"
+    return "dark"
+
+
+def detect_display_dpi(
+    *, scale_override: float | None = None, monitors_json: str | None = None
+) -> int:
+    """Compute Wine LogPixels DPI from Hyprland monitor scale or env vars."""
+    scale = scale_override
+    if scale is None and monitors_json is not None:
+        with contextlib.suppress(Exception):
+            data = json.loads(monitors_json)
+            if isinstance(data, list) and data:
+                focused = next(
+                    (m for m in data if isinstance(m, dict) and m.get("focused")), data[0]
+                )
+                if isinstance(focused, dict) and focused.get("scale"):
+                    scale = float(focused["scale"])
+
+    if scale is None and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and shutil.which("hyprctl"):
+        with contextlib.suppress(Exception):
+            res = subprocess.run(
+                ["hyprctl", "-j", "monitors"],
+                capture_output=True,
+                text=True,
+                timeout=1.5,
+                check=False,
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                return detect_display_dpi(monitors_json=res.stdout)
+
+    if scale is None:
+        for env_key in ("QT_SCALE_FACTOR", "GDK_SCALE"):
+            raw_val = os.environ.get(env_key, "").strip()
+            if raw_val:
+                with contextlib.suppress(ValueError):
+                    scale = float(raw_val)
+                    break
+
+    eff_scale = max(1.0, min(3.0, float(scale or 1.0)))
+    return max(96, min(288, int(round(96.0 * eff_scale))))
+
+
+def _upsert_wine_reg_sections(reg_path: Path, sections: dict[str, dict[str, str]]) -> None:
+    """Insert or update Wine .reg sections cleanly without creating duplicate headers."""
+    lines: list[str]
+    if reg_path.is_file():
+        lines = reg_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+        with contextlib.suppress(OSError):
+            os.chmod(reg_path, 0o644)
+    else:
+        reg_path.parent.mkdir(parents=True, exist_ok=True)
+        lines = ["WINE REGISTRY Version 2", ";; All keys relative to \\\\User\\\\S-1-5-21", ""]
+
+    norm_map = {sec.lower(): (sec, dict(vals)) for sec, vals in sections.items()}
+    seen_sections: set[str] = set()
+    out: list[str] = []
+    cur_norm: str | None = None
+    cur_written: set[str] = set()
+
+    def flush_missing() -> None:
+        if cur_norm is None or cur_norm not in norm_map:
+            return
+        _, kv_map = norm_map[cur_norm]
+        for k, v in kv_map.items():
+            if k.lower() not in cur_written:
+                out.append(f'"{k}"={v}')
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and "]" in stripped:
+            flush_missing()
+            cur_written = set()
+            header_body = stripped[1 : stripped.index("]")]
+            cur_norm = header_body.lower()
+            if cur_norm in norm_map:
+                seen_sections.add(cur_norm)
+            out.append(line)
+            continue
+
+        if cur_norm in norm_map and stripped.startswith('"') and "=" in stripped:
+            eq_idx = stripped.index("=")
+            if stripped[:eq_idx].endswith('"'):
+                key_name = stripped[1 : eq_idx - 1]
+                kv_map = norm_map[cur_norm][1]
+                matched_key = next((k for k in kv_map if k.lower() == key_name.lower()), None)
+                if matched_key is not None:
+                    cur_written.add(matched_key.lower())
+                    out.append(f'"{matched_key}"={kv_map[matched_key]}')
+                    continue
+        out.append(line)
+
+    flush_missing()
+
+    for norm_sec, (orig_sec, kv_map) in norm_map.items():
+        if norm_sec not in seen_sections:
+            if out and out[-1] != "":
+                out.append("")
+            out.append(f"[{orig_sec}]")
+            for k, v in kv_map.items():
+                out.append(f'"{k}"={v}')
+
+    reg_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+def _is_sensitive_dot_path(candidate: Path, home_dir: Path | None = None) -> bool:
+    """Return True if path targets sensitive Linux dotfiles (e.g. ~/.ssh, ~/.gnupg)."""
+    home = (home_dir or Path.home()).resolve()
+    resolved = candidate.resolve(strict=False)
+    for part in resolved.parts:
+        if part in SENSITIVE_DOT_DIRS:
+            return True
+    with contextlib.suppress(ValueError):
+        rel_parts = resolved.relative_to(home).parts
+        if rel_parts and any(p.startswith(".") for p in rel_parts):
+            return True
+    return False
 
 
 def find_wine_bin() -> str | None:
@@ -487,7 +687,7 @@ class WinePrefixManager:
         """Symlink Wine & Linux system fonts into drive_c/windows/Fonts (0 MB overhead)."""
         fonts_dir = prefix_dir / "drive_c" / "windows" / "Fonts"
         marker = fonts_dir / ".sidr-fonts"
-        font_version = "2"
+        font_version = "3"
         if marker.is_file():
             with contextlib.suppress(OSError):
                 if marker.read_text(encoding="utf-8", errors="ignore").strip() == font_version:
@@ -515,14 +715,17 @@ class WinePrefixManager:
                     link_font(fp)
 
         search_dirs = font_search_dirs or (
+            Path("/usr/share/fonts/inter"),
             Path("/usr/share/fonts/liberation"),
             Path("/usr/share/fonts/TTF"),
             Path("/usr/share/fonts/noto"),
             Path("/usr/share/fonts/noto-cjk"),
+            Path("/usr/share/fonts/truetype/inter"),
             Path("/usr/share/fonts/truetype/liberation"),
             Path("/usr/share/fonts/truetype/liberation2"),
             Path("/usr/share/fonts/truetype/dejavu"),
             Path("/usr/share/fonts/truetype/noto"),
+            Path("/usr/share/fonts/rsms-inter-fonts"),
             Path("/usr/share/fonts/liberation-sans"),
             Path("/usr/share/fonts/liberation-serif"),
             Path("/usr/share/fonts/liberation-mono"),
@@ -561,8 +764,9 @@ class WinePrefixManager:
             ("timesbd.ttf", ("LiberationSerif-Bold.ttf", "DejaVuSerif-Bold.ttf")),
             ("cour.ttf", ("LiberationMono-Regular.ttf", "DejaVuSansMono.ttf")),
             ("courbd.ttf", ("LiberationMono-Bold.ttf", "DejaVuSansMono-Bold.ttf")),
-            ("segoeui.ttf", ("NotoSans-Regular.ttf", "DejaVuSans.ttf")),
-            ("segoeuib.ttf", ("NotoSans-Bold.ttf", "DejaVuSans-Bold.ttf")),
+            ("segoeui.ttf", ("Inter-Regular.ttf", "NotoSans-Regular.ttf", "DejaVuSans.ttf")),
+            ("segoeuib.ttf", ("Inter-Bold.ttf", "NotoSans-Bold.ttf", "DejaVuSans-Bold.ttf")),
+            ("inter.ttc", ("Inter.ttc",)),
             ("seguisym.ttf", ("NotoSansSymbols2-Regular.ttf", "NotoSansSymbols-Regular.ttf")),
             ("segmdl2.ttf", ("NotoSansSymbols2-Regular.ttf", "NotoSansSymbols-Regular.ttf")),
             ("verdana.ttf", ("DejaVuSans.ttf", "NotoSans-Regular.ttf")),
@@ -576,9 +780,23 @@ class WinePrefixManager:
                 link_font(found, alias)
                 link_font(found)
 
-        fallback_fonts: list[tuple[str, str]] = [
-            ("DejaVuSans.ttf", "DejaVu Sans"),
+        crisp_candidates = (
+            ("Inter.ttc", "Inter"),
+            ("Inter-Regular.ttf", "Inter"),
             ("NotoSans-Regular.ttf", "Noto Sans"),
+            ("LiberationSans-Regular.ttf", "Liberation Sans"),
+            ("DejaVuSans.ttf", "DejaVu Sans"),
+        )
+        ui_family = "Liberation Sans"
+        for fname, family in crisp_candidates:
+            if find_font(fname) is not None:
+                ui_family = family
+                break
+
+        fallback_fonts: list[tuple[str, str]] = [
+            ("NotoSans-Regular.ttf", "Noto Sans"),
+            ("LiberationSans-Regular.ttf", "Liberation Sans"),
+            ("DejaVuSans.ttf", "DejaVu Sans"),
             ("NotoSansDevanagariUI-Regular.ttf", "Noto Sans Devanagari UI"),
             ("NotoSansDevanagari-Regular.ttf", "Noto Sans Devanagari"),
             ("NotoSansSymbols-Regular.ttf", "Noto Sans Symbols"),
@@ -596,46 +814,301 @@ class WinePrefixManager:
         sys_reg = prefix_dir / "system.reg"
         if sys_reg.is_file():
             with contextlib.suppress(OSError):
-                reg_txt = sys_reg.read_text(encoding="utf-8", errors="ignore")
-                if f'"SidrFontLink"="{font_version}"' not in reg_txt:
-                    sys_link_block = ""
-                    if linked_fallbacks:
-                        sys_link_items = "\\0".join(linked_fallbacks)
-                        sys_link_line = f'"{{face}}"=str(7):"{sys_link_items}\\0"\n'
-                        target_faces = (
-                            "Arial",
-                            "Liberation Sans",
-                            "Tahoma",
-                            "DejaVu Sans",
-                            "Noto Sans",
-                            "Times New Roman",
-                            "Courier New",
-                        )
-                        entries = "".join(
-                            sys_link_line.format(face=face) for face in target_faces
-                        )
-                        sys_link_block = (
-                            "\n[Software\\\\Microsoft\\\\Windows NT\\\\"
-                            "CurrentVersion\\\\FontLink\\\\SystemLink]\n"
-                            f"{entries}"
-                        )
-                    reg_patch = (
-                        "\n[Software\\\\Microsoft\\\\Windows NT\\\\"
-                        "CurrentVersion\\\\FontSubstitutes]\n"
-                        f'"SidrFontLink"="{font_version}"\n'
-                        '"Segoe UI"="Arial"\n'
-                        '"Calibri"="Arial"\n'
-                        '"Verdana"="Arial"\n'
-                        '"Microsoft Sans Serif"="Tahoma"\n'
-                        '"MS Shell Dlg"="Tahoma"\n'
-                        '"MS Shell Dlg 2"="Tahoma"\n'
-                        f"{sys_link_block}"
+                substitutes = {
+                    "SidrFontLink": f'"{font_version}"',
+                    "Segoe UI": f'"{ui_family}"',
+                    "Tahoma": f'"{ui_family}"',
+                    "MS Shell Dlg": f'"{ui_family}"',
+                    "MS Shell Dlg 2": f'"{ui_family}"',
+                    "Microsoft Sans Serif": f'"{ui_family}"',
+                    "Arial": f'"{ui_family}"',
+                    "Calibri": f'"{ui_family}"',
+                    "Verdana": f'"{ui_family}"',
+                }
+                sections: dict[str, dict[str, str]] = {
+                    "Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\FontSubstitutes": (
+                        substitutes
+                    ),
+                }
+                if linked_fallbacks:
+                    sys_link_items = "\\0".join(linked_fallbacks)
+                    sys_link_val = f'str(7):"{sys_link_items}\\0"'
+                    target_faces = {
+                        "Inter": sys_link_val,
+                        "Noto Sans": sys_link_val,
+                        "Liberation Sans": sys_link_val,
+                        "DejaVu Sans": sys_link_val,
+                        "Times New Roman": sys_link_val,
+                        "Courier New": sys_link_val,
+                    }
+                    target_faces[ui_family] = sys_link_val
+                    sys_link_key = (
+                        "Software\\\\Microsoft\\\\Windows NT\\\\"
+                        "CurrentVersion\\\\FontLink\\\\SystemLink"
                     )
-                    os.chmod(sys_reg, 0o644)
-                    sys_reg.write_text(reg_txt + reg_patch, encoding="utf-8")
+                    sections[sys_link_key] = target_faces
+                _upsert_wine_reg_sections(sys_reg, sections)
 
         with contextlib.suppress(OSError):
             marker.write_text(f"{font_version}\n", encoding="utf-8")
+
+    @staticmethod
+    def sync_theme_and_dpi(
+        prefix_dir: Path,
+        *,
+        theme_mode: str | None = None,
+        log_pixels: int | None = None,
+        config_path: Path | None = None,
+    ) -> tuple[str, int]:
+        """Apply Sidr Dark/Light Win32 colors, ClearType smoothing, and HiDPI to user.reg."""
+        mode = theme_mode if theme_mode in WIN32_THEME_PALETTES else detect_theme_mode(config_path)
+        dpi = int(log_pixels if log_pixels is not None else detect_display_dpi())
+        dpi = max(96, min(288, dpi))
+        palette = WIN32_THEME_PALETTES[mode]
+
+        user_reg = prefix_dir / "user.reg"
+        dpi_dword = f"dword:{dpi:08x}"
+        sections: dict[str, dict[str, str]] = {
+            "Control Panel\\\\Colors": {k: f'"{v}"' for k, v in palette.items()},
+            "Control Panel\\\\Desktop": {
+                "FontSmoothing": '"2"',
+                "FontSmoothingType": "dword:00000002",
+                "FontSmoothingGamma": "dword:00000578",
+                "FontSmoothingOrientation": "dword:00000001",
+                "LogPixels": dpi_dword,
+            },
+            "Software\\\\Wine\\\\Fonts": {
+                "LogPixels": dpi_dword,
+            },
+            "Software\\\\Wine": {
+                "ShowDotFiles": '"N"',
+            },
+        }
+        _upsert_wine_reg_sections(user_reg, sections)
+        return mode, dpi
+
+    @staticmethod
+    def sync_user_xdg_and_safe_drives(
+        prefix_dir: Path,
+        *,
+        isolate_home: bool = True,
+        home_dir: Path | None = None,
+    ) -> None:
+        """Link XDG user folders & safe L:\\ ($HOME) drive while keeping Z:\\ isolated."""
+        home = (home_dir or Path.home()).resolve()
+        dosdevices = prefix_dir / "dosdevices"
+        dosdevices.mkdir(parents=True, exist_ok=True)
+
+        if isolate_home:
+            z_link = dosdevices / "z:"
+            if z_link.is_symlink() or z_link.exists():
+                with contextlib.suppress(OSError):
+                    if z_link.is_dir() and not z_link.is_symlink():
+                        shutil.rmtree(z_link)
+                    else:
+                        z_link.unlink()
+
+        l_drive = dosdevices / "l:"
+        need_l_link = True
+        if l_drive.is_symlink():
+            with contextlib.suppress(OSError):
+                if l_drive.resolve() == home:
+                    need_l_link = False
+        if need_l_link:
+            if l_drive.is_symlink() or l_drive.exists():
+                with contextlib.suppress(OSError):
+                    if l_drive.is_dir() and not l_drive.is_symlink():
+                        shutil.rmtree(l_drive)
+                    else:
+                        l_drive.unlink()
+            with contextlib.suppress(OSError):
+                l_drive.symlink_to(home)
+
+        users_dir = prefix_dir / "drive_c" / "users"
+        users_dir.mkdir(parents=True, exist_ok=True)
+        user_dirs = [
+            entry
+            for entry in users_dir.iterdir()
+            if entry.is_dir() and not entry.is_symlink() and entry.name.lower() != "public"
+        ]
+        if not user_dirs:
+            default_user_dir = users_dir / (os.environ.get("USER") or home.name or "user")
+            default_user_dir.mkdir(parents=True, exist_ok=True)
+            user_dirs = [default_user_dir]
+
+        for user_entry in user_dirs:
+            for folder in USER_XDG_DIRS:
+                src_xdg = home / folder
+                if not src_xdg.is_dir():
+                    continue
+                target = user_entry / folder
+                if target.is_symlink():
+                    with contextlib.suppress(OSError):
+                        if target.resolve() == src_xdg.resolve():
+                            continue
+                        target.unlink(missing_ok=True)
+                elif target.is_dir():
+                    # Only replace empty placeholder directories created by wineboot
+                    try:
+                        if any(target.iterdir()):
+                            continue
+                        target.rmdir()
+                    except OSError:
+                        continue
+                elif target.exists():
+                    continue
+                with contextlib.suppress(OSError):
+                    target.symlink_to(src_xdg)
+
+    @staticmethod
+    def _translate_single_arg(
+        arg: str,
+        prefix_dir: Path,
+        exe_dir: Path,
+        *,
+        home_dir: Path | None = None,
+        env: dict[str, str] | None = None,
+    ) -> str:
+        """Translate Linux file path arg via winepath -w (blocking sensitive dotfiles)."""
+        if not arg:
+            return arg
+        low = arg.lower()
+        if low.startswith("file://"):
+            from urllib.parse import unquote, urlparse
+
+            parsed_path = unquote(urlparse(arg).path)
+            if parsed_path:
+                arg = parsed_path
+                low = arg.lower()
+        if low.startswith(("http://", "https://", "steam://")):
+            return arg
+        if len(arg) >= 2 and arg[1] == ":" and arg[0].isalpha():
+            return arg
+        if arg.startswith("-") or (
+            arg.startswith("/") and arg.count("/") == 1 and not Path(arg).exists()
+        ):
+            return arg
+
+        home = (home_dir or Path.home()).resolve()
+        expanded = Path(os.path.expanduser(arg))
+        linux_prefixes = (
+            "~/",
+            "./",
+            "../",
+            "/home/",
+            "/tmp/",
+            "/var/",
+            "/mnt/",
+            "/media/",
+            "/run/media/",
+        )
+        is_candidate = (
+            expanded.exists()
+            or arg.startswith(linux_prefixes)
+            or (arg.startswith("/") and arg.count("/") >= 2)
+        )
+        if not is_candidate:
+            return arg
+
+        if _is_sensitive_dot_path(expanded, home_dir=home):
+            raise PermissionError(f"Blocked access to sensitive Linux dotfile path: {arg}")
+
+        resolved = expanded.resolve(strict=False)
+        winepath_bin = shutil.which("winepath")
+        if winepath_bin:
+            wp_env = dict(env or os.environ)
+            wp_env["WINEPREFIX"] = str(prefix_dir)
+            with contextlib.suppress(Exception):
+                wp = subprocess.run(
+                    [winepath_bin, "-w", str(resolved)],
+                    env=wp_env,
+                    capture_output=True,
+                    text=True,
+                    timeout=3.0,
+                    check=False,
+                )
+                converted = (wp.stdout or "").strip()
+                if wp.returncode == 0 and converted and not converted.startswith("\\\\?\\unix"):
+                    return converted
+
+        drive_c = (prefix_dir / "drive_c").resolve(strict=False)
+        with contextlib.suppress(ValueError):
+            rel = resolved.relative_to(drive_c)
+            return "C:\\" + str(rel).replace("/", "\\")
+        with contextlib.suppress(ValueError):
+            rel = resolved.relative_to(exe_dir.resolve(strict=False))
+            return "X:\\" + str(rel).replace("/", "\\")
+        with contextlib.suppress(ValueError):
+            rel = resolved.relative_to(home)
+            return "L:\\" + str(rel).replace("/", "\\")
+        return str(resolved)
+
+    @classmethod
+    def translate_linux_path_args(
+        cls,
+        prefix_dir: Path,
+        app_args: list[str],
+        *,
+        exe_dir: Path,
+        home_dir: Path | None = None,
+        env: dict[str, str] | None = None,
+    ) -> list[str]:
+        return [
+            cls._translate_single_arg(arg, prefix_dir, exe_dir, home_dir=home_dir, env=env)
+            for arg in app_args
+        ]
+
+    def refresh_prefix(
+        self,
+        prefix_dir: Path,
+        *,
+        isolate_home: bool | None = None,
+        theme_mode: str | None = None,
+        log_pixels: int | None = None,
+    ) -> dict[str, Any]:
+        """Refresh fonts, theme colors, ClearType/HiDPI DPI, XDG links, and L:\\ on a prefix."""
+        use_iso = self.config.isolate_home if isolate_home is None else isolate_home
+        self.provision_fonts(prefix_dir)
+        mode, dpi = self.sync_theme_and_dpi(
+            prefix_dir, theme_mode=theme_mode, log_pixels=log_pixels
+        )
+        self.sync_user_xdg_and_safe_drives(prefix_dir, isolate_home=use_iso)
+        return {"prefix": str(prefix_dir), "theme": mode, "dpi": dpi}
+
+    def refresh_prefixes(self, target_id: str | None = None) -> dict[str, Any]:
+        """Rebuild/refresh theme, ClearType/DPI, fonts, and Linux XDG links on existing prefixes."""
+        mode = detect_theme_mode()
+        dpi = detect_display_dpi()
+        refreshed: list[str] = []
+        if (
+            self.base_dir.is_dir()
+            and (self.base_dir / "system.reg").is_file()
+            and target_id is None
+        ):
+            _make_tree_writable(self.base_dir)
+            self.provision_fonts(self.base_dir)
+            self.sync_theme_and_dpi(self.base_dir, theme_mode=mode, log_pixels=dpi)
+            _make_tree_readonly(self.base_dir)
+
+        if self.prefixes_dir.is_dir():
+            for entry in sorted(self.prefixes_dir.iterdir()):
+                if not entry.is_dir():
+                    continue
+                if target_id and entry.name != target_id:
+                    continue
+                meta = self._read_prefix_meta(entry)
+                self.refresh_prefix(
+                    entry,
+                    isolate_home=bool(meta.get("isolated_home", self.config.isolate_home)),
+                    theme_mode=mode,
+                    log_pixels=dpi,
+                )
+                meta["theme"] = mode
+                meta["dpi"] = dpi
+                self._write_prefix_meta(entry, meta)
+                refreshed.append(entry.name)
+
+        return {"ok": True, "refreshed": refreshed, "theme": mode, "dpi": dpi}
 
     def total_disk_bytes(self) -> int:
         total, _ = compute_dedup_tree_bytes([self.base_dir, self.prefixes_dir])
@@ -881,7 +1354,7 @@ class WinePrefixManager:
         if use_iso and created_new:
             self.isolate_prefix_home(prefix_dir)
 
-        self.provision_fonts(prefix_dir)
+        refresh_info = self.refresh_prefix(prefix_dir, isolate_home=use_iso)
 
         dxvk_active = self._apply_dxvk(prefix_dir, use_dxvk) if created_new else bool(
             self._read_prefix_meta(prefix_dir).get("dxvk", False)
@@ -898,6 +1371,8 @@ class WinePrefixManager:
             "dxvk": dxvk_active,
             "isolated_home": use_iso,
             "cow_mode": cow_mode,
+            "theme": refresh_info["theme"],
+            "dpi": refresh_info["dpi"],
             "installed_verbs": list(prev_meta.get("installed_verbs") or []),
         }
         self._write_prefix_meta(prefix_dir, meta)
@@ -1067,10 +1542,29 @@ class WinePrefixManager:
         pre_exes = _snapshot_drive_c_exes(prefix_dir) if _post_install_scan else set()
         wine_target = self._prepare_launch_target(prefix_dir, target, isolate_home=use_iso)
         env = self._base_env(prefix_dir, dxvk=bool(meta.get("dxvk", False)))
+        try:
+            translated_args = self.translate_linux_path_args(
+                prefix_dir,
+                list(app_args or []),
+                exe_dir=target.parent,
+                env=env,
+            )
+        except PermissionError as exc:
+            if use_heal:
+                self._emit_heal(
+                    str(target),
+                    13,
+                    str(exc),
+                    wine_installed=True,
+                    dxvk_active=bool(meta.get("dxvk", False)),
+                    prefix_id=str(meta.get("id") or ""),
+                )
+            return {"ok": False, "exit_code": 13, "error": str(exc)}
+
         if analysis.installer_type == "msi":
-            cmd = [wine_bin, "msiexec", "/i", wine_target, *(app_args or [])]
+            cmd = [wine_bin, "msiexec", "/i", wine_target, *translated_args]
         else:
-            cmd = [wine_bin, wine_target, *(app_args or [])]
+            cmd = [wine_bin, wine_target, *translated_args]
 
         stderr_tail = ""
         exit_code = 1
@@ -1258,6 +1752,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--prune", nargs="?", const="__ALL__", default=None, metavar="ID",
                    help="Prune unused per-app prefixes (or a specific prefix ID)")
     p.add_argument(
+        "--refresh",
+        nargs="?",
+        const="__ALL__",
+        default=None,
+        metavar="ID",
+        help="Rebuild/refresh theme, HiDPI fonts, and Linux XDG links on existing prefixes",
+    )
+    p.add_argument(
         "--include-base",
         action="store_true",
         help="Also remove wine-base during --prune",
@@ -1311,6 +1813,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.prune is not None:
         tid = None if args.prune == "__ALL__" else str(args.prune)
         res = mgr.prune_prefixes(target_id=tid, include_base=bool(args.include_base))
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+
+    if args.refresh is not None:
+        tid = None if args.refresh == "__ALL__" else str(args.refresh)
+        res = mgr.refresh_prefixes(target_id=tid)
         print(json.dumps(res, ensure_ascii=False))
         return 0
 

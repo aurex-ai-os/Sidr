@@ -22,6 +22,8 @@ from sidr_exe.manager import (
     WinePrefixManager,
     _effective_dll_overrides,
     compute_dedup_tree_bytes,
+    detect_display_dpi,
+    detect_theme_mode,
     generate_desktop_entry,
 )
 
@@ -205,16 +207,20 @@ def test_wine_prefix_manager_cow_isolation_quota_and_cleanup(
     assert not (base_dir / "drive_c" / "windows" / "Installer" / "bloat.tmp").exists()
     assert not (base_dir / "dosdevices" / "z:").exists()
 
-    # Verify per-app prefix isolated Z:\ & Documents symlink, mapped X:\ to exe parent
+    # Verify per-app prefix keeps Z:\ isolated, maps L:\ -> $HOME & X:\ -> exe parent,
+    # and symlinks Linux XDG dirs into drive_c/users/<user>/
     pfx = Path(res["prefix"])
     assert not (pfx / "dosdevices" / "z:").exists()
     assert (pfx / "dosdevices" / "x:").is_symlink()
+    assert (pfx / "dosdevices" / "l:").is_symlink()
+    assert (pfx / "dosdevices" / "l:").resolve() == (tmp_path / "home").resolve()
     docs_dir = pfx / "drive_c" / "users" / "hell" / "Documents"
-    assert docs_dir.is_dir() and not docs_dir.is_symlink()
+    assert docs_dir.is_symlink()
+    assert docs_dir.resolve() == (tmp_path / "home" / "Documents").resolve()
 
     # Verify WINEDLLOVERRIDES and wineserver -k cleanup ran
     log_txt = (tmp_path / "wine_invocations.log").read_text(encoding="utf-8")
-    assert f"OVERRIDES={BASE_DLL_OVERRIDES}" in log_txt
+    assert f"OVERRIDES={_effective_dll_overrides(dxvk=False)}" in log_txt
     assert "X:\\\\MyGame.exe" in log_txt
     assert "wineserver:['-k']" in log_txt
 
@@ -472,6 +478,7 @@ def test_provision_fonts_symlinks_and_systemlink(tmp_path: Path) -> None:
     sys_fonts = tmp_path / "sysfonts"
     sys_fonts.mkdir()
     for fname in (
+        "Inter.ttc",
         "LiberationSans-Regular.ttf",
         "DejaVuSans.ttf",
         "NotoSans-Regular.ttf",
@@ -488,15 +495,17 @@ def test_provision_fonts_symlinks_and_systemlink(tmp_path: Path) -> None:
     WinePrefixManager.provision_fonts(prefix_dir, font_search_dirs=(sys_fonts,))
 
     fonts_dir = prefix_dir / "drive_c" / "windows" / "Fonts"
-    assert (fonts_dir / ".sidr-fonts").read_text(encoding="utf-8").strip() == "2"
+    assert (fonts_dir / ".sidr-fonts").read_text(encoding="utf-8").strip() == "3"
     assert (fonts_dir / "arial.ttf").is_symlink()
+    assert (fonts_dir / "inter.ttc").is_symlink()
     assert (fonts_dir / "seguisym.ttf").is_symlink()
     assert (fonts_dir / "NotoSansDevanagari-Regular.ttf").is_symlink()
 
     reg_txt = sys_reg.read_text(encoding="utf-8")
-    assert '"SidrFontLink"="2"' in reg_txt
-    assert '"Segoe UI"="Arial"' in reg_txt
-    assert '"Arial"=str(7):' in reg_txt
+    assert '"SidrFontLink"="3"' in reg_txt
+    assert '"Segoe UI"="Inter"' in reg_txt
+    assert '"MS Shell Dlg"="Inter"' in reg_txt
+    assert '"Inter"=str(7):' in reg_txt
     assert "NotoSansDevanagari-Regular.ttf,Noto Sans Devanagari" in reg_txt
     # Substituted faces must not appear in FontLink\\SystemLink (Wine ignores them)
     sys_link_section = reg_txt.split("FontLink\\\\SystemLink", 1)[1]
@@ -517,3 +526,102 @@ def test_effective_dll_overrides_respects_local_gecko(tmp_path: Path) -> None:
     assert _effective_dll_overrides(dxvk=True, gecko_dirs=(gecko_dir,)) == (
         "mscoree,winemenubuilder.exe=;d3d9,d3d10core,d3d11,dxgi=n,b"
     )
+
+
+def test_theme_sync_cleartype_and_hidpi_user_reg(tmp_path: Path) -> None:
+    dark_cfg = tmp_path / "dark_config.json"
+    dark_cfg.write_text('{"theme": {"preset": "mokka"}}', encoding="utf-8")
+    assert detect_theme_mode(dark_cfg) == "dark"
+
+    light_cfg = tmp_path / "light_config.json"
+    light_cfg.write_text('{"theme": {"mode": "light"}}', encoding="utf-8")
+    assert detect_theme_mode(light_cfg) == "light"
+
+    assert detect_display_dpi(monitors_json='[{"focused": true, "scale": 1.25}]') == 120
+    assert detect_display_dpi(monitors_json='[{"focused": true, "scale": 1.5}]') == 144
+
+    prefix_dir = tmp_path / "pfx"
+    prefix_dir.mkdir()
+    mode, dpi = WinePrefixManager.sync_theme_and_dpi(prefix_dir, theme_mode="dark", log_pixels=144)
+    assert mode == "dark"
+    assert dpi == 144
+
+    user_reg = (prefix_dir / "user.reg").read_text(encoding="utf-8")
+    assert '"Window"="24 26 32"' in user_reg
+    assert '"WindowText"="230 234 242"' in user_reg
+    assert '"Hilight"="59 130 246"' in user_reg
+    assert '"FontSmoothing"="2"' in user_reg
+    assert '"FontSmoothingType"=dword:00000002' in user_reg
+    assert '"FontSmoothingGamma"=dword:00000578' in user_reg
+    assert '"FontSmoothingOrientation"=dword:00000001' in user_reg
+    assert '"LogPixels"=dword:00000090' in user_reg
+    assert '"ShowDotFiles"="N"' in user_reg
+
+    # Switching to light theme updates the exact section cleanly without duplicating headers
+    WinePrefixManager.sync_theme_and_dpi(prefix_dir, theme_mode="light", log_pixels=96)
+    updated_reg = (prefix_dir / "user.reg").read_text(encoding="utf-8")
+    assert updated_reg.count("[Control Panel\\\\Colors]") == 1
+    assert '"Window"="245 247 250"' in updated_reg
+    assert '"WindowText"="20 23 31"' in updated_reg
+    assert '"LogPixels"=dword:00000060' in updated_reg
+
+
+def test_xdg_links_safe_drive_cli_path_translation_and_refresh(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir = _make_mock_wine_env(tmp_path, exit_code=0)
+    winepath_bin = bin_dir / "winepath"
+    winepath_bin.write_text(
+        "#!/usr/bin/env python3\n"
+        "import pathlib, sys\n"
+        "p = sys.argv[-1]\n"
+        f"home = {str((tmp_path / 'home').resolve())!r}\n"
+        "if p.startswith(home + '/'):\n"
+        "    print('L:\\\\' + p[len(home) + 1:].replace('/', '\\\\'))\n"
+        "else:\n"
+        "    print('Z:\\\\' + p.lstrip('/').replace('/', '\\\\'))\n",
+        encoding="utf-8",
+    )
+    winepath_bin.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ.get('PATH', '')}")
+
+    home = tmp_path / "home"
+    for folder in ("Desktop", "Documents", "Downloads"):
+        (home / folder).mkdir(parents=True, exist_ok=True)
+    sample_zip = home / "Downloads" / "archive.zip"
+    sample_zip.write_bytes(b"PK\x03\x04")
+    ssh_key = home / ".ssh" / "id_rsa"
+    ssh_key.parent.mkdir(parents=True, exist_ok=True)
+    ssh_key.write_text("SECRET", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USER", "hell")
+
+    exe_path = _make_synthetic_pe(tmp_path / "Editor.exe")
+    mgr = WinePrefixManager(data_dir=tmp_path / "sidr-data", disk_cap_mb=1024)
+    res = mgr.run_exe(exe_path, ["/S", str(sample_zip), "https://example.com"], auto_heal=False)
+    assert res["ok"] is True
+
+    pfx = Path(res["prefix"])
+    for folder in ("Desktop", "Documents", "Downloads"):
+        link_p = pfx / "drive_c" / "users" / "hell" / folder
+        assert link_p.is_symlink()
+        assert link_p.resolve() == (home / folder).resolve()
+    assert (pfx / "dosdevices" / "l:").resolve() == home.resolve()
+    assert not (pfx / "dosdevices" / "z:").exists()
+
+    # Check winepath translated Linux path into L:\Downloads\archive.zip and kept /S + URL
+    log_txt = (tmp_path / "wine_invocations.log").read_text(encoding="utf-8")
+    assert "L:\\\\Downloads\\\\archive.zip" in log_txt
+    assert "'/S'" in log_txt
+    assert "'https://example.com'" in log_txt
+
+    # Sensitive dotfile paths are blocked before launching Wine
+    blocked = mgr.run_exe(exe_path, [str(ssh_key)], auto_heal=False)
+    assert blocked["ok"] is False
+    assert blocked["exit_code"] == 13
+    assert "Blocked access" in blocked["error"]
+
+    # Refresh updates existing prefix metadata cleanly
+    refreshed = mgr.refresh_prefixes()
+    assert refreshed["ok"] is True
+    assert Path(res["prefix"]).name in refreshed["refreshed"]

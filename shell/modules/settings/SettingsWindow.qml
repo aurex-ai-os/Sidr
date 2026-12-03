@@ -450,7 +450,11 @@ FloatingWindow {
                 try {
                     const obj = JSON.parse((text || "").trim() || "{}");
                     if (obj && obj.ok) {
-                        win.exeStatusMsg = "Reclaimed " + Number(obj.reclaimed_mb || 0).toFixed(1) + " MB (" + (obj.removed ? obj.removed.length : 0) + " prefix(es))";
+                        if (Array.isArray(obj.refreshed)) {
+                            win.exeStatusMsg = "Refreshed " + obj.refreshed.length + " prefix(es) (" + (obj.theme || "dark") + " · " + (obj.dpi || 96) + " DPI)";
+                        } else {
+                            win.exeStatusMsg = "Reclaimed " + Number(obj.reclaimed_mb || 0).toFixed(1) + " MB (" + (obj.removed ? obj.removed.length : 0) + " prefix(es))";
+                        }
                     }
                 } catch (e) {}
                 win.loadExeStatus();
@@ -462,6 +466,24 @@ FloatingWindow {
     function loadExeStatus() {
         exeStatusProc.running = false;
         exeStatusProc.running = true;
+    }
+
+    function refreshExePrefixes(targetId) {
+        if (win.exeBusy) return;
+        win.exeBusy = true;
+        win.exeStatusMsg = "Refreshing theme & links…";
+        if (targetId && targetId !== "") {
+            exePruneProc.command = [
+                "sh", "-c",
+                "\"$HOME/projects/ai-native-shell/bin/hybrid-run\" --refresh \"$1\"",
+                "sidr-refresh",
+                String(targetId)
+            ];
+        } else {
+            exePruneProc.command = ["sh", "-c", "\"$HOME/projects/ai-native-shell/bin/hybrid-run\" --refresh"];
+        }
+        exePruneProc.running = false;
+        exePruneProc.running = true;
     }
 
     function pruneExePrefixes(targetId) {
@@ -3362,6 +3384,32 @@ FloatingWindow {
                                                 "kitty", "--title", "Sidr binfmt_misc Setup", "-e", "bash", "-c",
                                                 "bash \"$HOME/projects/ai-native-shell/scripts/setup-binfmt.sh\"; echo; read -n 1 -s -r -p 'Press any key to close...'"
                                             ])
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 32
+                                        radius: 10
+                                        color: exeRefreshPrefixesMouse.containsMouse ? Qt.rgba(0.231, 0.510, 0.965, 0.24) : Qt.rgba(0.231, 0.510, 0.965, 0.14)
+                                        border.color: Qt.rgba(0.231, 0.510, 0.965, 0.28)
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: win.exeBusy ? "Working…" : "Refresh Theme & Links"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.DemiBold
+                                            color: Tokens.accentBlue
+                                        }
+
+                                        MouseArea {
+                                            id: exeRefreshPrefixesMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win.refreshExePrefixes("")
                                         }
                                     }
 
