@@ -203,17 +203,17 @@ def test_wine_prefix_manager_cow_isolation_quota_and_cleanup(
     assert not (base_dir / "drive_c" / "windows" / "Installer" / "bloat.tmp").exists()
     assert not (base_dir / "dosdevices" / "z:").exists()
 
-    # Verify per-app prefix isolated Z:\ & Documents symlink, mapped D:\ to exe parent
+    # Verify per-app prefix isolated Z:\ & Documents symlink, mapped X:\ to exe parent
     pfx = Path(res["prefix"])
     assert not (pfx / "dosdevices" / "z:").exists()
-    assert (pfx / "dosdevices" / "d:").is_symlink()
+    assert (pfx / "dosdevices" / "x:").is_symlink()
     docs_dir = pfx / "drive_c" / "users" / "hell" / "Documents"
     assert docs_dir.is_dir() and not docs_dir.is_symlink()
 
     # Verify WINEDLLOVERRIDES and wineserver -k cleanup ran
     log_txt = (tmp_path / "wine_invocations.log").read_text(encoding="utf-8")
     assert f"OVERRIDES={BASE_DLL_OVERRIDES}" in log_txt
-    assert "D:\\\\MyGame.exe" in log_txt
+    assert "X:\\\\MyGame.exe" in log_txt
     assert "wineserver:['-k']" in log_txt
 
     status = mgr.get_status()
@@ -442,7 +442,7 @@ def test_post_install_discovery_desktop_and_autolaunch(
         overlay=b"Inno Setup Setup Data (6.2.0)",
     )
     mgr = WinePrefixManager(data_dir=tmp_path / "sidr-data", disk_cap_mb=1024)
-    res = mgr.run_exe(setup_exe, auto_heal=False)
+    res = mgr.run_exe(setup_exe, auto_heal=False, auto_verbs=True)
     assert res["ok"] is True
     assert wtricks_log.read_text(encoding="utf-8").strip() == "-q vcrun2022"
     assert res["installed_exe"].endswith("Program Files/MyApp/MyApp.exe")

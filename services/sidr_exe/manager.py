@@ -21,8 +21,8 @@ from typing import Any
 from .analyzer import VERB_ESTIMATED_MB, ExeAnalysis, analyze_exe, extract_jar_overlay
 
 DEFAULT_DISK_CAP_MB = 1024
-BASE_DLL_OVERRIDES = "mscoree,mshtml="
-DXVK_DLL_OVERRIDES = "mscoree,mshtml=;d3d9,d3d10core,d3d11,dxgi=n,b"
+BASE_DLL_OVERRIDES = "mscoree,mshtml,winemenubuilder.exe="
+DXVK_DLL_OVERRIDES = "mscoree,mshtml,winemenubuilder.exe=;d3d9,d3d10core,d3d11,dxgi=n,b"
 DXVK_DLL_NAMES = ("d3d9.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll")
 USER_ISOLATE_DIRS = (
     "Desktop",
@@ -347,21 +347,6 @@ def compute_dedup_tree_bytes(
     return total, seen
 
 
-def _notify_user(title: str, body: str) -> None:
-    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
-        return
-    ns = shutil.which("notify-send")
-    if not ns:
-        return
-    with contextlib.suppress(Exception):
-        subprocess.run(
-            [ns, "-a", "Sidr", "-t", "4000", title, body],
-            capture_output=True,
-            timeout=1.5,
-            check=False,
-        )
-
-
 class WinePrefixManager:
     """Manages 1 read-only base Wine prefix and per-app CoW prefixes under <= 1024 MB."""
 
@@ -538,12 +523,12 @@ class WinePrefixManager:
         self.base_dir.parent.mkdir(parents=True, exist_ok=True)
         if self.base_dir.exists():
             _make_tree_writable(self.base_dir)
-        _notify_user("Sidr Windows (.exe)", "Initializing isolated Wine base prefix…")
 
         wineboot = shutil.which("wineboot")
         init_cmd = [wineboot, "--init"] if wineboot else [wine_bin, "wineboot", "--init"]
         env = self._base_env(self.base_dir, dxvk=False)
-        env["DISPLAY"] = env.get("DISPLAY", "")
+        env["DISPLAY"] = ""
+        env["WAYLAND_DISPLAY"] = ""
         try:
             res = subprocess.run(
                 init_cmd,
@@ -697,18 +682,20 @@ class WinePrefixManager:
         use_dxvk = self.config.dxvk_enabled if dxvk is None else dxvk
         use_iso = self.config.isolate_home if isolate_home is None else isolate_home
 
-        if not prefix_dir.exists():
+        created_new = not prefix_dir.exists()
+        if created_new:
             # Ensure we have room before creating a new CoW prefix
             self.enforce_disk_ceiling(reserve_bytes=4 * 1024 * 1024)
             cow_mode = self._copy_cow_prefix(self.base_dir, prefix_dir)
         else:
             cow_mode = "existing"
-            _make_tree_writable(prefix_dir)
 
-        if use_iso:
+        if use_iso and created_new:
             self.isolate_prefix_home(prefix_dir)
 
-        dxvk_active = self._apply_dxvk(prefix_dir, use_dxvk)
+        dxvk_active = self._apply_dxvk(prefix_dir, use_dxvk) if created_new else bool(
+            self._read_prefix_meta(prefix_dir).get("dxvk", False)
+        )
         now = time.time()
         meta_file = prefix_dir / META_FILENAME
         prev_meta = self._read_prefix_meta(prefix_dir) if meta_file.is_file() else {}
@@ -721,15 +708,17 @@ class WinePrefixManager:
             "dxvk": dxvk_active,
             "isolated_home": use_iso,
             "cow_mode": cow_mode,
+            "installed_verbs": list(prev_meta.get("installed_verbs") or []),
         }
         self._write_prefix_meta(prefix_dir, meta)
-        self.enforce_disk_ceiling()
+        if created_new:
+            self.enforce_disk_ceiling()
         return prefix_dir, meta
 
     def _prepare_launch_target(
         self, prefix_dir: Path, exe_path: Path, *, isolate_home: bool
     ) -> str:
-        """Return Wine target path; bind D: to exe parent when Z: is isolated."""
+        """Return Wine target path; bind X: to exe parent when Z: is isolated."""
         drive_c = (prefix_dir / "drive_c").resolve()
         resolved_exe = exe_path.resolve()
         try:
@@ -743,17 +732,18 @@ class WinePrefixManager:
 
         dosdevices = prefix_dir / "dosdevices"
         dosdevices.mkdir(parents=True, exist_ok=True)
-        d_drive = dosdevices / "d:"
-        if d_drive.is_symlink() or d_drive.exists():
+        # Use X: rather than D:/E:/F: which collide with Wine block-device symlinks (d::, e::)
+        x_drive = dosdevices / "x:"
+        if x_drive.is_symlink() or x_drive.exists():
             try:
-                if d_drive.is_dir() and not d_drive.is_symlink():
-                    shutil.rmtree(d_drive)
+                if x_drive.is_dir() and not x_drive.is_symlink():
+                    shutil.rmtree(x_drive)
                 else:
-                    d_drive.unlink()
+                    x_drive.unlink()
             except OSError:
                 pass
-        d_drive.symlink_to(resolved_exe.parent)
-        return f"D:\\{resolved_exe.name}"
+        x_drive.symlink_to(resolved_exe.parent)
+        return f"X:\\{resolved_exe.name}"
 
     def _provision_verbs(
         self,
@@ -775,10 +765,6 @@ class WinePrefixManager:
         if not wtricks:
             return []
 
-        _notify_user(
-            "Sidr Windows (.exe)",
-            f"Provisioning {', '.join(needed)} for {Path(analysis.path).name}…",
-        )
         applied: list[str] = []
         env = self._base_env(prefix_dir, dxvk=bool(meta.get("dxvk", False)))
         env["DISPLAY"] = env.get("DISPLAY", "")
@@ -829,6 +815,7 @@ class WinePrefixManager:
         isolate_home: bool | None = None,
         auto_heal: bool | None = None,
         force_wine: bool = False,
+        auto_verbs: bool = False,
         auto_launch_installed: bool = True,
         _post_install_scan: bool = True,
     ) -> dict[str, Any]:
@@ -876,7 +863,8 @@ class WinePrefixManager:
                 dxvk=eff_dxvk,
                 isolate_home=use_iso,
             )
-            self._provision_verbs(prefix_dir, meta, analysis)
+            if auto_verbs:
+                self._provision_verbs(prefix_dir, meta, analysis)
         except DiskCeilingExceededError as exc:
             if use_heal:
                 self._emit_heal(str(target), 28, str(exc), wine_installed=True, disk_over_cap=True)
@@ -1106,6 +1094,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Bypass native Java fast-path for Launch4j/JAR wrappers",
     )
     p.add_argument(
+        "--auto-verbs",
+        action="store_true",
+        help="Run winetricks verb pre-provisioning before launching",
+    )
+    p.add_argument(
         "--no-auto-launch",
         action="store_true",
         help="Do not auto-launch newly installed .exe after installer finishes",
@@ -1147,6 +1140,7 @@ def main(argv: list[str] | None = None) -> int:
         isolate_home=False if args.expose_home else None,
         auto_heal=False if args.no_heal else None,
         force_wine=bool(args.force_wine),
+        auto_verbs=bool(args.auto_verbs),
         auto_launch_installed=not bool(args.no_auto_launch),
     )
     if not res.get("ok") and res.get("error"):
