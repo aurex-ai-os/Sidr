@@ -79,6 +79,10 @@ ShellRoot {
         id: cfgStore
     }
 
+    MediaService {
+        id: mediaService
+    }
+
     Binding {
         target: Tokens
         property: "reducedMotion"
@@ -207,15 +211,20 @@ ShellRoot {
     }
 
     DesktopCanvas {
+        id: desktopCanvas
         configStore: cfgStore
         onWallpaperSettingsRequested: root.launchSettingsApp("background")
         onAiSendRequested: function(promptText) {
             dock.openAiWithPrompt(promptText);
         }
+        onWebAppRemoved: function(_slug) {
+            launcher.refreshWebApps();
+        }
     }
 
     DesktopWidgets {
         configStore: cfgStore
+        mediaService: mediaService
     }
 
     Variants {
@@ -309,6 +318,7 @@ ShellRoot {
     Dock {
         id: dock
         configStore: cfgStore
+        mediaService: mediaService
         windowSyncRevision: root.windowSyncRevision
     }
 
@@ -329,6 +339,7 @@ ShellRoot {
         onAiAskRequested: function(promptText) {
             dock.openAiWithPrompt(promptText);
         }
+        onWebAppChanged: desktopCanvas.refreshDesktopMetadata()
     }
 
     VolumeOsd {
@@ -367,6 +378,7 @@ ShellRoot {
     LockScreen {
         id: lockOverlay
         configStore: cfgStore
+        mediaService: mediaService
         aiPendingApproval: dock.aiPendingApproval
         aiPendingApprovalCount: dock.aiPendingApprovalCount
         aiBuddyState: dock.aiBuddyState

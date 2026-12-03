@@ -17,12 +17,14 @@ PanelWindow {
 
     signal wallpaperSettingsRequested()
     signal aiSendRequested(string promptText)
+    signal webAppRemoved(string slug)
 
     readonly property string homeDir: Quickshell.env("HOME") || "/home/hell"
     readonly property string desktopDir: canvas.homeDir + "/Desktop"
     readonly property string layoutPath: canvas.homeDir + "/.local/share/sidr/desktop-layout.json"
     readonly property string scriptsDir: canvas.homeDir + "/.config/hypr/scripts"
     readonly property string hybridRunBin: canvas.homeDir + "/projects/ai-native-shell/bin/hybrid-run"
+    readonly property string sidrWebappBin: canvas.homeDir + "/projects/ai-native-shell/bin/sidr-webapp"
     readonly property string desktopItemsPy: String(Qt.resolvedUrl("desktop_items.py")).replace(/^file:\/\//, "")
 
     readonly property bool iconsVisible: canvas.configStore ? canvas.configStore.showDesktopIcons : true
@@ -568,6 +570,24 @@ PanelWindow {
         Quickshell.execDetached(cmd);
     }
 
+    function removeWebApp(item) {
+        if (!item || item.isStack) return;
+        const slug = String(item.webAppSlug || item.displayName || item.name || "").replace(/\.desktop$/i, "").trim();
+        if (!slug) return;
+        opProc.command = [
+            "sh", "-c",
+            "bin=\"$1\"; slug=\"$2\"; " +
+            "if [ -x \"$bin\" ]; then exec \"$bin\" remove \"$slug\" --json; " +
+            "else exec sidr-webapp remove \"$slug\" --json; fi",
+            "sidr-webapp-remove",
+            canvas.sidrWebappBin,
+            slug
+        ];
+        opProc.running = false;
+        opProc.running = true;
+        canvas.webAppRemoved(slug);
+    }
+
     function trashSelected() {
         const names = canvas.selectedNames || [];
         if (names.length === 0) return;
@@ -669,6 +689,8 @@ PanelWindow {
             Quickshell.execDetached(["kitty", "--directory", dir]);
         } else if (actionId === "send_ai" && target) {
             canvas.aiSendRequested("Help me inspect or organize desktop item: " + target.path);
+        } else if (actionId === "remove_webapp" && target) {
+            canvas.removeWebApp(target);
         } else if (actionId === "trash" && target) {
             if (canvas.selectedNames.indexOf(target.name) < 0) canvas.selectedNames = [target.name];
             canvas.trashSelected();

@@ -501,6 +501,10 @@ def parse_desktop_file(path: pathlib.Path) -> dict[str, Any]:
         "no_display": False,
         "categories": [],
         "mime_types": [],
+        "startup_wm_class": "",
+        "is_web_app": False,
+        "web_app_slug": "",
+        "web_app_url": "",
     }
     in_entry = False
     try:
@@ -550,6 +554,20 @@ def parse_desktop_file(path: pathlib.Path) -> dict[str, Any]:
             data["categories"] = [c for c in v.split(";") if c]
         elif k == "MimeType":
             data["mime_types"] = [m for m in v.split(";") if m]
+        elif k == "StartupWMClass":
+            data["startup_wm_class"] = v
+        elif k == "X-Sidr-WebApp":
+            data["is_web_app"] = v.lower() == "true"
+        elif k == "X-Sidr-WebApp-Slug":
+            data["web_app_slug"] = v
+        elif k == "X-Sidr-WebApp-URL":
+            data["web_app_url"] = v
+    if data["is_web_app"] and not data["web_app_slug"]:
+        wm = str(data.get("startup_wm_class") or "")
+        if wm.startswith("sidr-webapp-"):
+            data["web_app_slug"] = wm.removeprefix("sidr-webapp-")
+        else:
+            data["web_app_slug"] = path.stem.removeprefix("sidr-webapp-")
     return data
 
 
@@ -689,6 +707,9 @@ def scan_desktop(
         launch_url = ""
         desktop_exec = ""
         desktop_terminal = False
+        is_web_app = False
+        web_app_slug = ""
+        web_app_url = ""
         if is_dir:
             icon_name = "folder"
         elif is_img:
@@ -711,6 +732,9 @@ def scan_desktop(
             disp = desk["name"] or entry.stem
             ic = desk["icon"]
             icon_name = "launcher"
+            is_web_app = bool(desk.get("is_web_app"))
+            web_app_slug = str(desk.get("web_app_slug") or "")
+            web_app_url = str(desk.get("web_app_url") or "")
             if desk["type"].lower() == "link" and desk["url"]:
                 launch_kind = "desktop_link"
                 launch_url = desk["url"]
@@ -720,8 +744,8 @@ def scan_desktop(
                 launch_kind = "desktop_app"
                 desktop_exec = desk["exec"]
                 desktop_terminal = bool(desk["terminal"])
-                k_lbl = "Application Shortcut"
-                sz_s = "App"
+                k_lbl = "Web App" if is_web_app else "Application Shortcut"
+                sz_s = "Web App" if is_web_app else "App"
         elif not is_dir and ext == ".lnk":
             is_shortcut = True
             lnk = parse_lnk_file(entry)
@@ -868,6 +892,9 @@ def scan_desktop(
                 "launchUrl": launch_url,
                 "desktopExec": desktop_exec,
                 "desktopTerminal": desktop_terminal,
+                "isWebApp": is_web_app,
+                "webAppSlug": web_app_slug,
+                "webAppUrl": web_app_url,
             }
         )
 

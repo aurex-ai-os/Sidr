@@ -32,6 +32,14 @@ PanelWindow {
     property real _pointerLookY: 0.0
     property bool _pointerTracked: false
 
+    // Web App installer state (0 MB idle RAM; fetched on demand)
+    property var installedWebApps: []
+    property var installedWebAppsMap: ({})
+    property var removedWebAppSlugs: ({})
+    property string webAppCustomName: ""
+    property bool webAppEditingName: false
+    property bool webAppBusy: false
+
     // Persistent frequency, routine & query history (~/.local/share/sidr/launcher-state.json)
     property var appFrequency: ({})
     property var routineFreq: ({})
@@ -63,10 +71,13 @@ PanelWindow {
     signal captureRegionRequested()
     signal ocrRequested()
     signal aiAskRequested(string promptText)
+    signal webAppChanged()
 
     readonly property string homeDir: Quickshell.env("HOME") || ""
     readonly property string scriptsDir: homeDir + "/.config/hypr/scripts"
     readonly property string hybridRunBin: homeDir + "/projects/ai-native-shell/bin/hybrid-run"
+    readonly property string sidrWebappBin: homeDir + "/projects/ai-native-shell/bin/sidr-webapp"
+    readonly property string sidrLaunchWebappBin: homeDir + "/projects/ai-native-shell/bin/sidr-launch-webapp"
     readonly property string statePath: homeDir + "/.local/share/sidr/launcher-state.json"
 
     // Config flags with safe defaults
@@ -119,7 +130,7 @@ PanelWindow {
             return "error";
         }
         if (mode === "settings" || mode === "keybinds" || mode === "actions") return "question";
-        if (mode === "files" || mode === "web" || mode === "clipboard" || mode === "bookmarks") return "tool";
+        if (mode === "files" || mode === "web" || mode === "webapp" || mode === "clipboard" || mode === "bookmarks") return "tool";
         if (launcher.trimmedQuery !== "" && launcher.displayedResults.length > 0) return "done";
         return "idle";
     }
@@ -128,7 +139,7 @@ PanelWindow {
         const mode = launcher.effectiveMode;
         if (mode === "shell") return "run_shell";
         if (mode === "files" || launcher.filesLoading) return "search";
-        if (mode === "web" || mode === "bookmarks" || launcher.webLoading) return "web";
+        if (mode === "web" || mode === "webapp" || mode === "bookmarks" || launcher.webLoading) return "web";
         if (mode === "clipboard") return "edit";
         if (launcher.dictLoading) return "search";
         return "";
@@ -180,6 +191,14 @@ PanelWindow {
             return "";
         const m = launcher.trimmedQuery.match(/^(?:define|definition|def)\s+([a-zA-Z-]{2,32})$/i);
         return m ? m[1].toLowerCase() : "";
+    }
+
+    readonly property var webAppCandidate: {
+        if (launcher.instantHero) return null;
+        const mode = launcher.effectiveMode;
+        if (mode === "clipboard" || mode === "keybinds" || mode === "shell" || mode === "ai" || mode === "settings" || mode === "bookmarks")
+            return null;
+        return Spotlight.looksLikeWebAppQuery(launcher.query, launcher.parsedMeta);
     }
 
     // Settings Index Items
@@ -262,6 +281,7 @@ PanelWindow {
         const bucket = Spotlight.currentRoutineBucket();
         const routineMap = (launcher.routineFreq && launcher.routineFreq[bucket]) ? launcher.routineFreq[bucket] : {};
         const scored = [];
+        const seenIds = {};
 
         for (let i = 0; i < raw.length; i++) {
             const entry = raw[i];
@@ -269,12 +289,20 @@ PanelWindow {
             if (!launcher.appCategoryMatches(entry, catFilter)) continue;
 
             const id = entry.id || entry.name || "";
+            const cleanId = String(id).replace(/\.desktop$/i, "");
+            if (cleanId.startsWith("sidr-webapp-")) {
+                const slugPart = cleanId.slice("sidr-webapp-".length);
+                if (launcher.removedWebAppSlugs && launcher.removedWebAppSlugs[slugPart]) continue;
+            }
+            seenIds[cleanId] = true;
+
+            const wa = (launcher.installedWebAppsMap && launcher.installedWebAppsMap[cleanId]) ? launcher.installedWebAppsMap[cleanId] : null;
             const name = entry.name || "Unknown";
             const generic = entry.genericName || "";
             const comment = entry.comment || "";
             const keywords = Array.isArray(entry.keywords) ? entry.keywords.join(" ") : "";
             const cats = Array.isArray(entry.categories) ? entry.categories.join(" ") : "";
-            const hay = name + " " + generic + " " + comment + " " + keywords + " " + id + " " + cats;
+            const hay = name + " " + generic + " " + comment + " " + keywords + " " + id + " " + cats + (wa ? (" webapp " + wa.url + " " + wa.slug) : "");
 
             if (!Spotlight.matchesBooleanHaystack(hay, meta)) continue;
 
@@ -283,35 +311,136 @@ PanelWindow {
             let sc = Spotlight.computeItemScore(name, hay, q, freq, rFreq, false);
             if (q.length >= 2 && launcher.isSidrApp(entry)) sc -= 60;
 
-            scored.push({ entry: entry, score: sc, freq: freq, id: id });
+            scored.push({ entry: entry, score: sc, freq: freq, id: id, wa: wa });
+        }
+
+        // Include newly installed Web Apps immediately before DesktopEntries refreshes
+        if (!catFilter || catFilter === "All" || catFilter === "Web") {
+            const waList = launcher.installedWebApps || [];
+            for (let k = 0; k < waList.length; k++) {
+                const wa = waList[k];
+                const expectedId = "sidr-webapp-" + wa.slug;
+                if (seenIds[expectedId]) continue;
+                if (launcher.removedWebAppSlugs && launcher.removedWebAppSlugs[wa.slug]) continue;
+                const hay = wa.name + " " + wa.url + " " + wa.slug + " webapp";
+                if (!Spotlight.matchesBooleanHaystack(hay, meta)) continue;
+                const sc = Spotlight.computeItemScore(wa.name, hay, q, 0, 0, false);
+                scored.push({ entry: null, score: sc, freq: 0, id: expectedId, wa: wa });
+            }
         }
 
         scored.sort(function(a, b) {
+            const aName = a.entry ? (a.entry.name || "") : (a.wa ? a.wa.name : "");
+            const bName = b.entry ? (b.entry.name || "") : (b.wa ? b.wa.name : "");
             if (launcher.browseMode === "apps" && meta.freeText === "" && a.freq === 0 && b.freq === 0)
-                return (a.entry.name || "").toLowerCase().localeCompare((b.entry.name || "").toLowerCase());
+                return aName.toLowerCase().localeCompare(bName.toLowerCase());
             if (Math.abs(a.score - b.score) > 0.1) return a.score - b.score;
-            return (a.entry.name || "").toLowerCase().localeCompare((b.entry.name || "").toLowerCase());
+            return aName.toLowerCase().localeCompare(bName.toLowerCase());
         });
 
         const out = [];
         const lim = Math.min(limit, scored.length);
         for (let j = 0; j < lim; j++) {
-            const e = scored[j].entry;
+            const row = scored[j];
+            const e = row.entry;
+            const wa = row.wa;
+            if (!e && wa) {
+                out.push({
+                    kind: "webapp_installed",
+                    score: row.score,
+                    title: wa.name,
+                    subtitle: wa.url,
+                    detail: "Sidr Web App (" + wa.url + ")\nDesktop ID: sidr-webapp-" + wa.slug,
+                    iconName: "launcher",
+                    iconSource: wa.icon || "",
+                    desktopEntry: null,
+                    isWebApp: true,
+                    webAppSlug: wa.slug,
+                    webAppUrl: wa.url,
+                    badge: "Web App",
+                    badgeColor: Tokens.accentBlue,
+                    copyValue: wa.url,
+                    path: wa.desktop_entry || ""
+                });
+                continue;
+            }
             const catBadge = launcher.appDisplayCategory(e);
+            const isWa = !!wa;
+            const badgeText = isWa
+                ? (row.freq > 0 ? ("Web App · " + row.freq + "×") : "Web App")
+                : (row.freq > 0 ? (catBadge + " · " + row.freq + "×") : catBadge);
             out.push({
                 kind: "app",
-                score: scored[j].score,
+                score: row.score,
                 title: e.name || "Unknown",
-                subtitle: (e.genericName && e.genericName !== "") ? e.genericName : (e.comment || e.id || ""),
+                subtitle: isWa ? wa.url : ((e.genericName && e.genericName !== "") ? e.genericName : (e.comment || e.id || "")),
                 detail: (e.comment || "") + (e.id ? ("\nDesktop ID: " + e.id) : ""),
                 iconName: "launcher",
                 iconSource: e.icon || "",
                 desktopEntry: e,
-                badge: scored[j].freq > 0 ? (catBadge + " · " + scored[j].freq + "×") : catBadge,
-                badgeColor: catBadge === "Web" ? Tokens.accentBlue : Tokens.accentMauve,
+                isWebApp: isWa,
+                webAppSlug: isWa ? wa.slug : "",
+                webAppUrl: isWa ? wa.url : "",
+                badge: badgeText,
+                badgeColor: (isWa || catBadge === "Web") ? Tokens.accentBlue : Tokens.accentMauve,
                 copyValue: e.name || "",
-                path: ""
+                path: isWa ? (wa.desktop_entry || "") : ""
             });
+        }
+        return out;
+    }
+
+    function buildWebAppInstallItem() {
+        const cand = launcher.webAppCandidate;
+        if (!cand) return null;
+        const custom = launcher.webAppCustomName.trim();
+        const titleName = custom !== "" ? custom : cand.defaultTitle;
+        return {
+            kind: "webapp_install",
+            isHero: true,
+            score: -280,
+            title: "Install " + titleName + " as Desktop App",
+            subtitle: cand.url + "  ·  Enter to install  ·  F2 to rename",
+            detail: "Install " + titleName + " (" + cand.url + ") to ~/Desktop and Applications",
+            defaultTitle: cand.defaultTitle,
+            customTitle: titleName,
+            targetArg: cand.target,
+            url: cand.url,
+            iconName: "launcher",
+            iconSource: "",
+            badge: launcher.webAppBusy ? "Installing…" : "Web App",
+            badgeColor: Tokens.accentBlue,
+            copyValue: cand.url,
+            path: ""
+        };
+    }
+
+    function matchInstalledWebApps(meta, limit) {
+        const list = launcher.installedWebApps || [];
+        const q = (meta.freeText || "").toLowerCase();
+        const out = [];
+        for (let i = 0; i < list.length; i++) {
+            const wa = list[i];
+            if (launcher.removedWebAppSlugs && launcher.removedWebAppSlugs[wa.slug]) continue;
+            const hay = wa.name + " " + wa.url + " " + wa.slug;
+            if (q !== "" && !Spotlight.matchesBooleanHaystack(hay, meta)) continue;
+            out.push({
+                kind: "webapp_installed",
+                score: Spotlight.computeItemScore(wa.name, hay, q, 0, 0, false),
+                title: wa.name,
+                subtitle: wa.url,
+                detail: "Sidr Web App (" + wa.url + ")\nDesktop ID: sidr-webapp-" + wa.slug,
+                iconName: "launcher",
+                iconSource: wa.icon || "",
+                isWebApp: true,
+                webAppSlug: wa.slug,
+                webAppUrl: wa.url,
+                badge: "Web App",
+                badgeColor: Tokens.accentBlue,
+                copyValue: wa.url,
+                path: wa.desktop_entry || ""
+            });
+            if (out.length >= limit) break;
         }
         return out;
     }
@@ -707,11 +836,40 @@ PanelWindow {
         if (mode === "bookmarks") {
             return launcher.tagSection(launcher.matchBookmarks(meta, 30), "Bookmarks");
         }
+        if (mode === "webapp") {
+            const installItem = launcher.buildWebAppInstallItem();
+            const installedList = launcher.matchInstalledWebApps(meta, 20);
+            let waOut = [];
+            if (installItem) {
+                waOut = waOut.concat(launcher.tagSection([installItem], "Quick Action"));
+            } else if (q === "") {
+                waOut = waOut.concat(launcher.tagSection([{
+                    kind: "webapp_hint",
+                    isHero: true,
+                    title: "Type a domain, URL, or app name (e.g. figma.com, whatsapp)",
+                    subtitle: "Press Enter to install on ~/Desktop & Applications",
+                    detail: "Usage: /webapp <url-or-name>",
+                    iconName: "launcher",
+                    iconSource: "",
+                    badge: "/webapp",
+                    badgeColor: Tokens.accentBlue,
+                    copyValue: "",
+                    path: ""
+                }], "Web App Installer"));
+            }
+            if (installedList.length > 0) {
+                waOut = waOut.concat(launcher.tagSection(installedList, "Installed Web Apps"));
+            }
+            return waOut;
+        }
         if (mode === "web") {
-            return launcher.tagSection(launcher.buildWebSuggestions(meta.freeText || launcher.trimmedQuery, 8), "Web Results");
+            const installItem = launcher.buildWebAppInstallItem();
+            const webItems = launcher.tagSection(launcher.buildWebSuggestions(meta.freeText || launcher.trimmedQuery, 8), "Web Results");
+            return installItem ? launcher.tagSection([installItem], "Quick Action").concat(webItems) : webItems;
         }
 
         // Unified macOS Tahoe Mixed Search (active only while query/chips exist): Top Hit + Grouped Sections
+        const installItem = launcher.buildWebAppInstallItem();
         const appsList = launcher.cfgAppsEnabled ? launcher.matchApps(meta, 6, "All") : [];
         const actsList = launcher.cfgActionsEnabled ? launcher.matchActions(meta, 5) : [];
         const filesList = launcher.cfgFilesEnabled ? launcher.matchFiles(10) : [];
@@ -721,7 +879,9 @@ PanelWindow {
         const webList = (launcher.cfgWebEnabled && heroList.length === 0 && q.length >= 2) ? launcher.buildWebSuggestions(q, 5) : [];
 
         let topHit = null;
-        if (heroList.length > 0) {
+        if (installItem) {
+            // Keep domain/URL quick-install action at index 0 for immediate Enter install
+        } else if (heroList.length > 0) {
             topHit = heroList.shift();
         } else {
             // Promote best-scoring non-web match (Quick Key exact hit, exact app, etc.) to Top Hit
@@ -754,6 +914,7 @@ PanelWindow {
         }
 
         let unified = [];
+        if (installItem) unified = unified.concat(launcher.tagSection([installItem], "Quick Action"));
         if (topHit) unified = unified.concat(launcher.tagSection([topHit], "Top Hit"));
         if (appsList.length > 0) unified = unified.concat(launcher.tagSection(appsList, "Applications"));
         if (actsList.length > 0) unified = unified.concat(launcher.tagSection(actsList, "Actions & Quick Keys"));
@@ -787,10 +948,13 @@ PanelWindow {
         launcher.historyCursor = -1;
         launcher.webResults = [];
         launcher.webResultsQuery = "";
+        launcher.webAppCustomName = "";
+        launcher.webAppEditingName = false;
         launcher.open = true;
         launcher.query = initialQuery !== undefined ? String(initialQuery) : "";
 
         stateFile.reload();
+        launcher.refreshWebApps();
         if (launcher.cfgClipboardEnabled) {
             clipListProc.running = false;
             clipListProc.running = true;
@@ -830,6 +994,62 @@ PanelWindow {
         launcher.open = false;
         launcher.quickLookOpen = false;
         launcher.ctrlHeld = false;
+        launcher.webAppEditingName = false;
+    }
+
+    function refreshWebApps() {
+        webappListProc.command = [
+            "sh", "-c",
+            "if [ -x \"$1\" ]; then exec \"$1\" list --json; else exec sidr-webapp list --json; fi",
+            "sidr-webapp-list",
+            launcher.sidrWebappBin
+        ];
+        webappListProc.running = false;
+        webappListProc.running = true;
+    }
+
+    function installWebAppItem(item) {
+        if (!item || launcher.webAppBusy) return;
+        const target = String(item.targetArg || item.url || "").trim();
+        if (!target) return;
+        const custom = launcher.webAppCustomName.trim();
+        const chosenName = custom !== "" ? custom : String(item.defaultTitle || "").trim();
+        launcher.webAppBusy = true;
+        launcher.webAppEditingName = false;
+        launcher.showToast("Installing " + (chosenName || target) + "…");
+        webappInstallProc.command = [
+            "sh", "-c",
+            "bin=\"$1\"; tgt=\"$2\"; nm=\"$3\"; " +
+            "if [ -x \"$bin\" ]; then exec \"$bin\" install \"$tgt\" --name \"$nm\" --json; " +
+            "else exec sidr-webapp install \"$tgt\" --name \"$nm\" --json; fi",
+            "sidr-webapp-install",
+            launcher.sidrWebappBin,
+            target,
+            chosenName
+        ];
+        webappInstallProc.running = false;
+        webappInstallProc.running = true;
+    }
+
+    function removeWebApp(slug, title) {
+        const s = String(slug || "").trim();
+        if (!s || launcher.webAppBusy) return;
+        launcher.webAppBusy = true;
+        const nextRemoved = Object.assign({}, launcher.removedWebAppSlugs || {});
+        nextRemoved[s] = true;
+        launcher.removedWebAppSlugs = nextRemoved;
+        launcher.showToast("Removing " + (title || s) + "…");
+        webappRemoveProc.command = [
+            "sh", "-c",
+            "bin=\"$1\"; slug=\"$2\"; " +
+            "if [ -x \"$bin\" ]; then exec \"$bin\" remove \"$slug\" --json; " +
+            "else exec sidr-webapp remove \"$slug\" --json; fi",
+            "sidr-webapp-remove",
+            launcher.sidrWebappBin,
+            s
+        ];
+        webappRemoveProc.running = false;
+        webappRemoveProc.running = true;
     }
 
     function toggle() {
@@ -1034,6 +1254,26 @@ PanelWindow {
             launcher.hide();
             return;
         }
+        if (item.kind === "webapp_install") {
+            launcher.installWebAppItem(item);
+            return;
+        }
+        if (item.kind === "webapp_hint") {
+            searchField.forceActiveFocus();
+            return;
+        }
+        if (item.kind === "webapp_installed" && item.webAppUrl) {
+            Quickshell.execDetached([
+                "sh", "-c",
+                "if [ -x \"$1\" ]; then exec \"$1\" \"$2\" --slug \"$3\"; else exec sidr-launch-webapp \"$2\" --slug \"$3\"; fi",
+                "sidr-launch-webapp",
+                launcher.sidrLaunchWebappBin,
+                item.webAppUrl,
+                item.webAppSlug || ""
+            ]);
+            launcher.hide();
+            return;
+        }
         if (item.kind === "app" && item.desktopEntry) {
             item.desktopEntry.execute();
             launcher.hide();
@@ -1189,6 +1429,8 @@ PanelWindow {
     onQueryChanged: {
         launcher.selectedIndex = 0;
         launcher.listNavigated = false;
+        launcher.webAppCustomName = "";
+        launcher.webAppEditingName = false;
         if (!launcher.open) return;
 
         if (launcher.trimmedQuery !== "") {
@@ -1428,6 +1670,86 @@ PanelWindow {
                     }
                 } catch (e) {
                     launcher.showToast("Transform failed");
+                }
+            }
+        }
+    }
+
+    Process {
+        id: webappListProc
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const arr = JSON.parse((text || "").trim() || "[]");
+                    const list = Array.isArray(arr) ? arr : [];
+                    launcher.installedWebApps = list;
+                    const map = {};
+                    const activeSlugs = {};
+                    for (let i = 0; i < list.length; i++) {
+                        const wa = list[i];
+                        if (!wa || !wa.slug) continue;
+                        map["sidr-webapp-" + wa.slug] = wa;
+                        map[wa.slug] = wa;
+                        activeSlugs[wa.slug] = true;
+                    }
+                    launcher.installedWebAppsMap = map;
+                    // Clear stale removed markers only if they are no longer absent? Keep removed markers for slugs still absent
+                    const nextRemoved = {};
+                    const oldRemoved = launcher.removedWebAppSlugs || {};
+                    for (const k in oldRemoved) {
+                        if (!activeSlugs[k]) nextRemoved[k] = true;
+                    }
+                    launcher.removedWebAppSlugs = nextRemoved;
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: webappInstallProc
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                launcher.webAppBusy = false;
+                try {
+                    const res = JSON.parse((text || "").trim() || "{}");
+                    if (res.ok) {
+                        const nextRemoved = Object.assign({}, launcher.removedWebAppSlugs || {});
+                        if (res.slug) delete nextRemoved[res.slug];
+                        launcher.removedWebAppSlugs = nextRemoved;
+                        launcher.refreshWebApps();
+                        launcher.webAppChanged();
+                        launcher.showToast("Installed " + (res.name || "Web App") + " on Desktop");
+                        launcher.hide();
+                    } else {
+                        launcher.showToast(res.error || "Web App install failed");
+                    }
+                } catch (e) {
+                    launcher.showToast("Web App install failed");
+                }
+            }
+        }
+    }
+
+    Process {
+        id: webappRemoveProc
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                launcher.webAppBusy = false;
+                try {
+                    const res = JSON.parse((text || "").trim() || "{}");
+                    if (res.ok) {
+                        launcher.refreshWebApps();
+                        launcher.webAppChanged();
+                        launcher.quickLookOpen = false;
+                        launcher.showToast("Removed " + (res.name || res.slug || "Web App"));
+                    } else {
+                        launcher.showToast(res.error || "Remove failed");
+                    }
+                } catch (e) {
+                    launcher.showToast("Remove failed");
                 }
             }
         }
@@ -1690,6 +2012,24 @@ PanelWindow {
                                         event.accepted = true;
                                         return;
                                     }
+                                    if (event.key === Qt.Key_Backspace && launcher.selectedItem && launcher.selectedItem.isWebApp && launcher.selectedItem.webAppSlug) {
+                                        launcher.removeWebApp(launcher.selectedItem.webAppSlug, launcher.selectedItem.title);
+                                        event.accepted = true;
+                                        return;
+                                    }
+                                }
+
+                                if (event.key === Qt.Key_F2 && launcher.selectedItem && launcher.selectedItem.kind === "webapp_install") {
+                                    launcher.webAppCustomName = launcher.webAppCustomName !== "" ? launcher.webAppCustomName : (launcher.selectedItem.defaultTitle || "");
+                                    launcher.webAppEditingName = !launcher.webAppEditingName;
+                                    event.accepted = true;
+                                    return;
+                                }
+
+                                if (event.key === Qt.Key_Delete && launcher.selectedItem && launcher.selectedItem.isWebApp && launcher.selectedItem.webAppSlug) {
+                                    launcher.removeWebApp(launcher.selectedItem.webAppSlug, launcher.selectedItem.title);
+                                    event.accepted = true;
+                                    return;
                                 }
 
                                 if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
@@ -2124,6 +2464,17 @@ PanelWindow {
                                                       : (delegateWrap.isSelected ? Qt.rgba(1, 1, 1, 0.16) : "transparent")
                                         border.width: 1
 
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onEntered: launcher.selectedIndex = delegateWrap.index
+                                            onClicked: {
+                                                launcher.selectedIndex = delegateWrap.index;
+                                                launcher.activateItem(delegateWrap.modelData);
+                                            }
+                                        }
+
                                         RowLayout {
                                             anchors.fill: parent
                                             anchors.leftMargin: 10
@@ -2209,6 +2560,136 @@ PanelWindow {
                                                 }
                                             }
 
+                                            // Inline Name Edit / Rename pill for Web App installer
+                                            Rectangle {
+                                                visible: delegateWrap.modelData.kind === "webapp_install" && launcher.webAppEditingName
+                                                implicitHeight: 24
+                                                Layout.preferredWidth: 148
+                                                radius: 7
+                                                color: launcher.rgbaTint(Tokens.crust, 0.78)
+                                                border.color: Tokens.accentBlue
+                                                border.width: 1
+
+                                                TextInput {
+                                                    id: inlineWebAppNameField
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: 8
+                                                    anchors.rightMargin: 8
+                                                    verticalAlignment: TextInput.AlignVCenter
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: Tokens.fontSizeXs
+                                                    color: Tokens.text
+                                                    selectionColor: Tokens.accentBlue
+                                                    selectedTextColor: Tokens.accentText
+                                                    clip: true
+                                                    text: launcher.webAppCustomName
+                                                    onVisibleChanged: {
+                                                        if (visible) {
+                                                            forceActiveFocus();
+                                                            selectAll();
+                                                        }
+                                                    }
+                                                    onTextEdited: launcher.webAppCustomName = text
+                                                    Keys.onReturnPressed: function(ev) {
+                                                        launcher.installWebAppItem(delegateWrap.modelData);
+                                                        ev.accepted = true;
+                                                    }
+                                                    Keys.onEnterPressed: function(ev) {
+                                                        launcher.installWebAppItem(delegateWrap.modelData);
+                                                        ev.accepted = true;
+                                                    }
+                                                    Keys.onEscapePressed: function(ev) {
+                                                        launcher.webAppEditingName = false;
+                                                        searchField.forceActiveFocus();
+                                                        ev.accepted = true;
+                                                    }
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                visible: delegateWrap.modelData.kind === "webapp_install" && !launcher.webAppEditingName
+                                                implicitHeight: 22
+                                                implicitWidth: renamePillRow.implicitWidth + 12
+                                                radius: 6
+                                                color: renamePillMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
+                                                border.color: Qt.rgba(1, 1, 1, 0.18)
+                                                border.width: 1
+
+                                                RowLayout {
+                                                    id: renamePillRow
+                                                    anchors.centerIn: parent
+                                                    spacing: 4
+
+                                                    MonoIcon {
+                                                        name: "sliders"
+                                                        size: 10
+                                                        color: Tokens.subtext1
+                                                    }
+
+                                                    Text {
+                                                        text: "Rename (F2)"
+                                                        font.family: Tokens.fontSans
+                                                        font.pixelSize: 10
+                                                        color: Tokens.subtext1
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    id: renamePillMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: function(m) {
+                                                        m.accepted = true;
+                                                        launcher.selectedIndex = delegateWrap.index;
+                                                        launcher.webAppCustomName = launcher.webAppCustomName !== "" ? launcher.webAppCustomName : (delegateWrap.modelData.defaultTitle || "");
+                                                        launcher.webAppEditingName = true;
+                                                    }
+                                                }
+                                            }
+
+                                            // Remove Web App button for existing X-Sidr-WebApp=true entries
+                                            Rectangle {
+                                                visible: !!(delegateWrap.modelData.isWebApp && delegateWrap.modelData.webAppSlug && (delegateWrap.isSelected || removeWaMouse.containsMouse))
+                                                implicitHeight: 22
+                                                implicitWidth: removeWaRow.implicitWidth + 12
+                                                radius: 6
+                                                color: removeWaMouse.containsMouse ? launcher.rgbaTint(Tokens.red, 0.28) : launcher.rgbaTint(Tokens.red, 0.14)
+                                                border.color: launcher.rgbaTint(Tokens.red, 0.45)
+                                                border.width: 1
+
+                                                RowLayout {
+                                                    id: removeWaRow
+                                                    anchors.centerIn: parent
+                                                    spacing: 4
+
+                                                    MonoIcon {
+                                                        name: "close"
+                                                        size: 10
+                                                        color: Tokens.red
+                                                    }
+
+                                                    Text {
+                                                        text: "Remove Web App"
+                                                        font.family: Tokens.fontSans
+                                                        font.pixelSize: 10
+                                                        font.weight: Font.Medium
+                                                        color: Tokens.red
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    id: removeWaMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: function(m) {
+                                                        m.accepted = true;
+                                                        launcher.removeWebApp(delegateWrap.modelData.webAppSlug, delegateWrap.modelData.title);
+                                                    }
+                                                }
+                                            }
+
                                             // Category or Quick Key Badge
                                             Rectangle {
                                                 visible: (delegateWrap.modelData.badge || "") !== ""
@@ -2236,17 +2717,6 @@ PanelWindow {
                                                 font.family: Tokens.fontMono
                                                 font.pixelSize: Tokens.fontSizeSm
                                                 color: Tokens.subtext1
-                                            }
-                                        }
-
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onEntered: launcher.selectedIndex = delegateWrap.index
-                                            onClicked: {
-                                                launcher.selectedIndex = delegateWrap.index;
-                                                launcher.activateItem(delegateWrap.modelData);
                                             }
                                         }
                                     }
@@ -2288,6 +2758,9 @@ PanelWindow {
                             onOpenRequested: function(it) { launcher.activateItem(it); }
                             onRevealRequested: function(fp) { launcher.revealInFileManager(fp); }
                             onCopyRequested: function(it) { launcher.copyItem(it); }
+                            onRemoveWebAppRequested: function(it) {
+                                if (it && it.webAppSlug) launcher.removeWebApp(it.webAppSlug, it.title);
+                            }
                             onCloseRequested: launcher.quickLookOpen = false
                         }
                     }

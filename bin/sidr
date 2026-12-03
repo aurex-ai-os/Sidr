@@ -21,6 +21,11 @@ if [[ "${1:-}" == "doctor" ]]; then
     exec "$REPO_ROOT/scripts/doctor.sh" "$@"
 fi
 
+if [[ "${1:-}" == "webapp" ]]; then
+    shift
+    exec "$REPO_ROOT/bin/sidr-webapp" "$@"
+fi
+
 export PYTHONPATH="$REPO_ROOT/services:$REPO_ROOT/services/src${PYTHONPATH:+:$PYTHONPATH}"
 
 PY_BIN="$REPO_ROOT/services/.venv/bin/python"

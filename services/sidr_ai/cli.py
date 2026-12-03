@@ -30,6 +30,7 @@ from .omniroute import (
     stop_service as omniroute_stop,
 )
 from .router import ProviderRouter
+from .webapp import handle_webapp_args, register_webapp_subparser
 
 AGENT_STATE_PATH = Path.home() / ".local" / "share" / "sidr" / "agent-state.json"
 SHELL_QML_PATH = Path.home() / "projects" / "ai-native-shell" / "shell" / "shell.qml"
@@ -445,6 +446,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_heal.add_argument("--disk-over-cap", action="store_true")
     p_heal.add_argument("--no-ipc", action="store_true")
 
+    register_webapp_subparser(sub)
+
     return parser
 
 
@@ -469,6 +472,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_convo(args)
     if args.command == "exe-heal":
         return cmd_exe_heal(args)
+    if args.command == "webapp":
+        return handle_webapp_args(args)
     return 1
 
 

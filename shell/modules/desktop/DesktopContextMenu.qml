@@ -165,19 +165,26 @@ StyledRect {
 
         // FILE / APP ICON MENU
         Repeater {
-            model: menu.mode === "icon" ? [
-                { id: "open",          label: "Open",                         icon: "launcher", danger: false },
-                { id: "open_with",     label: "Open With…",                   icon: "window",   danger: false },
-                { id: "get_info",      label: "Get Info",                     icon: "info",     danger: false },
-                { id: "rename",        label: "Rename  (F2)",                 icon: "sliders",  danger: false },
-                { id: "duplicate",     label: "Duplicate",                    icon: "clipboard",danger: false },
-                { id: "compress",      label: "Compress (.zip)",              icon: "folder",   danger: false },
-                { id: "copy_file",     label: "Copy File URI",                icon: "clipboard",danger: false },
-                { id: "copy_path",     label: "Copy Path",                    icon: "clipboard",danger: false },
-                { id: "open_terminal", label: "Open in Terminal",             icon: "cpu",      danger: false },
-                { id: "send_ai",       label: "Quick Actions → Send to Sidr AI", icon: "sparkles", danger: false },
-                { id: "trash",         label: "Move to Trash  (Del)",         icon: "stop",     danger: true }
-            ] : []
+            model: {
+                if (menu.mode !== "icon") return [];
+                const out = [
+                    { id: "open",          label: "Open",                         icon: "launcher", danger: false },
+                    { id: "open_with",     label: "Open With…",                   icon: "window",   danger: false },
+                    { id: "get_info",      label: "Get Info",                     icon: "info",     danger: false },
+                    { id: "rename",        label: "Rename  (F2)",                 icon: "sliders",  danger: false },
+                    { id: "duplicate",     label: "Duplicate",                    icon: "clipboard",danger: false },
+                    { id: "compress",      label: "Compress (.zip)",              icon: "folder",   danger: false },
+                    { id: "copy_file",     label: "Copy File URI",                icon: "clipboard",danger: false },
+                    { id: "copy_path",     label: "Copy Path",                    icon: "clipboard",danger: false },
+                    { id: "open_terminal", label: "Open in Terminal",             icon: "cpu",      danger: false },
+                    { id: "send_ai",       label: "Quick Actions → Send to Sidr AI", icon: "sparkles", danger: false }
+                ];
+                if (menu.targetItem && menu.targetItem.isWebApp) {
+                    out.push({ id: "remove_webapp", label: "Remove Web App", icon: "close", danger: true });
+                }
+                out.push({ id: "trash", label: "Move to Trash  (Del)", icon: "stop", danger: true });
+                return out;
+            }
 
             delegate: Rectangle {
                 id: iRow

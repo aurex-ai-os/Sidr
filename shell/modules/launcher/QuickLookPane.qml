@@ -14,6 +14,7 @@ StyledRect {
     signal openRequested(var item)
     signal revealRequested(string filePath)
     signal copyRequested(var item)
+    signal removeWebAppRequested(var item)
     signal closeRequested()
 
     readonly property string itemKind: activeItem ? (activeItem.kind || "") : ""
@@ -546,6 +547,45 @@ StyledRect {
                     onClicked: {
                         if (root.activeItem)
                             root.copyRequested(root.activeItem);
+                    }
+                }
+            }
+
+            StyledRect {
+                visible: !!(root.activeItem && root.activeItem.isWebApp && root.activeItem.webAppSlug)
+                Layout.fillWidth: true
+                implicitHeight: 30
+                radius: 8
+                variant: "pill"
+                hovered: removeWebAppMouse.containsMouse
+
+                RowLayout {
+                    anchors.centerIn: parent
+                    spacing: 5
+
+                    MonoIcon {
+                        name: "close"
+                        size: 12
+                        color: Tokens.red
+                    }
+
+                    Text {
+                        text: "Remove Web App"
+                        font.family: Tokens.fontSans
+                        font.pixelSize: Tokens.fontSizeXs
+                        font.weight: Font.Medium
+                        color: Tokens.red
+                    }
+                }
+
+                MouseArea {
+                    id: removeWebAppMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (root.activeItem)
+                            root.removeWebAppRequested(root.activeItem);
                     }
                 }
             }

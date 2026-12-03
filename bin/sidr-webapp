@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SELF_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+REPO_ROOT="$(cd -- "$(dirname -- "$SELF_PATH")/.." && pwd)"
+
+if [[ ! -d "$REPO_ROOT/services/sidr_ai" ]]; then
+    for candidate in \
+        "$(cd -- "$(dirname -- "$(readlink -f "$HOME/.local/bin/sidr-webapp" 2>/dev/null || echo /nonexistent)")/.." 2>/dev/null && pwd || true)" \
+        "$HOME/projects/ai-native-shell" \
+        "$HOME/projects/sidr"; do
+        if [[ -n "$candidate" && -d "$candidate/services/sidr_ai" ]]; then
+            REPO_ROOT="$candidate"
+            break
+        fi
+    done
+fi
+
+export PYTHONPATH="$REPO_ROOT/services:$REPO_ROOT/services/src${PYTHONPATH:+:$PYTHONPATH}"
+
+PY_BIN="$REPO_ROOT/services/.venv/bin/python"
+if [[ ! -x "$PY_BIN" ]]; then
+    PY_BIN="python3"
+fi
+
+exec "$PY_BIN" -m sidr_ai.webapp "$@"

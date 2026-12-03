@@ -365,6 +365,7 @@ function parseQueryMeta(rawQuery) {
         if (tl === "/settings") { slashShortcutMode = "settings"; chips.push({ label: "Scope: Settings", kind: "scope" }); continue; }
         if (tl === "/clip") { slashShortcutMode = "clipboard"; chips.push({ label: "Scope: Clipboard", kind: "scope" }); continue; }
         if (tl === "/web") { slashShortcutMode = "web"; chips.push({ label: "Scope: Web", kind: "scope" }); continue; }
+        if (tl === "/webapp") { slashShortcutMode = "webapp"; chips.push({ label: "Scope: Web App", kind: "scope" }); continue; }
         if (tl === "/pdf" || tl === "/img" || tl === "/doc" || tl === "/video" || tl === "/audio" || tl === "/folder" || tl === "/exe") {
             var sk = tl.slice(1);
             kindFilter = sk;
@@ -470,4 +471,152 @@ function computeItemScore(title, hay, query, freqCount, routineCount, isQuickKey
     var routineBoost = Math.min(Number(routineCount) || 0, 20) * 1.2;
     var hayPenalty = (tier === 4 && query && hay.toLowerCase().indexOf(query.toLowerCase()) !== -1) ? 0 : 10;
     return tier * 100 + hayPenalty - freqBoost - routineBoost;
+}
+
+var WEBAPP_ALIASES = {
+    "whatsapp": { name: "WhatsApp", url: "https://web.whatsapp.com" },
+    "discord": { name: "Discord", url: "https://discord.com/app" },
+    "chatgpt": { name: "ChatGPT", url: "https://chatgpt.com" },
+    "claude": { name: "Claude", url: "https://claude.ai" },
+    "gemini": { name: "Gemini", url: "https://gemini.google.com" },
+    "gmail": { name: "Gmail", url: "https://mail.google.com" },
+    "calendar": { name: "Google Calendar", url: "https://calendar.google.com" },
+    "gcal": { name: "Google Calendar", url: "https://calendar.google.com" },
+    "youtube": { name: "YouTube", url: "https://www.youtube.com" },
+    "yt": { name: "YouTube", url: "https://www.youtube.com" },
+    "ytmusic": { name: "YouTube Music", url: "https://music.youtube.com" },
+    "spotify": { name: "Spotify", url: "https://open.spotify.com" },
+    "notion": { name: "Notion", url: "https://www.notion.so" },
+    "figma": { name: "Figma", url: "https://www.figma.com" },
+    "github": { name: "GitHub", url: "https://github.com" },
+    "linear": { name: "Linear", url: "https://linear.app" },
+    "slack": { name: "Slack", url: "https://app.slack.com" },
+    "telegram": { name: "Telegram", url: "https://web.telegram.org" },
+    "reddit": { name: "Reddit", url: "https://www.reddit.com" },
+    "x": { name: "X", url: "https://x.com" },
+    "twitter": { name: "X", url: "https://x.com" },
+    "excalidraw": { name: "Excalidraw", url: "https://excalidraw.com" },
+    "monkeytype": { name: "Monkeytype", url: "https://monkeytype.com" },
+    "perplexity": { name: "Perplexity", url: "https://www.perplexity.ai" },
+    "grok": { name: "Grok", url: "https://grok.com" },
+    "photopea": { name: "Photopea", url: "https://www.photopea.com" },
+    "messages": { name: "Google Messages", url: "https://messages.google.com/web" },
+    "twitch": { name: "Twitch", url: "https://www.twitch.tv" },
+    "netflix": { name: "Netflix", url: "https://www.netflix.com" },
+    "trello": { name: "Trello", url: "https://trello.com" },
+    "drive": { name: "Google Drive", url: "https://drive.google.com" },
+    "docs": { name: "Google Docs", url: "https://docs.google.com" },
+    "sheets": { name: "Google Sheets", url: "https://sheets.google.com" },
+    "meet": { name: "Google Meet", url: "https://meet.google.com" },
+    "outlook": { name: "Outlook", url: "https://outlook.live.com" },
+    "teams": { name: "Microsoft Teams", url: "https://teams.microsoft.com" },
+    "linkedin": { name: "LinkedIn", url: "https://www.linkedin.com" },
+    "bluesky": { name: "Bluesky", url: "https://bsky.app" }
+};
+
+var WEBAPP_HOST_OVERRIDES = {
+    "web.whatsapp.com": "WhatsApp",
+    "discord.com": "Discord",
+    "chatgpt.com": "ChatGPT",
+    "claude.ai": "Claude",
+    "gemini.google.com": "Gemini",
+    "mail.google.com": "Gmail",
+    "calendar.google.com": "Google Calendar",
+    "youtube.com": "YouTube",
+    "www.youtube.com": "YouTube",
+    "music.youtube.com": "YouTube Music",
+    "open.spotify.com": "Spotify",
+    "www.notion.so": "Notion",
+    "notion.so": "Notion",
+    "www.figma.com": "Figma",
+    "figma.com": "Figma",
+    "github.com": "GitHub",
+    "linear.app": "Linear",
+    "app.slack.com": "Slack",
+    "web.telegram.org": "Telegram",
+    "www.reddit.com": "Reddit",
+    "reddit.com": "Reddit",
+    "x.com": "X",
+    "twitter.com": "X",
+    "excalidraw.com": "Excalidraw",
+    "monkeytype.com": "Monkeytype",
+    "www.perplexity.ai": "Perplexity",
+    "perplexity.ai": "Perplexity",
+    "grok.com": "Grok",
+    "www.photopea.com": "Photopea",
+    "messages.google.com": "Google Messages",
+    "drive.google.com": "Google Drive",
+    "docs.google.com": "Google Docs",
+    "sheets.google.com": "Google Sheets",
+    "meet.google.com": "Google Meet",
+    "www.linkedin.com": "LinkedIn",
+    "bsky.app": "Bluesky"
+};
+
+function deriveWebAppTitle(url) {
+    var m = String(url || "").match(/^https?:\/\/([^\/?#]+)/i);
+    if (!m) return "Web App";
+    var host = m[1].replace(/:\d+$/, "").toLowerCase();
+    if (WEBAPP_HOST_OVERRIDES[host]) return WEBAPP_HOST_OVERRIDES[host];
+    var trimmed = host.replace(/^(?:www|web|app|m|open)\./, "");
+    if (WEBAPP_HOST_OVERRIDES[trimmed]) return WEBAPP_HOST_OVERRIDES[trimmed];
+    var parts = trimmed.split(".");
+    if (parts.length >= 3 && /^(co|com|org|net|gov|ac)$/.test(parts[parts.length - 2])) {
+        parts = parts.slice(0, parts.length - 2);
+    } else if (parts.length >= 2 && parts[parts.length - 1].length <= 6) {
+        parts = parts.slice(0, parts.length - 1);
+    }
+    var words = [];
+    for (var i = 0; i < parts.length; i++) {
+        var segs = parts[i].split(/[-_]+/);
+        for (var j = 0; j < segs.length; j++) {
+            var s = segs[j];
+            if (s) words.push(s.charAt(0).toUpperCase() + s.slice(1));
+        }
+    }
+    return words.length > 0 ? words.join(" ") : "Web App";
+}
+
+function looksLikeWebAppQuery(rawQuery, meta) {
+    var isSlashWebapp = !!(meta && meta.shortcutMode === "webapp");
+    var q = isSlashWebapp ? String(meta.freeText || "").trim() : String(rawQuery || "").trim();
+    if (!q) return null;
+
+    if (isSlashWebapp) {
+        var firstTok = q.split(/\s+/)[0];
+        if (!firstTok) return null;
+        if (firstTok.indexOf("://") === -1 && firstTok.indexOf(".") === -1 && firstTok.indexOf(":") === -1) {
+            var alias = WEBAPP_ALIASES[firstTok.toLowerCase()];
+            if (alias) {
+                return { target: firstTok, url: alias.url, defaultTitle: alias.name };
+            }
+            var slugHost = firstTok.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "webapp";
+            return {
+                target: firstTok,
+                url: "https://" + slugHost + ".com",
+                defaultTitle: firstTok.charAt(0).toUpperCase() + firstTok.slice(1)
+            };
+        }
+        var slashUrl = /^https?:\/\//i.test(firstTok)
+            ? firstTok
+            : (/^(?:localhost|127\.0\.0\.1|0\.0\.0\.0)/i.test(firstTok) ? ("http://" + firstTok) : ("https://" + firstTok));
+        return {
+            target: firstTok,
+            url: slashUrl,
+            defaultTitle: deriveWebAppTitle(slashUrl)
+        };
+    }
+
+    if (/\s/.test(q)) return null;
+    if (/^https?:\/\/\S+/i.test(q)) {
+        return { target: q, url: q, defaultTitle: deriveWebAppTitle(q) };
+    }
+    if (q.indexOf(".") === -1) return null;
+    if (/^\d+(\.\d+)?$/.test(q)) return null;
+    if (q.charAt(0) === "." || q.charAt(q.length - 1) === ".") return null;
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/\S*)?$/i.test(q)) return null;
+
+    var scheme = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0)/i.test(q) ? "http://" : "https://";
+    var fullUrl = scheme + q;
+    return { target: q, url: fullUrl, defaultTitle: deriveWebAppTitle(fullUrl) };
 }

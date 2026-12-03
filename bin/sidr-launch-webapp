@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+URL=""
+PROFILE_DIR=""
+SLUG=""
+
+usage() {
+    cat >&2 <<'EOF'
+Usage: sidr-launch-webapp <url> [--profile-dir <dir>] [--slug <slug>]
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --profile-dir)
+            if [[ $# -lt 2 ]]; then
+                echo "sidr-launch-webapp: --profile-dir requires a value" >&2
+                exit 2
+            fi
+            PROFILE_DIR="$2"
+            shift 2
+            ;;
+        --profile-dir=*)
+            PROFILE_DIR="${1#*=}"
+            shift
+            ;;
+        --slug)
+            if [[ $# -lt 2 ]]; then
+                echo "sidr-launch-webapp: --slug requires a value" >&2
+                exit 2
+            fi
+            SLUG="$2"
+            shift 2
+            ;;
+        --slug=*)
+            SLUG="${1#*=}"
+            shift
+            ;;
+        --)
+            shift
+            if [[ $# -gt 0 && -z "$URL" ]]; then
+                URL="$1"
+                shift
+            fi
+            ;;
+        -*)
+            echo "sidr-launch-webapp: unknown option: $1" >&2
+            exit 2
+            ;;
+        *)
+            if [[ -z "$URL" ]]; then
+                URL="$1"
+            fi
+            shift
+            ;;
+    esac
+done
+
+if [[ -z "$URL" ]]; then
+    usage
+    exit 2
+fi
+
+if [[ "$URL" != *"://"* ]]; then
+    lower_url="${URL,,}"
+    if [[ "$lower_url" == localhost* || "$lower_url" == 127.0.0.1* || "$lower_url" == 0.0.0.0* ]]; then
+        URL="http://$URL"
+    else
+        URL="https://$URL"
+    fi
+fi
+
+derive_slug() {
+    local raw="$1"
+    raw="${raw#*://}"
+    raw="${raw%%/*}"
+    raw="${raw%%\?*}"
+    raw="${raw%%:*}"
+    raw="${raw,,}"
+    raw="${raw#www.}"
+    raw="${raw//[^a-z0-9]/-}"
+    while [[ "$raw" == *"--"* ]]; do
+        raw="${raw//--/-}"
+    done
+    raw="${raw#-}"
+    raw="${raw%-}"
+    printf '%s' "${raw:-webapp}"
+}
+
+if [[ -z "$SLUG" ]]; then
+    SLUG="$(derive_slug "$URL")"
+else
+    SLUG="$(derive_slug "$SLUG")"
+fi
+
+WM_CLASS="sidr-webapp-$SLUG"
+
+ensure_profile_dir() {
+    if [[ -n "$PROFILE_DIR" ]]; then
+        if command -v mkdir >/dev/null 2>&1; then
+            mkdir -p "$PROFILE_DIR"
+        elif [[ -x /bin/mkdir ]]; then
+            /bin/mkdir -p "$PROFILE_DIR"
+        fi
+    fi
+}
+
+for browser in brave chromium google-chrome-stable vivaldi microsoft-edge-stable brave-browser google-chrome microsoft-edge; do
+    if browser_path="$(command -v "$browser" 2>/dev/null)"; then
+        args=("--app=$URL" "--class=$WM_CLASS")
+        if [[ -n "$PROFILE_DIR" ]]; then
+            ensure_profile_dir
+            args+=("--user-data-dir=$PROFILE_DIR")
+        fi
+        exec "$browser_path" "${args[@]}"
+    fi
+done
+
+for browser in zen-browser firefox; do
+    if browser_path="$(command -v "$browser" 2>/dev/null)"; then
+        if [[ -n "$PROFILE_DIR" ]]; then
+            ensure_profile_dir
+            exec "$browser_path" --profile "$PROFILE_DIR" --no-remote --new-window "$URL"
+        fi
+        exec "$browser_path" --new-window "$URL"
+    fi
+done
+
+if xdg_path="$(command -v xdg-open 2>/dev/null)"; then
+    exec "$xdg_path" "$URL"
+fi
+
+echo "sidr-launch-webapp: no supported browser found" >&2
+exit 1
