@@ -372,14 +372,19 @@ run_audit() {
         report_warn "binfmt_misc (MZ)" "Not registered yet (optional: ./scripts/setup-binfmt.sh --install)"
     fi
     if command -v wine >/dev/null 2>&1 || command -v wine64 >/dev/null 2>&1; then
-        if [[ -f "$HOME/.local/share/applications/sidr-hybrid-run.desktop" ]] \
+        local mime_desktop="$HOME/.local/share/applications/sidr-hybrid-run.desktop"
+        if [[ -f "$mime_desktop" ]] \
+            && grep -qF "Exec=$HOME/.local/bin/hybrid-run" "$mime_desktop" 2>/dev/null \
             && command -v xdg-mime >/dev/null 2>&1 \
             && [[ "$(xdg-mime query default application/x-ms-dos-executable 2>/dev/null || true)" == "sidr-hybrid-run.desktop" ]]; then
             report_ok "XDG .exe MIME Handler" "sidr-hybrid-run.desktop"
         else
             NEEDS_EXE_MIME=true
-            report_fix "XDG .exe MIME Handler" "sidr-hybrid-run.desktop not set as default" "Run: ./scripts/doctor.sh --fix"
+            report_fix "XDG .exe MIME Handler" "sidr-hybrid-run.desktop missing, outdated, or not default" "Run: ./scripts/doctor.sh --fix"
         fi
+    fi
+    if [[ -e /usr/local/bin/hybrid-run && ! -L /usr/local/bin/hybrid-run ]]; then
+        report_warn "/usr/local/bin/hybrid-run" "Regular file copy instead of symlink (run: sudo ln -sf $REPO_ROOT/bin/hybrid-run /usr/local/bin/hybrid-run)"
     fi
     if [[ -d "$HOME/.local/share/sidr/wine-base" ]]; then
         local sidr_wine_mb

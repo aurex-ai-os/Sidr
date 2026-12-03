@@ -347,6 +347,21 @@ def compute_dedup_tree_bytes(
     return total, seen
 
 
+def _notify_user(title: str, body: str) -> None:
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return
+    ns = shutil.which("notify-send")
+    if not ns:
+        return
+    with contextlib.suppress(Exception):
+        subprocess.run(
+            [ns, "-a", "Sidr", "-t", "4000", title, body],
+            capture_output=True,
+            timeout=1.5,
+            check=False,
+        )
+
+
 class WinePrefixManager:
     """Manages 1 read-only base Wine prefix and per-app CoW prefixes under <= 1024 MB."""
 
@@ -523,6 +538,7 @@ class WinePrefixManager:
         self.base_dir.parent.mkdir(parents=True, exist_ok=True)
         if self.base_dir.exists():
             _make_tree_writable(self.base_dir)
+        _notify_user("Sidr Windows (.exe)", "Initializing isolated Wine base prefix…")
 
         wineboot = shutil.which("wineboot")
         init_cmd = [wineboot, "--init"] if wineboot else [wine_bin, "wineboot", "--init"]
@@ -759,6 +775,10 @@ class WinePrefixManager:
         if not wtricks:
             return []
 
+        _notify_user(
+            "Sidr Windows (.exe)",
+            f"Provisioning {', '.join(needed)} for {Path(analysis.path).name}…",
+        )
         applied: list[str] = []
         env = self._base_env(prefix_dir, dxvk=bool(meta.get("dxvk", False)))
         env["DISPLAY"] = env.get("DISPLAY", "")

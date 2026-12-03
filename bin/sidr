@@ -1,7 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_ROOT="$(cd -- "$(dirname -- "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+SELF_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+REPO_ROOT="$(cd -- "$(dirname -- "$SELF_PATH")/.." && pwd)"
+
+if [[ ! -d "$REPO_ROOT/services/sidr_ai" ]]; then
+    for candidate in \
+        "$(cd -- "$(dirname -- "$(readlink -f "$HOME/.local/bin/sidr" 2>/dev/null || echo /nonexistent)")/.." 2>/dev/null && pwd || true)" \
+        "$HOME/projects/ai-native-shell" \
+        "$HOME/projects/sidr"; do
+        if [[ -n "$candidate" && -d "$candidate/services/sidr_ai" ]]; then
+            REPO_ROOT="$candidate"
+            break
+        fi
+    done
+fi
 
 if [[ "${1:-}" == "doctor" ]]; then
     shift
