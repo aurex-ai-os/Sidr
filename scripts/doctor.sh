@@ -228,7 +228,7 @@ run_audit() {
     fi
 
     local qmod
-    for qmod in "Quickshell/Wayland" "Quickshell/Hyprland" "Quickshell/Services/Pam" "Quickshell/Services/Mpris" "QtQuick/Effects" "QtQuick/Shapes" "QtQuick/Controls" "Qt/labs/folderlistmodel"; do
+    for qmod in "Quickshell/Wayland" "Quickshell/Hyprland" "Quickshell/Services/Pam" "Quickshell/Services/Mpris" "QtQuick/Effects" "QtQuick/Shapes" "QtQuick/Controls" "QtQuick/Dialogs" "QtMultimedia" "Qt/labs/folderlistmodel"; do
         if [[ -d "/usr/lib/qt6/qml/$qmod" || -d "/usr/lib64/qt6/qml/$qmod" ]]; then
             report_ok "QML: $qmod" "Available"
         else
@@ -361,6 +361,9 @@ run_audit() {
         "$REPO_ROOT/shell/modules/widgets/DesktopWidgets.qml" \
         "$REPO_ROOT/shell/modules/overview/MissionControl.qml" \
         "$REPO_ROOT/shell/modules/lockscreen/LockScreen.qml" \
+        "$REPO_ROOT/shell/modules/lockscreen/LockscreenScene.qml" \
+        "$REPO_ROOT/shell/modules/lockscreen/LockscreenPreviewWindow.qml" \
+        "$REPO_ROOT/shell/modules/settings/LockscreenPanel.qml" \
         "$REPO_ROOT/shell/modules/notifications/NotchNotificationView.qml" \
         "$REPO_ROOT/shell/modules/notifications/NotificationCenter.qml" \
         "$REPO_ROOT/shell/modules/display/DisplayModeSwitcher.qml" \
@@ -374,6 +377,8 @@ run_audit() {
         "$REPO_ROOT/scripts/kde_connect_helper.py" \
         "$REPO_ROOT/scripts/parcel_backend.py" \
         "$REPO_ROOT/scripts/sidr-spectrum.py" \
+        "$REPO_ROOT/scripts/lockscreen_wallpapers.py" \
+        "$REPO_ROOT/scripts/lockscreen_spectrum.py" \
         "$REPO_ROOT/scripts/sidr-shortcuts.py" \
         "$REPO_ROOT/scripts/sidr-gamepad.py" \
         "$REPO_ROOT/integrations/sddm/sidr/Main.qml" \

@@ -1,0 +1,12 @@
+module lockscreen_compat
+singleton Colors 1.0 LockscreenColors.qml
+singleton Icons 1.0 LockscreenIcons.qml
+singleton Styling 1.0 LockscreenStyling.qml
+singleton Config 1.0 LockscreenConfig.qml
+singleton GlobalStates 1.0 LockscreenGlobalStates.qml
+singleton MprisController 1.0 LockscreenMpris.qml
+singleton SuspendManager 1.0 LockscreenSuspend.qml
+StyledRect 1.0 LockscreenStyledRect.qml
+RoundCorner 1.0 RoundCorner.qml
+OptionsMenu 1.0 OptionsMenu.qml
+TintedWallpaper 1.0 TintedWallpaper.qml

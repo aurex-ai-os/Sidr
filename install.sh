@@ -1220,7 +1220,7 @@ print_post_install_summary() {
     Super + P / XF86Display     Display Projection Switcher (Primary / Mirror / Extend / External)
     Super + L                   Native WlSessionLock + PAM Lock Screen
     Super + N                   Toggle Notch Notification Center
-    Super + I                   Sidr Settings Hub (Profile, Desktop, Shortcuts, Controllers, .exe)
+    Super + I                   Sidr Settings Hub (Personalisation: Theme/Wallpaper/Lockscreen, Desktop, .exe)
     Super + E                   Dolphin File Manager
     Super + Shift + E           Toggle Desktop Widget Edit Mode (drag/resize/presets)
     Super + ,                   Quick Settings Control Popover

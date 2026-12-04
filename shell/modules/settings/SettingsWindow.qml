@@ -8,6 +8,7 @@ import Quickshell.Widgets
 import "../../themes"
 import "../../components"
 import "./components"
+import "../lockscreen/compat" as LockscreenCompat
 
 FloatingWindow {
     id: win
@@ -16,6 +17,7 @@ FloatingWindow {
     property bool standaloneApp: false
     property bool open: false
     property string activeTab: "quick"
+    property string personalisationSubTab: "theming" // "theming" | "wallpaper" | "lockscreen"
     property string searchQuery: ""
     property var wallpapers: []
     property var videoWallpapers: []
@@ -80,10 +82,10 @@ FloatingWindow {
         { id: "profile",    label: "Profile",        icon: "user" },
         { id: "quick",      label: "Quick",         icon: "sparkles" },
         { id: "general",    label: "General",       icon: "settings" },
-        { id: "bar",        label: "Bar",           icon: "fullscreen" },
-        { id: "background", label: "Desktop",        icon: "image" },
-        { id: "themes",     label: "Themes",        icon: "palette" },
-        { id: "interface",  label: "Interface",     icon: "sliders" },
+        { id: "bar",             label: "Bar",             icon: "fullscreen" },
+        { id: "personalisation", label: "Personalisation", icon: "palette" },
+        { id: "background",      label: "Desktop",         icon: "image" },
+        { id: "interface",       label: "Interface",       icon: "sliders" },
         { id: "shortcuts",   label: "Shortcuts",     icon: "keyboard" },
         { id: "controllers", label: "Controllers",   icon: "gamepad" },
         { id: "spotlight",  label: "Scout",         icon: "search" },
@@ -95,9 +97,15 @@ FloatingWindow {
 
     readonly property bool searching: win.searchQuery.trim() !== ""
 
-    function matchesSearch(tabId, keywords) {
+    function matchesSearch(tabId, keywords, subTab) {
         const q = win.searchQuery.trim().toLowerCase();
-        if (q === "") return win.activeTab === tabId;
+        if (q === "") {
+            if (win.activeTab !== tabId) return false;
+            if (tabId === "personalisation" && subTab && subTab !== "") {
+                return win.personalisationSubTab === subTab;
+            }
+            return true;
+        }
         return keywords.toLowerCase().indexOf(q) >= 0;
     }
 
@@ -206,7 +214,18 @@ FloatingWindow {
     function showTab(tabId) {
         if (tabId && tabId !== "") {
             win.searchQuery = "";
-            win.activeTab = tabId;
+            if (tabId === "themes" || tabId === "theming") {
+                win.activeTab = "personalisation";
+                win.personalisationSubTab = "theming";
+            } else if (tabId === "wallpaper") {
+                win.activeTab = "personalisation";
+                win.personalisationSubTab = "wallpaper";
+            } else if (tabId === "lockscreen") {
+                win.activeTab = "personalisation";
+                win.personalisationSubTab = "lockscreen";
+            } else {
+                win.activeTab = tabId;
+            }
         }
         win.show();
     }
@@ -735,8 +754,15 @@ FloatingWindow {
     minimumSize: Qt.size(720, 480)
     color: "#0A0B0E"
 
+    onConfigStoreChanged: {
+        LockscreenCompat.Config.sidrConfigStore = win.configStore;
+        LockscreenCompat.GlobalStates.sidrConfigStore = win.configStore;
+    }
+
     onVisibleChanged: {
         if (visible) {
+            LockscreenCompat.Config.sidrConfigStore = win.configStore;
+            LockscreenCompat.GlobalStates.sidrConfigStore = win.configStore;
             win.loadProfileData();
         } else if (!visible && win.open) {
             win.hide();
@@ -997,6 +1023,7 @@ FloatingWindow {
 
                     // Right Scrollable Settings Pane
                     ScrollView {
+                        id: rightScrollView
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true
@@ -1005,6 +1032,76 @@ FloatingWindow {
                         ColumnLayout {
                             width: Math.max(200, parent.width - Tokens.spaceSm)
                             spacing: Tokens.spaceMd
+
+                            // PERSONALISATION SUB-TABS BAR (Theming | Wallpaper | Lock Screen)
+                            StyledRect {
+                                id: personalisationBar
+                                visible: win.activeTab === "personalisation" && !win.searching
+                                Layout.fillWidth: true
+                                implicitHeight: 42
+                                variant: "internal"
+                                radius: 12
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 4
+                                    spacing: 4
+
+                                    Repeater {
+                                        model: [
+                                            { id: "theming",    label: "Theming",     icon: "palette" },
+                                            { id: "wallpaper",  label: "Wallpaper",   icon: "image" },
+                                            { id: "lockscreen", label: "Lock Screen", icon: "lock" }
+                                        ]
+
+                                        delegate: Rectangle {
+                                            id: subTabBtn
+                                            required property var modelData
+                                            readonly property bool active: win.personalisationSubTab === subTabBtn.modelData.id
+                                            Layout.fillWidth: true
+                                            Layout.fillHeight: true
+                                            radius: 9
+                                            color: subTabBtn.active
+                                                   ? Tokens.accentMauve
+                                                   : (subTabMouse.containsMouse ? Tokens.pillHover : "transparent")
+
+                                            Behavior on color {
+                                                enabled: !Tokens.reducedMotion
+                                                ColorAnimation { duration: Tokens.animFast }
+                                            }
+
+                                            Row {
+                                                anchors.centerIn: parent
+                                                spacing: 6
+
+                                                MonoIcon {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    name: subTabBtn.modelData.icon
+                                                    size: 13
+                                                    color: subTabBtn.active ? Tokens.accentText : Tokens.text
+                                                }
+
+                                                Text {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: subTabBtn.modelData.label
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: Tokens.fontSizeSm
+                                                    font.weight: Font.DemiBold
+                                                    color: subTabBtn.active ? Tokens.accentText : Tokens.text
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                id: subTabMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: win.personalisationSubTab = subTabBtn.modelData.id
+                                            }
+                                        }
+                                    }
+                                }
+                            }
 
                             // 0. PROFILE TAB
                             SettingsCard {
@@ -1380,7 +1477,7 @@ FloatingWindow {
 
                             SettingsCard {
                                 visible: win.matchesSearch("quick", "quick wallpaper background gallery folder")
-                                         || win.matchesSearch("background", "background wallpaper hyprpaper image folder")
+                                         || win.matchesSearch("personalisation", "personalisation wallpaper hyprpaper image folder", "wallpaper")
                                 title: "Wallpapers"
                                 subtitle: "Choose default folder, pick any image file, or click a preview tile"
 
@@ -1693,9 +1790,9 @@ FloatingWindow {
                                 }
                             }
 
-                            // 4. BACKGROUND TAB
+                            // 4. PERSONALISATION -> WALLPAPER SUB-TAB
                             SettingsCard {
-                                visible: win.matchesSearch("background", "background wallpaper mode live video mpvpaper mp4 webm mkv static hyprpaper")
+                                visible: win.matchesSearch("personalisation", "personalisation wallpaper mode live video mpvpaper mp4 webm mkv static hyprpaper", "wallpaper")
                                 title: "Wallpaper Mode & Live Video"
                                 subtitle: "Switch between static hyprpaper images and looping mpvpaper video backgrounds"
 
@@ -2341,9 +2438,9 @@ FloatingWindow {
                                 }
                             }
 
-                            // 5. THEMES TAB
+                            // 5. PERSONALISATION -> THEMING SUB-TAB
                             SettingsCard {
-                                visible: win.matchesSearch("themes", "themes mokka ryoku nord glass opacity rounding blur hyprland")
+                                visible: win.matchesSearch("personalisation", "personalisation theming themes mokka ryoku nord glass opacity rounding blur hyprland", "theming")
                                 title: "Theme Presets & Surface Optics"
                                 subtitle: "Live frosted-glass opacity and compositor blur/rounding"
 
@@ -2451,6 +2548,20 @@ FloatingWindow {
                                             win.configStore.scheduleSave();
                                         }
                                     }
+                                }
+                            }
+
+                            // 5B. PERSONALISATION -> LOCK SCREEN CUSTOMIZER SUB-TAB
+                            SettingsCard {
+                                visible: win.matchesSearch("personalisation", "personalisation lockscreen lock screen clock wallpaper slideshow video blur tint media login visualizer presets layout", "lockscreen")
+                                title: "Lock Screen Customization"
+                                subtitle: "Full widget layout editor, clock presets, media & login styles, visualizer, and video/slideshow wallpapers"
+
+                                LockscreenPanel {
+                                    id: lockscreenCustomPanel
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: Math.max(500, rightScrollView.height - personalisationBar.height - 130)
+                                    maxContentWidth: 720
                                 }
                             }
 
