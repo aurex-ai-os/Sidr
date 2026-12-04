@@ -380,6 +380,7 @@ run_audit() {
         "$REPO_ROOT/shell/modules/settings/LockscreenPanel.qml" \
         "$REPO_ROOT/shell/modules/notifications/NotchNotificationView.qml" \
         "$REPO_ROOT/shell/modules/notifications/NotificationCenter.qml" \
+        "$REPO_ROOT/shell/assets/sounds/notification-chime.wav" \
         "$REPO_ROOT/shell/modules/display/DisplayModeSwitcher.qml" \
         "$REPO_ROOT/shell/modules/panel/notch/NotchKdeConnectTab.qml" \
         "$REPO_ROOT/shell/modules/bluetooth/BluetoothPopover.qml" \

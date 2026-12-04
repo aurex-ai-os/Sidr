@@ -67,6 +67,7 @@ Item {
     property bool dockAutoHide: true
     property int dockIconSize: 32
     property int notificationTimeoutMs: 5500
+    property bool notificationSoundEnabled: true
     property bool osdEnabled: true
     property bool trafficLightsOverlayEnabled: true
     property bool doNotDisturb: false
@@ -185,6 +186,7 @@ Item {
         store.dockAutoHide = true;
         store.dockIconSize = 32;
         store.notificationTimeoutMs = 5500;
+        store.notificationSoundEnabled = true;
         store.osdEnabled = true;
         store.trafficLightsOverlayEnabled = true;
         store.doNotDisturb = false;
@@ -327,6 +329,8 @@ Item {
             const notifMs = panel.notification_timeout_ms;
             store.notificationTimeoutMs = (typeof notifMs === "number" && Number.isInteger(notifMs) && notifMs >= 1500 && notifMs <= 15000)
                                           ? notifMs : 5500;
+            store.notificationSoundEnabled = (typeof panel.notification_sound_enabled === "boolean")
+                                             ? panel.notification_sound_enabled : true;
 
             store.osdEnabled = (typeof panel.osd_enabled === "boolean") ? panel.osd_enabled : true;
             store.trafficLightsOverlayEnabled = (typeof panel.traffic_lights_overlay_enabled === "boolean")
@@ -457,6 +461,7 @@ Item {
         baseObj.panel.dock_auto_hide = store.dockDodgeWindows;
         baseObj.panel.dock_icon_size = store.dockIconSize;
         baseObj.panel.notification_timeout_ms = store.notificationTimeoutMs;
+        baseObj.panel.notification_sound_enabled = store.notificationSoundEnabled;
         baseObj.panel.osd_enabled = store.osdEnabled;
         baseObj.panel.traffic_lights_overlay_enabled = store.trafficLightsOverlayEnabled;
         baseObj.panel.do_not_disturb = store.doNotDisturb;

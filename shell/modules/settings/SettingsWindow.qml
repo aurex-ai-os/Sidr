@@ -2592,7 +2592,7 @@ FloatingWindow {
 
                             // 6. INTERFACE TAB
                             SettingsCard {
-                                visible: win.matchesSearch("interface", "interface traffic lights close minimize maximize dock dodge icon size notifications timeout osd")
+                                visible: win.matchesSearch("interface", "interface traffic lights close minimize maximize dock dodge icon size notifications timeout sound chime osd")
                                 title: "Window Controls, Dock & Feedback"
                                 subtitle: "Traffic-light chrome, dock geometry, and OSD timeouts"
 
@@ -2655,6 +2655,18 @@ FloatingWindow {
                                         if (win.configStore) {
                                             win.configStore.notificationTimeoutMs = Math.round(v);
                                             win.configStore.scheduleSave();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Notification Sound"
+                                    description: "Play a PipeWire notification chime when incoming alerts arrive (paused during DND)"
+                                    checked: win.configStore ? win.configStore.notificationSoundEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.notificationSoundEnabled = val;
+                                            win.configStore.saveConfig();
                                         }
                                     }
                                 }

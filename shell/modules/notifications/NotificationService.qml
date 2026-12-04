@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Quickshell
 import Quickshell.Services.Notifications
 
 Item {
@@ -15,6 +16,51 @@ Item {
     property var historyItems: []
     property var activePopups: []
     property var _timersById: ({})
+    property double _lastSoundMs: 0
+    readonly property string defaultSoundPath: decodeURIComponent(
+        Qt.resolvedUrl("../../assets/sounds/notification-chime.wav").toString().replace(/^file:\/\//, "")
+    )
+
+    function playNotificationSound(notif) {
+        if (service.dndEnabled) return;
+        const soundEnabled = service.configStore ? service.configStore.notificationSoundEnabled : true;
+        if (!soundEnabled) return;
+
+        const hints = (notif && ("hints" in notif) && notif.hints) ? notif.hints : null;
+        if (hints && (hints["suppress-sound"] === true || hints["suppress-sound"] === 1)) {
+            return;
+        }
+
+        const now = Date.now();
+        if (now - service._lastSoundMs < 450) return;
+        service._lastSoundMs = now;
+
+        const hintFile = (hints && hints["sound-file"])
+                         ? String(hints["sound-file"]).replace(/^file:\/\//, "")
+                         : "";
+        const hintName = (hints && hints["sound-name"]) ? String(hints["sound-name"]) : "";
+        const urgencyTag = (notif && notif.urgency === NotificationUrgency.Critical) ? "critical" : "normal";
+
+        Quickshell.execDetached([
+            "sh",
+            "-c",
+            "play_file() { "
+            + "if command -v pw-play >/dev/null 2>&1; then pw-play --media-role=Notification \"$1\" >/dev/null 2>&1 && return 0; fi; "
+            + "if command -v paplay >/dev/null 2>&1; then paplay \"$1\" >/dev/null 2>&1 && return 0; fi; "
+            + "return 1; "
+            + "}; "
+            + "if [ -n \"$1\" ] && [ -f \"$1\" ]; then play_file \"$1\" && exit 0; fi; "
+            + "if [ -n \"$2\" ] && command -v canberra-gtk-play >/dev/null 2>&1; then canberra-gtk-play -i \"$2\" >/dev/null 2>&1 && exit 0; fi; "
+            + "if [ \"$3\" = \"critical\" ] && [ -f /usr/share/sounds/freedesktop/stereo/dialog-warning.oga ]; then play_file /usr/share/sounds/freedesktop/stereo/dialog-warning.oga && exit 0; fi; "
+            + "if [ -f \"$4\" ]; then play_file \"$4\" && exit 0; fi; "
+            + "if [ -f /usr/share/sounds/freedesktop/stereo/message-new-instant.oga ]; then play_file /usr/share/sounds/freedesktop/stereo/message-new-instant.oga && exit 0; fi",
+            "sidr-notif-sound",
+            hintFile,
+            hintName,
+            urgencyTag,
+            service.defaultSoundPath
+        ]);
+    }
 
     readonly property bool silent: service.dndEnabled
     readonly property var notifications: service.historyItems
@@ -384,6 +430,7 @@ Item {
                 }
                 service.activePopups = filtered;
                 service._createOrRestartTimer(record);
+                service.playNotificationSound(notif);
             }
 
             service.notify(record);
