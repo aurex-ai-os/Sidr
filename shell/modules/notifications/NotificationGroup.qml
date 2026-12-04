@@ -335,21 +335,21 @@ Item {
                         }
 
                         model: root.expanded
-                               ? root.sortedNotifications
-                               : (root.sortedNotifications.length > 0
-                                  ? [{ isCompactGroup: true, items: root.sortedNotifications }]
-                                  : [])
+                               ? root.sortedNotifications.length
+                               : (root.sortedNotifications.length > 0 ? 1 : 0)
 
                         delegate: Item {
                             id: cardDelegateWrap
                             required property int index
-                            required property var modelData
 
-                            readonly property bool compactMode: !!(modelData && modelData.isCompactGroup)
-                            readonly property var itemNotifs: compactMode
-                                                              ? (modelData.items || [])
-                                                              : (modelData ? [modelData] : [])
-                            readonly property bool showSubCardFrame: root.multipleNotifications && root.expanded && !compactMode
+                            readonly property bool compactMode: !root.expanded
+                            readonly property var notifObj: cardDelegateWrap.compactMode
+                                                            ? null
+                                                            : (root.sortedNotifications[cardDelegateWrap.index] || null)
+                            readonly property var itemNotifs: cardDelegateWrap.compactMode
+                                                              ? root.sortedNotifications
+                                                              : (cardDelegateWrap.notifObj ? [cardDelegateWrap.notifObj] : [])
+                            readonly property bool showSubCardFrame: root.multipleNotifications && root.expanded && !cardDelegateWrap.compactMode
 
                             width: notificationsColumn.width
                             implicitHeight: cardFrame.implicitHeight
@@ -387,8 +387,8 @@ Item {
                                     anchors.margins: cardDelegateWrap.showSubCardFrame ? 8 : 0
                                     service: root.service
                                     notifications: cardDelegateWrap.itemNotifs
-                                    summary: (!cardDelegateWrap.compactMode && cardDelegateWrap.modelData)
-                                             ? (cardDelegateWrap.modelData.summary || "")
+                                    summary: (!cardDelegateWrap.compactMode && cardDelegateWrap.notifObj)
+                                             ? (cardDelegateWrap.notifObj.summary || "")
                                              : root.latestSummary
                                     expanded: root.expanded
                                     onlyNotification: !cardDelegateWrap.compactMode

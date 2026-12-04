@@ -9,8 +9,8 @@ import "./modules/settings"
 ShellRoot {
     id: appRoot
 
-    readonly property string tabTriggerPath: (Quickshell.env("HOME") || "/home/hell")
-                                             + "/.cache/ai-native-shell/settings-tab.txt"
+    readonly property string tabTriggerPath: (Quickshell.env("XDG_CACHE_HOME") || ((Quickshell.env("HOME") || "/home/hell") + "/.cache"))
+                                             + "/ai-native-shell/settings-tab.txt"
 
     ConfigStore {
         id: cfgStore
@@ -39,8 +39,14 @@ ShellRoot {
         path: appRoot.tabTriggerPath
         watchChanges: true
         printErrors: false
-        onFileChanged: tabTriggerFile.reload()
+        property bool _changedReloadPending: false
+        onFileChanged: {
+            tabTriggerFile._changedReloadPending = true;
+            tabTriggerFile.reload();
+        }
         onLoaded: {
+            if (!tabTriggerFile._changedReloadPending) return;
+            tabTriggerFile._changedReloadPending = false;
             const req = (tabTriggerFile.text() || "").trim();
             if (req !== "" && settingsWin.open) {
                 settingsWin.showTab(req);

@@ -41,6 +41,8 @@ Control {
 
     property int maxContentWidth: 680
     readonly property int minimumPanelWidth: 340
+    property bool embeddedInParentScroll: false
+    readonly property real embeddedContentHeight: page.y + page.height + 16
     property var draftStore: null
     property var localDraft: ({})
     readonly property var changes: draftStore ? draftStore.lockscreenDraft : localDraft
@@ -133,6 +135,11 @@ Control {
         saveFailed = !Config.saveCustomLockscreen(changes);
         if (!saveFailed)
             setDraft({});
+    }
+
+    function discardChanges() {
+        saveFailed = false;
+        setDraft({});
     }
 
     function path(url) {
@@ -1395,10 +1402,11 @@ Control {
     contentItem: Flickable {
         id: viewport
         contentWidth: width
-        contentHeight: page.y + page.height + 14 + (!root.editorWidget && root.dirty ? saveBar.height + 12 : 0)
+        contentHeight: page.y + page.height + 14 + (!root.embeddedInParentScroll && !root.editorWidget && root.dirty ? saveBar.height + 12 : 0)
+        interactive: !root.embeddedInParentScroll
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.vertical: ScrollBar { visible: !root.embeddedInParentScroll }
 
         ColumnLayout {
             id: page
@@ -2313,7 +2321,7 @@ Control {
         radius: 8
         color: Colors.surfaceContainerHighest
         border.color: Colors.outlineVariant
-        visible: !root.editorWidget && root.dirty
+        visible: !root.embeddedInParentScroll && !root.editorWidget && root.dirty
         z: 2
 
         RowLayout {
@@ -2326,6 +2334,12 @@ Control {
                 Layout.leftMargin: 8
                 text: root.saveFailed ? "Could not save changes. Try again." : "Unsaved changes"
                 color: root.saveFailed ? Colors.error : Colors.overSurface
+            }
+
+            ActionButton {
+                label: "Discard"
+                Accessible.name: label
+                onClicked: root.discardChanges()
             }
 
             ActionButton {

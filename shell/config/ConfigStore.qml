@@ -101,6 +101,11 @@ Item {
     property bool exeAutoHealEnabled: true
     property int exeDiskCapMb: 1024
 
+    // GitHub Updates preferences
+    property bool updatesAutoCheck: true
+    property bool updatesAutoReload: true
+    property bool updatesSyncConfig: false
+
     property bool loadedFromFile: false
     property var _lastParsedRaw: ({})
     property double _lastSelfWriteMs: 0
@@ -206,6 +211,9 @@ Item {
         store.exeIsolateHome = true;
         store.exeAutoHealEnabled = true;
         store.exeDiskCapMb = 1024;
+        store.updatesAutoCheck = true;
+        store.updatesAutoReload = true;
+        store.updatesSyncConfig = false;
         store.loadedFromFile = false;
         store._lastParsedRaw = {};
     }
@@ -380,6 +388,11 @@ Item {
             const dCap = exeSec.disk_cap_mb;
             store.exeDiskCapMb = (typeof dCap === "number" && Number.isInteger(dCap) && dCap >= 128 && dCap <= 1024) ? dCap : 1024;
 
+            const updSec = (typeof parsed.updates === "object" && parsed.updates !== null) ? parsed.updates : {};
+            store.updatesAutoCheck = (typeof updSec.auto_check === "boolean") ? updSec.auto_check : true;
+            store.updatesAutoReload = (typeof updSec.auto_reload === "boolean") ? updSec.auto_reload : true;
+            store.updatesSyncConfig = (typeof updSec.sync_config === "boolean") ? updSec.sync_config : false;
+
             store.loadedFromFile = true;
         } catch (err) {
             console.warn("[ConfigStore] Malformed config.json (" + err + "); falling back to defaults.");
@@ -476,6 +489,11 @@ Item {
         baseObj.exe.isolate_home = store.exeIsolateHome;
         baseObj.exe.auto_heal_enabled = store.exeAutoHealEnabled;
         baseObj.exe.disk_cap_mb = store.exeDiskCapMb;
+
+        baseObj.updates = (typeof baseObj.updates === "object" && baseObj.updates !== null) ? baseObj.updates : {};
+        baseObj.updates.auto_check = store.updatesAutoCheck;
+        baseObj.updates.auto_reload = store.updatesAutoReload;
+        baseObj.updates.sync_config = store.updatesSyncConfig;
 
         baseObj.safety = (typeof baseObj.safety === "object" && baseObj.safety !== null) ? baseObj.safety : {
             local_only: true,

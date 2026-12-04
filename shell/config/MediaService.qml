@@ -26,7 +26,7 @@ Item {
     property int artRevision: 0
 
     // Internal tracking state
-    property var _lastActivePlayer: null
+    readonly property var _playerMemory: ({ last: null })
     property string _currentPlayerName: ""
     property string _currentTitle: ""
     property string _currentArtist: ""
@@ -59,9 +59,9 @@ Item {
         for (let i = 0; i < list.length; i++) {
             if (list[i] && list[i].isPlaying) return list[i];
         }
-        if (svc._lastActivePlayer) {
+        if (svc._playerMemory.last) {
             for (let j = 0; j < list.length; j++) {
-                if (list[j] === svc._lastActivePlayer) return list[j];
+                if (list[j] === svc._playerMemory.last) return list[j];
             }
         }
         return list.length > 0 ? list[0] : null;
@@ -436,7 +436,7 @@ Item {
         }
 
         clearOnPlayerGoneTimer.stop();
-        svc._lastActivePlayer = svc.activePlayer;
+        svc._playerMemory.last = svc.activePlayer;
 
         const pName = svc.normalizedPlayerName(svc.activePlayer);
         const ident = String(svc.activePlayer.identity || "").trim();

@@ -226,6 +226,7 @@ PanelWindow {
         { title: "Scout & Search",          subtitle: "Categories, excluded folders & clipboard",   tabId: "spotlight",  keywords: "scout spotlight search launcher excluded clipboard" },
         { title: "Services & AI",           subtitle: "Audio, Bluetooth, AI & clipboard wipe",      tabId: "ai",         keywords: "services ai audio bluetooth cliphist" },
         { title: "Advanced & Performance",  subtitle: "Potato-PC mode, reduced motion & reset",     tabId: "advanced",   keywords: "advanced potato performance motion lock" },
+        { title: "Updates & GitHub Sync",   subtitle: "Check GitHub releases, commits & install updates", tabId: "updates", keywords: "update updates github release upgrade version sync" },
         { title: "About Sidr",              subtitle: "Build info & desktop stack",                 tabId: "about",      keywords: "about version sidr" }
     ]
 

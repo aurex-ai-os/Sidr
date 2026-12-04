@@ -28,13 +28,13 @@ QtObject {
         return root.filteredPlayers.length > 0 ? root.filteredPlayers[0] : null;
     }
 
-    readonly property bool canGoNext: !!(root.activePlayer && root.activePlayer.canGoNext)
-    readonly property bool canGoPrevious: !!(root.activePlayer && root.activePlayer.canGoPrevious)
-    readonly property bool canTogglePlaying: !!(root.activePlayer && root.activePlayer.canTogglePlaying)
-    readonly property bool shuffleSupported: !!(root.activePlayer && root.activePlayer.shuffleSupported)
-    readonly property bool loopSupported: !!(root.activePlayer && root.activePlayer.loopSupported)
-    readonly property bool hasShuffle: !!(root.activePlayer && root.activePlayer.shuffle)
-    readonly property int loopState: root.activePlayer ? (root.activePlayer.loopState || 0) : 0
+    readonly property bool canGoNext: Boolean(root.activePlayer && root.activePlayer.canGoNext === true)
+    readonly property bool canGoPrevious: Boolean(root.activePlayer && root.activePlayer.canGoPrevious === true)
+    readonly property bool canTogglePlaying: Boolean(root.activePlayer && root.activePlayer.canTogglePlaying === true)
+    readonly property bool shuffleSupported: Boolean(root.activePlayer && root.activePlayer.shuffleSupported === true)
+    readonly property bool loopSupported: Boolean(root.activePlayer && root.activePlayer.loopSupported === true)
+    readonly property bool hasShuffle: Boolean(root.activePlayer && root.activePlayer.shuffle === true)
+    readonly property int loopState: (root.activePlayer && root.activePlayer.loopState !== undefined) ? Number(root.activePlayer.loopState) : 0
 
     function setActivePlayer(p) { root._selectedPlayer = p; }
     function cyclePlayer(step) {

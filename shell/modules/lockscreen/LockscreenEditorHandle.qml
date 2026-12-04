@@ -326,7 +326,7 @@ Item {
                 Text {
                     anchors.centerIn: parent
                     text: "\uf0ad" // Wrench
-                    font.family: "Symbols Nerd Font Mono"
+                    font.family: Icons.font
                     font.pixelSize: 14
                     renderType: Text.CurveRendering
                     color: Colors.overPrimary

@@ -1220,7 +1220,7 @@ print_post_install_summary() {
     Super + P / XF86Display     Display Projection Switcher (Primary / Mirror / Extend / External)
     Super + L                   Native WlSessionLock + PAM Lock Screen
     Super + N                   Toggle Notch Notification Center
-    Super + I                   Sidr Settings Hub (Personalisation: Theme/Wallpaper/Lockscreen, Desktop, .exe)
+    Super + I                   Sidr Settings Hub (Personalisation, Desktop, Shortcuts, Controllers, Updates)
     Super + E                   Dolphin File Manager
     Super + Shift + E           Toggle Desktop Widget Edit Mode (drag/resize/presets)
     Super + ,                   Quick Settings Control Popover
@@ -1228,13 +1228,18 @@ print_post_install_summary() {
     Alt + Tab                   Same-Workspace Window Switcher
 
   Desktop, Notch & Shell Features:
-    - Interactive Desktop: Right-click wallpaper for Stacks, Sort, View Options, New Folder/Note; Space for Quick Look; macOS Open With… modal + full MIME file-type icons; DragOverlay IPC
+    - Desktop, Personalisation & Updates: Interactive Desktop (Stacks/Quick Look/Open With), Lock Screen Customizer, GitHub Auto-Updater
     - Dynamic Notch & Popovers: Grouped Notch Notifications, KDE Connect Phone tab, Bluetooth battery/devices, Parcel Arch/AUR manager, and live PipeWire Audio Spectrum
     - Windows (.exe) Layer: '/exe' in Scout, Dock extracted icons, Dark/Light & HiDPI ClearType sync, L:\ home drive
     - Hermes AI / Zen / SDDM: Installed when enabled, with automatic profile avatar & wallpaper sync
 
   Launch now: ./scripts/dev-shell.sh --replace
 EOF
+    if [[ "$DISTRO_FAMILY" == "arch" ]] && [[ -x "$REPO_ROOT/scripts/rebuild-quickshell.sh" ]]; then
+        if ! "$REPO_ROOT/scripts/rebuild-quickshell.sh" --check >/dev/null 2>&1; then
+            warn "Quickshell Qt ABI mismatch detected — run './scripts/rebuild-quickshell.sh --restart' to rebuild against installed Qt6."
+        fi
+    fi
 }
 
 install_hermes() {

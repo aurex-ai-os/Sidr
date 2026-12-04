@@ -177,6 +177,7 @@ run_audit() {
     NEEDS_HYPR_SOURCE=false
     NEEDS_EXE_MIME=false
     NEEDS_BINFMT=false
+    NEEDS_QUICKSHELL_REBUILD=false
 
     printf "%s%sSidr (ai-native-shell) Doctor — %s%s\n\n" "$C_BOLD" "$C_BLUE" "$DISTRO_NAME" "$C_RESET"
 
@@ -215,12 +216,23 @@ run_audit() {
     echo
     echo "${C_BOLD}2. Quickshell & QML Modules${C_RESET}"
     if command -v quickshell >/dev/null 2>&1; then
-        local qver_raw qver
+        local qver_raw="" qver="" qs_bin="" sys_qt="" built_qt=""
+        qs_bin="$(command -v quickshell)"
         qver_raw="$(quickshell --version 2>&1 || true)"
         qver="$(printf '%s\n' "$qver_raw" | grep -v -E 'without rebuilding the package|ABI|mismatch' | head -n1 || echo "present")"
         report_ok "quickshell" "${qver:-present}"
-        if printf '%s\n' "$qver_raw" | grep -qi "without rebuilding the package"; then
-            report_warn "quickshell Qt ABI" "Built against older Qt6 than installed Qt6 (run ./scripts/rebuild-quickshell.sh)"
+        if command -v qtpaths6 >/dev/null 2>&1; then
+            sys_qt="$(qtpaths6 --qt-version 2>/dev/null || true)"
+        fi
+        if [[ -z "$sys_qt" ]] && command -v pacman >/dev/null 2>&1; then
+            sys_qt="$(pacman -Q qt6-base 2>/dev/null | awk '{print $2}' | cut -d'-' -f1 || true)"
+        fi
+        if command -v strings >/dev/null 2>&1; then
+            built_qt="$(strings "$qs_bin" 2>/dev/null | grep -E '^6\.[0-9]+\.[0-9]+$' | head -n1 || true)"
+        fi
+        if printf '%s\n' "$qver_raw" | grep -qi "without rebuilding the package" || { [[ -n "$built_qt" && -n "$sys_qt" && "$built_qt" != "$sys_qt" ]]; }; then
+            NEEDS_QUICKSHELL_REBUILD=true
+            report_warn "quickshell Qt ABI" "Built against Qt ${built_qt:-older}, installed Qt is ${sys_qt:-newer} — can cause SEGV crashes (run ./scripts/rebuild-quickshell.sh)"
         fi
     else
         add_missing_pkg "quickshell"
@@ -357,6 +369,8 @@ run_audit() {
         "$REPO_ROOT/shell/modules/desktop/DesktopOpenWithModal.qml" \
         "$REPO_ROOT/shell/modules/desktop/desktop_items.py" \
         "$REPO_ROOT/services/tests/test_desktop_items.py" \
+        "$REPO_ROOT/services/tests/test_updater.py" \
+        "$REPO_ROOT/shell/modules/window-controls/TrafficLightsOverlay.qml" \
         "$REPO_ROOT/shell/modules/widgets/DesktopWidgetWrapper.qml" \
         "$REPO_ROOT/shell/modules/widgets/DesktopWidgets.qml" \
         "$REPO_ROOT/shell/modules/overview/MissionControl.qml" \
@@ -374,6 +388,7 @@ run_audit() {
         "$REPO_ROOT/shell/components/AudioSpectrum.qml" \
         "$REPO_ROOT/shell/modules/settings/ShortcutsTab.qml" \
         "$REPO_ROOT/shell/modules/settings/ControllersTab.qml" \
+        "$REPO_ROOT/shell/modules/settings/UpdatesTab.qml" \
         "$REPO_ROOT/scripts/kde_connect_helper.py" \
         "$REPO_ROOT/scripts/parcel_backend.py" \
         "$REPO_ROOT/scripts/sidr-spectrum.py" \
@@ -381,6 +396,10 @@ run_audit() {
         "$REPO_ROOT/scripts/lockscreen_spectrum.py" \
         "$REPO_ROOT/scripts/sidr-shortcuts.py" \
         "$REPO_ROOT/scripts/sidr-gamepad.py" \
+        "$REPO_ROOT/scripts/sidr-updater.py" \
+        "$REPO_ROOT/scripts/dev-shell.sh" \
+        "$REPO_ROOT/scripts/open-settings.sh" \
+        "$REPO_ROOT/scripts/rebuild-quickshell.sh" \
         "$REPO_ROOT/integrations/sddm/sidr/Main.qml" \
         "$REPO_ROOT/integrations/sddm/sidr/SidrBuddyAvatar.qml" \
         "$REPO_ROOT/scripts/sync-sddm-avatar.sh"; do
@@ -646,6 +665,15 @@ EOF
             elif prompt_yn "Install missing required package(s) (${MISSING_PKGS[*]})? [Y/n]: " "true"; then
                 "${pkg_cmd[@]}" || true
             fi
+        fi
+    fi
+
+    # 7. Rebuild Quickshell if Qt private ABI mismatch detected on Arch
+    if $NEEDS_QUICKSHELL_REBUILD && [[ "$DISTRO_FAMILY" == "arch" ]] && [[ -x "$REPO_ROOT/scripts/rebuild-quickshell.sh" ]]; then
+        if $DRY_RUN; then
+            printf "  %s[DRY-RUN]%s %s/scripts/rebuild-quickshell.sh --restart\n" "$C_DIM" "$C_RESET" "$REPO_ROOT"
+        elif prompt_yn "Rebuild Arch quickshell against installed Qt6 now (fixes Qt ABI SEGV crashes)? [y/N]: " "false"; then
+            "$REPO_ROOT/scripts/rebuild-quickshell.sh" --restart || true
         fi
     fi
 }

@@ -148,16 +148,20 @@ def prepare_video(url, library, playback):
         pass
 
 
-def list_wallpapers(library, desktop, desktop_thumbnails, imported):
+def list_wallpapers(library, desktop, desktop_thumbnails, imported, samples=None):
     entries = []
     seen = set()
     sources = [(library, None)]
     if desktop is not None:
         sources.append((desktop.absolute(), desktop_thumbnails))
+    if samples is not None and samples.is_dir():
+        sources.append((samples.absolute(), None))
     for root, thumbnails in sources:
         if root in seen:
             continue
         for path in wallpaper_paths(root):
+            if root == samples and path.stem.lower() == "screenshot":
+                continue
             try:
                 resolved = path.resolve(strict=True)
                 if resolved in seen:
@@ -231,7 +235,7 @@ def main():
                 errors.append("Unsupported or unavailable wallpaper.")
         except (OSError, ValueError) as error:
             errors.append(str(error))
-    entries = list_wallpapers(library, args.desktop, args.desktop_thumbnails, set(imported))
+    entries = list_wallpapers(library, args.desktop, args.desktop_thumbnails, set(imported), samples=args.samples)
     print(json.dumps({"entries": entries, "imported": imported, "errors": errors}))
 
 

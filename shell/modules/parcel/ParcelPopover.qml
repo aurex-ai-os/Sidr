@@ -492,13 +492,14 @@ PanelWindow {
                     Layout.fillHeight: true
                     clip: true
                     spacing: 4
-                    model: win.displayRows.slice(0, 120)
+                    model: Math.min(120, win.displayRows.length)
 
                     delegate: Rectangle {
                         id: pkgRow
-                        required property var modelData
-                        readonly property bool isInstalled: !!pkgRow.modelData.installed
-                        readonly property string updateVer: win.service.updates[pkgRow.modelData.name] || pkgRow.modelData.newVersion || ""
+                        required property int index
+                        readonly property var rowData: win.displayRows[pkgRow.index] || ({})
+                        readonly property bool isInstalled: !!pkgRow.rowData.installed
+                        readonly property string updateVer: win.service.updates[pkgRow.rowData.name] || pkgRow.rowData.newVersion || ""
 
                         width: ListView.view.width
                         implicitHeight: pkgContent.implicitHeight + 12
@@ -526,7 +527,7 @@ PanelWindow {
                                     spacing: 6
 
                                     Text {
-                                        text: pkgRow.modelData.name || ""
+                                        text: pkgRow.rowData.name || ""
                                         font.family: Tokens.fontSans
                                         font.pixelSize: Tokens.fontSizeSm
                                         font.weight: Font.Bold
@@ -536,8 +537,8 @@ PanelWindow {
 
                                     Text {
                                         text: pkgRow.updateVer !== ""
-                                              ? ((pkgRow.modelData.version || "") + " → " + pkgRow.updateVer)
-                                              : (pkgRow.modelData.version || "")
+                                              ? ((pkgRow.rowData.version || "") + " → " + pkgRow.updateVer)
+                                              : (pkgRow.rowData.version || "")
                                         font.family: Tokens.fontMono
                                         font.pixelSize: 10
                                         color: pkgRow.updateVer !== "" ? Tokens.green : Tokens.subtext0
@@ -546,8 +547,8 @@ PanelWindow {
                                     }
 
                                     Text {
-                                        visible: !!pkgRow.modelData.repo
-                                        text: pkgRow.modelData.repo || ""
+                                        visible: !!pkgRow.rowData.repo
+                                        text: pkgRow.rowData.repo || ""
                                         font.family: Tokens.fontMono
                                         font.pixelSize: 10
                                         color: Tokens.accent
@@ -557,7 +558,7 @@ PanelWindow {
                                 Text {
                                     Layout.fillWidth: true
                                     visible: text !== ""
-                                    text: pkgRow.modelData.description || ""
+                                    text: pkgRow.rowData.description || ""
                                     font.family: Tokens.fontSans
                                     font.pixelSize: 11
                                     color: Tokens.subtext1
@@ -593,8 +594,8 @@ PanelWindow {
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
-                                        if (pkgRow.isInstalled) win.service.removePackage(pkgRow.modelData);
-                                        else win.service.installPackage(pkgRow.modelData);
+                                        if (pkgRow.isInstalled) win.service.removePackage(pkgRow.rowData);
+                                        else win.service.installPackage(pkgRow.rowData);
                                     }
                                 }
                             }

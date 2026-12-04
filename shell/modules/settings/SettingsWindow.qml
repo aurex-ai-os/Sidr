@@ -27,6 +27,7 @@ FloatingWindow {
     property bool mpvpaperInstalled: true
     property bool hyprbarsLoaded: true
     property bool resetConfirmPending: false
+    property var lockscreenDraft: ({})
 
     // AI Secrets & Probe state (loaded lazily on Services & AI tab)
     property bool showAiSecrets: false
@@ -92,6 +93,7 @@ FloatingWindow {
         { id: "ai",         label: "Services & AI", icon: "cpu" },
         { id: "exe",        label: "Windows (.exe)", icon: "window" },
         { id: "advanced",   label: "Advanced",      icon: "lock" },
+        { id: "updates",    label: "Updates",       icon: "refresh" },
         { id: "about",      label: "About",         icon: "info" }
     ]
 
@@ -203,12 +205,24 @@ FloatingWindow {
         if (win.activeTab === "controllers") {
             controllersTab.loadStatus();
         }
+        if (win.activeTab === "updates") {
+            updatesTab.onTabActivated();
+        }
         if (win.profileUsername === "" || win.profileAvatarUrl === "") {
             win.loadProfileData();
         }
         Qt.callLater(function() {
             searchInput.forceActiveFocus();
         });
+    }
+
+    function scrollNavToActive() {
+        for (let i = 0; i < win.categories.length; i++) {
+            if (win.categories[i].id === win.activeTab) {
+                categoryNavList.positionViewAtIndex(i, ListView.Contain);
+                return;
+            }
+        }
     }
 
     function showTab(tabId) {
@@ -228,6 +242,7 @@ FloatingWindow {
             }
         }
         win.show();
+        Qt.callLater(win.scrollNavToActive);
     }
 
     function hide() {
@@ -733,6 +748,8 @@ FloatingWindow {
         if (activeTab === "exe") win.loadExeStatus();
         if (activeTab === "shortcuts") shortcutsTab.loadShortcuts();
         if (activeTab === "controllers") controllersTab.loadStatus();
+        if (activeTab === "updates") updatesTab.onTabActivated();
+        win.scrollNavToActive();
     }
 
     Process {
@@ -936,6 +953,7 @@ FloatingWindow {
                         radius: 16
 
                         ListView {
+                            id: categoryNavList
                             anchors.fill: parent
                             anchors.margins: 8
                             spacing: 3
@@ -1022,6 +1040,11 @@ FloatingWindow {
                     }
 
                     // Right Scrollable Settings Pane
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: Tokens.spaceSm
+
                     ScrollView {
                         id: rightScrollView
                         Layout.fillWidth: true
@@ -2560,7 +2583,9 @@ FloatingWindow {
                                 LockscreenPanel {
                                     id: lockscreenCustomPanel
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: Math.max(500, rightScrollView.height - personalisationBar.height - 130)
+                                    Layout.preferredHeight: Math.max(540, lockscreenCustomPanel.embeddedContentHeight)
+                                    embeddedInParentScroll: true
+                                    draftStore: win
                                     maxContentWidth: 720
                                 }
                             }
@@ -4140,6 +4165,15 @@ FloatingWindow {
                                 }
                             }
 
+                            // 8b. UPDATES TAB (GitHub Updater)
+                            UpdatesTab {
+                                id: updatesTab
+                                Layout.fillWidth: true
+                                configStore: win.configStore
+                                visible: win.matchesSearch("updates", "update updates github release version tag upgrade pull install sync rollback changelog")
+                                tabVisible: win.open && visible
+                            }
+
                             // 9. ABOUT TAB
                             SettingsCard {
                                 visible: win.matchesSearch("about", "about hardware software hyprland quickshell qt hyprpm hyprbars")
@@ -4184,6 +4218,88 @@ FloatingWindow {
                                 }
                             }
                         }
+                    }
+
+                    Rectangle {
+                        id: lockscreenStickySaveBar
+                        visible: lockscreenCustomPanel.dirty
+                                 && win.matchesSearch("personalisation", "personalisation lockscreen lock screen clock wallpaper slideshow video blur tint media login visualizer presets layout", "lockscreen")
+                        Layout.fillWidth: true
+                        implicitHeight: 46
+                        radius: 12
+                        color: "#1B1E28"
+                        border.color: lockscreenCustomPanel.saveFailed ? Tokens.red : Tokens.accentMauve
+                        border.width: 1
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 14
+                            anchors.rightMargin: 10
+                            spacing: Tokens.spaceSm
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: lockscreenCustomPanel.saveFailed
+                                      ? "Could not save lock screen changes. Try again."
+                                      : "Unsaved lock screen customizations"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeSm
+                                font.weight: Font.Medium
+                                color: lockscreenCustomPanel.saveFailed ? "#FCA5A5" : "#F5F6F8"
+                            }
+
+                            Rectangle {
+                                implicitWidth: discardLsLbl.implicitWidth + 20
+                                implicitHeight: 30
+                                radius: 8
+                                color: discardLsMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
+                                border.color: Qt.rgba(1, 1, 1, 0.10)
+                                border.width: 1
+
+                                Text {
+                                    id: discardLsLbl
+                                    anchors.centerIn: parent
+                                    text: "Discard"
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: Tokens.fontSizeXs
+                                    color: "#D1D5DB"
+                                }
+
+                                MouseArea {
+                                    id: discardLsMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: lockscreenCustomPanel.discardChanges()
+                                }
+                            }
+
+                            Rectangle {
+                                implicitWidth: saveLsLbl.implicitWidth + 24
+                                implicitHeight: 30
+                                radius: 8
+                                color: saveLsMouse.containsMouse ? Qt.lighter(Tokens.accentMauve, 1.1) : Tokens.accentMauve
+
+                                Text {
+                                    id: saveLsLbl
+                                    anchors.centerIn: parent
+                                    text: "Save Changes"
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: Tokens.fontSizeXs
+                                    font.weight: Font.DemiBold
+                                    color: Tokens.accentText
+                                }
+
+                                MouseArea {
+                                    id: saveLsMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: lockscreenCustomPanel.saveChanges()
+                                }
+                            }
+                        }
+                    }
                     }
                 }
             }
