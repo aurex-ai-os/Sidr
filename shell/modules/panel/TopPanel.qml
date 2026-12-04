@@ -13,8 +13,16 @@ PanelWindow {
 
     property var configStore: null
     property var notificationService: null
+    property var kdeConnectService: null
+    property var bluetoothService: null
+    property var parcelService: null
     property int windowSyncRevision: 0
     property bool forceNotchOpen: false
+    property int requestedNotchTab: -1
+    readonly property bool notchExpanded: dynamicNotch.expanded
+    readonly property int notchExpandedHeight: dynamicNotch.expandedCardHeight
+    signal notchStateChanged(bool expanded, int expandedHeight)
+    signal pinnedStateChanged(bool pinned)
     signal launcherRequested()
     signal overviewRequested()
     signal notificationsRequested()
@@ -23,6 +31,8 @@ PanelWindow {
     signal settingsBackgroundRequested()
     signal settingsTabRequested(string tabId)
     signal wifiRequested()
+    signal bluetoothRequested()
+    signal parcelRequested()
     signal lockRequested()
     signal askAiRequested()
     signal sendNoteToAiRequested(string noteText)
@@ -711,14 +721,23 @@ PanelWindow {
                 id: dynamicNotch
                 anchors.centerIn: parent
                 configStore: panel.configStore
+                screenWidth: panel.screenW
 
                 Connections {
                     target: panel
                     function onForceNotchOpenChanged() {
-                        dynamicNotch.pinned = panel.forceNotchOpen;
+                        if (dynamicNotch.pinned !== panel.forceNotchOpen) {
+                            dynamicNotch.pinned = panel.forceNotchOpen;
+                        }
+                    }
+                    function onRequestedNotchTabChanged() {
+                        if (panel.requestedNotchTab >= 0) {
+                            dynamicNotch.activeTabIndex = panel.requestedNotchTab;
+                        }
                     }
                 }
                 notificationService: panel.notificationService
+                kdeConnectService: panel.kdeConnectService
                 clockFormat: (panel.configStore && panel.configStore.clockFormat)
                              ? panel.configStore.clockFormat
                              : "HH:mm"
@@ -730,7 +749,11 @@ PanelWindow {
                 onSettingsBackgroundRequested: panel.settingsBackgroundRequested()
                 onSettingsTabRequested: function(tabId) { panel.settingsTabRequested(tabId); }
                 onWifiRequested: panel.wifiRequested()
+                onBluetoothRequested: panel.bluetoothRequested()
                 onLockRequested: panel.lockRequested()
+                onPinnedChanged: panel.pinnedStateChanged(dynamicNotch.pinned)
+                onExpandedChanged: panel.notchStateChanged(dynamicNotch.expanded, dynamicNotch.expandedCardHeight)
+                onExpandedCardHeightChanged: panel.notchStateChanged(dynamicNotch.expanded, dynamicNotch.expandedCardHeight)
             }
         }
 
@@ -828,55 +851,110 @@ PanelWindow {
                     }
                 }
 
-                // Notification Bell Trigger + Subtle Unread Dot
+                // Bluetooth Quick Device & Battery Trigger
                 Rectangle {
-                    id: notifPill
-                    readonly property bool dnd: panel.notificationService ? panel.notificationService.dndEnabled : false
-                    readonly property int unread: panel.notificationService ? panel.notificationService.unreadCount : 0
+                    id: btPill
+                    readonly property bool available: !!(panel.bluetoothService && panel.bluetoothService.adapterAvailable)
+                    readonly property bool powered: !!(panel.bluetoothService && panel.bluetoothService.enabled)
+                    readonly property var lowest: panel.bluetoothService ? panel.bluetoothService.lowestBatteryDevice : null
+                    readonly property int battery: btPill.lowest ? btPill.lowest.battery : -1
 
+                    visible: btPill.available
                     implicitHeight: 22
-                    implicitWidth: 26
+                    implicitWidth: btRow.implicitWidth + (btPill.battery >= 0 ? 12 : 10)
                     radius: 11
-                    color: notifMouse.containsMouse ? Tokens.pillHover : "transparent"
+                    color: btMouse.containsMouse ? Tokens.pillHover : "transparent"
 
                     Behavior on color { ColorAnimation { duration: Tokens.animFast } }
 
-                    MonoIcon {
+                    Row {
+                        id: btRow
                         anchors.centerIn: parent
-                        name: notifPill.dnd ? "bell-off" : "bell"
-                        size: 15
-                        color: notifPill.dnd
-                               ? Tokens.overlay0
-                               : (notifMouse.containsMouse || notifPill.unread > 0 ? Tokens.text : Tokens.subtext1)
-                    }
+                        spacing: 4
 
-                    Rectangle {
-                        visible: !notifPill.dnd && notifPill.unread > 0
-                        width: 5
-                        height: 5
-                        radius: 2.5
-                        anchors.top: parent.top
-                        anchors.right: parent.right
-                        anchors.topMargin: 3
-                        anchors.rightMargin: 4
-                        color: Tokens.yellow
+                        MonoIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "bluetooth"
+                            size: 14
+                            color: btPill.powered
+                                   ? (btPill.lowest || btMouse.containsMouse ? Tokens.blue : Tokens.subtext1)
+                                   : Tokens.overlay0
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: btPill.powered && btPill.battery >= 0
+                            text: btPill.battery + "%"
+                            font.family: Tokens.fontSans
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                            font.features: ({ "tnum": 1 })
+                            color: btPill.battery <= 20 ? Tokens.red : Tokens.subtext1
+                        }
                     }
 
                     MouseArea {
-                        id: notifMouse
+                        id: btMouse
                         anchors.fill: parent
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         cursorShape: Qt.PointingHandCursor
                         onClicked: function(mouse) {
                             if (mouse.button === Qt.RightButton) {
-                                if (panel.notificationService) {
-                                    panel.notificationService.toggleDnd();
-                                }
+                                if (panel.bluetoothService) panel.bluetoothService.togglePower();
                             } else {
-                                panel.notificationsRequested();
+                                panel.bluetoothRequested();
                             }
                         }
+                    }
+                }
+
+                // Parcel Arch Updates & Package Manager Trigger
+                Rectangle {
+                    id: parcelPill
+                    readonly property int count: panel.parcelService ? panel.parcelService.updateCount : 0
+
+                    visible: !!(panel.parcelService && panel.parcelService.ready)
+                    implicitHeight: 22
+                    implicitWidth: parcelRow.implicitWidth + (parcelPill.count > 0 ? 12 : 10)
+                    radius: 11
+                    color: parcelMouse.containsMouse ? Tokens.pillHover : "transparent"
+
+                    Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+
+                    Row {
+                        id: parcelRow
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "󰏗"
+                            font.family: Tokens.fontMono
+                            font.pixelSize: 14
+                            color: parcelPill.count > 0
+                                   ? Tokens.green
+                                   : (parcelMouse.containsMouse ? Tokens.text : Tokens.subtext1)
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: parcelPill.count > 0
+                            text: String(parcelPill.count)
+                            font.family: Tokens.fontSans
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                            font.features: ({ "tnum": 1 })
+                            color: Tokens.green
+                        }
+                    }
+
+                    MouseArea {
+                        id: parcelMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: panel.parcelRequested()
                     }
                 }
             }

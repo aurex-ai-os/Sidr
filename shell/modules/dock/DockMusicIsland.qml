@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Widgets
 import Quickshell.Services.Mpris
@@ -14,17 +13,11 @@ PanelWindow {
     id: islandWin
 
     property var configStore: null
+    property var mediaService: null
     property bool revealed: true
     property int iconPx: 32
     property real dockCardWidth: 260
     property bool expanded: false
-    property int _posTick: 0
-    property real _trackedPos: 0
-    property real _polledLen: 0
-    property real _lastDbusPos: -1
-    property double _lastPollMs: 0
-    property string _cachedTrackKey: ""
-    property real _cachedTrackLen: 0
 
     readonly property bool enabled: islandWin.configStore ? islandWin.configStore.dockEnabled : true
     readonly property bool popupVisible: islandWin.expanded
@@ -47,88 +40,8 @@ PanelWindow {
         islandWin.expanded = !islandWin.expanded;
     }
 
-    function mprisPlayerArg() {
-        if (!islandWin.activePlayer) return "";
-        const db = String(islandWin.activePlayer.dbusName || "");
-        if (db.startsWith("org.mpris.MediaPlayer2.")) {
-            return db.slice("org.mpris.MediaPlayer2.".length);
-        }
-        return "";
-    }
-
-    function triggerDbusPoll() {
-        if (!islandWin.hasPlayer || mprisPollProc.running) return;
-        const pName = islandWin.mprisPlayerArg();
-        mprisPollProc.command = pName !== ""
-            ? ["playerctl", "-p", pName, "metadata", "--format", "{{position}}|{{mpris:length}}|{{xesam:title}}"]
-            : ["playerctl", "metadata", "--format", "{{position}}|{{mpris:length}}|{{xesam:title}}"];
-        mprisPollProc.running = true;
-    }
-
-    function applyDbusSample(posSec, lenSec, trackKey) {
-        const now = Date.now();
-        if (trackKey !== "" && trackKey !== islandWin._cachedTrackKey) {
-            islandWin._cachedTrackKey = trackKey;
-            islandWin._cachedTrackLen = lenSec > 0 ? lenSec : 0;
-            islandWin._polledLen = lenSec > 0 ? lenSec : 0;
-            islandWin._trackedPos = Math.max(0, posSec);
-            islandWin._lastDbusPos = posSec;
-            islandWin._lastPollMs = now;
-            islandWin._posTick++;
-            return;
-        }
-        if (lenSec > 0) {
-            islandWin._cachedTrackLen = lenSec;
-            islandWin._polledLen = lenSec;
-        } else if (islandWin._cachedTrackLen > 0) {
-            islandWin._polledLen = islandWin._cachedTrackLen;
-        }
-        if (posSec >= 0) {
-            // Always trust real D-Bus position; only clamp within valid length
-            islandWin._trackedPos = (islandWin._polledLen > 0)
-                                    ? Math.min(islandWin._polledLen, posSec)
-                                    : posSec;
-            islandWin._lastDbusPos = posSec;
-            islandWin._lastPollMs = now;
-        }
-        islandWin._posTick++;
-    }
-
-    function syncPosition(resetTrack) {
-        const now = Date.now();
-        if (!islandWin.hasPlayer) {
-            islandWin._trackedPos = 0;
-            islandWin._polledLen = 0;
-            islandWin._lastDbusPos = -1;
-            islandWin._cachedTrackKey = "";
-            islandWin._cachedTrackLen = 0;
-            islandWin._lastPollMs = now;
-            return;
-        }
-        if (resetTrack) {
-            islandWin._cachedTrackKey = islandWin.trackName;
-            islandWin._cachedTrackLen = 0;
-            islandWin._polledLen = 0;
-            islandWin._trackedPos = Math.max(0, Number(islandWin.activePlayer.position || 0));
-            islandWin._lastDbusPos = islandWin._trackedPos;
-            islandWin._lastPollMs = now;
-            islandWin.triggerDbusPoll();
-            return;
-        }
-        const dt = islandWin._lastPollMs > 0 ? (now - islandWin._lastPollMs) / 1000.0 : 0;
-        const rate = Number(islandWin.activePlayer.rate || 1.0);
-        // Smooth sub-second tick only between D-Bus polls (< 1.1s) and only if real position/length is active
-        if (islandWin.isPlaying && dt > 0 && dt < 1.1 && (islandWin._trackedPos > 0 || islandWin.trackLength > 0)) {
-            const nextPos = islandWin._trackedPos + dt * rate;
-            const len = islandWin.trackLength;
-            islandWin._trackedPos = len > 0 ? Math.min(len, nextPos) : nextPos;
-            islandWin._lastPollMs = now;
-        } else {
-            islandWin._lastPollMs = now;
-        }
-    }
-
     readonly property var activePlayer: {
+        if (islandWin.mediaService) return islandWin.mediaService.activePlayer;
         const list = Mpris.players ? Mpris.players.values : [];
         for (let i = 0; i < list.length; i++) {
             if (list[i] && list[i].isPlaying) return list[i];
@@ -136,22 +49,24 @@ PanelWindow {
         return list.length > 0 ? list[0] : null;
     }
 
-    readonly property bool hasPlayer: islandWin.activePlayer !== null
-    readonly property bool isPlaying: islandWin.hasPlayer && islandWin.activePlayer.isPlaying
+    readonly property bool hasPlayer: islandWin.mediaService ? islandWin.mediaService.hasPlayer : (islandWin.activePlayer !== null)
+    readonly property bool isPlaying: islandWin.mediaService ? islandWin.mediaService.isPlaying : (islandWin.hasPlayer && islandWin.activePlayer.isPlaying)
     readonly property string trackName: {
+        if (islandWin.mediaService) return islandWin.mediaService.trackName;
         if (!islandWin.hasPlayer) return "No Media";
         const t = islandWin.activePlayer.trackTitle || "";
         return t !== "" ? t : (islandWin.activePlayer.identity || "Playing Media");
     }
     readonly property string artistName: {
+        if (islandWin.mediaService) return islandWin.mediaService.artistName;
         if (!islandWin.hasPlayer) return "Nothing playing";
         const a = islandWin.activePlayer.trackArtist || "";
         return a !== "" ? a : (islandWin.activePlayer.identity || "Media");
     }
-    readonly property string artUrl: islandWin.hasPlayer ? (islandWin.activePlayer.trackArtUrl || "") : ""
+    readonly property string artUrl: islandWin.mediaService ? islandWin.mediaService.artUrl : (islandWin.hasPlayer ? (islandWin.activePlayer.trackArtUrl || "") : "")
     readonly property real trackLength: {
+        if (islandWin.mediaService) return islandWin.mediaService.trackLength;
         if (!islandWin.hasPlayer) return 0;
-        if (islandWin._polledLen >= 1.0) return islandWin._polledLen;
         const l = Number(islandWin.activePlayer.length || 0);
         if (l >= 1.0) return l;
         const meta = islandWin.activePlayer.metadata;
@@ -159,18 +74,21 @@ PanelWindow {
             const us = Number(meta["mpris:length"]);
             if (us >= 1000000.0) return us / 1000000.0;
         }
-        return islandWin._cachedTrackLen >= 1.0 ? islandWin._cachedTrackLen : 0;
+        return 0;
+    }
+    readonly property real trackedPos: {
+        if (islandWin.mediaService) {
+            void islandWin.mediaService.posTick;
+            return islandWin.mediaService.trackedPos;
+        }
+        return islandWin.hasPlayer ? Math.max(0, Number(islandWin.activePlayer.position || 0)) : 0;
     }
     readonly property int diskSize: Math.max(32, islandWin.iconPx + 8)
     readonly property int pillHeight: islandWin.iconPx + 24
 
-    onActivePlayerChanged: islandWin.syncPosition(true)
-    onTrackNameChanged: islandWin.syncPosition(true)
     onExpandedChanged: {
-        if (islandWin.expanded) {
-            islandWin.triggerDbusPoll();
-            islandWin.syncPosition(false);
-            islandWin._posTick++;
+        if (islandWin.expanded && islandWin.mediaService && islandWin.hasPlayer) {
+            islandWin.mediaService.triggerDbusPoll();
         }
     }
 
@@ -196,57 +114,6 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "ai-native-shell-dock-music"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-
-    Process {
-        id: mprisPollProc
-        running: false
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const raw = (text || "").trim();
-                if (raw === "") return;
-                const firstSep = raw.indexOf("|");
-                if (firstSep < 0) return;
-                const secondSep = raw.indexOf("|", firstSep + 1);
-                const posStr = raw.slice(0, firstSep).trim();
-                const lenStr = secondSep >= 0 ? raw.slice(firstSep + 1, secondSep).trim() : raw.slice(firstSep + 1).trim();
-                const titleStr = secondSep >= 0 ? raw.slice(secondSep + 1).trim() : islandWin.trackName;
-                const posUs = Number(posStr);
-                const lenUs = Number(lenStr);
-                const posSec = (!isNaN(posUs) && posUs >= 0) ? (posUs / 1000000.0) : -1;
-                const lenSec = (!isNaN(lenUs) && lenUs >= 1000000.0) ? (lenUs / 1000000.0) : 0;
-                islandWin.applyDbusSample(posSec, lenSec, titleStr);
-            }
-        }
-    }
-
-    Connections {
-        target: islandWin.activePlayer
-        ignoreUnknownSignals: true
-        function onPositionChanged() {
-            islandWin.triggerDbusPoll();
-        }
-        function onMetadataChanged() {
-            islandWin.triggerDbusPoll();
-        }
-    }
-
-    Timer {
-        interval: 800
-        running: islandWin.popupVisible && islandWin.hasPlayer
-        repeat: true
-        onTriggered: islandWin.triggerDbusPoll()
-    }
-
-    Timer {
-        interval: 200
-        running: islandWin.popupVisible && islandWin.hasPlayer && islandWin.isPlaying
-        repeat: true
-        onTriggered: {
-            islandWin.syncPosition(false);
-            islandWin._posTick++;
-        }
-    }
 
     Item {
         id: musicEdgeHotspot
@@ -370,8 +237,14 @@ PanelWindow {
                                 anchors.fill: parent
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
+                                cache: false
                                 visible: islandWin.artUrl !== "" && status === Image.Ready
                                 source: islandWin.artUrl
+                                onStatusChanged: {
+                                    if (status === Image.Error && islandWin.artUrl !== "" && islandWin.mediaService) {
+                                        islandWin.mediaService.notifyArtLoadError(islandWin.artUrl);
+                                    }
+                                }
                             }
 
                             // Fallback vinyl label when track has no artwork URL
@@ -471,7 +344,7 @@ PanelWindow {
                             anchors.centerIn: parent
                             name: "prev"
                             size: 12
-                            color: (islandWin.hasPlayer && islandWin.activePlayer.canGoPrevious)
+                            color: (islandWin.activePlayer && islandWin.activePlayer.canGoPrevious)
                                    ? Tokens.text
                                    : Tokens.overlay0
                         }
@@ -482,7 +355,7 @@ PanelWindow {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                if (islandWin.hasPlayer && islandWin.activePlayer.canGoPrevious) {
+                                if (islandWin.activePlayer && islandWin.activePlayer.canGoPrevious) {
                                     islandWin.activePlayer.previous();
                                 }
                             }
@@ -514,7 +387,7 @@ PanelWindow {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                if (islandWin.hasPlayer && islandWin.activePlayer.canTogglePlaying) {
+                                if (islandWin.activePlayer && islandWin.activePlayer.canTogglePlaying) {
                                     islandWin.activePlayer.togglePlaying();
                                 }
                             }
@@ -533,7 +406,7 @@ PanelWindow {
                             anchors.centerIn: parent
                             name: "next"
                             size: 12
-                            color: (islandWin.hasPlayer && islandWin.activePlayer.canGoNext)
+                            color: (islandWin.activePlayer && islandWin.activePlayer.canGoNext)
                                    ? Tokens.text
                                    : Tokens.overlay0
                         }
@@ -544,7 +417,7 @@ PanelWindow {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                if (islandWin.hasPlayer && islandWin.activePlayer.canGoNext) {
+                                if (islandWin.activePlayer && islandWin.activePlayer.canGoNext) {
                                     islandWin.activePlayer.next();
                                 }
                             }
@@ -656,13 +529,20 @@ PanelWindow {
                                 id: popArtImg
                                 anchors.fill: parent
                                 fillMode: Image.PreserveAspectCrop
-                                visible: islandWin.artUrl !== ""
+                                asynchronous: true
+                                cache: false
+                                visible: islandWin.artUrl !== "" && status === Image.Ready
                                 source: islandWin.artUrl
+                                onStatusChanged: {
+                                    if (status === Image.Error && islandWin.artUrl !== "" && islandWin.mediaService) {
+                                        islandWin.mediaService.notifyArtLoadError(islandWin.artUrl);
+                                    }
+                                }
                             }
 
                             Text {
                                 anchors.centerIn: parent
-                                visible: !popArtImg.visible || popArtImg.status !== Image.Ready
+                                visible: !popArtImg.visible
                                 text: "󰎈"
                                 font.family: Tokens.fontMono
                                 font.pixelSize: 22
@@ -671,11 +551,11 @@ PanelWindow {
 
                             MouseArea {
                                 anchors.fill: parent
-                                cursorShape: (islandWin.hasPlayer && islandWin.activePlayer.canRaise)
+                                cursorShape: (islandWin.activePlayer && islandWin.activePlayer.canRaise)
                                              ? Qt.PointingHandCursor
                                              : Qt.ArrowCursor
                                 onClicked: {
-                                    if (islandWin.hasPlayer && islandWin.activePlayer.canRaise) {
+                                    if (islandWin.activePlayer && islandWin.activePlayer.canRaise) {
                                         islandWin.activePlayer.raise();
                                     }
                                 }
@@ -709,6 +589,16 @@ PanelWindow {
                         }
                     }
 
+                    // Live Mirrored Audio Spectrum
+                    AudioSpectrum {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: islandWin.isPlaying ? 22 : 0
+                        visible: islandWin.popupVisible && islandWin.isPlaying && !Tokens.reducedMotion
+                        playing: islandWin.popupVisible && islandWin.isPlaying
+                        barsPerSide: 18
+                        barColor: Tokens.accentMauve
+                    }
+
                     // Wavy Progress Slider + Circle Knob + Transport Row
                     ColumnLayout {
                         id: popProgressCol
@@ -718,10 +608,7 @@ PanelWindow {
                         property bool scrubbing: false
                         property real scrubFrac: 0
 
-                        readonly property real curPos: {
-                            void(islandWin._posTick);
-                            return islandWin._trackedPos;
-                        }
+                        readonly property real curPos: islandWin.trackedPos
                         readonly property real totalLen: islandWin.trackLength >= 1.0 ? islandWin.trackLength : 0
                         readonly property real actualFrac: {
                             if (!islandWin.hasPlayer) return 0;
@@ -826,7 +713,7 @@ PanelWindow {
                                 id: seekMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: (islandWin.hasPlayer && islandWin.activePlayer.canSeek)
+                                cursorShape: (islandWin.activePlayer && islandWin.activePlayer.canSeek)
                                              ? Qt.PointingHandCursor
                                              : Qt.ArrowCursor
 
@@ -836,7 +723,7 @@ PanelWindow {
                                 }
 
                                 onPressed: function(mouse) {
-                                    if (!islandWin.hasPlayer || !islandWin.activePlayer.canSeek) return;
+                                    if (!islandWin.activePlayer || !islandWin.activePlayer.canSeek) return;
                                     popProgressCol.scrubbing = true;
                                     updateScrub(mouse.x);
                                 }
@@ -851,11 +738,15 @@ PanelWindow {
                                     updateScrub(mouse.x);
                                     const len = popProgressCol.totalLen;
                                     if (islandWin.hasPlayer) {
-                                        if (len > 0) {
+                                        if (islandWin.mediaService) {
+                                            if (len > 0) {
+                                                islandWin.mediaService.seekToFraction(popProgressCol.scrubFrac);
+                                            } else {
+                                                islandWin.mediaService.seekRelative((popProgressCol.scrubFrac - oldFrac) * 60.0);
+                                            }
+                                        } else if (len > 0) {
                                             const target = popProgressCol.scrubFrac * len;
                                             const delta = target - popProgressCol.curPos;
-                                            islandWin._trackedPos = target;
-                                            islandWin._lastPollMs = Date.now();
                                             if (islandWin.activePlayer.positionSupported) {
                                                 islandWin.activePlayer.position = target;
                                             } else {
@@ -863,11 +754,8 @@ PanelWindow {
                                             }
                                         } else {
                                             const delta = (popProgressCol.scrubFrac - oldFrac) * 60.0;
-                                            islandWin._trackedPos = Math.max(0, popProgressCol.curPos + delta);
-                                            islandWin._lastPollMs = Date.now();
                                             islandWin.activePlayer.seek(delta);
                                         }
-                                        islandWin._posTick++;
                                     }
                                     popProgressCol.scrubbing = false;
                                     waveCanvas.requestPaint();
@@ -907,7 +795,7 @@ PanelWindow {
                                         anchors.centerIn: parent
                                         name: "prev"
                                         size: 13
-                                        color: (islandWin.hasPlayer && islandWin.activePlayer.canGoPrevious) ? Tokens.text : Tokens.overlay0
+                                        color: (islandWin.activePlayer && islandWin.activePlayer.canGoPrevious) ? Tokens.text : Tokens.overlay0
                                     }
 
                                     MouseArea {
@@ -916,7 +804,7 @@ PanelWindow {
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
-                                            if (islandWin.hasPlayer && islandWin.activePlayer.canGoPrevious) {
+                                            if (islandWin.activePlayer && islandWin.activePlayer.canGoPrevious) {
                                                 islandWin.activePlayer.previous();
                                             }
                                         }
@@ -942,7 +830,7 @@ PanelWindow {
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
-                                            if (islandWin.hasPlayer && islandWin.activePlayer.canTogglePlaying) {
+                                            if (islandWin.activePlayer && islandWin.activePlayer.canTogglePlaying) {
                                                 islandWin.activePlayer.togglePlaying();
                                             }
                                         }
@@ -959,7 +847,7 @@ PanelWindow {
                                         anchors.centerIn: parent
                                         name: "next"
                                         size: 13
-                                        color: (islandWin.hasPlayer && islandWin.activePlayer.canGoNext) ? Tokens.text : Tokens.overlay0
+                                        color: (islandWin.activePlayer && islandWin.activePlayer.canGoNext) ? Tokens.text : Tokens.overlay0
                                     }
 
                                     MouseArea {
@@ -968,7 +856,7 @@ PanelWindow {
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
-                                            if (islandWin.hasPlayer && islandWin.activePlayer.canGoNext) {
+                                            if (islandWin.activePlayer && islandWin.activePlayer.canGoNext) {
                                                 islandWin.activePlayer.next();
                                             }
                                         }

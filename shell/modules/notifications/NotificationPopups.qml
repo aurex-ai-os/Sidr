@@ -1,9 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Services.Notifications
 import "../../themes"
 import "../../components"
 
@@ -12,188 +10,120 @@ PanelWindow {
 
     required property NotificationService service
     property var configStore: null
+    property bool notchExpanded: false
+    property int notchExpandedHeight: 0
 
     readonly property var items: popups.service ? popups.service.activePopups : []
+    readonly property bool hasPopups: popups.service && !popups.service.dndEnabled && !popups.notchExpanded && popups.items.length > 0
+    readonly property bool isBottom: popups.configStore && popups.configStore.barPosition === "bottom"
 
-    visible: !popups.service.dndEnabled && popups.items.length > 0
+    visible: popups.hasPopups
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
-    implicitWidth: 380
-    implicitHeight: Math.max(1, popupCol.implicitHeight)
+    implicitWidth: 468
+    implicitHeight: 340
 
     anchors {
-        top: true
-        right: true
+        top: !popups.isBottom
+        bottom: popups.isBottom
     }
 
     margins {
-        top: Tokens.panelHeight + Tokens.panelMarginTop + Tokens.spaceSm
-        right: Tokens.panelMarginSide
+        top: popups.isBottom
+             ? 0
+             : (Tokens.panelMarginTop + Tokens.panelHeight + Tokens.spaceXs
+                + (popups.notchExpanded ? (popups.notchExpandedHeight + Tokens.spaceXs) : 0))
+        bottom: popups.isBottom
+                ? (Tokens.panelMarginTop + Tokens.panelHeight + Tokens.spaceXs
+                   + (popups.notchExpanded ? (popups.notchExpandedHeight + Tokens.spaceXs) : 0))
+                : 0
+    }
+
+    Behavior on margins.top {
+        enabled: !Tokens.reducedMotion
+        NumberAnimation { duration: 210; easing.type: Easing.OutCubic }
+    }
+
+    Behavior on margins.bottom {
+        enabled: !Tokens.reducedMotion
+        NumberAnimation { duration: 210; easing.type: Easing.OutCubic }
+    }
+
+    mask: Region {
+        item: popupCard
     }
 
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "ai-native-shell-notifications"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-    ColumnLayout {
-        id: popupCol
-        width: popups.implicitWidth
-        spacing: Tokens.spaceSm
+    StyledRect {
+        id: popupCard
+        anchors.top: popups.isBottom ? undefined : parent.top
+        anchors.bottom: popups.isBottom ? parent.bottom : undefined
+        anchors.horizontalCenter: parent.horizontalCenter
+        variant: "popup"
+        radius: 20
 
-        Repeater {
-            model: popups.items
+        property bool popupHovered: false
 
-            delegate: StyledRect {
-                id: card
-                required property var modelData
+        width: Math.round(popupHovered || popupView.isNavigating ? 420 + 32 : 320 + 32)
+        height: popups.hasPopups ? Math.round(popupView.implicitHeight + 32) : 0
+        visible: height > 0
+        clip: false
 
-                readonly property bool isCritical: card.modelData.urgency === NotificationUrgency.Critical
+        opacity: popups.hasPopups ? 1.0 : 0.0
+        scale: popups.hasPopups ? 1.0 : 0.96
+        transformOrigin: popups.isBottom ? Item.Bottom : Item.Top
 
-                Layout.fillWidth: true
-                implicitHeight: cardBody.implicitHeight + Tokens.spaceMd * 2
-                variant: "popup"
-                border.color: card.isCritical ? Tokens.red : Tokens.rimHighlight
-
-                Timer {
-                    interval: (popups.configStore && popups.configStore.notificationTimeoutMs)
-                              ? popups.configStore.notificationTimeoutMs
-                              : (card.modelData.timeoutMs || 5500)
-                    running: true
-                    repeat: false
-                    onTriggered: popups.service.dismissPopup(card.modelData.notifId)
-                }
-
-                RowLayout {
-                    id: cardBody
-                    anchors.fill: parent
-                    anchors.margins: Tokens.spaceMd
-                    spacing: Tokens.spaceSm
-
-                    // Urgency / accent bar (non-color-only status cue)
-                    Rectangle {
-                        Layout.preferredWidth: 3
-                        Layout.fillHeight: true
-                        radius: 2
-                        color: card.isCritical ? Tokens.red : Tokens.mauve
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: Tokens.spaceXs
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: Tokens.spaceSm
-
-                            Text {
-                                text: card.modelData.appName
-                                font.family: Tokens.fontSans
-                                font.pixelSize: Tokens.fontSizeXs
-                                font.weight: Font.Bold
-                                color: card.isCritical ? Tokens.red : Tokens.mauve
-                            }
-
-                            Text {
-                                text: card.modelData.timestamp
-                                font.family: Tokens.fontMono
-                                font.pixelSize: Tokens.fontSizeXs
-                                color: Tokens.overlay0
-                            }
-
-                            Item { Layout.fillWidth: true }
-
-                            Rectangle {
-                                implicitWidth: 22
-                                implicitHeight: 22
-                                radius: Tokens.radiusSm
-                                color: dismissMouse.containsMouse ? Tokens.surface1 : "transparent"
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "✕"
-                                    font.family: Tokens.fontSans
-                                    font.pixelSize: Tokens.fontSizeXs
-                                    color: Tokens.subtext0
-                                }
-
-                                MouseArea {
-                                    id: dismissMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: popups.service.dismissPopup(card.modelData.notifId)
-                                }
-                            }
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            wrapMode: Text.WordWrap
-                            maximumLineCount: 2
-                            elide: Text.ElideRight
-                            visible: text !== ""
-                            text: card.modelData.summary
-                            font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeMd
-                            font.weight: Font.Bold
-                            color: Tokens.text
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            wrapMode: Text.WordWrap
-                            maximumLineCount: 4
-                            elide: Text.ElideRight
-                            visible: text !== ""
-                            text: card.modelData.body
-                            font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeSm
-                            color: Tokens.subtext1
-                        }
-
-                        // Action buttons
-                        Flow {
-                            Layout.fillWidth: true
-                            spacing: Tokens.spaceXs
-                            visible: card.modelData.actions && card.modelData.actions.length > 0
-
-                            Repeater {
-                                model: card.modelData.actions || []
-
-                                delegate: Rectangle {
-                                    id: actBtn
-                                    required property var modelData
-                                    implicitHeight: 26
-                                    implicitWidth: actText.implicitWidth + Tokens.spaceMd
-                                    radius: Tokens.radiusSm
-                                    color: actMouse.containsMouse ? Tokens.mauve : Tokens.surface0
-
-                                    Text {
-                                        id: actText
-                                        anchors.centerIn: parent
-                                        text: actBtn.modelData ? actBtn.modelData.text : ""
-                                        font.family: Tokens.fontSans
-                                        font.pixelSize: Tokens.fontSizeXs
-                                        font.weight: Font.DemiBold
-                                        color: actMouse.containsMouse ? Tokens.crust : Tokens.text
-                                    }
-
-                                    MouseArea {
-                                        id: actMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: popups.service.invokeAction(
-                                            card.modelData.notifId,
-                                            actBtn.modelData
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+        Behavior on width {
+            enabled: !Tokens.reducedMotion
+            NumberAnimation {
+                duration: Tokens.animNormal
+                easing.type: Easing.OutBack
+                easing.overshoot: 1.2
             }
+        }
+
+        Behavior on height {
+            enabled: !Tokens.reducedMotion
+            NumberAnimation {
+                duration: Tokens.animNormal
+                easing.type: Easing.OutQuart
+            }
+        }
+
+        Behavior on opacity {
+            enabled: !Tokens.reducedMotion
+            NumberAnimation {
+                duration: Math.round(Tokens.animNormal / 2)
+                easing.type: Easing.OutCubic
+            }
+        }
+
+        Behavior on scale {
+            enabled: !Tokens.reducedMotion
+            NumberAnimation {
+                duration: Tokens.animNormal
+                easing.type: Easing.OutCubic
+            }
+        }
+
+        HoverHandler {
+            id: popupHoverHandler
+            enabled: popups.hasPopups
+            onHoveredChanged: {
+                popupCard.popupHovered = hovered;
+            }
+        }
+
+        NotchNotificationView {
+            id: popupView
+            anchors.fill: parent
+            anchors.margins: 16
+            service: popups.service
+            visible: popups.hasPopups
+            notchHovered: popupCard.popupHovered
         }
     }
 }

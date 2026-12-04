@@ -15,19 +15,17 @@ StyledRect {
     implicitWidth: 316
     implicitHeight: mainCol.implicitHeight + 24
 
+    property var mediaService: null
     property bool desktopCovered: false
-    property real _lastPaintedFrac: -1
 
-    property int _posTick: 0
-    property real _trackedPos: 0
-    property real _polledLen: 0
-    property double _lastPollMs: 0
-    property string _cachedTrackKey: ""
-    property real _cachedTrackLen: 0
-    property real _scrubFraction: 0
-    property bool _scrubbing: false
+    property real _vizRms: 0.0
+    property real _vizBeat: 0.0
+    property real _vizPhase: 0.0
+    property var _vizBands: [0, 0, 0, 0, 0, 0, 0, 0]
+    readonly property string _beatProbeScript: Qt.resolvedUrl("audio_beat_probe.py").toString().replace(/^file:\/\//, "")
 
     readonly property var activePlayer: {
+        if (card.mediaService) return card.mediaService.activePlayer;
         const list = Mpris.players ? Mpris.players.values : [];
         for (let i = 0; i < list.length; i++) {
             if (list[i] && list[i].isPlaying) return list[i];
@@ -35,212 +33,78 @@ StyledRect {
         return list.length > 0 ? list[0] : null;
     }
 
-    readonly property bool hasPlayer: card.activePlayer !== null
-    readonly property bool isPlaying: card.hasPlayer && card.activePlayer.isPlaying
+    readonly property bool hasPlayer: card.mediaService ? card.mediaService.hasPlayer : (card.activePlayer !== null)
+    readonly property bool isPlaying: card.mediaService ? card.mediaService.isPlaying : (card.hasPlayer && card.activePlayer.isPlaying)
 
     readonly property string trackName: {
+        if (card.mediaService) return card.mediaService.trackName;
         if (!card.hasPlayer) return "Quiet Desk";
         const t = card.activePlayer.trackTitle || "";
         return t !== "" ? t : (card.activePlayer.identity || "Playing Media");
     }
 
     readonly property string artistName: {
+        if (card.mediaService) return card.mediaService.artistName;
         if (!card.hasPlayer) return "Nothing playing right now";
         const a = card.activePlayer.trackArtist || "";
         return a !== "" ? a : (card.activePlayer.identity || "Media");
     }
 
-    readonly property string artUrl: card.hasPlayer ? (card.activePlayer.trackArtUrl || "") : ""
+    readonly property string artUrl: card.mediaService ? card.mediaService.artUrl : (card.hasPlayer ? (card.activePlayer.trackArtUrl || "") : "")
 
-    readonly property real trackLength: {
-        if (!card.hasPlayer) return 0;
-        if (card._polledLen >= 1.0) return card._polledLen;
-        const l = Number(card.activePlayer.length || 0);
-        if (l >= 1.0) return l;
-        const meta = card.activePlayer.metadata;
-        if (meta && meta["mpris:length"] !== undefined) {
-            const us = Number(meta["mpris:length"]);
-            if (us >= 1000000.0) return us / 1000000.0;
-        }
-        return card._cachedTrackLen >= 1.0 ? card._cachedTrackLen : 0;
+    function resetVisualizer() {
+        card._vizRms = 0.0;
+        card._vizBeat = 0.0;
+        card._vizBands = [0, 0, 0, 0, 0, 0, 0, 0];
+        vizCanvas.requestPaint();
     }
 
-    readonly property real progressFraction: {
-        void card._posTick;
-        if (!card.hasPlayer) return 0;
-        if (card._scrubbing) return card._scrubFraction;
-        const len = card.trackLength;
-        const pos = Math.max(0, card._trackedPos);
-        if (len >= 1.0) {
-            return Math.max(0, Math.min(1, pos / len));
+    function applyBeatSample(line) {
+        const s = String(line || "").trim();
+        if (s === "") return;
+        const parts = s.split(",");
+        if (parts.length < 10) return;
+        const rms = Number(parts[0]);
+        const beat = Number(parts[1]);
+        if (!isFinite(rms) || !isFinite(beat)) return;
+        const bands = [];
+        for (let i = 0; i < 8; i++) {
+            const v = Number(parts[2 + i]);
+            bands.push(isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
         }
-        // Streams or browser players omitting mpris:length still advance smoothly
-        return Math.max(0.03, Math.min(0.92, pos / (pos + 120.0)));
+        card._vizRms = Math.max(0, Math.min(1, rms));
+        card._vizBeat = Math.max(0, Math.min(1, beat));
+        card._vizBands = bands;
+        card._vizPhase = (card._vizPhase + 0.14 + card._vizRms * 0.24 + card._vizBeat * 0.34) % (Math.PI * 200);
+        vizCanvas.requestPaint();
     }
 
-    function formatTime(secs) {
-        if (!secs || secs < 0 || !isFinite(secs)) return "0:00";
-        const total = Math.floor(secs);
-        const h = Math.floor(total / 3600);
-        const m = Math.floor((total % 3600) / 60);
-        const s = total % 60;
-        if (h > 0) {
-            return h + ":" + (m < 10 ? "0" + m : m) + ":" + (s < 10 ? "0" + s : s);
-        }
-        return m + ":" + (s < 10 ? "0" + s : s);
-    }
-
-    function mprisPlayerArg() {
-        if (!card.activePlayer) return "";
-        const db = String(card.activePlayer.dbusName || "");
-        if (db.startsWith("org.mpris.MediaPlayer2.")) {
-            return db.slice("org.mpris.MediaPlayer2.".length);
-        }
-        return "";
-    }
-
-    function triggerDbusPoll() {
-        if (!card.hasPlayer || mprisPollProc.running) return;
-        const pName = card.mprisPlayerArg();
-        mprisPollProc.command = pName !== ""
-            ? ["playerctl", "-p", pName, "metadata", "--format", "{{position}}|{{mpris:length}}|{{xesam:title}}"]
-            : ["playerctl", "metadata", "--format", "{{position}}|{{mpris:length}}|{{xesam:title}}"];
-        mprisPollProc.running = true;
-    }
-
-    function applyDbusSample(posSec, lenSec, trackKey) {
-        const now = Date.now();
-        if (trackKey !== "" && trackKey !== card._cachedTrackKey) {
-            card._cachedTrackKey = trackKey;
-            card._cachedTrackLen = lenSec > 0 ? lenSec : 0;
-            card._polledLen = lenSec > 0 ? lenSec : 0;
-            card._trackedPos = Math.max(0, posSec);
-            card._lastPollMs = now;
-            card._posTick++;
-            brushBarCanvas.requestPaint();
-            return;
-        }
-        if (lenSec > 0) {
-            card._cachedTrackLen = lenSec;
-            card._polledLen = lenSec;
-        } else if (card._cachedTrackLen > 0) {
-            card._polledLen = card._cachedTrackLen;
-        }
-        if (posSec >= 0) {
-            card._trackedPos = card._polledLen > 0
-                ? Math.min(card._polledLen, posSec)
-                : posSec;
-            card._lastPollMs = now;
-        }
-        card._posTick++;
-        brushBarCanvas.requestPaint();
-    }
-
-    function syncPosition(resetTrack) {
-        const now = Date.now();
-        if (!card.hasPlayer) {
-            card._trackedPos = 0;
-            card._polledLen = 0;
-            card._cachedTrackKey = "";
-            card._cachedTrackLen = 0;
-            card._lastPollMs = now;
-            card._posTick++;
-            brushBarCanvas.requestPaint();
-            return;
-        }
-        if (resetTrack) {
-            card._cachedTrackKey = card.trackName;
-            card._cachedTrackLen = 0;
-            card._polledLen = 0;
-            card._trackedPos = Math.max(0, Number(card.activePlayer.position || 0));
-            card._lastPollMs = now;
-            card._posTick++;
-            card.triggerDbusPoll();
-            brushBarCanvas.requestPaint();
-            return;
-        }
-        const dt = card._lastPollMs > 0 ? (now - card._lastPollMs) / 1000.0 : 0;
-        const rate = Number(card.activePlayer.rate || 1.0);
-        // Advance wall-clock timer smoothly even for length <= 0 streams so elapsed never stalls at 0:00
-        if (card.isPlaying && dt > 0 && dt < 2.5) {
-            const nextPos = card._trackedPos + dt * rate;
-            const len = card.trackLength;
-            card._trackedPos = len > 0 ? Math.min(len, nextPos) : nextPos;
-            card._lastPollMs = now;
-        } else {
-            card._lastPollMs = now;
-        }
-        card._posTick++;
-        const frac = card.progressFraction;
-        if (Math.abs(frac - card._lastPaintedFrac) > 0.004) {
-            card._lastPaintedFrac = frac;
-            brushBarCanvas.requestPaint();
-        }
-    }
-
-    onDesktopCoveredChanged: {
-        if (!card.desktopCovered && card.visible && card.hasPlayer) {
-            card._lastPollMs = Date.now();
-            card.triggerDbusPoll();
-        }
-    }
-
-    onActivePlayerChanged: card.syncPosition(true)
-    onTrackNameChanged: card.syncPosition(true)
     onIsPlayingChanged: {
-        card._lastPollMs = Date.now();
-        card.triggerDbusPoll();
+        if (!card.isPlaying) card.resetVisualizer();
     }
-
-    Component.onCompleted: card.syncPosition(true)
+    onDesktopCoveredChanged: {
+        if (card.desktopCovered) {
+            card.resetVisualizer();
+        } else if (card.visible) {
+            vizCanvas.requestPaint();
+        }
+    }
+    onVisibleChanged: {
+        if (!card.visible) card.resetVisualizer();
+        else vizCanvas.requestPaint();
+    }
+    Component.onCompleted: vizCanvas.requestPaint()
 
     Process {
-        id: mprisPollProc
-        running: false
+        id: beatProbeProc
+        command: ["python3", card._beatProbeScript]
+        running: card.visible && card.isPlaying && !card.desktopCovered && !Tokens.reducedMotion
 
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const raw = (text || "").trim();
-                if (raw === "") return;
-                const firstSep = raw.indexOf("|");
-                if (firstSep < 0) return;
-                const secondSep = raw.indexOf("|", firstSep + 1);
-                const posStr = raw.slice(0, firstSep).trim();
-                const lenStr = secondSep >= 0 ? raw.slice(firstSep + 1, secondSep).trim() : raw.slice(firstSep + 1).trim();
-                const titleStr = secondSep >= 0 ? raw.slice(secondSep + 1).trim() : card.trackName;
-                const posUs = Number(posStr);
-                const lenUs = Number(lenStr);
-                const posSec = (!isNaN(posUs) && posUs >= 0) ? (posUs / 1000000.0) : -1;
-                const lenSec = (!isNaN(lenUs) && lenUs >= 1000000.0) ? (lenUs / 1000000.0) : 0;
-                card.applyDbusSample(posSec, lenSec, titleStr);
+        stdout: SplitParser {
+            onRead: function(data) {
+                card.applyBeatSample(data);
             }
         }
-    }
-
-    Connections {
-        target: card.activePlayer
-        ignoreUnknownSignals: true
-
-        function onPositionChanged() {
-            card.triggerDbusPoll();
-        }
-        function onMetadataChanged() {
-            card.triggerDbusPoll();
-        }
-    }
-
-    Timer {
-        interval: 1000
-        running: card.visible && card.isPlaying && !card.desktopCovered
-        repeat: true
-        onTriggered: card.syncPosition(false)
-    }
-
-    Timer {
-        interval: 3000
-        running: card.visible && card.hasPlayer && !card.desktopCovered
-        repeat: true
-        onTriggered: card.triggerDbusPoll()
     }
 
     ColumnLayout {
@@ -357,11 +221,18 @@ StyledRect {
                     z: 2
 
                     Image {
+                        id: artImage
                         anchors.fill: parent
                         source: card.artUrl
                         fillMode: Image.PreserveAspectCrop
-                        visible: card.artUrl !== ""
+                        visible: card.artUrl !== "" && status === Image.Ready
                         asynchronous: true
+                        cache: false
+                        onStatusChanged: {
+                            if (status === Image.Error && card.artUrl !== "" && card.mediaService) {
+                                card.mediaService.notifyArtLoadError(card.artUrl);
+                            }
+                        }
                     }
 
                     MonoIcon {
@@ -369,7 +240,7 @@ StyledRect {
                         name: "brush/brush-note-double"
                         size: 26
                         color: Tokens.subtext0
-                        visible: card.artUrl === ""
+                        visible: !artImage.visible
                     }
                 }
             }
@@ -410,7 +281,7 @@ StyledRect {
                         Layout.preferredHeight: 28
                         radius: 14
                         color: prevMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
-                        opacity: (card.hasPlayer && card.activePlayer.canGoPrevious) ? 1.0 : 0.45
+                        opacity: (card.activePlayer && card.activePlayer.canGoPrevious) ? 1.0 : 0.45
 
                         MonoIcon {
                             anchors.centerIn: parent
@@ -425,7 +296,7 @@ StyledRect {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                if (card.hasPlayer && card.activePlayer.canGoPrevious) {
+                                if (card.activePlayer && card.activePlayer.canGoPrevious) {
                                     card.activePlayer.previous();
                                 }
                             }
@@ -452,7 +323,7 @@ StyledRect {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                if (card.hasPlayer && card.activePlayer.canTogglePlaying) {
+                                if (card.activePlayer && card.activePlayer.canTogglePlaying) {
                                     card.activePlayer.togglePlaying();
                                 }
                             }
@@ -464,7 +335,7 @@ StyledRect {
                         Layout.preferredHeight: 28
                         radius: 14
                         color: nextMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
-                        opacity: (card.hasPlayer && card.activePlayer.canGoNext) ? 1.0 : 0.45
+                        opacity: (card.activePlayer && card.activePlayer.canGoNext) ? 1.0 : 0.45
 
                         MonoIcon {
                             anchors.centerIn: parent
@@ -479,7 +350,7 @@ StyledRect {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                if (card.hasPlayer && card.activePlayer.canGoNext) {
+                                if (card.activePlayer && card.activePlayer.canGoNext) {
                                     card.activePlayer.next();
                                 }
                             }
@@ -491,132 +362,100 @@ StyledRect {
             }
         }
 
-        // Hand-drawn brush-stroke progress bar + timestamps
-        RowLayout {
+        // Live audio-reactive wavy brush visualizer synced to playback audio & beats
+        Item {
+            id: vizWrap
             Layout.fillWidth: true
-            spacing: 8
+            implicitHeight: 26
 
-            Text {
-                text: {
-                    void card._posTick;
-                    return card.hasPlayer ? card.formatTime(card._trackedPos) : "0:00";
-                }
-                color: Tokens.subtext0
-                font.family: Tokens.fontSans
-                font.pixelSize: 10
-                font.weight: Font.Medium
-            }
+            Canvas {
+                id: vizCanvas
+                anchors.fill: parent
 
-            Item {
-                id: scrubberWrap
-                Layout.fillWidth: true
-                implicitHeight: 18
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
 
-                Canvas {
-                    id: brushBarCanvas
-                    anchors.fill: parent
+                onPaint: {
+                    const ctx = getContext("2d");
+                    ctx.clearRect(0, 0, width, height);
+                    const cy = height / 2.0;
+                    const pad = 6;
+                    const usable = Math.max(12, width - pad * 2);
+                    const bands = card._vizBands || [0, 0, 0, 0, 0, 0, 0, 0];
+                    const rms = card.isPlaying ? card._vizRms : 0.0;
+                    const beat = card.isPlaying ? card._vizBeat : 0.0;
+                    const phase = card._vizPhase;
+                    const activeAudio = card.isPlaying && rms > 0.008;
 
-                    onPaint: {
-                        const ctx = getContext("2d");
-                        ctx.clearRect(0, 0, width, height);
-                        const cy = height / 2.0;
-                        const pad = 7;
-                        const usable = Math.max(10, width - pad * 2);
-                        const frac = card.progressFraction;
-                        const activeX = pad + usable * frac;
+                    function sampleBand(t) {
+                        const pos = Math.max(0, Math.min(7, t * 7.0));
+                        const i0 = Math.floor(pos);
+                        const i1 = Math.min(7, i0 + 1);
+                        const f = pos - i0;
+                        return (bands[i0] || 0) * (1.0 - f) + (bands[i1] || 0) * f;
+                    }
 
-                        // Subtle organic ink base track
-                        ctx.strokeStyle = Qt.rgba(Tokens.overlay0.r, Tokens.overlay0.g, Tokens.overlay0.b, 0.42);
-                        ctx.lineWidth = 2.6;
+                    // Subtle ink baseline when idle/silent
+                    if (!activeAudio) {
+                        ctx.strokeStyle = Qt.rgba(Tokens.overlay0.r, Tokens.overlay0.g, Tokens.overlay0.b, card.hasPlayer ? 0.44 : 0.28);
+                        ctx.lineWidth = 2.4;
                         ctx.lineCap = "round";
                         ctx.beginPath();
                         for (let x = pad; x <= width - pad; x += 6) {
-                            const w = Math.sin(x * 0.08) * 1.1;
+                            const w = Math.sin(x * 0.065) * 1.1;
                             if (x === pad) ctx.moveTo(x, cy + w);
                             else ctx.lineTo(x, cy + w);
                         }
                         ctx.lineTo(width - pad, cy);
                         ctx.stroke();
-
-                        // Active tapered brush stroke fill
-                        if (activeX > pad + 1) {
-                            ctx.strokeStyle = Tokens.accentMauve;
-                            ctx.lineWidth = 3.2;
-                            ctx.lineCap = "round";
-                            ctx.beginPath();
-                            for (let x = pad; x <= activeX; x += 4) {
-                                const w = Math.sin(x * 0.08) * 1.2;
-                                if (x === pad) ctx.moveTo(x, cy + w);
-                                else ctx.lineTo(x, cy + w);
-                            }
-                            ctx.lineTo(activeX, cy + Math.sin(activeX * 0.08) * 1.2);
-                            ctx.stroke();
-                        }
+                        return;
                     }
+
+                    const steps = Math.max(36, Math.floor(usable / 3));
+                    const maxAmp = (height * 0.42);
+
+                    // Secondary harmonic echo wave (mids/treble)
+                    ctx.strokeStyle = Qt.rgba(Tokens.accentBlue.r, Tokens.accentBlue.g, Tokens.accentBlue.b, 0.34 + beat * 0.28);
+                    ctx.lineWidth = 1.9 + beat * 0.8;
+                    ctx.lineCap = "round";
+                    ctx.lineJoin = "round";
+                    ctx.beginPath();
+                    for (let s = 0; s <= steps; s++) {
+                        const t = s / steps;
+                        const x = pad + usable * t;
+                        const env = Math.pow(Math.sin(t * Math.PI), 0.85);
+                        const bSym = sampleBand(Math.abs(t - 0.5) * 2.0);
+                        const hi = (bands[4] + bands[5] + bands[6]) / 3.0;
+                        const yOff = (Math.sin(t * 15.0 - phase * 1.35) * (0.28 + bSym * 0.72)
+                                      + Math.cos(t * 25.0 + phase * 0.9) * (hi * 0.42))
+                                     * maxAmp * 0.72 * env * (0.25 + rms * 0.75 + beat * 0.25);
+                        const y = cy + yOff;
+                        if (s === 0) ctx.moveTo(x, y);
+                        else ctx.lineTo(x, y);
+                    }
+                    ctx.stroke();
+
+                    // Primary beat-reactive brush wave
+                    ctx.strokeStyle = Tokens.accentMauve;
+                    ctx.lineWidth = 2.5 + rms * 1.2 + beat * 1.1;
+                    ctx.lineCap = "round";
+                    ctx.lineJoin = "round";
+                    ctx.beginPath();
+                    for (let s = 0; s <= steps; s++) {
+                        const t = s / steps;
+                        const x = pad + usable * t;
+                        const env = Math.pow(Math.sin(t * Math.PI), 0.78);
+                        const band = sampleBand(t);
+                        const bass = (bands[0] * 0.6 + bands[1] * 0.4);
+                        const carrier = Math.sin(t * 11.0 + phase) * (0.35 + band * 0.65)
+                                        + Math.sin(t * 21.0 - phase * 1.6) * (band * 0.38);
+                        const pulse = 0.28 + rms * 0.58 + bass * 0.28 + beat * 0.36;
+                        const y = cy + carrier * maxAmp * env * Math.min(1.15, pulse);
+                        if (s === 0) ctx.moveTo(x, y);
+                        else ctx.lineTo(x, y);
+                    }
+                    ctx.stroke();
                 }
-
-                MonoIcon {
-                    id: brushThumb
-                    name: "brush/brush-scrubber-thumb"
-                    size: seekMouse.containsMouse || card._scrubbing ? 14 : 11
-                    color: Tokens.text
-                    x: Math.max(0, Math.min(scrubberWrap.width - width, 7 + (scrubberWrap.width - 14) * card.progressFraction - width / 2))
-                    y: (scrubberWrap.height - height) / 2
-                    visible: card.hasPlayer
-
-                    Behavior on size {
-                        NumberAnimation { duration: Tokens.animFast }
-                    }
-                }
-
-                MouseArea {
-                    id: seekMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: card.hasPlayer ? Qt.PointingHandCursor : Qt.ArrowCursor
-
-                    function updateSeek(mx, commit) {
-                        if (!card.hasPlayer) return;
-                        const frac = Math.max(0, Math.min(1, (mx - 7) / Math.max(1, scrubberWrap.width - 14)));
-                        card._scrubFraction = frac;
-                        brushBarCanvas.requestPaint();
-                        if (commit && card.activePlayer.canSeek) {
-                            const len = card.trackLength;
-                            if (len >= 1.0 && card.activePlayer.positionSupported) {
-                                card.activePlayer.position = frac * len;
-                                card._trackedPos = frac * len;
-                            } else if (len >= 1.0) {
-                                card.activePlayer.seek(frac * len - card._trackedPos);
-                                card._trackedPos = frac * len;
-                            } else {
-                                card.activePlayer.seek((frac - 0.5) * 30.0);
-                            }
-                            card._posTick++;
-                            card.triggerDbusPoll();
-                        }
-                    }
-
-                    onPressed: function(mouse) {
-                        card._scrubbing = true;
-                        updateSeek(mouse.x, false);
-                    }
-                    onPositionChanged: function(mouse) {
-                        if (card._scrubbing) updateSeek(mouse.x, false);
-                    }
-                    onReleased: function(mouse) {
-                        updateSeek(mouse.x, true);
-                        card._scrubbing = false;
-                    }
-                    onCanceled: card._scrubbing = false
-                }
-            }
-
-            Text {
-                text: (card.hasPlayer && card.trackLength >= 1.0) ? card.formatTime(card.trackLength) : "--:--"
-                color: Tokens.subtext0
-                font.family: Tokens.fontSans
-                font.pixelSize: 10
-                font.weight: Font.Medium
             }
         }
     }

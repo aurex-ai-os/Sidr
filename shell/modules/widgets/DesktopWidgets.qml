@@ -14,6 +14,7 @@ PanelWindow {
     id: widgets
 
     property var configStore: null
+    property var mediaService: null
     property bool hasActiveWindow: false
     property bool snapToGrid: true
     property var layoutMap: ({})
@@ -565,6 +566,7 @@ PanelWindow {
                 sourceComponent: BrushMediaWidget {
                     width: mediaWrap.width
                     desktopCovered: widgets.hasActiveWindow
+                    mediaService: widgets.mediaService
                 }
             }
         }

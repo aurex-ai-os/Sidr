@@ -84,6 +84,8 @@ FloatingWindow {
         { id: "background", label: "Desktop",        icon: "image" },
         { id: "themes",     label: "Themes",        icon: "palette" },
         { id: "interface",  label: "Interface",     icon: "sliders" },
+        { id: "shortcuts",   label: "Shortcuts",     icon: "keyboard" },
+        { id: "controllers", label: "Controllers",   icon: "gamepad" },
         { id: "spotlight",  label: "Scout",         icon: "search" },
         { id: "ai",         label: "Services & AI", icon: "cpu" },
         { id: "exe",        label: "Windows (.exe)", icon: "window" },
@@ -186,6 +188,12 @@ FloatingWindow {
         }
         if (win.activeTab === "exe") {
             win.loadExeStatus();
+        }
+        if (win.activeTab === "shortcuts") {
+            shortcutsTab.loadShortcuts();
+        }
+        if (win.activeTab === "controllers") {
+            controllersTab.loadStatus();
         }
         if (win.profileUsername === "" || win.profileAvatarUrl === "") {
             win.loadProfileData();
@@ -704,6 +712,8 @@ FloatingWindow {
         if (activeTab === "ai") win.loadAiSecretsAndProbe();
         if (activeTab === "profile") win.loadProfileData();
         if (activeTab === "exe") win.loadExeStatus();
+        if (activeTab === "shortcuts") shortcutsTab.loadShortcuts();
+        if (activeTab === "controllers") controllersTab.loadStatus();
     }
 
     Process {
@@ -742,6 +752,14 @@ FloatingWindow {
 
         Keys.onEscapePressed: function(event) {
             event.accepted = true;
+            if (shortcutEditorModal.open) {
+                if (shortcutEditorModal.recording) {
+                    shortcutEditorModal.recording = false;
+                } else if (!shortcutEditorModal.busy) {
+                    shortcutEditorModal.closeModal();
+                }
+                return;
+            }
             if (win.searchQuery !== "") {
                 win.searchQuery = "";
             }
@@ -2800,6 +2818,44 @@ FloatingWindow {
                                 }
                             }
 
+                            // 6b. KEYBOARD SHORTCUTS TAB
+                            ShortcutsTab {
+                                id: shortcutsTab
+                                Layout.fillWidth: true
+                                visible: win.matchesSearch("shortcuts", "shortcuts keybinds hotkeys keys keyboard rebind edit delete add super shortcut")
+                                externalSearchQuery: win.searchQuery
+                                onVisibleChanged: {
+                                    if (visible && shortcutsTab.shortcuts.length === 0) {
+                                        shortcutsTab.loadShortcuts();
+                                    }
+                                }
+                                onAddRequested: {
+                                    shortcutEditorModal.existingShortcuts = shortcutsTab.shortcuts;
+                                    shortcutEditorModal.openForAdd();
+                                }
+                                onEditRequested: function(shortcut) {
+                                    shortcutEditorModal.existingShortcuts = shortcutsTab.shortcuts;
+                                    shortcutEditorModal.openForEdit(shortcut);
+                                }
+                                onMutationCompleted: function(ok, errMsg) {
+                                    if (shortcutEditorModal.open) {
+                                        if (ok) {
+                                            shortcutEditorModal.open = false;
+                                        } else {
+                                            shortcutEditorModal.errorText = errMsg || "Failed to update shortcut";
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 6c. CONTROLLERS & GAMEPAD AUTO-SYNC TAB
+                            ControllersTab {
+                                id: controllersTab
+                                Layout.fillWidth: true
+                                visible: win.matchesSearch("controllers", "controller controllers gamepad joystick xbox ps5 ps4 dualsense switch nintendo cheap generic auto sync keys remap deadzone trigger competitive esports gta minecraft")
+                                tabVisible: win.open && visible
+                            }
+
                             // 7. SERVICES & AI TAB
                             SettingsCard {
                                 visible: win.matchesSearch("ai", "services ai robot assistant ollama gemini anthropic openai memory privacy strictness approval schedule dock pill")
@@ -4018,6 +4074,14 @@ FloatingWindow {
                             }
                         }
                     }
+                }
+            }
+
+            ShortcutEditorModal {
+                id: shortcutEditorModal
+                busy: shortcutsTab.busy
+                onSaveRequested: function(payload) {
+                    shortcutsTab.saveFromModal(payload);
                 }
             }
         }

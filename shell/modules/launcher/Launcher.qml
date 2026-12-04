@@ -10,6 +10,7 @@ import "../../themes"
 import "../../components"
 import "../dock"
 import "SpotlightEngine.js" as Spotlight
+import "EmojiData.js" as EmojiCatalog
 
 PanelWindow {
     id: launcher
@@ -23,6 +24,8 @@ PanelWindow {
     property string activeScope: ""      // "" | "files" | "settings" | "bookmarks" | "clipboard" | "ai"
     property string appCategory: "All"   // "All" | "Productivity" | "Dev" | "Media" | "Web" | "System"
     property string fileSortBy: "relevance" // "relevance" | "modified" | "name" | "size"
+    property string clipCategory: "All"  // "All" | "Text" | "Images"
+    property string emojiCategory: "All" // "All" | "Recent" | "Smileys" | ...
     property bool quickLookOpen: false
     property bool listNavigated: false
     property bool ctrlHeld: false
@@ -45,6 +48,7 @@ PanelWindow {
     property var routineFreq: ({})
     property var customQuickKeys: ({})
     property var recentQueries: []
+    property var recentEmojis: []
     property int historyCursor: -1
 
     // Async backend results (populated only while expanded / active)
@@ -67,6 +71,10 @@ PanelWindow {
 
     signal lockRequested()
     signal overviewRequested()
+    signal displayModeRequested()
+    signal kdeConnectRequested()
+    signal bluetoothRequested()
+    signal parcelRequested()
     signal settingsTabRequested(string tabId)
     signal captureRegionRequested()
     signal ocrRequested()
@@ -131,7 +139,7 @@ PanelWindow {
         }
         if (mode === "settings" || mode === "keybinds" || mode === "actions") return "question";
         if (mode === "files" || mode === "web" || mode === "webapp" || mode === "clipboard" || mode === "bookmarks") return "tool";
-        if (launcher.trimmedQuery !== "" && launcher.displayedResults.length > 0) return "done";
+        if (mode === "emoji" || (launcher.trimmedQuery !== "" && launcher.displayedResults.length > 0)) return "done";
         return "idle";
     }
 
@@ -140,7 +148,7 @@ PanelWindow {
         if (mode === "shell") return "run_shell";
         if (mode === "files" || launcher.filesLoading) return "search";
         if (mode === "web" || mode === "webapp" || mode === "bookmarks" || launcher.webLoading) return "web";
-        if (mode === "clipboard") return "edit";
+        if (mode === "clipboard" || mode === "emoji") return "edit";
         if (launcher.dictLoading) return "search";
         return "";
     }
@@ -159,6 +167,7 @@ PanelWindow {
             "settings":  { label: "Settings",  color: Tokens.teal,           icon: "settings" },
             "bookmarks": { label: "Bookmarks", color: Tokens.yellow,         icon: "lens" },
             "clipboard": { label: "Clipboard", color: Tokens.accentMauve,    icon: "clipboard" },
+            "emoji":     { label: "Emoji",     color: Tokens.yellow,         icon: "emoji" },
             "ai":        { label: "Ask AI",    color: Tokens.accentLavender, icon: "sparkles" }
         };
         return map[launcher.activeScope] || null;
@@ -171,13 +180,14 @@ PanelWindow {
         if (t === "settings" || t === "setting") return "Tab ⇥ Settings";
         if (t === "bookmarks" || t === "bookmark") return "Tab ⇥ Bookmarks";
         if (t === "clipboard" || t === "clip") return "Tab ⇥ Clipboard";
+        if (t === "emoji" || t === "emojis") return "Tab ⇥ Emoji";
         if (t === "ask ai" || t === "ai") return "Tab ⇥ Ask AI";
         return "";
     }
 
     // Instant Calculator & Unit/Currency Evaluation (< 1ms)
     readonly property var instantHero: {
-        if (launcher.effectiveMode === "clipboard" || launcher.effectiveMode === "keybinds" || launcher.effectiveMode === "shell" || launcher.effectiveMode === "ai")
+        if (launcher.effectiveMode === "clipboard" || launcher.effectiveMode === "emoji" || launcher.effectiveMode === "keybinds" || launcher.effectiveMode === "shell" || launcher.effectiveMode === "ai")
             return null;
         const q = launcher.parsedMeta.freeText;
         if (!q || q.length < 2) return null;
@@ -209,6 +219,8 @@ PanelWindow {
         { title: "Wallpaper & Background",  subtitle: "Static & live mpvpaper wallpapers",         tabId: "background", keywords: "wallpaper background video image" },
         { title: "Themes & Liquid Glass",   subtitle: "Palettes, glass opacity, blur & motion",     tabId: "themes",     keywords: "theme dark glass accent color blur reduced motion" },
         { title: "Interface & Dock",        subtitle: "Traffic lights, dock dodge, icon size & OSD", tabId: "interface", keywords: "dock traffic lights osd notifications" },
+        { title: "Keyboard Shortcuts",      subtitle: "List, edit, add & delete desktop shortcuts",  tabId: "shortcuts",   keywords: "shortcuts keybinds hotkeys keys keyboard edit delete" },
+        { title: "Controllers & Gamepad",   subtitle: "Auto-sync Xbox, PS5, Switch & generic pads", tabId: "controllers", keywords: "controller gamepad joystick xbox ps5 dualsense switch gta minecraft deadzone remap" },
         { title: "Scout & Search",          subtitle: "Categories, excluded folders & clipboard",   tabId: "spotlight",  keywords: "scout spotlight search launcher excluded clipboard" },
         { title: "Services & AI",           subtitle: "Audio, Bluetooth, AI & clipboard wipe",      tabId: "ai",         keywords: "services ai audio bluetooth cliphist" },
         { title: "Advanced & Performance",  subtitle: "Potato-PC mode, reduced motion & reset",     tabId: "advanced",   keywords: "advanced potato performance motion lock" },
@@ -219,6 +231,10 @@ PanelWindow {
     readonly property var quickActionsCatalog: [
         { id: "lock",        qk: "lk", title: "Lock Screen",                subtitle: "Engage Liquid Glass PAM lock screen",          category: "System",      iconName: "lock",      keywords: "lock sleep suspend security" },
         { id: "overview",    qk: "mc", title: "Mission Control",            subtitle: "Open workspace & window overview",             category: "System",      iconName: "window",    keywords: "mission control expose workspaces windows" },
+        { id: "displaymode", qk: "dm", title: "Display Projection Mode",    subtitle: "Switch Primary, Mirror, Extend or External",   category: "Display",     iconName: "monitor",   keywords: "display monitor mirror extend external projection super p" },
+        { id: "kdeconnect",  qk: "kc", title: "KDE Connect Phone",          subtitle: "Ping, ring, battery & share files with phone", category: "System",      iconName: "kdeconnect", keywords: "kde connect phone android ping ring share battery" },
+        { id: "bluetooth",   qk: "bt", title: "Bluetooth Devices",          subtitle: "Pair, connect & check device battery levels",  category: "System",      iconName: "bluetooth", keywords: "bluetooth headphones speaker battery pair connect" },
+        { id: "parcel",      qk: "pk", title: "Parcel Package Manager",     subtitle: "Check Arch updates, search & install packages", category: "System",     iconName: "sliders",   keywords: "parcel pacman aur updates packages install remove arch" },
         { id: "nightlight",  qk: "nl", title: "Toggle Night Light",         subtitle: (launcher.configStore && launcher.configStore.nightLightEnabled) ? "Currently On (4200K) — Click to disable" : "Warm 4200K evening display filter", category: "Display", iconName: "moon", keywords: "night light blue light hyprsunset redshift" },
         { id: "potato",      qk: "pp", title: "Toggle Potato-PC Mode",      subtitle: (launcher.configStore && launcher.configStore.potatoMode) ? "Currently On (Zero-cost FX) — Disable" : "Disable heavy blur & animations cleanly", category: "Performance", iconName: "sliders", keywords: "potato performance reduced motion fx low spec" },
         { id: "reload",      qk: "rs", title: "Reload Shell",               subtitle: "Restart Quickshell daemon seamlessly",         category: "Shell",       iconName: "refresh",   keywords: "reload restart quickshell sidr refresh" },
@@ -568,13 +584,19 @@ PanelWindow {
     }
 
     function matchClipboard(meta, limit) {
+        const effectiveMeta = launcher.legacyPrefixMode === "clipboard"
+            ? Spotlight.parseQueryMeta(launcher.query.replace(/^\s*:\s*/, ""))
+            : meta;
+        const cat = launcher.effectiveMode === "clipboard" ? launcher.clipCategory : "All";
         const out = [];
         for (let i = 0; i < launcher.clipboardItems.length; i++) {
             const c = launcher.clipboardItems[i];
-            const hay = (c.preview || "") + " " + (c.text || "") + " " + (c.mimeType || "") + " " + (c.meta || "");
-            if (Spotlight.matchesBooleanHaystack(hay, meta)) {
-                const isVideo = c.kind === "video";
-                const isImg = c.kind === "image";
+            const isVideo = c.kind === "video" || c.kind === "file-video";
+            const isImg = c.kind === "image" || c.kind === "file-image";
+            if (cat === "Text" && (isImg || isVideo)) continue;
+            if (cat === "Images" && !(isImg || isVideo)) continue;
+            const hay = (c.preview || "") + " " + (c.text || "") + " " + (c.mimeType || "") + " " + (c.meta || "") + " " + (c.searchText || "");
+            if (Spotlight.matchesBooleanHaystack(hay, effectiveMeta)) {
                 out.push({
                     kind: "clipboard",
                     score: 55,
@@ -597,6 +619,29 @@ PanelWindow {
                 });
                 if (out.length >= limit) break;
             }
+        }
+        return out;
+    }
+
+    function matchEmojis(qText, limit) {
+        const list = EmojiCatalog.searchEmojis(qText || "", launcher.emojiCategory, launcher.recentEmojis, limit || 216);
+        const out = [];
+        for (let i = 0; i < list.length; i++) {
+            const it = list[i];
+            out.push({
+                kind: "emoji",
+                score: 40 + i,
+                emoji: it.e,
+                title: it.n || it.e,
+                subtitle: it.c || "Emoji",
+                detail: it.e + "  " + (it.n || ""),
+                iconName: "emoji",
+                iconSource: "",
+                badge: it.c || "Emoji",
+                badgeColor: Tokens.yellow,
+                copyValue: it.e,
+                path: ""
+            });
         }
         return out;
     }
@@ -830,6 +875,9 @@ PanelWindow {
         if (mode === "clipboard") {
             return launcher.tagSection(heroList, "Top Hit").concat(launcher.tagSection(launcher.matchClipboard(meta, 50), "Clipboard History"));
         }
+        if (mode === "emoji") {
+            return launcher.matchEmojis(q, 216);
+        }
         if (mode === "settings") {
             return launcher.tagSection(launcher.matchSettings(meta, 20), "Sidr Settings");
         }
@@ -938,10 +986,12 @@ PanelWindow {
         toastTimer.restart();
     }
 
-    function showWithQuery(initialQuery) {
+    function showWithQuery(initialQuery, initialMode) {
         launcher.selectedIndex = 0;
-        launcher.browseMode = ""; // Default collapsed floating Tahoe pill + orbs!
+        launcher.browseMode = initialMode || ""; // Default collapsed floating Tahoe pill + orbs!
         launcher.activeScope = "";
+        launcher.clipCategory = "All";
+        launcher.emojiCategory = "All";
         launcher.quickLookOpen = false;
         launcher.listNavigated = false;
         launcher.ctrlHeld = false;
@@ -955,7 +1005,7 @@ PanelWindow {
 
         stateFile.reload();
         launcher.refreshWebApps();
-        if (launcher.cfgClipboardEnabled) {
+        if (launcher.cfgClipboardEnabled || launcher.effectiveMode === "clipboard") {
             clipListProc.running = false;
             clipListProc.running = true;
         }
@@ -975,14 +1025,31 @@ PanelWindow {
         }
 
         searchField.forceActiveFocus();
-        searchField.selectAll();
+        if (launcher.query === ":" || launcher.query === "<" || launcher.query === ">") {
+            searchField.cursorPosition = searchField.text.length;
+        } else {
+            searchField.selectAll();
+        }
         Qt.callLater(function() {
             if (launcher.open) scoutBuddy.triggerGreet();
         });
     }
 
     function show() {
-        launcher.showWithQuery("");
+        launcher.showWithQuery("", "");
+    }
+
+    function showInMode(mode) {
+        launcher.showWithQuery("", mode || "");
+    }
+
+    function toggleMode(mode) {
+        const m = mode || "";
+        if (launcher.open && launcher.effectiveMode === m) {
+            launcher.hide();
+        } else {
+            launcher.showWithQuery("", m);
+        }
     }
 
     function hide() {
@@ -1093,6 +1160,8 @@ PanelWindow {
             "bookmark": "bookmarks",
             "clipboard": "clipboard",
             "clip": "clipboard",
+            "emoji": "emoji",
+            "emojis": "emoji",
             "ask ai": "ai",
             "ai": "ai"
         };
@@ -1107,7 +1176,7 @@ PanelWindow {
             return true;
         }
         if (t === "") {
-            const order = ["", "apps", "files", "actions", "clipboard"];
+            const order = ["", "apps", "files", "actions", "clipboard", "emoji"];
             const nextIdx = (order.indexOf(launcher.browseMode) + 1) % order.length;
             launcher.setBrowseMode(order[nextIdx]);
             return true;
@@ -1140,7 +1209,8 @@ PanelWindow {
             freq: nextFreq,
             routine: nextRoutine,
             quickKeys: launcher.customQuickKeys || {},
-            recent: nextRecent
+            recent: nextRecent,
+            recentEmojis: launcher.recentEmojis || []
         });
         Quickshell.execDetached([
             "python3", "-c",
@@ -1148,6 +1218,16 @@ PanelWindow {
             launcher.statePath,
             payload
         ]);
+    }
+
+    function recordEmojiUse(emojiChar) {
+        const ch = String(emojiChar || "").trim();
+        if (ch === "") return;
+        const nextRec = (launcher.recentEmojis || []).filter(function(e) { return e !== ch; });
+        nextRec.unshift(ch);
+        if (nextRec.length > 36) nextRec.length = 36;
+        launcher.recentEmojis = nextRec;
+        launcher.persistLaunchState("", "");
     }
 
     function copyTextValue(text) {
@@ -1178,7 +1258,51 @@ PanelWindow {
             launcher.showToast("Copied clipboard item");
             return;
         }
+        if (item.kind === "emoji" && item.emoji) {
+            launcher.recordEmojiUse(item.emoji);
+            Quickshell.execDetached([
+                "sh", "-c",
+                "printf '%s' \"$1\" | wl-copy",
+                "sidr-copy",
+                item.emoji
+            ]);
+            launcher.showToast("Copied " + item.emoji);
+            return;
+        }
         launcher.copyTextValue(item.copyValue || item.path || item.url || item.title);
+    }
+
+    function deleteClipboardItem(item) {
+        if (!item || item.kind !== "clipboard") return;
+        const cid = item.clipId || "";
+        const rawVal = item.raw || "";
+        launcher.clipboardItems = (launcher.clipboardItems || []).filter(function(c) {
+            if (cid !== "" && c.id === cid) return false;
+            if (rawVal !== "" && c.raw === rawVal) return false;
+            return true;
+        });
+        if (cid !== "") {
+            Quickshell.execDetached(["python3", launcher.scriptsDir + "/sidr-clipboard.py", "--delete", cid]);
+        } else if (rawVal !== "") {
+            Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" | cliphist delete", "clip-del", rawVal]);
+        }
+        const rem = launcher.displayedResults.length;
+        if (launcher.selectedIndex >= rem) {
+            launcher.selectedIndex = Math.max(0, rem - 1);
+        }
+        launcher.showToast("Removed clipboard item");
+    }
+
+    function clearClipboardHistory() {
+        launcher.clipboardItems = [];
+        launcher.selectedIndex = 0;
+        Quickshell.execDetached([
+            "sh", "-c",
+            "python3 \"$1/sidr-clipboard.py\" --clear; command -v cliphist >/dev/null 2>&1 && cliphist wipe; wl-copy -c 2>/dev/null || true",
+            "sidr-clip-clear",
+            launcher.scriptsDir
+        ]);
+        launcher.showToast("Clipboard history cleared");
     }
 
     function revealInFileManager(filePath) {
@@ -1195,6 +1319,10 @@ PanelWindow {
     function runQuickAction(actionId) {
         if (actionId === "lock") { launcher.hide(); launcher.lockRequested(); return; }
         if (actionId === "overview") { launcher.hide(); launcher.overviewRequested(); return; }
+        if (actionId === "displaymode") { launcher.hide(); launcher.displayModeRequested(); return; }
+        if (actionId === "kdeconnect") { launcher.hide(); launcher.kdeConnectRequested(); return; }
+        if (actionId === "bluetooth") { launcher.hide(); launcher.bluetoothRequested(); return; }
+        if (actionId === "parcel") { launcher.hide(); launcher.parcelRequested(); return; }
         if (actionId === "screenshot") { launcher.hide(); launcher.captureRegionRequested(); return; }
         if (actionId === "ocr") { launcher.hide(); launcher.ocrRequested(); return; }
         if (actionId === "nightlight") {
@@ -1321,7 +1449,7 @@ PanelWindow {
             launcher.hide();
             return;
         }
-        if (item.kind === "clipboard") {
+        if (item.kind === "clipboard" || item.kind === "emoji") {
             launcher.copyItem(item);
             launcher.hide();
             return;
@@ -1509,6 +1637,7 @@ PanelWindow {
                     launcher.routineFreq = parsed.routine || {};
                     launcher.customQuickKeys = parsed.quickKeys || {};
                     launcher.recentQueries = Array.isArray(parsed.recent) ? parsed.recent : [];
+                    launcher.recentEmojis = Array.isArray(parsed.recentEmojis) ? parsed.recentEmojis : [];
                 }
             } catch (e) {}
         }
@@ -1518,13 +1647,22 @@ PanelWindow {
         id: keybindsFile
         path: launcher.homeDir + "/.config/hypr/lua/keybinds.lua"
         preload: false
+        watchChanges: true
         printErrors: false
+        onFileChanged: keybindsFile.reload()
         onLoaded: {
             const lines = (keybindsFile.text() || "").split("\n");
             const items = [];
             for (let i = 0; i < lines.length; i++) {
-                const m = lines[i].match(/hl\.bind\([^,]+,\s*"([^"]+)"\s*,.*--\s*(.+)$/);
-                if (m) items.push({ keys: m[1].trim(), desc: m[2].trim() });
+                const line = lines[i];
+                const mDesc = line.match(/hl\.bind\(\s*([^,]+?)\s*,.*desc\s*=\s*"([^"]+)"/);
+                if (mDesc) {
+                    const rawKey = mDesc[1].replace(/mainMod\s*\.\.\s*"/g, "Super").replace(/"/g, "").replace(/\s*\+\s*/g, " + ").trim();
+                    items.push({ keys: rawKey, desc: mDesc[2].trim() });
+                    continue;
+                }
+                const mLegacy = line.match(/hl\.bind\([^,]+,\s*"([^"]+)"\s*,.*--\s*(.+)$/);
+                if (mLegacy) items.push({ keys: mLegacy[1].trim(), desc: mLegacy[2].trim() });
             }
             launcher.keybindItems = items;
         }
@@ -1807,7 +1945,7 @@ PanelWindow {
             spacing: 10
             scale: launcher.open ? 1.0 : 0.97
 
-            readonly property int collapsedRowWidth: 420 + 4 * 48 + 4 * 8
+            readonly property int collapsedRowWidth: 420 + 5 * 48 + 5 * 8
             readonly property int expandedSingleWidth: Math.min(720, overlayRoot.width - Tokens.spaceXl * 2)
             readonly property int expandedSplitWidth: Math.min(1020, overlayRoot.width - Tokens.spaceXl * 2)
             readonly property int targetStageWidth: !launcher.expanded
@@ -1968,11 +2106,13 @@ PanelWindow {
                                     if (launcher.activeScope === "settings") return "Search Sidr Settings…";
                                     if (launcher.activeScope === "bookmarks") return "Search Bookmarks…";
                                     if (launcher.activeScope === "clipboard") return "Search Clipboard History…";
+                                    if (launcher.activeScope === "emoji") return "Search Emoji…";
                                     if (launcher.activeScope === "ai") return "Ask Sidr AI (Phase 6)…";
                                     if (launcher.browseMode === "apps") return "Applications";
                                     if (launcher.browseMode === "files") return "Files — kind:pdf, modified:today, NOT…";
                                     if (launcher.browseMode === "actions") return "Actions — type phrase or 2-letter Quick Key";
-                                    if (launcher.browseMode === "clipboard") return "Clipboard History";
+                                    if (launcher.browseMode === "clipboard") return "Search Clipboard History…";
+                                    if (launcher.browseMode === "emoji") return "Search Emoji…";
                                     return "Sidr Scout";
                                 }
                                 font.family: Tokens.fontSans
@@ -2001,6 +2141,7 @@ PanelWindow {
                                     if (event.key === Qt.Key_2) { launcher.setBrowseMode("files"); event.accepted = true; return; }
                                     if (event.key === Qt.Key_3) { launcher.setBrowseMode("actions"); event.accepted = true; return; }
                                     if (event.key === Qt.Key_4) { launcher.setBrowseMode("clipboard"); event.accepted = true; return; }
+                                    if (event.key === Qt.Key_5) { launcher.setBrowseMode("emoji"); event.accepted = true; return; }
                                     if (event.key === Qt.Key_Space) { launcher.toggleQuickLook(true); event.accepted = true; return; }
                                     if (event.key === Qt.Key_R && launcher.selectedItem && launcher.selectedItem.path) {
                                         launcher.revealInFileManager(launcher.selectedItem.path);
@@ -2017,6 +2158,11 @@ PanelWindow {
                                         event.accepted = true;
                                         return;
                                     }
+                                    if (event.key === Qt.Key_Backspace && launcher.selectedItem && launcher.selectedItem.kind === "clipboard") {
+                                        launcher.deleteClipboardItem(launcher.selectedItem);
+                                        event.accepted = true;
+                                        return;
+                                    }
                                 }
 
                                 if (event.key === Qt.Key_F2 && launcher.selectedItem && launcher.selectedItem.kind === "webapp_install") {
@@ -2028,6 +2174,12 @@ PanelWindow {
 
                                 if (event.key === Qt.Key_Delete && launcher.selectedItem && launcher.selectedItem.isWebApp && launcher.selectedItem.webAppSlug) {
                                     launcher.removeWebApp(launcher.selectedItem.webAppSlug, launcher.selectedItem.title);
+                                    event.accepted = true;
+                                    return;
+                                }
+
+                                if (event.key === Qt.Key_Delete && (searchField.text === "" || launcher.listNavigated) && launcher.selectedItem && launcher.selectedItem.kind === "clipboard") {
+                                    launcher.deleteClipboardItem(launcher.selectedItem);
                                     event.accepted = true;
                                     return;
                                 }
@@ -2066,8 +2218,27 @@ PanelWindow {
                                     }
                                 }
 
+                                if (event.key === Qt.Key_Left && launcher.effectiveMode === "emoji" && (searchField.text === "" || launcher.listNavigated)) {
+                                    launcher.listNavigated = true;
+                                    launcher.selectedIndex = Math.max(0, launcher.selectedIndex - 1);
+                                    event.accepted = true;
+                                    return;
+                                }
+
+                                if (event.key === Qt.Key_Right && launcher.effectiveMode === "emoji" && (searchField.text === "" || launcher.listNavigated)) {
+                                    const maxR = Math.max(0, launcher.displayedResults.length - 1);
+                                    launcher.listNavigated = true;
+                                    launcher.selectedIndex = Math.min(maxR, launcher.selectedIndex + 1);
+                                    event.accepted = true;
+                                    return;
+                                }
+
                                 if (event.key === Qt.Key_Up) {
-                                    if (searchField.text === "" && launcher.browseMode === "" && launcher.recentQueries.length > 0) {
+                                    if (launcher.effectiveMode === "emoji" && launcher.expanded) {
+                                        const colsUp = Math.max(1, emojiGrid.columns);
+                                        launcher.listNavigated = true;
+                                        launcher.selectedIndex = Math.max(0, launcher.selectedIndex - colsUp);
+                                    } else if (searchField.text === "" && launcher.browseMode === "" && launcher.recentQueries.length > 0) {
                                         const nextHist = Math.min(launcher.recentQueries.length - 1, launcher.historyCursor + 1);
                                         launcher.historyCursor = nextHist;
                                         launcher.query = launcher.recentQueries[nextHist] || "";
@@ -2081,6 +2252,14 @@ PanelWindow {
                                 }
 
                                 if (event.key === Qt.Key_Down) {
+                                    if (launcher.effectiveMode === "emoji" && launcher.expanded) {
+                                        const colsDn = Math.max(1, emojiGrid.columns);
+                                        const maxDn = Math.max(0, launcher.displayedResults.length - 1);
+                                        launcher.listNavigated = true;
+                                        launcher.selectedIndex = Math.min(maxDn, launcher.selectedIndex + colsDn);
+                                        event.accepted = true;
+                                        return;
+                                    }
                                     if (launcher.historyCursor > 0) {
                                         launcher.historyCursor -= 1;
                                         launcher.query = launcher.recentQueries[launcher.historyCursor] || "";
@@ -2177,13 +2356,14 @@ PanelWindow {
                     }
                 }
 
-                // Right 4 Circular Floating Glass Orbs (matching macOS Tahoe)
+                // Right 5 Circular Floating Glass Orbs (matching macOS Tahoe)
                 Repeater {
                     model: [
                         { mode: "apps",      label: "Applications (^1)", icon: "launcher" },
                         { mode: "files",     label: "Files (^2)",        icon: "folder" },
                         { mode: "actions",   label: "Actions (^3)",      icon: "sparkles" },
-                        { mode: "clipboard", label: "Clipboard (^4)",    icon: "clipboard" }
+                        { mode: "clipboard", label: "Clipboard (^4)",    icon: "clipboard" },
+                        { mode: "emoji",     label: "Emoji (^5)",        icon: "emoji" }
                     ]
 
                     delegate: Rectangle {
@@ -2232,11 +2412,15 @@ PanelWindow {
                 id: resultsDrawer
 
                 readonly property int chipStripH: (launcher.parsedMeta.chips.length > 0 || launcher.filesLoading) ? 30 : 0
-                readonly property int browseSubbarH: (launcher.browseMode === "apps" || launcher.browseMode === "files") ? 32 : 0
+                readonly property int browseSubbarH: (launcher.browseMode === "apps" || launcher.browseMode === "files" || launcher.effectiveMode === "clipboard" || launcher.effectiveMode === "emoji") ? 32 : 0
                 readonly property int footerH: 24
                 readonly property int rowsHeight: {
                     const list = launcher.displayedResults;
                     if (!list || list.length === 0) return 96;
+                    if (launcher.effectiveMode === "emoji") {
+                        const rows = Math.ceil(list.length / 9);
+                        return Math.min(340, Math.max(120, rows * 60 + 8));
+                    }
                     let total = 0;
                     for (let i = 0; i < Math.min(list.length, 10); i++) {
                         const it = list[i];
@@ -2273,10 +2457,10 @@ PanelWindow {
                     anchors.margins: Tokens.spaceMd
                     spacing: 6
 
-                    // Browse Mode Sub-bar (App Categories in Apps mode; Sort Pills in Files mode)
+                    // Browse Mode Sub-bar (Apps / Files / Clipboard / Emoji pills)
                     RowLayout {
                         Layout.fillWidth: true
-                        visible: launcher.browseMode === "apps" || launcher.browseMode === "files"
+                        visible: launcher.browseMode === "apps" || launcher.browseMode === "files" || launcher.effectiveMode === "clipboard" || launcher.effectiveMode === "emoji"
                         spacing: 6
 
                         Repeater {
@@ -2360,7 +2544,114 @@ PanelWindow {
                             }
                         }
 
+                        Repeater {
+                            model: launcher.effectiveMode === "clipboard"
+                                ? ["All", "Text", "Images"]
+                                : []
+
+                            delegate: Rectangle {
+                                id: clipCatPill
+                                required property string modelData
+                                readonly property bool selected: launcher.clipCategory === clipCatPill.modelData
+                                implicitHeight: 24
+                                implicitWidth: clipCatLbl.implicitWidth + 16
+                                radius: 12
+                                color: clipCatPill.selected ? Tokens.accentMauve : (clipCatM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.07))
+
+                                Text {
+                                    id: clipCatLbl
+                                    anchors.centerIn: parent
+                                    text: clipCatPill.modelData
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: 11
+                                    font.weight: clipCatPill.selected ? Font.DemiBold : Font.Medium
+                                    color: clipCatPill.selected ? Tokens.accentText : Tokens.text
+                                }
+
+                                MouseArea {
+                                    id: clipCatM
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: { launcher.clipCategory = clipCatPill.modelData; launcher.selectedIndex = 0; }
+                                }
+                            }
+                        }
+
+                        Repeater {
+                            model: launcher.effectiveMode === "emoji"
+                                ? ["All", "Recent", "Smileys", "People", "Animals", "Food", "Activities", "Travel", "Objects", "Symbols"]
+                                : []
+
+                            delegate: Rectangle {
+                                id: emojiCatPill
+                                required property string modelData
+                                readonly property bool selected: launcher.emojiCategory === emojiCatPill.modelData
+                                visible: emojiCatPill.modelData !== "Recent" || launcher.recentEmojis.length > 0
+                                implicitHeight: 24
+                                implicitWidth: emojiCatLbl.implicitWidth + 12
+                                radius: 12
+                                color: emojiCatPill.selected ? Tokens.yellow : (emojiCatM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.07))
+
+                                Text {
+                                    id: emojiCatLbl
+                                    anchors.centerIn: parent
+                                    text: emojiCatPill.modelData
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: 10
+                                    font.weight: emojiCatPill.selected ? Font.DemiBold : Font.Medium
+                                    color: emojiCatPill.selected ? Tokens.accentText : Tokens.text
+                                }
+
+                                MouseArea {
+                                    id: emojiCatM
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: { launcher.emojiCategory = emojiCatPill.modelData; launcher.selectedIndex = 0; }
+                                }
+                            }
+                        }
+
                         Item { Layout.fillWidth: true }
+
+                        Rectangle {
+                            visible: launcher.effectiveMode === "clipboard" && launcher.clipboardItems.length > 0
+                            implicitHeight: 24
+                            implicitWidth: clearClipRow.implicitWidth + 14
+                            radius: 12
+                            color: clearClipM.containsMouse ? launcher.rgbaTint(Tokens.red, 0.28) : launcher.rgbaTint(Tokens.red, 0.14)
+                            border.color: launcher.rgbaTint(Tokens.red, 0.38)
+                            border.width: 1
+
+                            RowLayout {
+                                id: clearClipRow
+                                anchors.centerIn: parent
+                                spacing: 4
+
+                                MonoIcon {
+                                    name: "close"
+                                    size: 10
+                                    color: Tokens.red
+                                }
+
+                                Text {
+                                    text: "Clear"
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: 11
+                                    font.weight: Font.Medium
+                                    color: Tokens.red
+                                }
+                            }
+
+                            MouseArea {
+                                id: clearClipM
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: launcher.clearClipboardHistory()
+                            }
+                        }
                     }
 
                     // Active macOS Operator & Boolean Filter Chips
@@ -2419,9 +2710,10 @@ PanelWindow {
                             ListView {
                                 id: resultsList
                                 anchors.fill: parent
+                                visible: launcher.effectiveMode !== "emoji"
                                 clip: true
                                 spacing: 3
-                                model: launcher.displayedResults
+                                model: launcher.effectiveMode === "emoji" ? [] : launcher.displayedResults
                                 currentIndex: launcher.selectedIndex
 
                                 onCurrentIndexChanged: {
@@ -2690,6 +2982,36 @@ PanelWindow {
                                                 }
                                             }
 
+                                            // Remove button for individual Clipboard entries
+                                            Rectangle {
+                                                visible: delegateWrap.modelData.kind === "clipboard" && (delegateWrap.isSelected || removeClipMouse.containsMouse)
+                                                implicitHeight: 22
+                                                implicitWidth: 22
+                                                radius: 6
+                                                color: removeClipMouse.containsMouse ? launcher.rgbaTint(Tokens.red, 0.28) : Qt.rgba(1, 1, 1, 0.06)
+                                                border.color: removeClipMouse.containsMouse ? launcher.rgbaTint(Tokens.red, 0.45) : Qt.rgba(1, 1, 1, 0.14)
+                                                border.width: 1
+
+                                                MonoIcon {
+                                                    anchors.centerIn: parent
+                                                    name: "close"
+                                                    size: 10
+                                                    color: removeClipMouse.containsMouse ? Tokens.red : Tokens.subtext1
+                                                }
+
+                                                MouseArea {
+                                                    id: removeClipMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: function(m) {
+                                                        m.accepted = true;
+                                                        launcher.selectedIndex = delegateWrap.index;
+                                                        launcher.deleteClipboardItem(delegateWrap.modelData);
+                                                    }
+                                                }
+                                            }
+
                                             // Category or Quick Key Badge
                                             Rectangle {
                                                 visible: (delegateWrap.modelData.badge || "") !== ""
@@ -2723,6 +3045,68 @@ PanelWindow {
                                 }
                             }
 
+                            GridView {
+                                id: emojiGrid
+                                readonly property int columns: 9
+                                anchors.fill: parent
+                                visible: launcher.effectiveMode === "emoji" && launcher.displayedResults.length > 0
+                                clip: true
+                                cellWidth: Math.max(48, Math.floor(width / columns))
+                                cellHeight: 60
+                                model: launcher.effectiveMode === "emoji" ? launcher.displayedResults : []
+                                currentIndex: launcher.selectedIndex
+
+                                onCurrentIndexChanged: {
+                                    if (currentIndex >= 0) positionViewAtIndex(currentIndex, GridView.Contain);
+                                }
+
+                                delegate: Item {
+                                    id: emojiCell
+                                    required property var modelData
+                                    required property int index
+                                    readonly property bool isSelected: emojiCell.index === launcher.selectedIndex
+
+                                    width: emojiGrid.cellWidth
+                                    height: emojiGrid.cellHeight
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        anchors.margins: 3
+                                        radius: 12
+                                        color: emojiCell.isSelected
+                                               ? launcher.rgbaTint(Tokens.yellow, 0.22)
+                                               : (emojiCellMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : "transparent")
+                                        border.color: emojiCell.isSelected
+                                                      ? launcher.rgbaTint(Tokens.yellow, 0.65)
+                                                      : (emojiCellMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : "transparent")
+                                        border.width: 1
+                                        scale: emojiCell.isSelected ? 1.06 : 1.0
+
+                                        Behavior on scale { NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
+                                        Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: emojiCell.modelData.emoji || ""
+                                            font.family: "Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji, sans-serif"
+                                            font.pixelSize: 28
+                                        }
+
+                                        MouseArea {
+                                            id: emojiCellMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onEntered: launcher.selectedIndex = emojiCell.index
+                                            onClicked: {
+                                                launcher.selectedIndex = emojiCell.index;
+                                                launcher.activateItem(emojiCell.modelData);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             ColumnLayout {
                                 anchors.centerIn: parent
                                 visible: launcher.displayedResults.length === 0 && !launcher.filesLoading
@@ -2730,7 +3114,7 @@ PanelWindow {
 
                                 MonoIcon {
                                     Layout.alignment: Qt.AlignHCenter
-                                    name: launcher.effectiveMode === "clipboard" ? "clipboard" : "search"
+                                    name: launcher.effectiveMode === "clipboard" ? "clipboard" : (launcher.effectiveMode === "emoji" ? "emoji" : "search")
                                     size: 24
                                     color: Tokens.overlay0
                                 }
@@ -2739,7 +3123,7 @@ PanelWindow {
                                     Layout.alignment: Qt.AlignHCenter
                                     text: launcher.effectiveMode === "clipboard"
                                           ? (launcher.cfgClipHistoryEnabled ? "No matching clipboard entries" : "Clipboard history disabled in Settings")
-                                          : "No Scout matches"
+                                          : (launcher.effectiveMode === "emoji" ? "No matching emoji" : "No Scout matches")
                                     font.family: Tokens.fontSans
                                     font.pixelSize: Tokens.fontSizeSm
                                     color: Tokens.subtext0
@@ -2783,7 +3167,11 @@ PanelWindow {
                         Text {
                             Layout.fillWidth: true
                             visible: !(launcher.ctrlHeld && launcher.selectedItem && ((launcher.selectedItem.path || "") !== "" || (launcher.selectedItem.detail || "") !== ""))
-                            text: "kind: · modified: · AND/OR/NOT · Tab Scope · Space Quick Look · Hold Ctrl Path"
+                            text: launcher.effectiveMode === "emoji"
+                                  ? ((launcher.selectedItem && launcher.selectedItem.kind === "emoji" ? (launcher.selectedItem.emoji + "  " + launcher.selectedItem.title + "  ·  ") : "") + "↵ Copy · ↑↓←→ Navigate · ^C Copy · Esc Close")
+                                  : (launcher.effectiveMode === "clipboard"
+                                     ? "↵ Copy · Space Quick Look · ^C Copy · Del Remove · Esc Close"
+                                     : "kind: · modified: · AND/OR/NOT · Tab Scope · Space Quick Look · Hold Ctrl Path")
                             font.family: Tokens.fontMono
                             font.pixelSize: 10
                             color: Tokens.overlay0

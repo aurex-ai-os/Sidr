@@ -938,7 +938,7 @@ EOF
         local sidr_src="$REPO_ROOT/bin/sidr"
         [[ -f "$sidr_src" ]] || sidr_src="$REPO_ROOT/scripts/sidr"
         ln -sf "$sidr_src" "$HOME/.local/bin/sidr"
-        chmod +x "$sidr_src" "$REPO_ROOT/scripts/sidr" "$REPO_ROOT/scripts/sync-sddm-avatar.sh" 2>/dev/null || true
+        chmod +x "$sidr_src" "$REPO_ROOT/scripts/sidr" "$REPO_ROOT/scripts/"*.sh "$REPO_ROOT/scripts/"*.py 2>/dev/null || true
         if [[ -f "$REPO_ROOT/bin/hybrid-run" ]]; then
             ln -sf "$REPO_ROOT/bin/hybrid-run" "$HOME/.local/bin/hybrid-run"
             chmod +x "$REPO_ROOT/bin/hybrid-run" || true
@@ -1217,16 +1217,19 @@ print_post_install_summary() {
   Keybindings Cheat-Sheet:
     Super + Space / Super tap   App Launcher / Sidr Scout (>, :, <, @, /exe)
     Super + Tab                 Mission Control Overview
+    Super + P / XF86Display     Display Projection Switcher (Primary / Mirror / Extend / External)
     Super + L                   Native WlSessionLock + PAM Lock Screen
-    Super + I                   Sidr Settings Hub (Profile, Desktop, Windows .exe)
+    Super + N                   Toggle Notch Notification Center
+    Super + I                   Sidr Settings Hub (Profile, Desktop, Shortcuts, Controllers, .exe)
     Super + E                   Dolphin File Manager
     Super + Shift + E           Toggle Desktop Widget Edit Mode (drag/resize/presets)
     Super + ,                   Quick Settings Control Popover
     Super + Shift + S / Print   Frozen-Screen Capture, OCR & Google Lens HUD
     Alt + Tab                   Same-Workspace Window Switcher
 
-  Desktop & Windows Features:
-    - Interactive Desktop: Right-click wallpaper for Stacks, Sort, View Options, New Folder/Note; Space for Quick Look; macOS Open With… modal + full MIME file-type icons
+  Desktop, Notch & Shell Features:
+    - Interactive Desktop: Right-click wallpaper for Stacks, Sort, View Options, New Folder/Note; Space for Quick Look; macOS Open With… modal + full MIME file-type icons; DragOverlay IPC
+    - Dynamic Notch & Popovers: Grouped Notch Notifications, KDE Connect Phone tab, Bluetooth battery/devices, Parcel Arch/AUR manager, and live PipeWire Audio Spectrum
     - Windows (.exe) Layer: '/exe' in Scout, Dock extracted icons, Dark/Light & HiDPI ClearType sync, L:\ home drive
     - Hermes AI / Zen / SDDM: Installed when enabled, with automatic profile avatar & wallpaper sync
 

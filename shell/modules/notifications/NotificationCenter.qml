@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Services.Notifications
+import Quickshell.Widgets
 import "../../themes"
 import "../../components"
 
@@ -12,6 +12,9 @@ PanelWindow {
 
     required property NotificationService service
     property bool open: false
+    property int timestampTick: 0
+    property var cascadeItems: []
+    property int cascadeIndex: -1
 
     function show() {
         drawer.open = true;
@@ -32,6 +35,63 @@ PanelWindow {
             drawer.hide();
         } else {
             drawer.show();
+        }
+    }
+
+    function discardAllWithAnimation() {
+        if (!drawer.service || drawer.service.appNameList.length === 0) {
+            if (drawer.service) drawer.service.clearAll();
+            return;
+        }
+        const children = notificationList.contentItem.children;
+        const items = [];
+        for (let i = 0; i < children.length; i++) {
+            if (children[i] && typeof children[i].destroyWithAnimation === "function") {
+                items.push(children[i]);
+            }
+        }
+        if (items.length === 0 || Tokens.reducedMotion) {
+            drawer.service.clearAll();
+            return;
+        }
+        drawer.cascadeItems = items;
+        drawer.cascadeIndex = items.length - 1;
+        cascadeTimer.restart();
+    }
+
+    Timer {
+        id: timestampUpdateTimer
+        interval: 60000
+        repeat: true
+        running: drawer.open && drawer.service && drawer.service.appNameList.length > 0
+        onTriggered: drawer.timestampTick++
+    }
+
+    Timer {
+        id: cascadeTimer
+        interval: 90
+        repeat: true
+        onTriggered: {
+            if (drawer.cascadeIndex >= 0) {
+                const item = drawer.cascadeItems[drawer.cascadeIndex];
+                if (item && typeof item.destroyWithAnimation === "function") {
+                    item.destroyWithAnimation(true);
+                }
+                drawer.cascadeIndex--;
+            } else {
+                stop();
+                drawer.cascadeItems = [];
+                discardAllTimer.restart();
+            }
+        }
+    }
+
+    Timer {
+        id: discardAllTimer
+        interval: Tokens.animNormal + 60
+        repeat: false
+        onTriggered: {
+            if (drawer.service) drawer.service.clearAll();
         }
     }
 
@@ -60,7 +120,12 @@ PanelWindow {
             drawer.hide();
         }
 
-        // Click outside drawer to close
+        Shortcut {
+            sequence: "Ctrl+L"
+            enabled: drawer.open
+            onActivated: drawer.discardAllWithAnimation()
+        }
+
         MouseArea {
             anchors.fill: parent
             onClicked: drawer.hide()
@@ -68,7 +133,7 @@ PanelWindow {
 
         StyledRect {
             id: panelCard
-            width: Math.min(400, parent.width - Tokens.spaceLg * 2)
+            width: Math.min(410, parent.width - Tokens.spaceLg * 2)
             anchors {
                 top: parent.top
                 bottom: parent.bottom
@@ -78,9 +143,12 @@ PanelWindow {
                 rightMargin: Tokens.panelMarginSide
             }
             variant: "popup"
+            radius: 18
+            clip: true
             opacity: drawer.open ? 1.0 : 0.0
 
             Behavior on opacity {
+                enabled: !Tokens.reducedMotion
                 NumberAnimation { duration: Tokens.animFast }
             }
 
@@ -91,250 +159,171 @@ PanelWindow {
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: Tokens.spaceMd
-                spacing: Tokens.spaceMd
+                anchors.margins: 8
+                spacing: 6
 
-                // Header
+                // Ambxst-style segmented top control bar
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: Tokens.spaceSm
+                    Layout.preferredHeight: 32
+                    Layout.maximumHeight: 32
+                    spacing: 4
 
-                    Text {
-                        text: "󰂚  Notifications"
-                        font.family: Tokens.fontSans
-                        font.pixelSize: Tokens.fontSizeLg
-                        font.weight: Font.Bold
-                        color: Tokens.mauve
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    // Clear All button
-                    Rectangle {
-                        visible: drawer.service.historyItems.length > 0
-                        implicitHeight: 28
-                        implicitWidth: clearLabel.implicitWidth + Tokens.spaceMd
-                        radius: Tokens.radiusSm
-                        color: clearMouse.containsMouse ? Tokens.surface1 : Tokens.surface0
+                    StyledRect {
+                        id: titleRect
+                        variant: "internal"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        radius: 10
 
                         Text {
-                            id: clearLabel
                             anchors.centerIn: parent
-                            text: "Clear All"
+                            text: "Notifications"
                             font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeXs
-                            font.weight: Font.DemiBold
+                            font.pixelSize: Tokens.fontSizeMd
+                            font.weight: Font.Bold
                             color: Tokens.text
+                            horizontalAlignment: Text.AlignHCenter
+                        }
+                    }
+
+                    StyledRect {
+                        id: dndToggle
+                        readonly property bool dnd: drawer.service ? drawer.service.dndEnabled : false
+                        variant: dndToggle.dnd ? "focus" : "internal"
+                        active: dndToggle.dnd
+                        hovered: dndHover.containsMouse
+                        Layout.preferredWidth: 32
+                        Layout.fillHeight: true
+                        radius: dndToggle.dnd ? 8 : 10
+
+                        MonoIcon {
+                            anchors.centerIn: parent
+                            name: dndToggle.dnd ? "bell-off" : "bell"
+                            size: 16
+                            color: dndToggle.dnd ? Tokens.accentText : Tokens.text
                         }
 
                         MouseArea {
-                            id: clearMouse
+                            id: dndHover
                             anchors.fill: parent
-                            hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: drawer.service.clearAll()
+                            hoverEnabled: true
+                            onClicked: {
+                                if (drawer.service) drawer.service.toggleDnd();
+                            }
                         }
                     }
 
-                    Rectangle {
-                        implicitWidth: 28
-                        implicitHeight: 28
-                        radius: Tokens.radiusSm
-                        color: closeMouse.containsMouse ? Tokens.surface1 : Tokens.surface0
+                    StyledRect {
+                        id: clearButton
+                        variant: "internal"
+                        hovered: broomHover.containsMouse
+                        Layout.preferredWidth: 32
+                        Layout.fillHeight: true
+                        radius: 10
+                        color: broomHover.pressed
+                               ? Tokens.red
+                               : (broomHover.containsMouse ? Tokens.pillHover : Tokens.glassRecessed)
 
                         Text {
                             anchors.centerIn: parent
-                            text: "✕"
-                            font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeSm
-                            color: Tokens.subtext1
+                            text: "󰃢"
+                            font.family: Tokens.fontMono
+                            font.pixelSize: 16
+                            color: broomHover.pressed ? Tokens.crust : (broomHover.containsMouse ? Tokens.red : Tokens.subtext1)
+                        }
+
+                        MouseArea {
+                            id: broomHover
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            hoverEnabled: true
+                            onClicked: drawer.discardAllWithAnimation()
+                        }
+                    }
+
+                    StyledRect {
+                        id: closeButton
+                        variant: "internal"
+                        hovered: closeMouse.containsMouse
+                        Layout.preferredWidth: 32
+                        Layout.fillHeight: true
+                        radius: 10
+
+                        MonoIcon {
+                            anchors.centerIn: parent
+                            name: "close"
+                            size: 13
+                            color: closeMouse.containsMouse ? Tokens.text : Tokens.subtext1
                         }
 
                         MouseArea {
                             id: closeMouse
                             anchors.fill: parent
-                            hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
+                            hoverEnabled: true
                             onClicked: drawer.hide()
                         }
                     }
                 }
 
-                // Do Not Disturb row
-                Rectangle {
+                // Grouped Notification History List
+                ClippingRectangle {
                     Layout.fillWidth: true
-                    implicitHeight: 42
-                    radius: Tokens.radiusMd
-                    color: Tokens.surface0
+                    Layout.fillHeight: true
+                    color: "transparent"
+                    radius: 10
 
-                    RowLayout {
+                    Flickable {
                         anchors.fill: parent
-                        anchors.leftMargin: Tokens.spaceMd
-                        anchors.rightMargin: Tokens.spaceMd
-                        spacing: Tokens.spaceSm
+                        contentWidth: width
+                        contentHeight: notificationList.contentHeight
+                        clip: true
 
-                        Text {
-                            text: drawer.service.dndEnabled ? "󰂛  Do Not Disturb: ON" : "󰂜  Do Not Disturb: OFF"
-                            font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeSm
-                            font.weight: Font.DemiBold
-                            color: drawer.service.dndEnabled ? Tokens.yellow : Tokens.text
-                        }
+                        ListView {
+                            id: notificationList
+                            width: parent.width
+                            height: contentHeight
+                            spacing: 6
+                            model: drawer.service ? drawer.service.appNameList : []
+                            interactive: false
 
-                        Item { Layout.fillWidth: true }
-
-                        // Switch control
-                        Rectangle {
-                            implicitWidth: 42
-                            implicitHeight: 22
-                            radius: Tokens.radiusPill
-                            color: drawer.service.dndEnabled ? Tokens.mauve : Tokens.surface2
-
-                            Rectangle {
-                                width: 16
-                                height: 16
-                                radius: 8
-                                anchors.verticalCenter: parent.verticalCenter
-                                x: drawer.service.dndEnabled ? (parent.width - width - 3) : 3
-                                color: Tokens.crust
-
-                                Behavior on x {
-                                    NumberAnimation { duration: Tokens.animFast }
-                                }
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: drawer.service.toggleDnd()
+                            delegate: NotificationGroup {
+                                required property int index
+                                required property string modelData
+                                width: notificationList.width
+                                service: drawer.service
+                                notificationGroup: drawer.service && drawer.service.groupsByAppName
+                                                   ? drawer.service.groupsByAppName[modelData]
+                                                   : null
+                                popup: false
+                                timestampTick: drawer.timestampTick
                             }
                         }
                     }
-                }
 
-                // Empty state
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    visible: drawer.service.historyItems.length === 0
-                    radius: Tokens.radiusMd
-                    color: Tokens.mantle
-
-                    ColumnLayout {
+                    // Empty state
+                    Column {
                         anchors.centerIn: parent
-                        spacing: Tokens.spaceXs
+                        spacing: 12
+                        visible: !drawer.service || drawer.service.appNameList.length === 0
 
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: "󰂜"
-                            font.family: Tokens.fontMono
-                            font.pixelSize: 28
-                            color: Tokens.overlay0
+                        MonoIcon {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            name: "bell"
+                            size: 48
+                            color: Tokens.text
+                            opacity: 0.22
                         }
 
                         Text {
-                            Layout.alignment: Qt.AlignHCenter
+                            anchors.horizontalCenter: parent.horizontalCenter
                             text: "No notifications"
                             font.family: Tokens.fontSans
-                            font.pixelSize: Tokens.fontSizeMd
+                            font.pixelSize: Tokens.fontSizeSm
                             color: Tokens.subtext0
-                        }
-                    }
-                }
-
-                // Notification History List
-                ListView {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    visible: drawer.service.historyItems.length > 0
-                    clip: true
-                    spacing: Tokens.spaceSm
-                    model: drawer.service.historyItems
-
-                    delegate: Rectangle {
-                        id: histItem
-                        required property var modelData
-
-                        readonly property bool isCritical: histItem.modelData.urgency === NotificationUrgency.Critical
-
-                        width: ListView.view.width
-                        implicitHeight: histBody.implicitHeight + Tokens.spaceMd * 2
-                        radius: Tokens.radiusMd
-                        color: Tokens.surface0
-                        border.width: histItem.isCritical ? 1 : 0
-                        border.color: Tokens.red
-
-                        ColumnLayout {
-                            id: histBody
-                            anchors.fill: parent
-                            anchors.margins: Tokens.spaceMd
-                            spacing: Tokens.spaceXs
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: Tokens.spaceSm
-
-                                Text {
-                                    text: histItem.modelData.appName
-                                    font.family: Tokens.fontSans
-                                    font.pixelSize: Tokens.fontSizeXs
-                                    font.weight: Font.Bold
-                                    color: histItem.isCritical ? Tokens.red : Tokens.mauve
-                                }
-
-                                Text {
-                                    text: histItem.modelData.timestamp
-                                    font.family: Tokens.fontMono
-                                    font.pixelSize: Tokens.fontSizeXs
-                                    color: Tokens.overlay0
-                                }
-
-                                Item { Layout.fillWidth: true }
-
-                                Rectangle {
-                                    implicitWidth: 22
-                                    implicitHeight: 22
-                                    radius: Tokens.radiusSm
-                                    color: itemDismissMouse.containsMouse ? Tokens.surface1 : "transparent"
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: "✕"
-                                        font.family: Tokens.fontSans
-                                        font.pixelSize: Tokens.fontSizeXs
-                                        color: Tokens.subtext0
-                                    }
-
-                                    MouseArea {
-                                        id: itemDismissMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: drawer.service.dismissHistory(histItem.modelData.notifId)
-                                    }
-                                }
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                wrapMode: Text.WordWrap
-                                visible: text !== ""
-                                text: histItem.modelData.summary
-                                font.family: Tokens.fontSans
-                                font.pixelSize: Tokens.fontSizeMd
-                                font.weight: Font.Bold
-                                color: Tokens.text
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                wrapMode: Text.WordWrap
-                                visible: text !== ""
-                                text: histItem.modelData.body
-                                font.family: Tokens.fontSans
-                                font.pixelSize: Tokens.fontSizeSm
-                                color: Tokens.subtext1
-                            }
+                            opacity: 0.65
                         }
                     }
                 }

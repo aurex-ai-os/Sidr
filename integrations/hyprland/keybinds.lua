@@ -17,7 +17,8 @@ hl.bind(mainMod .. " + comma",   hl.dsp.exec_cmd(qsIpc .. "toggleQuickSettings")
 hl.bind(mainMod .. " + I",       hl.dsp.exec_cmd(home .. "/projects/ai-native-shell/scripts/open-settings.sh"), { desc = "Open Sidr Settings app" })
 hl.bind(mainMod .. " + N",       hl.dsp.exec_cmd(qsIpc .. "toggleNotifications"),       { desc = "Toggle Notification Center" })
 hl.bind(mainMod .. " + slash",   hl.dsp.exec_cmd(qsIpc .. "openLauncherWith '<'"),      { desc = "Keybinds cheat sheet" })
-hl.bind(mainMod .. " + V",       hl.dsp.exec_cmd(qsIpc .. "openLauncherWith ':'"),      { desc = "Clipboard history" })
+hl.bind(mainMod .. " + period",  hl.dsp.exec_cmd(qsIpc .. "toggleEmoji"),               { desc = "Emoji picker (Spotlight)" })
+hl.bind(mainMod .. " + V",       hl.dsp.exec_cmd(qsIpc .. "toggleClipboard"),           { desc = "Clipboard history (Spotlight)" })
 hl.bind(mainMod .. " + A",       hl.dsp.exec_cmd(qsIpc .. "toggleAiOverlay"),           { desc = "Toggle AI Command Center" })
 hl.bind(mainMod .. " + Tab",     hl.dsp.exec_cmd(qsIpc .. "toggleOverview"),            { desc = "Mission Control workspace overview" })
 
@@ -33,7 +34,9 @@ hl.bind(mainMod .. " + Q",           hl.dsp.window.close(),                     
 hl.bind(mainMod .. " + ALT + Space", hl.dsp.window.float({ action = "toggle" }),         { desc = "Toggle floating" })
 hl.bind(mainMod .. " + F",           hl.dsp.window.fullscreen({ mode = "fullscreen" }),  { desc = "Toggle fullscreen" })
 hl.bind(mainMod .. " + D",           hl.dsp.exec_cmd(scriptsDir .. "/toggle-maximize.sh"), { desc = "Toggle maximize" })
-hl.bind(mainMod .. " + P",           hl.dsp.window.pseudo(),                             { desc = "Toggle pseudo-tile" })
+hl.bind(mainMod .. " + P",           hl.dsp.exec_cmd(qsIpc .. "toggleDisplayMode"),          { locked = true, desc = "Display projection mode (Super+P)" })
+hl.bind(mainMod .. " + SHIFT + P",   hl.dsp.window.pseudo(),                             { desc = "Toggle pseudo-tile" })
+hl.bind("XF86Display",               hl.dsp.exec_cmd(qsIpc .. "toggleDisplayMode"),          { locked = true, desc = "Display projection mode" })
 hl.bind(mainMod .. " + backslash",   hl.dsp.layout("togglesplit"),                       { desc = "Toggle split direction" })
 
 -- macOS-style Alt+Tab / Alt+Shift+Tab Application & Window Switcher

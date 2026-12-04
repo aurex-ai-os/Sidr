@@ -20,12 +20,19 @@ import "./modules/snap"
 import "./modules/sound"
 import "./modules/lockscreen"
 import "./modules/overview"
+import "./modules/display"
+import "./modules/kdeconnect"
+import "./modules/bluetooth"
+import "./modules/parcel"
 
 ShellRoot {
     id: root
 
     property int windowSyncRevision: 0
     property bool notchPinned: false
+    property int requestedNotchTab: -1
+    property bool notchExpanded: false
+    property int notchExpandedHeight: 0
     property bool nightLightUseHyprsunset: false
     property bool nightLightProbeDone: false
     property bool _initialRuntimeRestored: false
@@ -83,6 +90,18 @@ ShellRoot {
         id: mediaService
     }
 
+    KdeConnectService {
+        id: kdeConnectService
+    }
+
+    BluetoothService {
+        id: bluetoothService
+    }
+
+    ParcelService {
+        id: parcelService
+    }
+
     Binding {
         target: Tokens
         property: "reducedMotion"
@@ -103,6 +122,7 @@ ShellRoot {
 
     NotificationService {
         id: notifService
+        configStore: cfgStore
         onDndEnabledChanged: {
             if (cfgStore.loadedFromFile) {
                 cfgStore.setDoNotDisturb(notifService.dndEnabled);
@@ -235,82 +255,122 @@ ShellRoot {
             screen: modelData
             configStore: cfgStore
             notificationService: notifService
+            kdeConnectService: kdeConnectService
+            bluetoothService: bluetoothService
+            parcelService: parcelService
             windowSyncRevision: root.windowSyncRevision
             forceNotchOpen: root.notchPinned
+            requestedNotchTab: root.requestedNotchTab
+            onNotchStateChanged: function(expanded, expandedHeight) {
+                root.notchExpanded = expanded;
+                root.notchExpandedHeight = expandedHeight;
+            }
+            onPinnedStateChanged: function(pinned) {
+                root.notchPinned = pinned;
+            }
             onLauncherRequested: launcher.toggle()
             onOverviewRequested: {
                 launcher.hide();
                 quickSettings.hide();
-                notifCenter.hide();
+                root.notchPinned = false;
                 soundPopover.hide();
+                bluetoothPopover.hide();
+                parcelPopover.hide();
+                displayModeSwitcher.close();
                 snapOverlay.hideAll();
                 missionControl.toggle();
             }
             onNotificationsRequested: {
                 quickSettings.hide();
                 soundPopover.hide();
-                notifCenter.toggle();
+                bluetoothPopover.hide();
+                parcelPopover.hide();
+                root.notchPinned = !root.notchPinned;
+                if (root.notchPinned) {
+                    notifService.markAllRead();
+                }
             }
             onQuickSettingsRequested: {
-                notifCenter.hide();
+                root.notchPinned = false;
                 soundPopover.hide();
+                bluetoothPopover.hide();
+                parcelPopover.hide();
                 quickSettings.toggle();
             }
             onSettingsRequested: {
                 quickSettings.hide();
-                notifCenter.hide();
+                root.notchPinned = false;
                 soundPopover.hide();
                 root.launchSettingsApp("");
             }
             onSettingsBackgroundRequested: {
                 quickSettings.hide();
-                notifCenter.hide();
+                root.notchPinned = false;
                 soundPopover.hide();
                 root.launchSettingsApp("background");
             }
             onSettingsTabRequested: function(tabId) {
                 quickSettings.hide();
-                notifCenter.hide();
+                root.notchPinned = false;
                 soundPopover.hide();
                 root.launchSettingsApp(tabId);
             }
             onLockRequested: {
                 launcher.hide();
                 quickSettings.hide();
-                notifCenter.hide();
+                root.notchPinned = false;
                 soundPopover.hide();
+                bluetoothPopover.hide();
+                parcelPopover.hide();
+                displayModeSwitcher.close();
                 capturePanel.hide();
                 windowSwitcher.cancel(false);
                 lockOverlay.lock();
             }
             onWifiRequested: {
-                notifCenter.hide();
+                root.notchPinned = false;
                 soundPopover.hide();
+                bluetoothPopover.hide();
                 quickSettings.showWifi();
+            }
+            onBluetoothRequested: {
+                quickSettings.hide();
+                root.notchPinned = false;
+                soundPopover.hide();
+                bluetoothPopover.toggle();
             }
             onAskAiRequested: {
                 quickSettings.hide();
-                notifCenter.hide();
+                root.notchPinned = false;
                 soundPopover.hide();
                 launcher.showWithQuery("ai: ");
             }
             onSendNoteToAiRequested: function(noteText) {
                 quickSettings.hide();
-                notifCenter.hide();
+                root.notchPinned = false;
                 soundPopover.hide();
                 const cleaned = (noteText || "").trim();
                 launcher.showWithQuery(cleaned !== "" ? ("ai: " + cleaned) : "ai: ");
             }
             onSnapLayoutsRequested: function(anchorX, anchorY) {
                 quickSettings.hide();
-                notifCenter.hide();
+                root.notchPinned = false;
                 soundPopover.hide();
                 snapOverlay.toggleLayouts(anchorX, anchorY);
             }
             onSoundPopoverRequested: function(expandMic) {
                 quickSettings.hide();
-                notifCenter.hide();
+                root.notchPinned = false;
+                bluetoothPopover.hide();
+                parcelPopover.hide();
                 soundPopover.toggle(expandMic);
+            }
+            onParcelRequested: {
+                quickSettings.hide();
+                root.notchPinned = false;
+                soundPopover.hide();
+                bluetoothPopover.hide();
+                parcelPopover.toggle();
             }
         }
     }
@@ -327,6 +387,18 @@ ShellRoot {
         configStore: cfgStore
         onLockRequested: lockOverlay.lock()
         onOverviewRequested: missionControl.toggle()
+        onDisplayModeRequested: displayModeSwitcher.toggle()
+        onKdeConnectRequested: {
+            quickSettings.hide();
+            soundPopover.hide();
+            bluetoothPopover.hide();
+            parcelPopover.hide();
+            root.requestedNotchTab = -1;
+            root.requestedNotchTab = 4;
+            root.notchPinned = true;
+        }
+        onBluetoothRequested: bluetoothPopover.toggle()
+        onParcelRequested: parcelPopover.toggle()
         onSettingsTabRequested: function(tabId) { root.launchSettingsApp(tabId); }
         onCaptureRegionRequested: {
             capturePanel.captureType = "screenshot";
@@ -350,11 +422,8 @@ ShellRoot {
     NotificationPopups {
         service: notifService
         configStore: cfgStore
-    }
-
-    NotificationCenter {
-        id: notifCenter
-        service: notifService
+        notchExpanded: root.notchExpanded
+        notchExpandedHeight: root.notchExpandedHeight
     }
 
     QuickSettings {
@@ -394,7 +463,7 @@ ShellRoot {
         id: trafficLights
         configStore: cfgStore
         windowSyncRevision: root.windowSyncRevision
-        suppressed: quickSettings.open || notifCenter.open || launcher.open || capturePanel.open || soundPopover.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen || missionControl.open || dock.aiPopupOpen
+        suppressed: quickSettings.open || root.notchExpanded || launcher.open || capturePanel.open || soundPopover.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen || missionControl.open || dock.aiPopupOpen
     }
 
     MissionControl {
@@ -412,7 +481,7 @@ ShellRoot {
         onScreenFrozen: {
             launcher.hide();
             quickSettings.hide();
-            notifCenter.hide();
+            root.notchPinned = false;
             soundPopover.hide();
         }
     }
@@ -420,6 +489,25 @@ ShellRoot {
     WindowSwitcher {
         id: windowSwitcher
         configStore: cfgStore
+    }
+
+    DisplayModeSwitcher {
+        id: displayModeSwitcher
+        locked: lockOverlay.locked
+    }
+
+    BluetoothPopover {
+        id: bluetoothPopover
+        service: bluetoothService
+    }
+
+    ParcelPopover {
+        id: parcelPopover
+        service: parcelService
+    }
+
+    DragOverlay {
+        id: dragOverlay
     }
 
 
@@ -438,6 +526,22 @@ ShellRoot {
             launcher.showWithQuery(prefix || "");
         }
 
+        function toggleClipboard(): void {
+            launcher.toggleMode("clipboard");
+        }
+
+        function openClipboard(): void {
+            launcher.showInMode("clipboard");
+        }
+
+        function toggleEmoji(): void {
+            launcher.toggleMode("emoji");
+        }
+
+        function openEmoji(): void {
+            launcher.showInMode("emoji");
+        }
+
         function closeLauncher(): void {
             launcher.hide();
         }
@@ -448,7 +552,45 @@ ShellRoot {
 
         function toggleNotifications(): void {
             quickSettings.hide();
-            notifCenter.toggle();
+            soundPopover.hide();
+            root.notchPinned = !root.notchPinned;
+            if (root.notchPinned) {
+                notifService.markAllRead();
+            }
+        }
+
+        function toggleDisplayMode(): void {
+            quickSettings.hide();
+            soundPopover.hide();
+            displayModeSwitcher.toggle();
+        }
+
+        function toggleKdeConnect(): void {
+            quickSettings.hide();
+            soundPopover.hide();
+            bluetoothPopover.hide();
+            parcelPopover.hide();
+            if (root.notchPinned && root.requestedNotchTab === 4) {
+                root.notchPinned = false;
+            } else {
+                root.requestedNotchTab = -1;
+                root.requestedNotchTab = 4;
+                root.notchPinned = true;
+            }
+        }
+
+        function toggleBluetoothPopover(): void {
+            quickSettings.hide();
+            soundPopover.hide();
+            parcelPopover.hide();
+            bluetoothPopover.toggle();
+        }
+
+        function toggleParcel(): void {
+            quickSettings.hide();
+            soundPopover.hide();
+            bluetoothPopover.hide();
+            parcelPopover.toggle();
         }
 
         function setDoNotDisturb(enabled: bool): void {
@@ -476,13 +618,13 @@ ShellRoot {
         }
 
         function toggleQuickSettings(): void {
-            notifCenter.hide();
+            root.notchPinned = false;
             quickSettings.toggle();
         }
 
         function openSettings(): void {
             quickSettings.hide();
-            notifCenter.hide();
+            root.notchPinned = false;
             root.launchSettingsApp("");
         }
 
@@ -492,7 +634,7 @@ ShellRoot {
 
         function toggleWidgetEditMode(): void {
             quickSettings.hide();
-            notifCenter.hide();
+            root.notchPinned = false;
             launcher.hide();
             if (!cfgStore.showDesktopWidgets) {
                 cfgStore.showDesktopWidgets = true;
@@ -514,13 +656,13 @@ ShellRoot {
 
         function toggleSoundPopover(expandMic: bool): void {
             quickSettings.hide();
-            notifCenter.hide();
+            root.notchPinned = false;
             soundPopover.toggle(expandMic);
         }
 
         function toggleSnapLayouts(): void {
             quickSettings.hide();
-            notifCenter.hide();
+            root.notchPinned = false;
             snapOverlay.toggleLayouts();
         }
 
@@ -538,13 +680,13 @@ ShellRoot {
 
         function startRecord(area: string): void {
             quickSettings.hide();
-            notifCenter.hide();
+            root.notchPinned = false;
             capturePanel.startRecordFlow(area || "region", capturePanel.destMode);
         }
 
         function toggleAiOverlay(): void {
             quickSettings.hide();
-            notifCenter.hide();
+            root.notchPinned = false;
             launcher.hide();
             soundPopover.hide();
             dock.toggleAiPopup();
@@ -552,7 +694,7 @@ ShellRoot {
 
         function openAiOverlayWith(noteText: string): void {
             quickSettings.hide();
-            notifCenter.hide();
+            root.notchPinned = false;
             launcher.hide();
             soundPopover.hide();
             dock.openAiWithPrompt((noteText || "").trim());
@@ -564,21 +706,21 @@ ShellRoot {
 
         function altTabNext(): void {
             quickSettings.hide();
-            notifCenter.hide();
+            root.notchPinned = false;
             launcher.hide();
             windowSwitcher.openOrStep(1);
         }
 
         function altTabPrev(): void {
             quickSettings.hide();
-            notifCenter.hide();
+            root.notchPinned = false;
             launcher.hide();
             windowSwitcher.openOrStep(-1);
         }
 
         function altTabStartPrev(): void {
             quickSettings.hide();
-            notifCenter.hide();
+            root.notchPinned = false;
             launcher.hide();
             windowSwitcher.startReverse();
         }
@@ -601,7 +743,7 @@ ShellRoot {
 
         function toggleOverview(): void {
             quickSettings.hide();
-            notifCenter.hide();
+            root.notchPinned = false;
             launcher.hide();
             soundPopover.hide();
             snapOverlay.hideAll();
@@ -612,7 +754,7 @@ ShellRoot {
 
         function openOverview(): void {
             quickSettings.hide();
-            notifCenter.hide();
+            root.notchPinned = false;
             launcher.hide();
             soundPopover.hide();
             snapOverlay.hideAll();
@@ -644,7 +786,7 @@ ShellRoot {
         function lockScreen(): void {
             launcher.hide();
             quickSettings.hide();
-            notifCenter.hide();
+            root.notchPinned = false;
             soundPopover.hide();
             capturePanel.hide();
             missionControl.hide();

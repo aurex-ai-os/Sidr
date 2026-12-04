@@ -13,6 +13,7 @@ PanelWindow {
     id: dock
 
     property var configStore: null
+    property var mediaService: null
     property int windowSyncRevision: 0
     onWindowSyncRevisionChanged: {
         dockRefreshTimer.restart();
@@ -631,7 +632,8 @@ PanelWindow {
             if (!addr.startsWith("0x")) {
                 addr = "0x" + addr;
             }
-            const isNativeMin = dock.isNativeMinimized(tl);
+            const isSpecialMin = (dock.workspaceNameFor(tl) === "special:minimized");
+            const isNativeMin = !isSpecialMin && dock.isNativeMinimized(tl);
             const wasMinimized = dock.isWindowMinimized(tl);
             const normKey = dock.addressKey(tl);
             const targetWs = isNativeMin
@@ -641,31 +643,7 @@ PanelWindow {
                                 : (dock.workspaceIdFor(tl) || (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1)));
             const ipcObj = tl.lastIpcObject;
             const hasMaxTag = ipcObj && Array.isArray(ipcObj.tags) && ipcObj.tags.indexOf("maximized") >= 0;
-            if (isNativeMin) {
-                dock.setOptimisticState(normKey, "vis");
-                const pt = dockPt || dock.dockScreenPointForItem(null);
-                const restoreArg = "address:" + addr + "," + pt.x + "," + pt.y;
-                if (Hyprland.usingLua) {
-                    Hyprland.dispatch("function() if hl and hl.plugin and hl.plugin.sidr and hl.plugin.sidr.restore then return hl.plugin.sidr.restore('" + restoreArg + "') end hl.dsp.exec_cmd(os.getenv('HOME')..'/.config/hypr/scripts/restore-minimized.sh " + restoreArg + "') end");
-                } else {
-                    Quickshell.execDetached([(Quickshell.env("HOME") || "") + "/.config/hypr/scripts/restore-minimized.sh", restoreArg]);
-                }
-                if (hasMaxTag) {
-                    Quickshell.execDetached([(Quickshell.env("HOME") || "") + "/.config/hypr/scripts/toggle-maximize.sh", "--snap", "address:" + addr]);
-                }
-                dockRefreshTimer.restart();
-                dockPostRefreshTimer.restart();
-                dockSettleRefreshTimer.restart();
-                return;
-            }
-            if (wasMinimized) {
-                dock.setOptimisticState(normKey, "vis");
-                if (Hyprland.usingLua) {
-                    Hyprland.dispatch("hl.dsp.window.move({ workspace = " + targetWs + ", window = \"address:" + addr + "\" })");
-                } else {
-                    Hyprland.dispatch("movetoworkspace " + targetWs + ",address:" + addr);
-                }
-            }
+
             // Exit fullscreen/maximized lock on any other window blocking this workspace so target overlaps on top
             const tls = dock.liveToplevels || [];
             for (let i = 0; i < tls.length; i++) {
@@ -685,6 +663,33 @@ PanelWindow {
                     }
                 }
             }
+
+            if (isNativeMin) {
+                dock.setOptimisticState(normKey, "vis");
+                const pt = dockPt || dock.dockScreenPointForItem(null);
+                const restoreArg = "address:" + addr + "," + pt.x + "," + pt.y;
+                if (Hyprland.usingLua) {
+                    Hyprland.dispatch("function() if hl and hl.plugin and hl.plugin.sidr and hl.plugin.sidr.restore then hl.plugin.sidr.restore('" + restoreArg + "') else hl.dsp.exec_cmd(os.getenv('HOME')..'/.config/hypr/scripts/restore-minimized.sh " + restoreArg + "') end hl.dsp.focus({ window = 'address:" + addr + "' }) hl.dsp.window.alter_zorder({ mode = 'top', window = 'address:" + addr + "' }) end");
+                } else {
+                    Quickshell.execDetached([(Quickshell.env("HOME") || "") + "/.config/hypr/scripts/restore-minimized.sh", restoreArg]);
+                }
+                if (hasMaxTag) {
+                    Quickshell.execDetached([(Quickshell.env("HOME") || "") + "/.config/hypr/scripts/toggle-maximize.sh", "--snap", "address:" + addr]);
+                }
+                Hyprland.refreshToplevels();
+                dockRefreshTimer.restart();
+                dockPostRefreshTimer.restart();
+                dockSettleRefreshTimer.restart();
+                return;
+            }
+            if (wasMinimized) {
+                dock.setOptimisticState(normKey, "vis");
+                if (Hyprland.usingLua) {
+                    Hyprland.dispatch("hl.dsp.window.move({ workspace = " + targetWs + ", window = \"address:" + addr + "\" })");
+                } else {
+                    Hyprland.dispatch("movetoworkspace " + targetWs + ",address:" + addr);
+                }
+            }
             if (Hyprland.usingLua) {
                 Hyprland.dispatch("hl.dsp.focus({ window = \"address:" + addr + "\" })");
                 Hyprland.dispatch("hl.dsp.window.alter_zorder({ mode = \"top\", window = \"address:" + addr + "\" })");
@@ -695,6 +700,7 @@ PanelWindow {
             if (wasMinimized && hasMaxTag) {
                 Quickshell.execDetached([(Quickshell.env("HOME") || "") + "/.config/hypr/scripts/toggle-maximize.sh", "--snap", "address:" + addr]);
             }
+            Hyprland.refreshToplevels();
             dockRefreshTimer.restart();
             dockPostRefreshTimer.restart();
         } else if (tl.wayland) {
@@ -795,7 +801,8 @@ PanelWindow {
         if (!itemData) return;
         const visWins = itemData.visibleWindows || [];
         const minWins = itemData.minimizedWindows || [];
-        if (visWins.length === 0 && minWins.length === 0) {
+        const allWins = visWins.concat(minWins);
+        if (allWins.length === 0) {
             dock.launchApp(itemData.appId, itemData.entry);
             return;
         }
@@ -804,11 +811,12 @@ PanelWindow {
             return;
         }
         const activeKey = Hyprland.activeToplevel ? dock.addressKey(Hyprland.activeToplevel) : "";
-        if (visWins.length === 1) {
+        const activeWsId = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1;
+        if (visWins.length === 1 && minWins.length === 0) {
             const winKey = dock.addressKey(visWins[0]);
             const isFocused = (activeKey !== "" && winKey !== "")
                 ? (winKey === activeKey)
-                : Boolean(visWins[0].activated);
+                : (Boolean(visWins[0].activated) && dock.workspaceIdFor(visWins[0]) === activeWsId);
             if (isFocused) {
                 dock.minimizeWindow(visWins[0], dockPt);
             } else {
@@ -816,17 +824,21 @@ PanelWindow {
             }
             return;
         }
-        // Multiple visible windows open: focus frontmost/first if unfocused, else cycle through windows
+        // Multiple windows (visible and/or minimized): focus an open window if unfocused, else cycle through open & minimized windows
         let curIdx = -1;
         for (let i = 0; i < visWins.length; i++) {
             const wKey = dock.addressKey(visWins[i]);
-            if ((activeKey !== "" && wKey === activeKey) || (activeKey === "" && visWins[i].activated)) {
+            if ((activeKey !== "" && wKey === activeKey) || (activeKey === "" && visWins[i].activated && dock.workspaceIdFor(visWins[i]) === activeWsId)) {
                 curIdx = i;
                 break;
             }
         }
-        const nextIdx = curIdx >= 0 ? ((curIdx + 1) % visWins.length) : 0;
-        dock.focusWindow(visWins[nextIdx], dockPt);
+        if (curIdx < 0) {
+            dock.focusWindow(visWins[0], dockPt);
+            return;
+        }
+        const nextIdx = (curIdx + 1) % allWins.length;
+        dock.focusWindow(allWins[nextIdx], dockPt);
     }
 
     function workspaceIdFor(tl) {
@@ -864,7 +876,7 @@ PanelWindow {
             order.push(pid);
         }
 
-        const activeAddr = Hyprland.activeToplevel ? Hyprland.activeToplevel.address : "";
+        const activeKey = Hyprland.activeToplevel ? dock.addressKey(Hyprland.activeToplevel) : "";
         const tls = dock.liveToplevels || [];
         for (let j = 0; j < tls.length; j++) {
             const tl = tls[j];
@@ -899,7 +911,7 @@ PanelWindow {
                 grouped[aid].minimizedWindows.push(winSnap);
             } else {
                 grouped[aid].visibleWindows.push(winSnap);
-                if (tl.activated || (activeAddr !== "" && tl.address === activeAddr)) {
+                if (tl.activated || (activeKey !== "" && dock.addressKey(tl) === activeKey)) {
                     grouped[aid].hasActive = true;
                 }
             }
@@ -1655,6 +1667,7 @@ PanelWindow {
         id: musicIsland
         screen: dock.screen
         configStore: dock.configStore
+        mediaService: dock.mediaService
         revealed: dock.revealed
         iconPx: dock.iconPx
         dockCardWidth: dockCard.width

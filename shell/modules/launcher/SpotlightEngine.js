@@ -364,6 +364,7 @@ function parseQueryMeta(rawQuery) {
         var tl = tok.toLowerCase();
         if (tl === "/settings") { slashShortcutMode = "settings"; chips.push({ label: "Scope: Settings", kind: "scope" }); continue; }
         if (tl === "/clip") { slashShortcutMode = "clipboard"; chips.push({ label: "Scope: Clipboard", kind: "scope" }); continue; }
+        if (tl === "/emoji") { slashShortcutMode = "emoji"; chips.push({ label: "Scope: Emoji", kind: "scope" }); continue; }
         if (tl === "/web") { slashShortcutMode = "web"; chips.push({ label: "Scope: Web", kind: "scope" }); continue; }
         if (tl === "/webapp") { slashShortcutMode = "webapp"; chips.push({ label: "Scope: Web App", kind: "scope" }); continue; }
         if (tl === "/pdf" || tl === "/img" || tl === "/doc" || tl === "/video" || tl === "/audio" || tl === "/folder" || tl === "/exe") {

@@ -16,6 +16,7 @@ Item {
     id: lockRoot
 
     property var configStore: null
+    property var mediaService: null
     property bool locked: false
     property bool aiPendingApproval: false
     property int aiPendingApprovalCount: 0
@@ -48,6 +49,7 @@ Item {
                                             : "/usr/share/wallpapers/City-Horizon/contents/images/1920x1080.jpg"
 
     readonly property var activePlayer: {
+        if (lockRoot.mediaService) return lockRoot.mediaService.activePlayer;
         const list = Mpris.players ? Mpris.players.values : [];
         for (let i = 0; i < list.length; i++) {
             if (list[i] && list[i].isPlaying) return list[i];
@@ -57,6 +59,10 @@ Item {
         }
         return null;
     }
+
+    readonly property string mediaArtUrl: lockRoot.mediaService
+        ? lockRoot.mediaService.artUrl
+        : (lockRoot.activePlayer ? (lockRoot.activePlayer.trackArtUrl || "") : "")
 
     function lock() {
         if (lockRoot.locked) return;
@@ -550,11 +556,15 @@ Item {
                         variant: "popup"
                         radius: 18
                         implicitWidth: 308
-                        implicitHeight: 68
+                        implicitHeight: (lockRoot.activePlayer && lockRoot.activePlayer.isPlaying && !Tokens.reducedMotion) ? 90 : 68
 
-                        RowLayout {
+                        ColumnLayout {
                             anchors.fill: parent
                             anchors.margins: 10
+                            spacing: 6
+
+                        RowLayout {
+                            Layout.fillWidth: true
                             spacing: 10
 
                             ClippingRectangle {
@@ -566,11 +576,13 @@ Item {
                                 border.color: Tokens.rimHighlight
 
                                 Image {
+                                    id: lockArtImg
                                     anchors.fill: parent
-                                    source: lockRoot.activePlayer ? (lockRoot.activePlayer.trackArtUrl || "") : ""
+                                    source: lockRoot.mediaArtUrl
                                     fillMode: Image.PreserveAspectCrop
-                                    visible: lockRoot.activePlayer !== null && (lockRoot.activePlayer.trackArtUrl || "") !== ""
+                                    visible: lockRoot.mediaArtUrl !== "" && status === Image.Ready
                                     asynchronous: true
+                                    cache: false
                                 }
 
                                 MonoIcon {
@@ -578,7 +590,7 @@ Item {
                                     name: "brush/brush-note-double"
                                     size: 18
                                     color: Tokens.subtext0
-                                    visible: !lockRoot.activePlayer || (lockRoot.activePlayer.trackArtUrl || "") === ""
+                                    visible: !lockArtImg.visible
                                 }
                             }
 
@@ -588,7 +600,9 @@ Item {
 
                                 Text {
                                     Layout.fillWidth: true
-                                    text: lockRoot.activePlayer ? (lockRoot.activePlayer.trackTitle || lockRoot.activePlayer.identity || "Media") : ""
+                                    text: lockRoot.mediaService
+                                        ? lockRoot.mediaService.trackName
+                                        : (lockRoot.activePlayer ? (lockRoot.activePlayer.trackTitle || lockRoot.activePlayer.identity || "Media") : "")
                                     elide: Text.ElideRight
                                     font.family: Tokens.fontSans
                                     font.pixelSize: Tokens.fontSizeSm
@@ -598,7 +612,9 @@ Item {
 
                                 Text {
                                     Layout.fillWidth: true
-                                    text: lockRoot.activePlayer ? (lockRoot.activePlayer.trackArtist || lockRoot.activePlayer.identity || "") : ""
+                                    text: lockRoot.mediaService
+                                        ? lockRoot.mediaService.artistName
+                                        : (lockRoot.activePlayer ? (lockRoot.activePlayer.trackArtist || lockRoot.activePlayer.identity || "") : "")
                                     elide: Text.ElideRight
                                     font.family: Tokens.fontSans
                                     font.pixelSize: Tokens.fontSizeXs
@@ -693,6 +709,16 @@ Item {
                                     }
                                 }
                             }
+                        }
+
+                        AudioSpectrum {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 16
+                            visible: lockRoot.locked && lockRoot.activePlayer !== null && lockRoot.activePlayer.isPlaying && !Tokens.reducedMotion
+                            playing: lockRoot.locked && lockRoot.activePlayer !== null && lockRoot.activePlayer.isPlaying
+                            barsPerSide: 18
+                            barColor: Tokens.accentMauve
+                        }
                         }
                     }
 

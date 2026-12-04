@@ -228,7 +228,7 @@ run_audit() {
     fi
 
     local qmod
-    for qmod in "Quickshell/Wayland" "Quickshell/Hyprland" "Quickshell/Services/Pam" "Quickshell/Services/Mpris" "QtQuick/Effects" "Qt/labs/folderlistmodel"; do
+    for qmod in "Quickshell/Wayland" "Quickshell/Hyprland" "Quickshell/Services/Pam" "Quickshell/Services/Mpris" "QtQuick/Effects" "QtQuick/Shapes" "QtQuick/Controls" "Qt/labs/folderlistmodel"; do
         if [[ -d "/usr/lib/qt6/qml/$qmod" || -d "/usr/lib64/qt6/qml/$qmod" ]]; then
             report_ok "QML: $qmod" "Available"
         else
@@ -282,6 +282,8 @@ run_audit() {
     check_bin "Night Light (LUT)"     "hyprsunset"    "hyprsunset"     false
     check_bin "Brightness Control"    "brightnessctl" "brightnessctl"  false
     check_bin "Bluetooth CLI"         "bluetoothctl"  "bluez-utils"    false
+    check_bin "KDE Connect CLI"       "kdeconnect-cli" "kdeconnect"    false
+    check_bin "Pacman (Parcel)"       "pacman"        "pacman"         false
     check_bin "Desktop Trash/Launch"  "gio"           "glib2"          true
     check_bin "XDG MIME Tools"        "xdg-mime"      "xdg-utils"      true
     check_bin "Browse File Picker"    "kdialog"       "kdialog"        false
@@ -359,6 +361,21 @@ run_audit() {
         "$REPO_ROOT/shell/modules/widgets/DesktopWidgets.qml" \
         "$REPO_ROOT/shell/modules/overview/MissionControl.qml" \
         "$REPO_ROOT/shell/modules/lockscreen/LockScreen.qml" \
+        "$REPO_ROOT/shell/modules/notifications/NotchNotificationView.qml" \
+        "$REPO_ROOT/shell/modules/notifications/NotificationCenter.qml" \
+        "$REPO_ROOT/shell/modules/display/DisplayModeSwitcher.qml" \
+        "$REPO_ROOT/shell/modules/panel/notch/NotchKdeConnectTab.qml" \
+        "$REPO_ROOT/shell/modules/bluetooth/BluetoothPopover.qml" \
+        "$REPO_ROOT/shell/modules/parcel/ParcelPopover.qml" \
+        "$REPO_ROOT/shell/modules/desktop/DragOverlay.qml" \
+        "$REPO_ROOT/shell/components/AudioSpectrum.qml" \
+        "$REPO_ROOT/shell/modules/settings/ShortcutsTab.qml" \
+        "$REPO_ROOT/shell/modules/settings/ControllersTab.qml" \
+        "$REPO_ROOT/scripts/kde_connect_helper.py" \
+        "$REPO_ROOT/scripts/parcel_backend.py" \
+        "$REPO_ROOT/scripts/sidr-spectrum.py" \
+        "$REPO_ROOT/scripts/sidr-shortcuts.py" \
+        "$REPO_ROOT/scripts/sidr-gamepad.py" \
         "$REPO_ROOT/integrations/sddm/sidr/Main.qml" \
         "$REPO_ROOT/integrations/sddm/sidr/SidrBuddyAvatar.qml" \
         "$REPO_ROOT/scripts/sync-sddm-avatar.sh"; do
@@ -498,6 +515,7 @@ run_fixes() {
         run_action chmod 700 "$HOME/.config/sidr"
     fi
     [[ -f "$REPO_ROOT/scripts/sync-sddm-avatar.sh" ]] && run_action chmod +x "$REPO_ROOT/scripts/sync-sddm-avatar.sh"
+    run_action chmod +x "$REPO_ROOT/scripts/"*.sh "$REPO_ROOT/scripts/"*.py 2>/dev/null || true
 
     # 2. Repair symlinks & executable bits
     if $NEEDS_SYMLINKS || [[ ! -L "$HOME/.local/bin/sidr" || ! -L "$HOME/.local/bin/hybrid-run" ]]; then

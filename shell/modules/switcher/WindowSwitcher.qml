@@ -17,6 +17,8 @@ PanelWindow {
     property var items: []
     property int selectedIndex: 0
     property bool _cancelled: false
+    property var ipcClients: []
+    property bool _clientsRepollPending: false
 
     readonly property var selectedItem: (switcher.selectedIndex >= 0 && switcher.selectedIndex < switcher.items.length)
                                         ? switcher.items[switcher.selectedIndex]
@@ -36,13 +38,77 @@ PanelWindow {
         printErrors: false
     }
 
+    function triggerClientsPoll() {
+        if (clientsPollProc.running) {
+            switcher._clientsRepollPending = true;
+            return;
+        }
+        clientsPollProc.running = true;
+    }
+
+    Component.onCompleted: switcher.triggerClientsPoll()
+
+    Process {
+        id: clientsPollProc
+        command: ["hyprctl", "clients", "-j"]
+        running: false
+
+        onRunningChanged: {
+            if (!running && switcher._clientsRepollPending) {
+                switcher._clientsRepollPending = false;
+                running = true;
+            }
+        }
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const arr = JSON.parse((text || "").trim() || "[]");
+                    if (Array.isArray(arr)) {
+                        switcher.ipcClients = arr;
+                        if (switcher.open) {
+                            const prevAddr = switcher.selectedItem ? switcher.selectedItem.addr : "";
+                            switcher.rebuildItems();
+                            if (prevAddr !== "") {
+                                for (let i = 0; i < switcher.items.length; i++) {
+                                    if (switcher.items[i].addr === prevAddr) {
+                                        switcher.selectedIndex = i;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (e) {
+                    // Keep last snapshot on transient IPC read error
+                }
+            }
+        }
+    }
+
+    Timer {
+        id: restoreRefreshTimer
+        interval: 180
+        repeat: false
+        onTriggered: {
+            Hyprland.refreshToplevels();
+            switcher.triggerClientsPoll();
+            Quickshell.execDetached([
+                "quickshell", "ipc", "-p",
+                (Quickshell.env("HOME") || "") + "/projects/ai-native-shell/shell/shell.qml",
+                "call", "shell", "syncWindowState"
+            ]);
+        }
+    }
+
     Connections {
         target: Hyprland
         function onRawEvent(event) {
             if (!event) return;
             const en = String(event.name || "");
-            if (en === "activewindowv2" || en === "openwindow" || en === "closewindow" || en === "movewindow" || en === "changefloatingmode") {
+            if (en === "activewindowv2" || en === "openwindow" || en === "closewindow" || en === "movewindow" || en === "changefloatingmode" || en === "minimized" || en.indexOf("tag") >= 0) {
                 Hyprland.refreshToplevels();
+                switcher.triggerClientsPoll();
                 return;
             }
             if (en !== "submap") return;
@@ -149,32 +215,44 @@ PanelWindow {
 
     function rebuildItems() {
         Hyprland.refreshToplevels();
+        switcher.triggerClientsPoll();
         const activeWsId = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1;
         const activeMonId = (Hyprland.focusedMonitor && typeof Hyprland.focusedMonitor.id === "number")
                             ? Hyprland.focusedMonitor.id
                             : -1;
         const activeAddr = Hyprland.activeToplevel ? switcher.normalizeAddr(Hyprland.activeToplevel.address) : "";
         const originWsMap = switcher.parseSpecialMinOriginMap();
+        const ipcByAddr = {};
+        const ipcList = switcher.ipcClients || [];
+        for (let c = 0; c < ipcList.length; c++) {
+            const client = ipcList[c];
+            if (!client || !client.address) continue;
+            ipcByAddr[switcher.normalizeAddr(client.address)] = client;
+        }
+
         const tls = Hyprland.toplevels ? Hyprland.toplevels.values : [];
         const visibleList = [];
+        const seenAddrs = {};
 
         for (let i = 0; i < tls.length; i++) {
             const tl = tls[i];
             if (!tl) continue;
-            const ipc = tl.lastIpcObject || {};
+            const tlIpc = tl.lastIpcObject || {};
+            const addr = switcher.normalizeAddr(tl.address || tlIpc.address || "");
+            const ipc = (addr !== "" && ipcByAddr[addr]) ? ipcByAddr[addr] : tlIpc;
             if (ipc.mapped === false) continue;
+            if (addr !== "") seenAddrs[addr] = true;
 
-            const wsName = switcher.workspaceNameFor(tl);
-            const wsId = switcher.workspaceIdFor(tl);
-            const addr = switcher.normalizeAddr(tl.address || ipc.address || "");
+            const wsName = (ipc.workspace && ipc.workspace.name) ? String(ipc.workspace.name) : switcher.workspaceNameFor(tl);
+            const wsId = (ipc.workspace && ipc.workspace.id) ? ipc.workspace.id : switcher.workspaceIdFor(tl);
             const tags = Array.isArray(ipc.tags) ? ipc.tags : [];
             const hasMinTag = tags.indexOf("sidr-minimized") >= 0 || tags.indexOf("sidr-minimized*") >= 0;
             const isSpecialMin = (wsName === "special:minimized");
             const isMin = isSpecialMin || !!ipc.hidden || hasMinTag;
 
-            // Strict active workspace & active monitor isolation
+            // Strict active workspace & active monitor isolation (include unmapped special:minimized fallback)
             if (isSpecialMin) {
-                if (originWsMap[addr] !== activeWsId) continue;
+                if (originWsMap[addr] !== undefined && originWsMap[addr] !== activeWsId) continue;
             } else {
                 if (wsName.startsWith("special:") || wsId !== activeWsId) continue;
                 if (activeMonId >= 0 && typeof ipc.monitor === "number" && ipc.monitor !== activeMonId) continue;
@@ -194,7 +272,50 @@ PanelWindow {
                 appId: aid,
                 entry: entry,
                 displayName: (entry && entry.name) ? entry.name : (aid || "Window"),
-                title: tl.title || ((entry && entry.name) ? entry.name : (aid || "Window")),
+                title: tl.title || ipc.title || ((entry && entry.name) ? entry.name : (aid || "Window")),
+                wsId: isSpecialMin ? activeWsId : wsId,
+                wsName: wsName,
+                minimized: isMin,
+                isCurrentActive: isCurrentActive,
+                focusHistoryID: focusId
+            });
+        }
+
+        // Merge any minimized/hidden windows from hyprctl clients -j that Hyprland.toplevels omitted
+        for (let k = 0; k < ipcList.length; k++) {
+            const c = ipcList[k];
+            if (!c || c.mapped === false || !c.address) continue;
+            const addr = switcher.normalizeAddr(c.address);
+            if (addr === "" || seenAddrs[addr]) continue;
+            seenAddrs[addr] = true;
+
+            const wsName = (c.workspace && c.workspace.name) ? String(c.workspace.name) : "";
+            const wsId = (c.workspace && c.workspace.id) ? c.workspace.id : 0;
+            const tags = Array.isArray(c.tags) ? c.tags : [];
+            const hasMinTag = tags.indexOf("sidr-minimized") >= 0 || tags.indexOf("sidr-minimized*") >= 0;
+            const isSpecialMin = (wsName === "special:minimized");
+            const isMin = isSpecialMin || !!c.hidden || hasMinTag;
+
+            if (isSpecialMin) {
+                if (originWsMap[addr] !== undefined && originWsMap[addr] !== activeWsId) continue;
+            } else {
+                if (wsName.startsWith("special:") || wsId !== activeWsId) continue;
+                if (activeMonId >= 0 && typeof c.monitor === "number" && c.monitor !== activeMonId) continue;
+            }
+
+            const aid = switcher.normalizeAppId(c.initialClass || c.class || "");
+            const entry = switcher.lookupDesktopEntry(aid);
+            const isCurrentActive = (!isMin) && (activeAddr !== "" && addr === activeAddr);
+            const focusId = isCurrentActive ? -1 : ((typeof c.focusHistoryID === "number") ? c.focusHistoryID : 999);
+
+            visibleList.push({
+                tl: null,
+                addr: addr,
+                waylandHandle: null,
+                appId: aid,
+                entry: entry,
+                displayName: (entry && entry.name) ? entry.name : (aid || "Window"),
+                title: c.title || ((entry && entry.name) ? entry.name : (aid || "Window")),
                 wsId: isSpecialMin ? activeWsId : wsId,
                 wsName: wsName,
                 minimized: isMin,
@@ -286,27 +407,32 @@ PanelWindow {
                 const otherWs = switcher.workspaceIdFor(other);
                 const otherFs = other.lastIpcObject.fullscreen || 0;
                 if (otherWs === targetWs && otherFs === 2) {
-                    Hyprland.dispatch(Hyprland.usingLua
-                                      ? "hl.dsp.window.fullscreen({ mode = \"fullscreen\", action = \"unset\" })"
-                                      : "fullscreen 0");
+                    const oAddr = switcher.normalizeAddr(other.address || "");
+                    if (oAddr !== "") {
+                        Hyprland.dispatch(Hyprland.usingLua
+                                          ? ("hl.dsp.window.fullscreen({ mode = \"fullscreen\", action = \"unset\", window = \"address:" + oAddr + "\" })")
+                                          : ("fullscreen 0"));
+                    }
                 }
             }
 
             if (rec.minimized) {
-                if (rec.wsName === "special:minimized") {
+                if (rec.wsName === "special:minimized" || !Hyprland.usingLua) {
                     Quickshell.execDetached([
                         (Quickshell.env("HOME") || "") + "/.config/hypr/scripts/restore-minimized.sh",
                         "address:" + addr
                     ]);
                 } else {
-                    Hyprland.dispatch("sidr:restore address:" + addr);
-                    Hyprland.dispatch(Hyprland.usingLua
-                                      ? "hl.dsp.focus({ window = \"address:" + addr + "\" })"
-                                      : ("focuswindow address:" + addr));
-                    Hyprland.dispatch(Hyprland.usingLua
-                                      ? "hl.dsp.window.alter_zorder({ mode = \"top\", window = \"address:" + addr + "\" })"
-                                      : ("alterzorder top,address:" + addr));
+                    const restoreArg = "address:" + addr;
+                    Hyprland.dispatch(
+                        "function() if hl and hl.plugin and hl.plugin.sidr and hl.plugin.sidr.restore then hl.plugin.sidr.restore('"
+                        + restoreArg
+                        + "') else hl.dsp.exec_cmd(os.getenv('HOME')..'/.config/hypr/scripts/restore-minimized.sh "
+                        + restoreArg
+                        + "') end hl.dsp.focus({ window = '" + restoreArg + "' }) hl.dsp.window.alter_zorder({ mode = 'top', window = '" + restoreArg + "' }) end"
+                    );
                 }
+                restoreRefreshTimer.restart();
                 return;
             }
 

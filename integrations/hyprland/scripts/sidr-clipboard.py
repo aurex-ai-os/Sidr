@@ -243,6 +243,17 @@ def transform_clipboard(op: str) -> int:
     return 0
 
 
+def delete_item(item_id: str) -> int:
+    if not item_id:
+        return 1
+    items = load_store()
+    filtered = [it for it in items if it.get("id") != item_id]
+    if len(filtered) == len(items):
+        return 1
+    save_store(filtered)
+    return 0
+
+
 def clear_store() -> int:
     if STORE_PATH.is_file():
         STORE_PATH.unlink(missing_ok=True)
@@ -260,6 +271,7 @@ def main() -> int:
     parser.add_argument("--record", action="store_true")
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--copy", default="")
+    parser.add_argument("--delete", default="")
     parser.add_argument("--transform", default="")
     parser.add_argument("--clear", action="store_true")
     args = parser.parse_args()
@@ -270,6 +282,8 @@ def main() -> int:
         return list_items()
     if args.copy:
         return copy_item(args.copy)
+    if args.delete:
+        return delete_item(args.delete)
     if args.transform:
         return transform_clipboard(args.transform)
     if args.clear:

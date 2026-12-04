@@ -7,18 +7,21 @@ import Quickshell.Wayland
 import "../../themes"
 import "../../components"
 import "./notch"
+import "../notifications"
 
 Item {
     id: notch
 
     property var configStore: null
     property var notificationService: null
+    property var kdeConnectService: null
+    property int screenWidth: 1920
     property string clockFormat: "HH:mm"
     property bool pinned: false
     property bool pillHovered: false
     property bool hubHovered: false
     property bool _hoverBridge: false
-    property int activeTabIndex: 0 // 0: Home, 1: Calendar, 2: Focus, 3: Scratchpad
+    property int activeTabIndex: 0 // 0: Home, 1: Calendar, 2: Focus, 3: Scratchpad, 4: KDE Connect, 5: Power
 
     // Focus timer state (shared with collapsed top-center pill)
     property bool timerRunning: false
@@ -75,6 +78,7 @@ Item {
     signal settingsBackgroundRequested()
     signal settingsTabRequested(string tabId)
     signal wifiRequested()
+    signal bluetoothRequested()
     signal lockRequested()
 
     readonly property bool scratchpadFocused: homeTab.editorActiveFocus || overviewTab.editorActiveFocus
@@ -83,16 +87,23 @@ Item {
                                    || notch.hubHovered
                                    || notch._hoverBridge
                                    || notch.scratchpadFocused
+    readonly property int expandedCardHeight: hubWindow.targetTabHeight
     readonly property bool timerActiveOrPaused: notch.timerRunning || notch.timerPaused
     readonly property bool dndActive: notch.notificationService
                                       ? notch.notificationService.dndEnabled
                                       : (notch.configStore ? notch.configStore.doNotDisturb : false)
+    readonly property int unreadCount: notch.notificationService ? notch.notificationService.unreadCount : 0
+    readonly property int totalNotifCount: (notch.notificationService && notch.notificationService.historyItems)
+                                           ? notch.notificationService.historyItems.length
+                                           : 0
+    property int _prevPopupCount: 0
 
     readonly property string activeSectionTitle: {
         if (notch.activeTabIndex === 1) return "Calendar";
         if (notch.activeTabIndex === 2) return "Focus";
         if (notch.activeTabIndex === 3) return "Scratchpad";
-        if (notch.activeTabIndex === 4) return "Power Menu";
+        if (notch.activeTabIndex === 4) return "KDE Connect";
+        if (notch.activeTabIndex === 5) return "Power Menu";
         return "Home";
     }
 
@@ -225,7 +236,7 @@ Item {
 
     function openBluetoothSettings() {
         notch.collapseHub();
-        Quickshell.execDetached(["sh", "-c", "command -v blueman-manager >/dev/null 2>&1 && blueman-manager || kcmshell6 kcm_bluetooth >/dev/null 2>&1 || true"]);
+        notch.bluetoothRequested();
     }
 
     function toggleCaffeine() {
@@ -255,6 +266,9 @@ Item {
     onExpandedChanged: {
         if (notch.expanded) {
             notch.refreshSystemStatus();
+            if (notch.activeTabIndex === 4 && notch.kdeConnectService) {
+                notch.kdeConnectService.scan();
+            }
         } else {
             homeTab.clearFocus();
             overviewTab.clearFocus();
@@ -264,6 +278,9 @@ Item {
     onActiveTabIndexChanged: {
         if (notch.activeTabIndex !== 0) homeTab.clearFocus();
         if (notch.activeTabIndex !== 3) overviewTab.clearFocus();
+        if (notch.activeTabIndex === 4 && notch.kdeConnectService) {
+            notch.kdeConnectService.scan();
+        }
     }
 
     function applyWeatherJson(rawText, fromDisk) {
@@ -557,7 +574,7 @@ Item {
         }
     }
 
-    // Compact Center Dynamic Island Pill (media-free: Clock + optional Focus countdown)
+    // Compact Center Dynamic Island Pill (Notch Clock/Timer + Notification Bell in the same pill)
     Rectangle {
         id: pillRect
         anchors.centerIn: parent
@@ -576,6 +593,26 @@ Item {
         Behavior on implicitWidth {
             enabled: !Tokens.reducedMotion
             NumberAnimation { duration: Tokens.animFast }
+        }
+
+        SequentialAnimation {
+            id: bellShakeAnim
+            NumberAnimation { target: bellIconWrap; property: "rotation"; to: -15; duration: 50; easing.type: Easing.OutQuad }
+            NumberAnimation { target: bellIconWrap; property: "rotation"; to: 15; duration: 100; easing.type: Easing.InOutQuad }
+            NumberAnimation { target: bellIconWrap; property: "rotation"; to: -10; duration: 80; easing.type: Easing.InOutQuad }
+            NumberAnimation { target: bellIconWrap; property: "rotation"; to: 10; duration: 80; easing.type: Easing.InOutQuad }
+            NumberAnimation { target: bellIconWrap; property: "rotation"; to: 0; duration: 50; easing.type: Easing.InQuad }
+        }
+
+        Connections {
+            target: notch.notificationService
+            function onActivePopupsChanged() {
+                const count = notch.notificationService ? notch.notificationService.activePopups.length : 0;
+                if (count > notch._prevPopupCount && !Tokens.reducedMotion) {
+                    bellShakeAnim.restart();
+                }
+                notch._prevPopupCount = count;
+            }
         }
 
         RowLayout {
@@ -627,6 +664,68 @@ Item {
                     }
                 }
             }
+
+            // Subtle divider between Notch Clock and Notification Bell inside the shared pill
+            Rectangle {
+                Layout.preferredWidth: 1
+                Layout.preferredHeight: 12
+                radius: 0.5
+                color: notch.pinned ? Qt.rgba(0, 0, 0, 0.16) : Qt.rgba(1, 1, 1, 0.18)
+            }
+
+            // Notification Bell Icon + Unread Dot inside the same Notch Pill
+            Item {
+                id: notifBellSlot
+                Layout.preferredWidth: 20
+                Layout.preferredHeight: 20
+
+                Item {
+                    id: bellIconWrap
+                    anchors.centerIn: parent
+                    width: 14
+                    height: 14
+
+                    MonoIcon {
+                        anchors.centerIn: parent
+                        name: notch.dndActive ? "bell-off" : "bell"
+                        size: 14
+                        color: notch.pinned
+                               ? "#0B0C0E"
+                               : (notch.dndActive
+                                  ? Tokens.overlay0
+                                  : (notch.pillHovered || notch.unreadCount > 0 ? "#F5F6F8" : Tokens.subtext1))
+                    }
+                }
+
+                Rectangle {
+                    visible: !notch.dndActive && notch.unreadCount > 0
+                    width: 5
+                    height: 5
+                    radius: 2.5
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.topMargin: 2
+                    anchors.rightMargin: 2
+                    color: Tokens.yellow
+                }
+
+                MouseArea {
+                    id: notifBellMouse
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: function(mouse) {
+                        if (mouse.button === Qt.RightButton) {
+                            notch.toggleDndState();
+                        } else {
+                            notch.pinned = !notch.pinned;
+                            if (notch.pinned && notch.notificationService) {
+                                notch.notificationService.markAllRead();
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         HoverHandler {
@@ -644,12 +743,13 @@ Item {
 
         MouseArea {
             anchors.fill: parent
+            z: -1
             cursorShape: Qt.PointingHandCursor
             onClicked: notch.pinned = !notch.pinned
         }
     }
 
-    // Expanded Obsidian Bento Control Center (fixed Wayland layer size + GPU-clipped card morph)
+    // Expanded Obsidian Bento Dashboard + Separate Notification Panel side-by-side
     PanelWindow {
         id: hubWindow
 
@@ -657,16 +757,20 @@ Item {
             if (idx === 0) return 408;
             if (idx === 1) return 372;
             if (idx === 2) return 244;
-            if (idx === 4) return 268;
+            if (idx === 4) return 316;
+            if (idx === 5) return 268;
             return 286;
         }
 
         readonly property int targetTabHeight: hubWindow.heightForTab(notch.activeTabIndex)
+        readonly property int panelGap: 12
+        readonly property int hubWidth: Math.min(684, Math.max(500, Math.round((notch.screenWidth - 48) * 0.64)))
+        readonly property int notifWidth: Math.min(368, Math.max(280, notch.screenWidth - 48 - hubWidth - panelGap))
 
         visible: notch.expanded
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
-        implicitWidth: 684
+        implicitWidth: hubWindow.hubWidth + hubWindow.panelGap + hubWindow.notifWidth
         implicitHeight: 424
 
         anchors {
@@ -678,41 +782,29 @@ Item {
         }
 
         mask: Region {
-            item: hubCard
+            item: cardsContainer
         }
 
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "ai-native-shell-notch"
         WlrLayershell.keyboardFocus: notch.expanded ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
-        Rectangle {
-            id: hubCard
+        Item {
+            id: cardsContainer
             anchors.top: parent.top
             anchors.horizontalCenter: parent.horizontalCenter
-            width: hubWindow.implicitWidth
+            width: cardsRow.width
             height: hubWindow.targetTabHeight
-            clip: true
-            color: Qt.rgba(0.035, 0.039, 0.051, 0.96)
-            radius: 22
-            border.color: Qt.rgba(1, 1, 1, 0.11)
-            border.width: 1
-            opacity: notch.expanded ? 1.0 : 0.0
-            scale: notch.expanded ? 1.0 : 0.96
-            transformOrigin: Item.Top
+            focus: notch.expanded
+
+            Keys.onEscapePressed: function(event) {
+                event.accepted = true;
+                notch.collapseHub();
+            }
 
             Behavior on height {
                 enabled: !Tokens.reducedMotion
                 NumberAnimation { duration: 210; easing.type: Easing.OutCubic }
-            }
-
-            Behavior on opacity {
-                enabled: !Tokens.reducedMotion
-                NumberAnimation { duration: Tokens.animFast }
-            }
-
-            Behavior on scale {
-                enabled: !Tokens.reducedMotion
-                NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
             }
 
             HoverHandler {
@@ -728,8 +820,42 @@ Item {
                 }
             }
 
-            RowLayout {
-                id: hubLayout
+            Row {
+                id: cardsRow
+                anchors.top: parent.top
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: hubWindow.panelGap
+
+                Rectangle {
+                    id: hubCard
+                    width: hubWindow.hubWidth
+                    height: hubWindow.targetTabHeight
+                    clip: true
+                    color: Qt.rgba(0.035, 0.039, 0.051, 0.96)
+                    radius: 22
+                    border.color: Qt.rgba(1, 1, 1, 0.11)
+                    border.width: 1
+                    opacity: notch.expanded ? 1.0 : 0.0
+                    scale: notch.expanded ? 1.0 : 0.96
+                    transformOrigin: Item.Top
+
+                    Behavior on height {
+                        enabled: !Tokens.reducedMotion
+                        NumberAnimation { duration: 210; easing.type: Easing.OutCubic }
+                    }
+
+                    Behavior on opacity {
+                        enabled: !Tokens.reducedMotion
+                        NumberAnimation { duration: Tokens.animFast }
+                    }
+
+                    Behavior on scale {
+                        enabled: !Tokens.reducedMotion
+                        NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+                    }
+
+                    RowLayout {
+                        id: hubLayout
                 anchors.fill: parent
                 anchors.margins: 12
                 spacing: 12
@@ -751,11 +877,12 @@ Item {
 
                         Repeater {
                             model: [
-                                { idx: 0, icon: "home",     label: "Home" },
-                                { idx: 1, icon: "calendar", label: "Calendar" },
-                                { idx: 2, icon: "timer",    label: "Focus" },
-                                { idx: 3, icon: "sparkles", label: "Scratchpad" },
-                                { idx: 4, icon: "power",    label: "Power" }
+                                { idx: 0, icon: "home",       label: "Home" },
+                                { idx: 1, icon: "calendar",   label: "Calendar" },
+                                { idx: 2, icon: "timer",      label: "Focus" },
+                                { idx: 3, icon: "sparkles",   label: "Scratchpad" },
+                                { idx: 4, icon: "kdeconnect", label: "KDE Connect" },
+                                { idx: 5, icon: "power",      label: "Power" }
                             ]
 
                             delegate: Item {
@@ -1107,9 +1234,8 @@ Item {
                             }
                         }
 
-                        // 4. Power Menu with Interactive AI Avatar Animations
-                        NotchPowerTab {
-                            id: powerTab
+                        // 4. KDE Connect Phone & Sync View
+                        NotchKdeConnectTab {
                             x: 0
                             y: 0
                             width: tabViewport.width
@@ -1117,7 +1243,27 @@ Item {
                             opacity: notch.activeTabIndex === 4 ? 1.0 : 0.0
                             visible: opacity > 0.01
                             enabled: notch.activeTabIndex === 4
-                            tabActive: notch.expanded && notch.activeTabIndex === 4
+                            service: notch.kdeConnectService
+
+                            Behavior on opacity {
+                                enabled: !Tokens.reducedMotion
+                                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                            }
+
+                            onCloseRequested: notch.collapseHub()
+                        }
+
+                        // 5. Power Menu with Interactive AI Avatar Animations
+                        NotchPowerTab {
+                            id: powerTab
+                            x: 0
+                            y: 0
+                            width: tabViewport.width
+                            height: hubWindow.heightForTab(5) - 60
+                            opacity: notch.activeTabIndex === 5 ? 1.0 : 0.0
+                            visible: opacity > 0.01
+                            enabled: notch.activeTabIndex === 5
+                            tabActive: notch.expanded && notch.activeTabIndex === 5
                             displayName: notch.displayName
                             confirmEnabled: notch.configStore ? notch.configStore.confirmSessionActions : true
 
@@ -1130,6 +1276,37 @@ Item {
                             onLockClicked: notch.lockRequested()
                         }
                     }
+                }
+            }
+        }
+
+                // Separate Notification Panel Card beside Dashboard with gap between them
+                NotchNotificationPanel {
+                    id: notifCard
+                    width: hubWindow.notifWidth
+                    height: hubWindow.targetTabHeight
+                    service: notch.notificationService
+                    active: notch.expanded
+                    opacity: notch.expanded ? 1.0 : 0.0
+                    scale: notch.expanded ? 1.0 : 0.96
+                    transformOrigin: Item.Top
+
+                    Behavior on height {
+                        enabled: !Tokens.reducedMotion
+                        NumberAnimation { duration: 210; easing.type: Easing.OutCubic }
+                    }
+
+                    Behavior on opacity {
+                        enabled: !Tokens.reducedMotion
+                        NumberAnimation { duration: Tokens.animFast }
+                    }
+
+                    Behavior on scale {
+                        enabled: !Tokens.reducedMotion
+                        NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+                    }
+
+                    onCloseRequested: notch.collapseHub()
                 }
             }
         }
