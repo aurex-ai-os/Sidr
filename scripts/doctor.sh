@@ -400,6 +400,7 @@ run_audit() {
         "$REPO_ROOT/scripts/dev-shell.sh" \
         "$REPO_ROOT/scripts/open-settings.sh" \
         "$REPO_ROOT/scripts/rebuild-quickshell.sh" \
+        "$REPO_ROOT/integrations/hyprland/scripts/reload-shell.sh" \
         "$REPO_ROOT/integrations/sddm/sidr/Main.qml" \
         "$REPO_ROOT/integrations/sddm/sidr/SidrBuddyAvatar.qml" \
         "$REPO_ROOT/scripts/sync-sddm-avatar.sh"; do

@@ -24,12 +24,23 @@ case "${1:-}" in
         pkill -x waybar 2>/dev/null || true
         pkill -x swaync 2>/dev/null || true
         pkill -x swaync-client 2>/dev/null || true
-        pkill -x quickshell 2>/dev/null || true
-        pkill -f "systemd-inhibit.*--who=ai-native-shell" 2>/dev/null || true
+        pkill -f "[s]ystemd-inhibit.*--who=ai-native-shell" 2>/dev/null || true
+        mapfile -t _qs_pids < <(pgrep -a -x quickshell 2>/dev/null | awk '/shell\.qml/ {print $1}' || true)
+        if (( ${#_qs_pids[@]} > 0 )); then
+            kill -TERM "${_qs_pids[@]}" 2>/dev/null || true
+            for _ in $(seq 1 20); do
+                sleep 0.1
+                mapfile -t _qs_pids < <(pgrep -a -x quickshell 2>/dev/null | awk '/shell\.qml/ {print $1}' || true)
+                (( ${#_qs_pids[@]} == 0 )) && break
+            done
+            if (( ${#_qs_pids[@]} > 0 )); then
+                kill -KILL "${_qs_pids[@]}" 2>/dev/null || true
+                sleep 0.15
+            fi
+        fi
         if [ -x "$HOME/.config/hypr/scripts/set-wallpaper.sh" ]; then
             "$HOME/.config/hypr/scripts/set-wallpaper.sh" --restore >/dev/null 2>&1 || true
         fi
-        sleep 0.4
         ;;
     "")
         ;;

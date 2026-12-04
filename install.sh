@@ -857,6 +857,10 @@ install_files() {
     # 2. Deploy integration scripts/shaders/Lua configs into ~/.config/hypr/ai-native-shell/
     run_cmd cp -r "$REPO_ROOT/integrations/hyprland/"* "$HYPR_CONF_DIR/"
     run_cmd chmod +x "$HYPR_CONF_DIR/scripts/"*.sh "$HYPR_CONF_DIR/scripts/"*.py 2>/dev/null || true
+    if [[ -d "$HOME/.config/hypr/scripts" ]]; then
+        run_cmd cp "$REPO_ROOT/integrations/hyprland/scripts/reload-shell.sh" "$HOME/.config/hypr/scripts/reload-shell.sh"
+        run_cmd chmod +x "$HOME/.config/hypr/scripts/reload-shell.sh" 2>/dev/null || true
+    fi
 
     # Build optional native Hyprland Genie minimize plugin if compiler + headers exist
     if [[ -x "$REPO_ROOT/integrations/hyprland/plugins/sidr-minimize/build.sh" ]] \

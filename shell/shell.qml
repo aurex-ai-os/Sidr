@@ -184,7 +184,44 @@ ShellRoot {
         id: hyprReloadSyncTimer
         interval: 180
         repeat: false
-        onTriggered: root.syncRuntimeStateAfterReload()
+        onTriggered: {
+            root.syncRuntimeStateAfterReload();
+            if (!singleBarEnforceProc.running) {
+                singleBarEnforceProc.running = true;
+            }
+        }
+    }
+
+    // Enforce strictly one visible Sidr bar/shell instance and prune conflicting bars/tabs
+    Process {
+        id: singleBarEnforceProc
+        command: [
+            "sh", "-c",
+            "pkill -x waybar 2>/dev/null || true; "
+            + "pkill -x swaync 2>/dev/null || true; "
+            + "pkill -x swaync-client 2>/dev/null || true; "
+            + "pids=$(pgrep -a -x quickshell 2>/dev/null | awk '/shell\\.qml/ {print $1}' | sort -n || true); "
+            + "cnt=$(printf '%s\\n' \"$pids\" | grep -c . || true); "
+            + "if [ \"$cnt\" -gt 1 ]; then "
+            + "  keep=$(printf '%s\\n' \"$pids\" | grep . | tail -n1); "
+            + "  for p in $pids; do [ -n \"$p\" ] && [ \"$p\" != \"$keep\" ] && kill -TERM \"$p\" 2>/dev/null || true; done; "
+            + "  sleep 0.25; "
+            + "  for p in $pids; do [ -n \"$p\" ] && [ \"$p\" != \"$keep\" ] && kill -0 \"$p\" 2>/dev/null && kill -KILL \"$p\" 2>/dev/null || true; done; "
+            + "fi"
+        ]
+        running: true
+    }
+
+    Timer {
+        id: singleBarWatchdogTimer
+        interval: 4000
+        repeat: true
+        running: true
+        onTriggered: {
+            if (!singleBarEnforceProc.running) {
+                singleBarEnforceProc.running = true;
+            }
+        }
     }
 
     Process {
