@@ -15,7 +15,7 @@ hl.bind(mainMod .. " + Super_L", hl.dsp.exec_cmd(qsIpc .. "toggleLauncher"),    
 hl.bind(mainMod .. " + Space",   hl.dsp.exec_cmd(qsIpc .. "toggleLauncher"),            { desc = "Toggle application launcher" })
 hl.bind(mainMod .. " + comma",   hl.dsp.exec_cmd(qsIpc .. "toggleQuickSettings"),       { desc = "Toggle Quick Settings" })
 hl.bind(mainMod .. " + I",         hl.dsp.exec_cmd(home .. "/projects/ai-native-shell/scripts/open-settings.sh"), { desc = "Open Sidr Settings app" })
-hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd(qsIpc .. "toggleStore"), { desc = "Toggle Sidr Store" })
+hl.bind(mainMod .. " + CTRL + S",  hl.dsp.exec_cmd(qsIpc .. "toggleStore"), { desc = "Toggle Sidr Store" })
 hl.bind(mainMod .. " + N",       hl.dsp.exec_cmd(qsIpc .. "toggleNotifications"),       { desc = "Toggle Notification Center" })
 hl.bind(mainMod .. " + slash",   hl.dsp.exec_cmd(qsIpc .. "openLauncherWith '<'"),      { desc = "Keybinds cheat sheet" })
 hl.bind(mainMod .. " + period",  hl.dsp.exec_cmd(qsIpc .. "toggleEmoji"),               { desc = "Emoji picker (Spotlight)" })
