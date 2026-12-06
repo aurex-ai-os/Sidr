@@ -928,25 +928,37 @@ EOF
 
     local desktop_target="$DESKTOP_DIR/sidr-settings.desktop"
     local icon_target="$ICON_DIR/sidr-settings.svg"
+    local store_desktop_target="$DESKTOP_DIR/sidr-store.desktop"
+    local store_icon_target="$ICON_DIR/sidr-store.svg"
     backup_target_to_manifest "$desktop_target" "$backup_dir" "$manifest" "COPY"
     backup_target_to_manifest "$icon_target" "$backup_dir" "$manifest" "COPY"
+    backup_target_to_manifest "$store_desktop_target" "$backup_dir" "$manifest" "COPY"
+    backup_target_to_manifest "$store_icon_target" "$backup_dir" "$manifest" "COPY"
 
     if $DRY_RUN; then
-        info "[DRY-RUN] Install $desktop_target and $icon_target"
-        info "[DRY-RUN] Link ~/.local/bin/sidr -> $REPO_ROOT/bin/sidr"
-        info "[DRY-RUN] Link ~/.local/bin/hybrid-run -> $REPO_ROOT/bin/hybrid-run"
+        info "[DRY-RUN] Install $desktop_target, $store_desktop_target, and icons"
+        info "[DRY-RUN] Link ~/.local/bin/sidr, sidr-webapp, sidr-launch-webapp, hybrid-run"
     else
         sed "s|/home/hell/projects/ai-native-shell|$REPO_ROOT|g" \
             "$REPO_ROOT/integrations/applications/sidr-settings.desktop" > "$desktop_target"
         cp "$REPO_ROOT/integrations/icons/sidr-settings.svg" "$icon_target"
+        if [[ -f "$REPO_ROOT/integrations/applications/sidr-store.desktop" ]]; then
+            sed "s|/home/hell/projects/ai-native-shell|$REPO_ROOT|g" \
+                "$REPO_ROOT/integrations/applications/sidr-store.desktop" > "$store_desktop_target"
+        fi
+        if [[ -f "$REPO_ROOT/integrations/icons/sidr-store.svg" ]]; then
+            cp "$REPO_ROOT/integrations/icons/sidr-store.svg" "$store_icon_target"
+        fi
         local sidr_src="$REPO_ROOT/bin/sidr"
         [[ -f "$sidr_src" ]] || sidr_src="$REPO_ROOT/scripts/sidr"
         ln -sf "$sidr_src" "$HOME/.local/bin/sidr"
         chmod +x "$sidr_src" "$REPO_ROOT/scripts/sidr" "$REPO_ROOT/scripts/"*.sh "$REPO_ROOT/scripts/"*.py 2>/dev/null || true
-        if [[ -f "$REPO_ROOT/bin/hybrid-run" ]]; then
-            ln -sf "$REPO_ROOT/bin/hybrid-run" "$HOME/.local/bin/hybrid-run"
-            chmod +x "$REPO_ROOT/bin/hybrid-run" || true
-        fi
+        for extra_bin in hybrid-run sidr-webapp sidr-launch-webapp; do
+            if [[ -f "$REPO_ROOT/bin/$extra_bin" ]]; then
+                ln -sf "$REPO_ROOT/bin/$extra_bin" "$HOME/.local/bin/$extra_bin"
+                chmod +x "$REPO_ROOT/bin/$extra_bin" || true
+            fi
+        done
         command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
         command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
     fi

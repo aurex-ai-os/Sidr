@@ -73,6 +73,25 @@ ShellRoot {
         }
     }
 
+    property string requestedStoreSection: "home"
+
+    function openStore(section) {
+        root.requestedStoreSection = (section && section !== "") ? String(section) : "home";
+        storeLoader.setSource("modules/store/StoreWindow.qml", {
+            configStore: cfgStore,
+            activeSection: root.requestedStoreSection
+        });
+        storeLoader.active = true;
+    }
+
+    function toggleStore() {
+        if (storeLoader.active) {
+            storeLoader.active = false;
+        } else {
+            root.openStore("home");
+        }
+    }
+
     function launchSettingsApp(tabName) {
         const script = (Quickshell.env("HOME") || "") + "/projects/ai-native-shell/scripts/open-settings.sh";
         if (tabName && tabName !== "") {
@@ -419,6 +438,11 @@ ShellRoot {
         windowSyncRevision: root.windowSyncRevision
     }
 
+    ScreenAnnotationOverlay {
+        id: screenAnnotationOverlay
+        configStore: cfgStore
+    }
+
     Launcher {
         id: launcher
         configStore: cfgStore
@@ -500,7 +524,7 @@ ShellRoot {
         id: trafficLights
         configStore: cfgStore
         windowSyncRevision: root.windowSyncRevision
-        suppressed: quickSettings.open || root.notchExpanded || launcher.open || capturePanel.open || soundPopover.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen || missionControl.open || dock.aiPopupOpen
+        suppressed: quickSettings.open || root.notchExpanded || launcher.open || capturePanel.open || soundPopover.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen || missionControl.open || dock.aiPopupOpen || storeLoader.active
     }
 
     MissionControl {
@@ -545,6 +569,19 @@ ShellRoot {
 
     DragOverlay {
         id: dragOverlay
+    }
+
+    Loader {
+        id: storeLoader
+        active: false
+    }
+
+    Connections {
+        target: storeLoader.item
+        ignoreUnknownSignals: true
+        function onClosedRequested() {
+            storeLoader.active = false;
+        }
     }
 
 
@@ -665,6 +702,27 @@ ShellRoot {
             root.launchSettingsApp("");
         }
 
+        function toggleStore(): void {
+            quickSettings.hide();
+            root.notchPinned = false;
+            launcher.hide();
+            root.toggleStore();
+        }
+
+        function openStore(): void {
+            quickSettings.hide();
+            root.notchPinned = false;
+            launcher.hide();
+            root.openStore("home");
+        }
+
+        function openStoreSection(section: string): void {
+            quickSettings.hide();
+            root.notchPinned = false;
+            launcher.hide();
+            root.openStore(section || "home");
+        }
+
         function toggleDockAutoHide(): void {
             cfgStore.setDockAutoHide(!cfgStore.dockAutoHide);
         }
@@ -738,7 +796,22 @@ ShellRoot {
         }
 
         function handleAiAgentEvent(payloadJson: string): void {
-            dock.handleAiAgentEvent(payloadJson || "{}");
+            const raw = payloadJson || "{}";
+            try {
+                const parsed = JSON.parse(raw);
+                screenAnnotationOverlay.handleEvent(parsed);
+            } catch (e) {}
+            dock.handleAiAgentEvent(raw);
+        }
+
+        function screenAnnotate(payloadJson: string): void {
+            try {
+                screenAnnotationOverlay.handleEvent(JSON.parse(payloadJson || "{}"));
+            } catch (e) {}
+        }
+
+        function clearScreenAnnotations(targetId: string): void {
+            screenAnnotationOverlay.clear(targetId || "");
         }
 
         function altTabNext(): void {

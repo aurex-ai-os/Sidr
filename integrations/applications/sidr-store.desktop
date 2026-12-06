@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Sidr Store
+GenericName=Unified App Store
+Comment=Install Native Linux, Windows (.exe / MSIX / VM), and Web Apps with 0 MB idle RAM
+Exec=/home/hell/projects/ai-native-shell/scripts/open-store.sh
+Icon=sidr-store
+Terminal=false
+Categories=System;PackageManager;
+Keywords=sidr;store;apps;install;pacman;flatpak;windows;exe;webapp;bento;
+StartupWMClass=org.quickshell

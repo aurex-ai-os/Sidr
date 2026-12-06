@@ -72,6 +72,9 @@ PanelWindow {
         if (title === "Sidr Settings" || title === "Shell Settings") {
             return Quickshell.iconPath("sidr-settings", "preferences-system");
         }
+        if (title === "Sidr Store") {
+            return Quickshell.iconPath("sidr-store", "system-software-install");
+        }
         const norm = overviewWin.normalizeAppId(appClass);
         const entry = norm !== ""
                       ? (DesktopEntries.byId(norm)

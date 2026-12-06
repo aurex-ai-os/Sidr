@@ -270,7 +270,8 @@ PanelWindow {
         if (!entry) return false;
         const id = (entry.id || "").toLowerCase();
         const name = (entry.name || "").toLowerCase();
-        return id === "sidr-settings" || id === "sidr-settings.desktop" || name === "sidr settings";
+        return id === "sidr-settings" || id === "sidr-settings.desktop" || name === "sidr settings"
+               || id === "sidr-store" || id === "sidr-store.desktop" || name === "sidr store";
     }
 
     function appCategoryMatches(entry, wantedCat) {

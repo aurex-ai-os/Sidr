@@ -57,6 +57,9 @@ Item {
         if (tl.title === "Sidr Settings" || tl.title === "Shell Settings") {
             return "sidr-settings";
         }
+        if (tl.title === "Sidr Store") {
+            return "sidr-store";
+        }
         if (tl.wayland && tl.wayland.appId) {
             return snapRoot.normalizeAppId(tl.wayland.appId);
         }

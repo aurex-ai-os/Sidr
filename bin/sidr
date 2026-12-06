@@ -33,4 +33,9 @@ if [[ ! -x "$PY_BIN" ]]; then
     PY_BIN="python3"
 fi
 
+if [[ "${1:-}" == "store" ]]; then
+    shift
+    exec "$PY_BIN" -m sidr_store "$@"
+fi
+
 exec "$PY_BIN" -m sidr_ai "$@"
