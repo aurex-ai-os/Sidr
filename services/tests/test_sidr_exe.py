@@ -884,3 +884,316 @@ def test_appdata_roaming_discovery_and_nonzero_installer_registration(
     desk = fake_home / ".local" / "share" / "applications" / "sidr-win-tlauncher.desktop"
     assert desk.is_file()
     assert "Name=TLauncher\n" in desk.read_text(encoding="utf-8")
+
+
+def _build_msix_zip(
+    path: Path,
+    *,
+    app_name: str = "DemoStoreApp",
+    exe_rel: str = "App\\DemoApp.exe",
+    entry_point: str = "Windows.FullTrustApplication",
+    run_full_trust: bool = True,
+) -> Path:
+    cap = '<rescap:Capability Name="runFullTrust"/>' if run_full_trust else ""
+    manifest = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10" '
+        'xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities">'
+        f'<Identity Name="{app_name}" ProcessorArchitecture="x64" Version="1.0.0.0"/>'
+        f"<Properties><DisplayName>{app_name}</DisplayName></Properties>"
+        "<Applications>"
+        f'<Application Id="App" Executable="{exe_rel}" EntryPoint="{entry_point}"/>'
+        "</Applications>"
+        f"<Capabilities>{cap}</Capabilities>"
+        "</Package>"
+    )
+    exe_buf = bytearray(0x200)
+    exe_buf[0:2] = b"MZ"
+    struct.pack_into("<I", exe_buf, 0x3C, 0x80)
+    exe_buf[0x80:0x84] = b"PE\x00\x00"
+    struct.pack_into("<HHIIIHH", exe_buf, 0x84, 0x8664, 1, 0, 0, 0, 96, 0x0002)
+    struct.pack_into("<H", exe_buf, 0x98, 0x20B)
+
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("AppxManifest.xml", manifest)
+        zf.writestr(exe_rel.replace("\\", "/"), bytes(exe_buf))
+    return path
+
+
+def test_fastpath_env_cache_hit_and_invalidation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_home = tmp_path / "home"
+    cfg_dir = fake_home / ".config" / "ai-native-shell"
+    cfg_dir.mkdir(parents=True)
+    cfg_file = cfg_dir / "config.json"
+    cfg_file.write_text(
+        json.dumps({"theme": {"preset": "mokka", "mode": "dark"}}),
+        encoding="utf-8",
+    )
+
+    data_dir = fake_home / ".local" / "share" / "sidr"
+    bin_dir = _make_mock_wine_env(tmp_path, exit_code=0)
+    exe_path = _make_synthetic_pe(tmp_path / "NotepadFast.exe")
+
+    env = {
+        **os.environ,
+        "HOME": str(fake_home),
+        "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+        "SIDR_EXE_DATA_DIR": str(data_dir),
+    }
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("PATH", env["PATH"])
+
+    hybrid_bin = REPO_ROOT / "bin" / "hybrid-run"
+
+    # 1. First launch creates prefix + .sidr-fastpath.env via Python sidr_exe
+    p1 = subprocess.run([str(hybrid_bin), str(exe_path)], env=env, capture_output=True, text=True)
+    assert p1.returncode == 0
+    fastpath_files = list((data_dir / "prefixes").glob("*/.sidr-fastpath.env"))
+    assert len(fastpath_files) == 1
+    fp_text = fastpath_files[0].read_text(encoding="utf-8")
+    assert "WINEPREFIX=" in fp_text
+    assert "WINEARCH=win64" in fp_text
+    assert "WINEDLLOVERRIDES=" in fp_text
+    assert "EXE_MTIME=" in fp_text
+    assert "THEME_HASH=" in fp_text
+
+    # 2. Second launch hits pure-bash fastpath (Python never executed) with wineserver -p15
+    log_file = tmp_path / "wine_invocations.log"
+    log_file.write_text("", encoding="utf-8")
+    p2 = subprocess.run(
+        [str(hybrid_bin), str(exe_path), "--arg1"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert p2.returncode == 0
+    log2 = log_file.read_text(encoding="utf-8")
+    assert "wineserver:['-p15']" in log2
+    assert "wineserver:['-k']" not in log2  # bash fastpath did not enter Python run_exe
+
+    # 3. Binary mtime change invalidates fastpath and falls back to Python sidr_exe
+    log_file.write_text("", encoding="utf-8")
+    st = exe_path.stat()
+    os.utime(exe_path, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    p3 = subprocess.run([str(hybrid_bin), str(exe_path)], env=env, capture_output=True, text=True)
+    assert p3.returncode == 0
+    assert "wineserver:['-k']" in log_file.read_text(encoding="utf-8")
+
+    # 4. Theme change invalidates fastpath and updates THEME_HASH
+    old_hash = next(
+        ln for ln in fastpath_files[0].read_text().splitlines() if ln.startswith("THEME_HASH=")
+    )
+    cfg_file.write_text(
+        json.dumps({"theme": {"preset": "nord-slate", "mode": "light"}}),
+        encoding="utf-8",
+    )
+    log_file.write_text("", encoding="utf-8")
+    p4 = subprocess.run([str(hybrid_bin), str(exe_path)], env=env, capture_output=True, text=True)
+    assert p4.returncode == 0
+    assert "wineserver:['-k']" in log_file.read_text(encoding="utf-8")
+    new_hash = next(
+        ln for ln in fastpath_files[0].read_text().splitlines() if ln.startswith("THEME_HASH=")
+    )
+    assert new_hash != old_hash
+
+    # 5. Non-zero exit fallback invokes Python sidr_exe
+    (tmp_path / "fail").mkdir(parents=True, exist_ok=True)
+    fail_bin = _make_mock_wine_env(tmp_path / "fail", exit_code=1)
+    fail_env = {**env, "PATH": f"{fail_bin}:{os.environ.get('PATH', '')}"}
+    # Update WINE_BIN to fail_bin/wine64 to force fastpath hit -> exit 1 -> Python fallback
+    updated_fp = fastpath_files[0].read_text().replace(
+        str(bin_dir / "wine64"),
+        str(fail_bin / "wine64"),
+    )
+    fastpath_files[0].write_text(updated_fp, encoding="utf-8")
+    p5 = subprocess.run(
+        [str(hybrid_bin), str(exe_path)],
+        env=fail_env,
+        capture_output=True,
+        text=True,
+    )
+    assert p5.returncode == 1
+    fail_log = (tmp_path / "fail" / "wine_invocations.log").read_text(encoding="utf-8")
+    assert "wineserver:['-k']" in fail_log
+
+
+def test_tier15_msix_bundle_unpack_and_zero_vm_launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_home = tmp_path / "home"
+    fake_home.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(fake_home))
+    bin_dir = _make_mock_wine_env(tmp_path, exit_code=0)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ.get('PATH', '')}")
+
+    inner_x64 = _build_msix_zip(
+        tmp_path / "WhatsApp_2.25_x64.msix",
+        app_name="WhatsApp",
+        exe_rel="WhatsApp.exe",
+    )
+    inner_arm = _build_msix_zip(
+        tmp_path / "WhatsApp_2.25_arm64.msix",
+        app_name="WhatsAppArm",
+        exe_rel="WhatsAppArm.exe",
+    )
+    bundle = tmp_path / "WhatsApp.msixbundle"
+    with zipfile.ZipFile(bundle, "w") as zf:
+        zf.write(inner_arm, arcname="WhatsApp_2.25_arm64.msix")
+        zf.write(inner_x64, arcname="WhatsApp_2.25_x64.msix")
+
+    analysis = analyze_exe(bundle)
+    assert analysis.is_msix_or_store_stub is True
+    assert analysis.msix_kind == "msixbundle"
+
+    mgr = WinePrefixManager(data_dir=tmp_path / "sidr-data")
+    res = mgr.run_exe(bundle, auto_heal=False)
+    assert res["ok"] is True
+    assert res["runner"] == "tier1.5-msix"
+    assert res["msix_unpack"]["kind"] == "msixbundle"
+    assert Path(res["msix_unpack"]["launch_exe"]).name == "WhatsApp.exe"
+    assert Path(res["desktop_file"]).is_file()
+
+
+def test_exit_53_and_store_stub_never_propose_prune(tmp_path: Path) -> None:
+    stub = _make_synthetic_pe(tmp_path / "WhatsApp Installer.exe")
+    stub.write_bytes(stub.read_bytes() + b"\x00ms-windows-store://pdp\x00Windows.ApplicationModel\x00")
+
+    analysis = analyze_exe(stub)
+    assert analysis.is_msix_or_store_stub is True
+
+    diag53 = analyze_exe_failure(
+        str(stub),
+        53,
+        "ERROR_BAD_NETPATH",
+        prefix_id="whatsapp-installer-123456",
+    )
+    assert diag53["issue"] == "msix_store_stub"
+    assert "--prune" not in diag53["fix_command"]
+    assert "--engine=vm" in diag53["fix_command"] or "--msix-unpack" in diag53["fix_command"]
+
+
+def test_vm_hardware_scaling_virtiofs_desktop_and_zero_ram_teardown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sidr_exe.vm_manager import WinVmManager, compute_vm_profile, map_linux_path_to_vm
+
+    # 1. Low-RAM 4 GB and 8 GB hosts -> Nano profile (512-768 MB, 1-2 vCPUs, /gfx:RFX)
+    mem_4g = tmp_path / "mem_4g"
+    mem_4g.write_text("MemTotal:        4096000 kB\n", encoding="utf-8")
+    p4 = compute_vm_profile("Office.exe", meminfo_path=mem_4g, cpu_count=4)
+    assert p4.name == "nano"
+    assert p4.ram_mb == 512
+    assert p4.max_ram_mb == 1024
+    assert p4.vcpus <= 2
+    assert p4.rdp_gfx_flag == "/gfx:RFX"
+
+    mem_8g = tmp_path / "mem_8g"
+    mem_8g.write_text("MemTotal:        8192000 kB\n", encoding="utf-8")
+    p8 = compute_vm_profile("StoreApp.exe", meminfo_path=mem_8g, cpu_count=4)
+    assert p8.name == "nano"
+    assert 512 <= p8.ram_mb <= 768
+    assert p8.max_ram_mb == 1024
+
+    # 2. Potato mode on a 32 GB host still forces Nano 512 MB cap
+    mem_32g = tmp_path / "mem_32g"
+    mem_32g.write_text("MemTotal:       32768000 kB\n", encoding="utf-8")
+    potato_cfg = tmp_path / "potato.json"
+    potato_cfg.write_text(json.dumps({"theme": {"potato_mode": True}}), encoding="utf-8")
+    ppot = compute_vm_profile(
+        "Photoshop.exe", meminfo_path=mem_32g, config_path=potato_cfg, cpu_count=12
+    )
+    assert ppot.name == "nano"
+    assert ppot.ram_mb == 512
+    assert ppot.potato_mode is True
+
+    # 3. Creative profile on 32 GB host -> 6-8 GB RAM, 4-6 vCPUs, VirGL + AVC444
+    norm_cfg = tmp_path / "normal.json"
+    norm_cfg.write_text(json.dumps({"theme": {"potato_mode": False}}), encoding="utf-8")
+    pcreat = compute_vm_profile(
+        "Photoshop.exe", meminfo_path=mem_32g, config_path=norm_cfg, cpu_count=12
+    )
+    assert pcreat.name == "creative"
+    assert 6144 <= pcreat.ram_mb <= 8192
+    assert 4 <= pcreat.vcpus <= 6
+    assert pcreat.gfx_mode == "virgl"
+    assert pcreat.rdp_gfx_flag == "/gfx:AVC444"
+
+    # 4. virtiofs path mapping & dotfile isolation
+    fake_home = tmp_path / "home"
+    (fake_home / "Downloads").mkdir(parents=True)
+    sample = fake_home / "Downloads" / "design.psd"
+    sample.write_bytes(b"psd")
+    mapped = map_linux_path_to_vm(str(sample), home_dir=fake_home)
+    assert mapped == "C:\\SidrShares\\Downloads\\design.psd"
+    (fake_home / ".ssh").mkdir(parents=True)
+    with pytest.raises(PermissionError):
+        map_linux_path_to_vm(str(fake_home / ".ssh" / "id_rsa"), home_dir=fake_home)
+
+    # 5. Start Menu .desktop shortcut generation + 0 MB idle teardown
+    vm_mgr = WinVmManager(
+        data_dir=tmp_path / "sidr-data",
+        meminfo_path=mem_32g,
+        config_path=norm_cfg,
+    )
+    vm_mgr.vm_dir.mkdir(parents=True, exist_ok=True)
+    vm_mgr.disk_path.write_bytes(b"qcow2")
+    vm_mgr.snapshot_path.write_bytes(b"state")
+
+    apps_dir = fake_home / ".local" / "share" / "applications"
+    scan_res = vm_mgr.scan_installed_apps(
+        apps_dir=apps_dir,
+        vm_apps=[
+            {
+                "name": "Adobe Photoshop 2025",
+                "exe_path": "C:\\Program Files\\Adobe\\Photoshop.exe",
+            },
+            {
+                "name": "Microsoft Word",
+                "exe_path": "C:\\Program Files\\Microsoft Office\\WINWORD.EXE",
+            },
+        ],
+    )
+    assert scan_res["count"] == 2
+    ps_desk = apps_dir / "sidr-win-vm-adobe-photoshop-2025.desktop"
+    assert ps_desk.is_file()
+    ps_txt = ps_desk.read_text(encoding="utf-8")
+    assert "--engine=vm" in ps_txt
+    assert "--profile=creative" in ps_txt
+
+    # Mock virsh + xfreerdp3 to test wake -> RemoteApp -> immediate 0 MB teardown
+    vm_bin = tmp_path / "vm-bin"
+    vm_bin.mkdir()
+    vm_log = tmp_path / "vm_calls.log"
+    for tool_name in ("virsh", "xfreerdp3"):
+        t = vm_bin / tool_name
+        t.write_text(
+            "#!/usr/bin/env python3\n"
+            "import pathlib, sys\n"
+            f"p = pathlib.Path({str(vm_log)!r})\n"
+            "with p.open('a') as fh:\n"
+            f"    fh.write(f'{tool_name}:{{sys.argv[1:]}}\\n')\n"
+            "if 'domstate' in sys.argv:\n"
+            "    print('shut off')\n",
+            encoding="utf-8",
+        )
+        t.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{vm_bin}:{os.environ.get('PATH', '')}")
+    monkeypatch.setattr(vm_mgr, "_wait_rdp_ready", lambda *a, **kw: True)
+
+    run_res = vm_mgr.run_in_vm("C:\\Program Files\\Adobe\\Photoshop.exe")
+    assert run_res["ok"] is True
+    assert run_res["runner"] == "tier2-vm"
+    assert vm_mgr.get_status()["ram_mb"] == 0
+    assert vm_mgr.get_status()["state"] == "hibernated"
+    assert vm_mgr.get_status()["status_label"] == "Hibernated · 0 MB RAM"
+    vm_log_txt = vm_log.read_text(encoding="utf-8")
+    assert "virsh:['restore'" in vm_log_txt
+    assert "xfreerdp3:" in vm_log_txt
+    assert "virsh:['destroy', 'sidr-win']" in vm_log_txt
+
+    # 6. ExeConfig validation for vm_profile
+    with pytest.raises(ConfigValidationError, match="vm_profile"):
+        ShellConfig.from_dict({"exe": {"vm_profile": "invalid"}})
+

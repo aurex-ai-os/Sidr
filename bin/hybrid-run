@@ -23,4 +23,158 @@ if [[ ! -x "$PY_BIN" ]]; then
     PY_BIN="python3"
 fi
 
-exec "$PY_BIN" -m sidr_exe "$@"
+compute_theme_hash() {
+    local f1="$HOME/.config/ai-native-shell/config.json"
+    local f2="$HOME/.config/sidr/config.json"
+    if [[ -f "$f1" || -f "$f2" ]]; then
+        {
+            if [[ -f "$f1" ]]; then cat "$f1"; fi
+            if [[ -f "$f2" ]]; then cat "$f2"; fi
+        } | sha256sum | cut -c1-16
+    else
+        printf 'none\n'
+    fi
+}
+
+compute_prefix_id() {
+    local target="$1"
+    local base stem slug digest
+    base="${target##*/}"
+    stem="${base%.*}"
+    [[ -z "$stem" ]] && stem="$base"
+    slug="$(printf '%s' "$stem" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9_-]+/-/g; s/^-+//; s/-+$//')"
+    [[ -z "$slug" ]] && slug="windows-app"
+    digest="$(printf '%s' "$target" | sha256sum | cut -c1-6)"
+    printf '%s-%s\n' "${slug:0:32}" "$digest"
+}
+
+ORIG_ARGS=("$@")
+FASTPATH_ELIGIBLE=true
+PREFIX_ID=""
+TARGET_EXE=""
+APP_ARGS=()
+
+idx=0
+argc=${#ORIG_ARGS[@]}
+while (( idx < argc )); do
+    arg="${ORIG_ARGS[$idx]}"
+    case "$arg" in
+        --prefix)
+            if (( idx + 1 >= argc )); then
+                FASTPATH_ELIGIBLE=false
+                break
+            fi
+            PREFIX_ID="${ORIG_ARGS[$((idx + 1))]}"
+            idx=$((idx + 2))
+            ;;
+        --prefix=*)
+            PREFIX_ID="${arg#--prefix=}"
+            idx=$((idx + 1))
+            ;;
+        --no-auto-launch)
+            idx=$((idx + 1))
+            ;;
+        -*)
+            FASTPATH_ELIGIBLE=false
+            break
+            ;;
+        *)
+            TARGET_EXE="$arg"
+            idx=$((idx + 1))
+            while (( idx < argc )); do
+                APP_ARGS+=("${ORIG_ARGS[$idx]}")
+                idx=$((idx + 1))
+            done
+            break
+            ;;
+    esac
+done
+
+if $FASTPATH_ELIGIBLE && [[ -n "$TARGET_EXE" ]]; then
+    if [[ "$TARGET_EXE" == "~/"* ]]; then
+        TARGET_EXE="$HOME/${TARGET_EXE#~/}"
+    fi
+
+    low_target="$(printf '%s' "$TARGET_EXE" | tr '[:upper:]' '[:lower:]')"
+    if [[ "$low_target" != *.exe ]] || [[ ! -f "$TARGET_EXE" ]]; then
+        FASTPATH_ELIGIBLE=false
+    fi
+
+    if $FASTPATH_ELIGIBLE && (( ${#APP_ARGS[@]} > 0 )); then
+        for a in "${APP_ARGS[@]}"; do
+            case "$a" in
+                /*|~*|./*|../*)
+                    FASTPATH_ELIGIBLE=false
+                    break
+                    ;;
+            esac
+        done
+    fi
+fi
+
+if $FASTPATH_ELIGIBLE && [[ -n "$TARGET_EXE" ]]; then
+    DATA_DIR="${SIDR_EXE_DATA_DIR:-$HOME/.local/share/sidr}"
+    if [[ -z "$PREFIX_ID" ]]; then
+        PREFIX_ID="$(compute_prefix_id "$TARGET_EXE")"
+    fi
+    FASTPATH_ENV="$DATA_DIR/prefixes/$PREFIX_ID/.sidr-fastpath.env"
+
+    if [[ -f "$FASTPATH_ENV" ]]; then
+        FP_WINEPREFIX=""
+        FP_WINEARCH=""
+        FP_WINEDLLOVERRIDES=""
+        FP_WINEDEBUG=""
+        FP_EXE_MTIME=""
+        FP_THEME_HASH=""
+        FP_WINE_BIN=""
+        FP_WINESERVER_BIN=""
+        FP_WINE_TARGET=""
+        FP_EXE_PATH=""
+
+        while IFS='=' read -r k v; do
+            case "$k" in
+                WINEPREFIX) FP_WINEPREFIX="$v" ;;
+                WINEARCH) FP_WINEARCH="$v" ;;
+                WINEDLLOVERRIDES) FP_WINEDLLOVERRIDES="$v" ;;
+                WINEDEBUG) FP_WINEDEBUG="$v" ;;
+                EXE_MTIME) FP_EXE_MTIME="$v" ;;
+                THEME_HASH) FP_THEME_HASH="$v" ;;
+                WINE_BIN) FP_WINE_BIN="$v" ;;
+                WINESERVER_BIN) FP_WINESERVER_BIN="$v" ;;
+                WINE_TARGET) FP_WINE_TARGET="$v" ;;
+                SIDR_EXE_PATH) FP_EXE_PATH="$v" ;;
+            esac
+        done < "$FASTPATH_ENV"
+
+        CUR_MTIME="$(stat -L -c '%.9Y' "$TARGET_EXE" 2>/dev/null || printf '')"
+        CUR_THEME_HASH="$(compute_theme_hash)"
+
+        if [[ -n "$FP_WINEPREFIX" && -d "$FP_WINEPREFIX" \
+            && -n "$FP_WINE_BIN" && -x "$FP_WINE_BIN" \
+            && -n "$FP_WINE_TARGET" \
+            && "$FP_EXE_MTIME" == "$CUR_MTIME" \
+            && "$FP_THEME_HASH" == "$CUR_THEME_HASH" \
+            && "$FP_EXE_PATH" == "$TARGET_EXE" ]]; then
+            export WINEPREFIX="$FP_WINEPREFIX"
+            export WINEARCH="${FP_WINEARCH:-win64}"
+            export WINEDLLOVERRIDES="$FP_WINEDLLOVERRIDES"
+            export WINEDEBUG="${FP_WINEDEBUG:--all}"
+
+            # 15-second wineserver linger window -> returns to 0 MB idle RAM afterward
+            if [[ -n "$FP_WINESERVER_BIN" && -x "$FP_WINESERVER_BIN" ]]; then
+                "$FP_WINESERVER_BIN" -p15 >/dev/null 2>&1 || true
+            fi
+
+            set +e
+            "$FP_WINE_BIN" "$FP_WINE_TARGET" "${APP_ARGS[@]}"
+            rc=$?
+            set -e
+            if (( rc == 0 )); then
+                exit 0
+            fi
+            # Non-zero exit fallback -> invoke Python sidr_exe for heal / Tier-2 escalation
+        fi
+    fi
+fi
+
+exec "$PY_BIN" -m sidr_exe "${ORIG_ARGS[@]}"

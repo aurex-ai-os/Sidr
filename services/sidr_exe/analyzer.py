@@ -42,6 +42,9 @@ IMPORT_DLL_VERB_MAP: dict[str, list[str]] = {
     "mscoree.dll": ["dotnet48"],
 }
 
+_TIER2_CREATIVE_DLLS = frozenset({"d3d12.dll", "d3d12core.dll"})
+_TIER2_UWP_DLLS = frozenset({"windows.ui.xaml.dll", "twinapi.appcore.dll", "coremessaging.dll"})
+
 VERB_ESTIMATED_MB: dict[str, int] = {
     "vcrun2022": 45,
     "vcrun2013": 25,
@@ -111,8 +114,12 @@ class ExeAnalysis:
     pe_format: str = "unknown"
     subsystem: str = "unknown"
     is_dll: bool = False
-    installer_type: str = ""  # "" | "inno" | "nsis" | "msi"
+    installer_type: str = ""  # "" | "inno" | "nsis" | "msi" | "msix"
     is_installer: bool = False
+    is_msix_or_store_stub: bool = False
+    msix_kind: str = ""  # "" | "msix" | "msixbundle" | "appx" | "appinstaller" | "store-stub"
+    requires_tier2_vm: bool = False
+    tier2_reason: str = ""
     is_java_wrapper: bool = False
     java_wrapper_kind: str = ""  # "" | "launch4j" | "jsmooth" | "jar-overlay"
     has_jar_overlay: bool = False
@@ -204,6 +211,21 @@ def analyze_exe(target: str | Path) -> ExeAnalysis:
     try:
         file_size = p.stat().st_size
     except OSError:
+        return res
+
+    try:
+        from .msix_unpacker import detect_msix_stub
+
+        stub_info = detect_msix_stub(p)
+        if stub_info.get("is_msix_or_store_stub"):
+            res.is_msix_or_store_stub = True
+            res.msix_kind = str(stub_info.get("kind") or "msix")
+    except Exception:
+        stub_info = {}
+
+    if p.suffix.lower() in (".msix", ".msixbundle", ".appx", ".appxbundle", ".appinstaller"):
+        res.is_installer = True
+        res.installer_type = "msix"
         return res
 
     try:
@@ -315,10 +337,22 @@ def analyze_exe(target: str | Path) -> ExeAnalysis:
             res.needs_dxvk = needs_dxvk
             res.needs_dotnet = needs_dotnet
 
+            low_imports = {i.lower() for i in imports}
+            if low_imports & _TIER2_CREATIVE_DLLS:
+                res.requires_tier2_vm = True
+                res.tier2_reason = "DirectX 12 runtime required"
+            elif low_imports & _TIER2_UWP_DLLS:
+                res.requires_tier2_vm = True
+                res.tier2_reason = "Windows UWP / WinRT kernel services required"
+
             # Collect bounded signature chunks (header + .rsrc + overlay head + file tail)
             chunks: list[bytes] = [head]
             for sec in sections:
-                if sec.name == ".rsrc" and sec.raw_offset > 0 and sec.raw_size > 0:
+                if (
+                    sec.name in (".rsrc", ".rdata", ".data")
+                    and sec.raw_offset > 0
+                    and sec.raw_size > 0
+                ):
                     fh.seek(sec.raw_offset)
                     chunks.append(fh.read(min(sec.raw_size, 524288)))
 

@@ -20,8 +20,11 @@ from pathlib import Path
 from typing import Any
 
 from .analyzer import VERB_ESTIMATED_MB, ExeAnalysis, analyze_exe, extract_jar_overlay
+from .msix_unpacker import unpack_msix_to_prefix
+from .vm_manager import WinVmManager
 
 DEFAULT_DISK_CAP_MB = 1024
+FASTPATH_FILENAME = ".sidr-fastpath.env"
 BASE_DLL_OVERRIDES = "mscoree,mshtml,winemenubuilder.exe="
 DXVK_DLL_OVERRIDES = "mscoree,mshtml,winemenubuilder.exe=;d3d9,d3d10core,d3d11,dxgi=n,b"
 DXVK_DLL_NAMES = ("d3d9.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll")
@@ -167,6 +170,9 @@ class ExeRuntimeConfig:
     isolate_home: bool = True
     auto_heal_enabled: bool = True
     disk_cap_mb: int = DEFAULT_DISK_CAP_MB
+    direct_msix_unpack: bool = True
+    auto_escalate_vm: bool = True
+    vm_profile: str = "auto"
 
 
 def load_exe_runtime_config(config_path: Path | None = None) -> ExeRuntimeConfig:
@@ -185,14 +191,51 @@ def load_exe_runtime_config(config_path: Path | None = None) -> ExeRuntimeConfig
             else DEFAULT_DISK_CAP_MB
         )
         cap_int = max(128, min(DEFAULT_DISK_CAP_MB, cap_int))
+        vm_prof = str(exe_sec.get("vm_profile", "auto")).strip().lower()
+        if vm_prof not in ("auto", "nano", "creative"):
+            vm_prof = "auto"
         return ExeRuntimeConfig(
             dxvk_enabled=bool(exe_sec.get("dxvk_enabled", True)),
             isolate_home=bool(exe_sec.get("isolate_home", True)),
             auto_heal_enabled=bool(exe_sec.get("auto_heal_enabled", True)),
             disk_cap_mb=cap_int,
+            direct_msix_unpack=bool(exe_sec.get("direct_msix_unpack", True)),
+            auto_escalate_vm=bool(exe_sec.get("auto_escalate_vm", True)),
+            vm_profile=vm_prof,
         )
     except Exception:
         return ExeRuntimeConfig()
+
+
+def compute_theme_hash(config_path: Path | None = None) -> str:
+    """Compute a deterministic hash matching bin/hybrid-run's fast-path check."""
+    candidates = (
+        [config_path]
+        if config_path is not None
+        else [
+            Path.home() / ".config" / "ai-native-shell" / "config.json",
+            Path.home() / ".config" / "sidr" / "config.json",
+        ]
+    )
+    h = hashlib.sha256()
+    found = False
+    for p in candidates:
+        if p.is_file():
+            try:
+                h.update(p.read_bytes())
+                found = True
+            except OSError:
+                pass
+    return h.hexdigest()[:16] if found else "none"
+
+
+def compute_exe_mtime(exe_path: Path) -> str:
+    """Return nanosecond mtime string matching GNU `stat -L -c '%.9Y'`."""
+    try:
+        ns = exe_path.stat().st_mtime_ns
+        return f"{ns // 1_000_000_000}.{ns % 1_000_000_000:09d}"
+    except OSError:
+        return "0"
 
 
 def detect_theme_mode(config_path: Path | None = None) -> str:
@@ -918,12 +961,20 @@ class WinePrefixManager:
         disk_cap_mb: int | None = None,
         config_path: Path | None = None,
     ) -> None:
-        self.data_dir = (data_dir or (Path.home() / ".local" / "share" / "sidr")).expanduser()
+        env_data = os.environ.get("SIDR_EXE_DATA_DIR", "").strip()
+        resolved_data = (
+            data_dir
+            if data_dir is not None
+            else (Path(env_data) if env_data else (Path.home() / ".local" / "share" / "sidr"))
+        )
+        self.data_dir = resolved_data.expanduser()
         self.base_dir = self.data_dir / "wine-base"
         self.prefixes_dir = self.data_dir / "prefixes"
+        self.config_path = config_path
         self.config = load_exe_runtime_config(config_path)
         cap = disk_cap_mb if disk_cap_mb is not None else self.config.disk_cap_mb
         self.disk_cap_bytes = max(128, min(DEFAULT_DISK_CAP_MB, cap)) * 1024 * 1024
+        self.vm_manager = WinVmManager(self.data_dir, config_path=config_path)
 
     def _base_env(
         self,
@@ -1448,9 +1499,79 @@ class WinePrefixManager:
                 meta["dpi"] = dpi
                 self._write_prefix_meta(entry, meta)
                 self._sync_prefix_desktop_entry(entry, meta)
+                self._refresh_fastpath_theme(entry)
                 refreshed.append(entry.name)
 
         return {"ok": True, "refreshed": refreshed, "theme": mode, "dpi": dpi}
+
+    def write_fastpath_env(
+        self,
+        prefix_dir: Path,
+        exe_path: Path,
+        *,
+        wine_bin: str,
+        wineserver_bin: str,
+        wine_target: str,
+        dxvk: bool,
+        wine_arch: str = "win64",
+        wine_debug: str = "-all",
+    ) -> Path:
+        """Atomically write .sidr-fastpath.env inside prefix_dir for shell fast-path."""
+        overrides = _effective_dll_overrides(dxvk=dxvk)
+        fields = {
+            "WINEPREFIX": str(prefix_dir),
+            "WINEARCH": wine_arch,
+            "WINEDLLOVERRIDES": overrides,
+            "WINEDEBUG": wine_debug,
+            "EXE_MTIME": compute_exe_mtime(exe_path),
+            "THEME_HASH": compute_theme_hash(self.config_path),
+            "WINE_BIN": wine_bin,
+            "WINESERVER_BIN": wineserver_bin,
+            "WINE_TARGET": wine_target,
+            "SIDR_EXE_PATH": str(exe_path),
+            "SIDR_PREFIX_ID": prefix_dir.name,
+        }
+        lines = [
+            f"{k}={str(v).replace(chr(10), '').replace(chr(13), '')}"
+            for k, v in fields.items()
+        ]
+        dest = prefix_dir / FASTPATH_FILENAME
+        tmp = prefix_dir / f"{FASTPATH_FILENAME}.tmp.{os.getpid()}"
+        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        os.replace(tmp, dest)
+        return dest
+
+    @staticmethod
+    def read_fastpath_env(prefix_dir: Path) -> dict[str, str]:
+        """Parse .sidr-fastpath.env into a dictionary."""
+        env_path = prefix_dir / FASTPATH_FILENAME
+        if not env_path.is_file():
+            return {}
+        out: dict[str, str] = {}
+        try:
+            for line in env_path.read_text(encoding="utf-8").splitlines():
+                if "=" in line and not line.startswith("#"):
+                    k, v = line.split("=", 1)
+                    out[k.strip()] = v.strip()
+        except OSError:
+            return {}
+        return out
+
+    def _refresh_fastpath_theme(self, prefix_dir: Path) -> None:
+        env_path = prefix_dir / FASTPATH_FILENAME
+        if not env_path.is_file():
+            return
+        fields = self.read_fastpath_env(prefix_dir)
+        if not fields:
+            return
+        fields["THEME_HASH"] = compute_theme_hash(self.config_path)
+        lines = [
+            f"{k}={str(v).replace(chr(10), '').replace(chr(13), '')}"
+            for k, v in fields.items()
+        ]
+        tmp = prefix_dir / f"{FASTPATH_FILENAME}.tmp.{os.getpid()}"
+        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        os.replace(tmp, env_path)
 
     def _sync_prefix_desktop_entry(
         self, prefix_dir: Path, meta: dict[str, Any] | None = None
@@ -1890,13 +2011,131 @@ class WinePrefixManager:
         force_wine: bool = False,
         auto_verbs: bool = False,
         auto_launch_installed: bool = True,
+        engine: str = "auto",
+        vm_profile: str | None = None,
+        msix_unpack: bool | None = None,
         _post_install_scan: bool = True,
     ) -> dict[str, Any]:
         target = Path(os.path.expanduser(str(exe_path)))
+        eff_engine = (engine or "auto").strip().lower()
+        eff_vm_profile = (vm_profile or self.config.vm_profile or "auto").strip().lower()
+
+        if eff_engine == "vm":
+            return self.vm_manager.run_in_vm(
+                str(exe_path),
+                app_args,
+                requested_profile=eff_vm_profile,
+            )
+
         if not target.is_file():
             return {"ok": False, "exit_code": 2, "error": f"Executable not found: {target}"}
 
         analysis = analyze_exe(target)
+        use_iso = self.config.isolate_home if isolate_home is None else isolate_home
+        use_heal = self.config.auto_heal_enabled if auto_heal is None else auto_heal
+        use_msix = self.config.direct_msix_unpack if msix_unpack is None else msix_unpack
+
+        # Direct Tier-2 escalation when DX12/UWP kernel runtime is required (unless wine forced)
+        if (
+            analysis.requires_tier2_vm
+            and eff_engine == "auto"
+            and not force_wine
+            and self.config.auto_escalate_vm
+            and self.vm_manager.is_configured()
+        ):
+            return self.vm_manager.run_in_vm(
+                target,
+                app_args,
+                requested_profile=eff_vm_profile,
+            )
+
+        # Tier-1.5 Zero-VM MSIX / AppInstaller Unpacker
+        if use_msix and analysis.is_msix_or_store_stub and not force_wine:
+            try:
+                prefix_dir, meta = self.provision_app_prefix(
+                    target,
+                    prefix_id=prefix_id,
+                    dxvk=dxvk,
+                    isolate_home=use_iso,
+                )
+            except DiskCeilingExceededError as exc:
+                if use_heal:
+                    self._emit_heal(
+                        str(target), 28, str(exc), wine_installed=True, disk_over_cap=True
+                    )
+                return {"ok": False, "exit_code": 28, "error": str(exc)}
+
+            unpack_res = unpack_msix_to_prefix(
+                target,
+                prefix_dir,
+                max_bytes=self.disk_cap_bytes,
+            )
+            if unpack_res.ok and unpack_res.launch_exe and not unpack_res.requires_tier2:
+                inner_exe = Path(unpack_res.launch_exe)
+                app_title = unpack_res.app_name or inner_exe.stem
+                app_slug = re.sub(r"[^a-z0-9_-]+", "-", inner_exe.stem.lower()).strip("-")
+                desktop_path = generate_desktop_entry(
+                    app_title,
+                    app_slug or str(meta["id"]),
+                    inner_exe,
+                    str(meta["id"]),
+                )
+                meta["installed_exe_path"] = str(inner_exe)
+                self._write_prefix_meta(prefix_dir, meta)
+                inner_res = self.run_exe(
+                    inner_exe,
+                    app_args,
+                    prefix_id=str(meta["id"]),
+                    dxvk=dxvk,
+                    isolate_home=use_iso,
+                    auto_heal=use_heal,
+                    force_wine=True,
+                    engine="wine",
+                    _post_install_scan=False,
+                )
+                if (
+                    inner_res.get("exit_code") == 53
+                    and eff_engine == "auto"
+                    and self.config.auto_escalate_vm
+                    and self.vm_manager.is_configured()
+                ):
+                    return self.vm_manager.run_in_vm(
+                        target,
+                        app_args,
+                        requested_profile=eff_vm_profile,
+                    )
+                inner_res["runner"] = "tier1.5-msix"
+                inner_res["msix_unpack"] = unpack_res.to_dict()
+                inner_res["desktop_file"] = str(desktop_path)
+                return inner_res
+
+            # Insufficient for Tier-1.5 -> escalate to Tier 2 if configured, else emit MSIX heal
+            if (
+                eff_engine == "auto"
+                and self.config.auto_escalate_vm
+                and self.vm_manager.is_configured()
+            ):
+                return self.vm_manager.run_in_vm(
+                    target,
+                    app_args,
+                    requested_profile=eff_vm_profile,
+                )
+            err_msg = unpack_res.error or unpack_res.reason or "MSIX/Store stub requires Tier-2 VM"
+            if use_heal:
+                self._emit_heal(
+                    str(target),
+                    53,
+                    err_msg,
+                    wine_installed=find_wine_bin() is not None,
+                    prefix_id=str(meta.get("id") or ""),
+                )
+            return {
+                "ok": False,
+                "exit_code": 53,
+                "runner": "tier1.5-msix",
+                "msix_unpack": unpack_res.to_dict(),
+                "error": err_msg,
+            }
 
         # Native Linux Java fast-path for Launch4j/JSmooth JAR wrappers (0 MB Wine footprint)
         if analysis.is_java_wrapper and analysis.has_jar_overlay and not force_wine:
@@ -1918,8 +2157,6 @@ class WinePrefixManager:
                         "analysis": analysis.to_dict(),
                     }
 
-        use_iso = self.config.isolate_home if isolate_home is None else isolate_home
-        use_heal = self.config.auto_heal_enabled if auto_heal is None else auto_heal
         eff_dxvk = True if (dxvk is None and analysis.needs_dxvk) else dxvk
 
         wine_bin = find_wine_bin()
@@ -2022,6 +2259,33 @@ class WinePrefixManager:
                         _post_install_scan=False,
                     )
 
+        if (
+            exit_code == 53
+            and eff_engine == "auto"
+            and self.config.auto_escalate_vm
+            and self.vm_manager.is_configured()
+        ):
+            return self.vm_manager.run_in_vm(
+                target,
+                app_args,
+                requested_profile=eff_vm_profile,
+            )
+
+        fastpath_file = ""
+        if exit_code == 0 and not installed_exe_str and not analysis.is_installer:
+            fastpath_file = str(
+                self.write_fastpath_env(
+                    prefix_dir,
+                    target,
+                    wine_bin=wine_bin,
+                    wineserver_bin=find_wineserver_bin() or "",
+                    wine_target=wine_target,
+                    dxvk=bool(meta.get("dxvk", False)),
+                    wine_arch=env.get("WINEARCH", "win64"),
+                    wine_debug=env.get("WINEDEBUG", "-all"),
+                )
+            )
+
         if exit_code != 0 and use_heal:
             self._emit_heal(
                 str(target),
@@ -2038,6 +2302,7 @@ class WinePrefixManager:
             "prefix": str(prefix_dir),
             "dxvk": bool(meta.get("dxvk", False)),
             "isolated_home": use_iso,
+            "fastpath_env": fastpath_file,
             "analysis": analysis.to_dict(),
             "installed_exe": installed_exe_str,
             "desktop_file": desktop_file_str,
@@ -2148,6 +2413,9 @@ class WinePrefixManager:
             ),
             "isolate_home": self.config.isolate_home,
             "auto_heal_enabled": self.config.auto_heal_enabled,
+            "direct_msix_unpack": self.config.direct_msix_unpack,
+            "auto_escalate_vm": self.config.auto_escalate_vm,
+            "vm_profile": self.config.vm_profile,
             "binfmt_registered": is_binfmt_registered(),
             "binfmt_conf_exists": Path("/etc/binfmt.d/sidr-exe.conf").is_file(),
             "base_exists": base_exists,
@@ -2157,6 +2425,7 @@ class WinePrefixManager:
             "total_mb": round(total_bytes / (1024 * 1024), 1),
             "limit_mb": round(self.disk_cap_bytes / (1024 * 1024)),
             "prefixes": prefixes,
+            "vm": self.vm_manager.get_status(requested_profile=self.config.vm_profile),
         }
 
 
@@ -2213,6 +2482,38 @@ def build_parser() -> argparse.ArgumentParser:
         help="Do not auto-launch newly installed .exe after installer finishes",
     )
     p.add_argument("--prefix", default=None, help="Explicit prefix ID override")
+    p.add_argument(
+        "--engine",
+        choices=["auto", "wine", "vm"],
+        default="auto",
+        help="Execution tier override (auto, wine, or Tier-2 vm)",
+    )
+    p.add_argument(
+        "--profile",
+        choices=["auto", "nano", "creative"],
+        default=None,
+        help="Tier-2 VM hardware scaling profile override",
+    )
+    p.add_argument(
+        "--msix-unpack",
+        action="store_true",
+        help="Extract MSIX/AppX/AppInstaller package into a Tier-1 CoW prefix without a VM",
+    )
+    p.add_argument(
+        "--vm-wake",
+        action="store_true",
+        help="Wake Tier-2 Seamless Windows VM from pre-warmed hot snapshot",
+    )
+    p.add_argument(
+        "--vm-teardown",
+        action="store_true",
+        help="Tear down Tier-2 Seamless Windows VM immediately (0 MB idle RAM)",
+    )
+    p.add_argument(
+        "--vm-scan",
+        action="store_true",
+        help="Scan VM Start Menu apps into sidr-win-vm-*.desktop launchers",
+    )
     p.add_argument("exe", nargs="?", help="Path to Windows .exe executable")
     p.add_argument("app_args", nargs=argparse.REMAINDER, help="Arguments passed to the .exe")
     return p
@@ -2225,6 +2526,21 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.status:
         print(json.dumps(mgr.get_status(), ensure_ascii=False))
+        return 0
+
+    if args.vm_wake:
+        res = mgr.vm_manager.wake_vm(requested_profile=args.profile or mgr.config.vm_profile)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0 if res.get("ok") else 1
+
+    if args.vm_teardown:
+        res = mgr.vm_manager.teardown_vm()
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+
+    if args.vm_scan:
+        res = mgr.vm_manager.scan_installed_apps()
+        print(json.dumps(res, ensure_ascii=False))
         return 0
 
     if args.prune is not None:
@@ -2247,6 +2563,13 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(analyze_exe(Path(os.path.expanduser(args.exe))).to_dict(), indent=2))
         return 0
 
+    if args.msix_unpack:
+        target = Path(os.path.expanduser(args.exe))
+        prefix_dir, _meta = mgr.provision_app_prefix(target, prefix_id=args.prefix)
+        ures = unpack_msix_to_prefix(target, prefix_dir, max_bytes=mgr.disk_cap_bytes)
+        print(json.dumps(ures.to_dict(), ensure_ascii=False))
+        return 0 if ures.ok else 1
+
     res = mgr.run_exe(
         args.exe,
         args.app_args,
@@ -2257,6 +2580,8 @@ def main(argv: list[str] | None = None) -> int:
         force_wine=bool(args.force_wine),
         auto_verbs=bool(args.auto_verbs),
         auto_launch_installed=not bool(args.no_auto_launch),
+        engine=args.engine,
+        vm_profile=args.profile,
     )
     if not res.get("ok") and res.get("error"):
         sys.stderr.write(f"[hybrid-run] {res['error']}\n")

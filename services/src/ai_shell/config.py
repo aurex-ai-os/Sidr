@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, field
 from enum import IntEnum
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +145,7 @@ class PanelConfig:
     dock_auto_hide: bool = True
     dock_icon_size: int = 32
     notification_timeout_ms: int = 5500
+    notification_sound_enabled: bool = True
     osd_enabled: bool = True
     traffic_lights_overlay_enabled: bool = True
     do_not_disturb: bool = False
@@ -229,6 +231,8 @@ class PanelConfig:
                 "panel.notification_timeout_ms must be in 1500..15000, "
                 f"got {self.notification_timeout_ms}"
             )
+        if not isinstance(self.notification_sound_enabled, bool):
+            raise ConfigValidationError("panel.notification_sound_enabled must be a boolean")
         if not isinstance(self.osd_enabled, bool):
             raise ConfigValidationError("panel.osd_enabled must be a boolean")
         if not isinstance(self.traffic_lights_overlay_enabled, bool):
@@ -251,6 +255,18 @@ class PanelConfig:
         ]
 
 
+DEFAULT_PROTECTED_PATHS: list[str] = [
+    "/etc",
+    "/usr",
+    "/boot",
+    "/var",
+    "/root",
+    "/sys",
+    "/proc",
+    "/dev",
+]
+
+
 @dataclass(slots=True)
 class SafetyPolicyConfig:
     """Local-first and 4-tier execution policy constraints."""
@@ -259,6 +275,7 @@ class SafetyPolicyConfig:
     max_autonomous_tier: ActionTier = ActionTier.REVERSIBLE
     require_confirmation_from_tier: ActionTier = ActionTier.IMPACTFUL
     audit_log_enabled: bool = True
+    protected_paths: list[str] = field(default_factory=lambda: list(DEFAULT_PROTECTED_PATHS))
 
     def validate(self) -> None:
         if not isinstance(self.local_only, bool):
@@ -279,6 +296,13 @@ class SafetyPolicyConfig:
             raise ConfigValidationError(
                 "require_confirmation_from_tier must exceed max_autonomous_tier"
             )
+        if not isinstance(self.protected_paths, list) or any(
+            not isinstance(p, str) or not p.strip() for p in self.protected_paths
+        ):
+            raise ConfigValidationError(
+                "safety.protected_paths must be a list of non-empty path strings"
+            )
+        self.protected_paths = [p.strip() for p in self.protected_paths]
 
 
 @dataclass(slots=True)
@@ -319,6 +343,30 @@ class SpotlightConfig:
         self.excluded_dirs = [d.strip() for d in self.excluded_dirs]
 
 
+DEFAULT_PROVIDER_PRIORITY: list[str] = [
+    "omniroute",
+    "ollama",
+    "llamacpp",
+    "gemini",
+    "anthropic",
+    "openai",
+    "openrouter",
+    "offline",
+]
+
+VALID_PROVIDERS: tuple[str, ...] = (
+    "auto",
+    "omniroute",
+    "ollama",
+    "llamacpp",
+    "gemini",
+    "anthropic",
+    "openai",
+    "openrouter",
+    "offline",
+)
+
+
 @dataclass(slots=True)
 class AiConfig:
     """Right-side dock AI Robot Pill, provider routing, memory privacy, and strictness."""
@@ -328,21 +376,14 @@ class AiConfig:
     model: str = ""
     memory_paused: bool = False
     approval_strictness: str = "balanced"
+    provider_priority: list[str] = field(default_factory=lambda: list(DEFAULT_PROVIDER_PRIORITY))
+    failover_enabled: bool = True
+    max_retries_per_provider: int = 1
 
     def validate(self) -> None:
         if not isinstance(self.dock_pill_enabled, bool):
             raise ConfigValidationError("ai.dock_pill_enabled must be a boolean")
-        if self.provider not in (
-            "auto",
-            "ollama",
-            "llamacpp",
-            "omniroute",
-            "gemini",
-            "anthropic",
-            "openai",
-            "openrouter",
-            "offline",
-        ):
+        if self.provider not in VALID_PROVIDERS:
             raise ConfigValidationError(f"Unsupported ai.provider: {self.provider}")
         if not isinstance(self.model, str):
             raise ConfigValidationError("ai.model must be a string")
@@ -352,16 +393,44 @@ class AiConfig:
             raise ConfigValidationError(
                 f"ai.approval_strictness must be balanced|strict: {self.approval_strictness}"
             )
+        if not isinstance(self.provider_priority, list) or not self.provider_priority:
+            raise ConfigValidationError("ai.provider_priority must be a non-empty list")
+        cleaned_priority: list[str] = []
+        allowed_priority = tuple(p for p in VALID_PROVIDERS if p != "auto")
+        for item in self.provider_priority:
+            if not isinstance(item, str) or not item.strip():
+                raise ConfigValidationError(
+                    "ai.provider_priority entries must be non-empty strings"
+                )
+            norm = item.strip().lower()
+            if norm not in allowed_priority:
+                raise ConfigValidationError(f"Unsupported ai.provider_priority entry: {item}")
+            if norm not in cleaned_priority:
+                cleaned_priority.append(norm)
+        self.provider_priority = cleaned_priority
+        if not isinstance(self.failover_enabled, bool):
+            raise ConfigValidationError("ai.failover_enabled must be a boolean")
+        if (
+            isinstance(self.max_retries_per_provider, bool)
+            or not isinstance(self.max_retries_per_provider, int)
+            or not (0 <= self.max_retries_per_provider <= 5)
+        ):
+            raise ConfigValidationError(
+                "ai.max_retries_per_provider must be an integer between 0 and 5"
+            )
 
 
 @dataclass(slots=True)
 class ExeConfig:
-    """Zero-idle-RAM Windows (.exe) Wine/DXVK compatibility layer settings."""
+    """Zero-idle-RAM Windows (.exe) Wine/DXVK & Tier-1.5/Tier-2 compatibility settings."""
 
     dxvk_enabled: bool = True
     isolate_home: bool = True
     auto_heal_enabled: bool = True
     disk_cap_mb: int = 1024
+    direct_msix_unpack: bool = True
+    auto_escalate_vm: bool = True
+    vm_profile: str = "auto"
 
     def validate(self) -> None:
         if not isinstance(self.dxvk_enabled, bool):
@@ -376,6 +445,407 @@ class ExeConfig:
             or not (128 <= self.disk_cap_mb <= 1024)
         ):
             raise ConfigValidationError("exe.disk_cap_mb must be an integer between 128 and 1024")
+        if not isinstance(self.direct_msix_unpack, bool):
+            raise ConfigValidationError("exe.direct_msix_unpack must be a boolean")
+        if not isinstance(self.auto_escalate_vm, bool):
+            raise ConfigValidationError("exe.auto_escalate_vm must be a boolean")
+        if self.vm_profile not in ("auto", "nano", "creative"):
+            raise ConfigValidationError("exe.vm_profile must be 'auto', 'nano', or 'creative'")
+
+
+@dataclass(slots=True)
+class ComputerUseConfig:
+    """Native Wayland / Hyprland computer-use privacy and control policy."""
+
+    enabled: bool = True
+    allow_input_control: bool = False
+    allow_cloud_vision: bool = False
+    retain_screenshots: bool = False
+
+    def validate(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise ConfigValidationError("computer_use.enabled must be a boolean")
+        if not isinstance(self.allow_input_control, bool):
+            raise ConfigValidationError("computer_use.allow_input_control must be a boolean")
+        if not isinstance(self.allow_cloud_vision, bool):
+            raise ConfigValidationError("computer_use.allow_cloud_vision must be a boolean")
+        if not isinstance(self.retain_screenshots, bool):
+            raise ConfigValidationError("computer_use.retain_screenshots must be a boolean")
+
+
+VALID_STT_BACKENDS = ("auto", "whisper.cpp", "faster-whisper", "vosk", "cloud")
+VALID_TTS_BACKENDS = ("auto", "piper", "espeak-ng", "spd-say", "cloud")
+
+
+@dataclass(slots=True)
+class VoiceConfig:
+    """On-demand local-first Voice (PipeWire/VAD/STT/TTS) policy and preferences."""
+
+    enabled: bool = True
+    muted: bool = False
+    stt_backend: str = "auto"
+    tts_backend: str = "auto"
+    tts_voice: str = ""
+    tts_speed: float = 1.0
+    input_device: str = "default"
+    output_device: str = "default"
+    allow_cloud_voice: bool = False
+    wake_word_enabled: bool = False
+    idle_unload_s: float = 30.0
+
+    def validate(self) -> None:
+        for flag_name in ("enabled", "muted", "allow_cloud_voice", "wake_word_enabled"):
+            if not isinstance(getattr(self, flag_name), bool):
+                raise ConfigValidationError(f"voice.{flag_name} must be a boolean")
+        if not isinstance(self.stt_backend, str) or self.stt_backend not in VALID_STT_BACKENDS:
+            raise ConfigValidationError(
+                f"voice.stt_backend must be one of {VALID_STT_BACKENDS}, got {self.stt_backend!r}"
+            )
+        if not isinstance(self.tts_backend, str) or self.tts_backend not in VALID_TTS_BACKENDS:
+            raise ConfigValidationError(
+                f"voice.tts_backend must be one of {VALID_TTS_BACKENDS}, got {self.tts_backend!r}"
+            )
+        if not isinstance(self.tts_voice, str):
+            raise ConfigValidationError("voice.tts_voice must be a string")
+        self.tts_voice = self.tts_voice.strip()
+        if (
+            isinstance(self.tts_speed, bool)
+            or not isinstance(self.tts_speed, (int, float))
+            or not (0.5 <= float(self.tts_speed) <= 2.5)
+        ):
+            raise ConfigValidationError("voice.tts_speed must be a number between 0.5 and 2.5")
+        self.tts_speed = float(self.tts_speed)
+        for dev_name in ("input_device", "output_device"):
+            val = getattr(self, dev_name)
+            if not isinstance(val, str) or not val.strip():
+                raise ConfigValidationError(f"voice.{dev_name} must be a non-empty string")
+            setattr(self, dev_name, val.strip())
+        if (
+            isinstance(self.idle_unload_s, bool)
+            or not isinstance(self.idle_unload_s, (int, float))
+            or not (1.0 <= float(self.idle_unload_s) <= 3600.0)
+        ):
+            raise ConfigValidationError("voice.idle_unload_s must be between 1.0 and 3600.0")
+        self.idle_unload_s = float(self.idle_unload_s)
+
+
+@dataclass(slots=True)
+class AgentsConfig:
+    """Background specialist agents, task planner, concurrency & scope constraints."""
+
+    enabled: bool = True
+    max_concurrent: int = 2
+    max_steps_per_task: int = 12
+    require_plan_approval: bool = True
+    allowed_project_roots: list[str] = field(default_factory=list)
+
+    def validate(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise ConfigValidationError("agents.enabled must be a boolean")
+        if (
+            isinstance(self.max_concurrent, bool)
+            or not isinstance(self.max_concurrent, int)
+            or not (1 <= self.max_concurrent <= 8)
+        ):
+            raise ConfigValidationError("agents.max_concurrent must be an integer between 1 and 8")
+        if (
+            isinstance(self.max_steps_per_task, bool)
+            or not isinstance(self.max_steps_per_task, int)
+            or not (1 <= self.max_steps_per_task <= 50)
+        ):
+            raise ConfigValidationError(
+                "agents.max_steps_per_task must be an integer between 1 and 50"
+            )
+        if not isinstance(self.require_plan_approval, bool):
+            raise ConfigValidationError("agents.require_plan_approval must be a boolean")
+        if not isinstance(self.allowed_project_roots, list) or any(
+            not isinstance(p, str) or not p.strip() for p in self.allowed_project_roots
+        ):
+            raise ConfigValidationError(
+                "agents.allowed_project_roots must be a list of non-empty path strings"
+            )
+        self.allowed_project_roots = [p.strip() for p in self.allowed_project_roots]
+
+
+VALID_MCP_TRANSPORTS = ("stdio", "streamable-http", "sse")
+_MCP_SERVER_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
+
+
+@dataclass(slots=True)
+class McpServerConfig:
+    """Validated Model Context Protocol (MCP) server configuration entry."""
+
+    name: str
+    transport: str = "stdio"
+    enabled: bool = True
+    command: str = ""
+    args: list[str] = field(default_factory=list)
+    url: str = ""
+    env: dict[str, str] = field(default_factory=dict)
+    headers: dict[str, str] = field(default_factory=dict)
+    default_tier: ActionTier = ActionTier.IMPACTFUL
+    trusted: bool = False
+    allowed_tools: list[str] = field(default_factory=list)
+    blocked_tools: list[str] = field(default_factory=list)
+    timeout_s: float = 15.0
+    max_reconnects: int = 2
+
+    def validate(self) -> None:
+        if not isinstance(self.name, str) or not _MCP_SERVER_NAME_RE.match(self.name.strip()):
+            raise ConfigValidationError(
+                "integrations.mcp_servers[].name must match ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$"
+            )
+        self.name = self.name.strip()
+        if not isinstance(self.transport, str) or self.transport not in VALID_MCP_TRANSPORTS:
+            raise ConfigValidationError(
+                f"mcp_servers[{self.name}].transport must be one of {VALID_MCP_TRANSPORTS}, "
+                f"got {self.transport!r}"
+            )
+        if not isinstance(self.enabled, bool):
+            raise ConfigValidationError(f"mcp_servers[{self.name}].enabled must be a boolean")
+        if not isinstance(self.trusted, bool):
+            raise ConfigValidationError(f"mcp_servers[{self.name}].trusted must be a boolean")
+        if not isinstance(self.command, str):
+            raise ConfigValidationError(f"mcp_servers[{self.name}].command must be a string")
+        self.command = self.command.strip()
+        if not isinstance(self.url, str):
+            raise ConfigValidationError(f"mcp_servers[{self.name}].url must be a string")
+        self.url = self.url.strip()
+        if self.transport == "stdio":
+            if not self.command:
+                raise ConfigValidationError(
+                    f"mcp_servers[{self.name}].command is required for stdio transport"
+                )
+        elif not (self.url.startswith("http://") or self.url.startswith("https://")):
+            raise ConfigValidationError(
+                f"mcp_servers[{self.name}].url must start with http:// or https://"
+            )
+        if not isinstance(self.args, list) or any(not isinstance(a, str) for a in self.args):
+            raise ConfigValidationError(
+                f"mcp_servers[{self.name}].args must be a list of strings"
+            )
+        self.args = [str(a) for a in self.args]
+        for mapping_name in ("env", "headers"):
+            mapping = getattr(self, mapping_name)
+            if not isinstance(mapping, dict) or any(
+                not isinstance(k, str) or not isinstance(v, str) for k, v in mapping.items()
+            ):
+                raise ConfigValidationError(
+                    f"mcp_servers[{self.name}].{mapping_name} must be a dict[str, str]"
+                )
+        if not isinstance(self.default_tier, ActionTier):
+            raise ConfigValidationError(
+                f"mcp_servers[{self.name}].default_tier must be an ActionTier"
+            )
+        if self.default_tier >= ActionTier.DESTRUCTIVE_PRIVILEGED:
+            raise ConfigValidationError(
+                f"mcp_servers[{self.name}].default_tier cannot be Tier 3 (DESTRUCTIVE_PRIVILEGED)"
+            )
+        for list_name in ("allowed_tools", "blocked_tools"):
+            tools = getattr(self, list_name)
+            if not isinstance(tools, list) or any(
+                not isinstance(t, str) or not t.strip() for t in tools
+            ):
+                raise ConfigValidationError(
+                    f"mcp_servers[{self.name}].{list_name} must be a list of non-empty strings"
+                )
+            setattr(self, list_name, [t.strip() for t in tools])
+        if (
+            isinstance(self.timeout_s, bool)
+            or not isinstance(self.timeout_s, (int, float))
+            or not (1.0 <= float(self.timeout_s) <= 120.0)
+        ):
+            raise ConfigValidationError(
+                f"mcp_servers[{self.name}].timeout_s must be between 1.0 and 120.0"
+            )
+        self.timeout_s = float(self.timeout_s)
+        if (
+            isinstance(self.max_reconnects, bool)
+            or not isinstance(self.max_reconnects, int)
+            or not (0 <= self.max_reconnects <= 10)
+        ):
+            raise ConfigValidationError(
+                f"mcp_servers[{self.name}].max_reconnects must be an integer between 0 and 10"
+            )
+
+
+@dataclass(slots=True)
+class IntegrationsConfig:
+    """Declarative skills & Model Context Protocol (MCP) integration settings."""
+
+    skills_enabled: bool = True
+    skills_dir: str = ""
+    disabled_skills: list[str] = field(default_factory=list)
+    mcp_servers: list[McpServerConfig] = field(default_factory=list)
+    mcp_config_path: str = ""
+
+    def validate(self) -> None:
+        if not isinstance(self.skills_enabled, bool):
+            raise ConfigValidationError("integrations.skills_enabled must be a boolean")
+        if not isinstance(self.skills_dir, str):
+            raise ConfigValidationError("integrations.skills_dir must be a string")
+        self.skills_dir = self.skills_dir.strip()
+        if not isinstance(self.mcp_config_path, str):
+            raise ConfigValidationError("integrations.mcp_config_path must be a string")
+        self.mcp_config_path = self.mcp_config_path.strip()
+        if not isinstance(self.disabled_skills, list) or any(
+            not isinstance(s, str) or not s.strip() for s in self.disabled_skills
+        ):
+            raise ConfigValidationError(
+                "integrations.disabled_skills must be a list of non-empty skill names"
+            )
+        cleaned_disabled: list[str] = []
+        for s in self.disabled_skills:
+            norm = s.strip()
+            if norm not in cleaned_disabled:
+                cleaned_disabled.append(norm)
+        self.disabled_skills = cleaned_disabled
+        if not isinstance(self.mcp_servers, list):
+            raise ConfigValidationError("integrations.mcp_servers must be a list")
+        seen_names: set[str] = set()
+        for srv in self.mcp_servers:
+            if not isinstance(srv, McpServerConfig):
+                raise ConfigValidationError(
+                    "integrations.mcp_servers entries must be McpServerConfig objects"
+                )
+            srv.validate()
+            if srv.name in seen_names:
+                raise ConfigValidationError(f"Duplicate MCP server name: {srv.name}")
+            seen_names.add(srv.name)
+
+
+VALID_SEARCH_PROVIDERS = ("auto", "searxng", "duckduckgo", "brave")
+
+
+@dataclass(slots=True)
+class ResearchConfig:
+    """Web research & local document intelligence policy and limits."""
+
+    enabled: bool = True
+    search_provider: str = "auto"
+    searxng_url: str = ""
+    max_fetch_bytes: int = 1_048_576
+    excluded_paths: list[str] = field(default_factory=list)
+    max_index_file_mb: int = 20
+
+    def validate(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise ConfigValidationError("research.enabled must be a boolean")
+        if not isinstance(self.search_provider, str) or (
+            self.search_provider not in VALID_SEARCH_PROVIDERS
+        ):
+            raise ConfigValidationError(
+                f"research.search_provider must be one of {VALID_SEARCH_PROVIDERS}, "
+                f"got {self.search_provider!r}"
+            )
+        if not isinstance(self.searxng_url, str):
+            raise ConfigValidationError("research.searxng_url must be a string")
+        self.searxng_url = self.searxng_url.strip()
+        if self.searxng_url and not (
+            self.searxng_url.startswith("http://") or self.searxng_url.startswith("https://")
+        ):
+            raise ConfigValidationError(
+                "research.searxng_url must start with http:// or https://"
+            )
+        if (
+            isinstance(self.max_fetch_bytes, bool)
+            or not isinstance(self.max_fetch_bytes, int)
+            or not (1024 <= self.max_fetch_bytes <= 10 * 1024 * 1024)
+        ):
+            raise ConfigValidationError(
+                "research.max_fetch_bytes must be an integer between 1024 and 10485760"
+            )
+        if not isinstance(self.excluded_paths, list) or any(
+            not isinstance(p, str) or not p.strip() for p in self.excluded_paths
+        ):
+            raise ConfigValidationError(
+                "research.excluded_paths must be a list of non-empty path or glob strings"
+            )
+        cleaned_excl: list[str] = []
+        for entry in self.excluded_paths:
+            norm = entry.strip()
+            if norm not in cleaned_excl:
+                cleaned_excl.append(norm)
+        self.excluded_paths = cleaned_excl
+        if (
+            isinstance(self.max_index_file_mb, bool)
+            or not isinstance(self.max_index_file_mb, int)
+            or not (1 <= self.max_index_file_mb <= 100)
+        ):
+            raise ConfigValidationError(
+                "research.max_index_file_mb must be an integer between 1 and 100"
+            )
+
+
+@dataclass(slots=True)
+class AutomationConfig:
+    """Zero-idle-RAM scheduled routines, reminders & systemd user timer configuration."""
+
+    enabled: bool = True
+    timezone: str = "local"
+    max_concurrent_routines: int = 1
+    systemd_user_timer: bool = False
+
+    def validate(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise ConfigValidationError("automation.enabled must be a boolean")
+        if not isinstance(self.timezone, str) or not self.timezone.strip():
+            raise ConfigValidationError("automation.timezone must be a non-empty string")
+        self.timezone = self.timezone.strip()
+        if self.timezone.lower() != "local":
+            try:
+                ZoneInfo(self.timezone)
+            except (ZoneInfoNotFoundError, ValueError, KeyError) as exc:
+                raise ConfigValidationError(
+                    f"automation.timezone '{self.timezone}' is not a valid IANA timezone or 'local'"
+                ) from exc
+        else:
+            self.timezone = "local"
+        if (
+            isinstance(self.max_concurrent_routines, bool)
+            or not isinstance(self.max_concurrent_routines, int)
+            or not (1 <= self.max_concurrent_routines <= 4)
+        ):
+            raise ConfigValidationError(
+                "automation.max_concurrent_routines must be an integer between 1 and 4"
+            )
+        if not isinstance(self.systemd_user_timer, bool):
+            raise ConfigValidationError("automation.systemd_user_timer must be a boolean")
+
+
+@dataclass(slots=True)
+class ProfileConfig:
+    """User desktop and greeter profile metadata persisted by Settings & ConfigStore."""
+
+    displayName: str = ""
+    bio: str = ""
+    avatarPath: str = ""
+
+    def validate(self) -> None:
+        if not isinstance(self.displayName, str) or len(self.displayName) > 200:
+            raise ConfigValidationError(
+                "profile.displayName must be a string <= 200 characters"
+            )
+        if not isinstance(self.bio, str) or len(self.bio) > 2000:
+            raise ConfigValidationError("profile.bio must be a string <= 2000 characters")
+        if not isinstance(self.avatarPath, str) or len(self.avatarPath) > 4096:
+            raise ConfigValidationError(
+                "profile.avatarPath must be a string <= 4096 characters"
+            )
+
+
+@dataclass(slots=True)
+class UpdatesConfig:
+    """Shell update check, hot-reload, and config-sync preferences written by ConfigStore.qml."""
+
+    auto_check: bool = True
+    auto_reload: bool = True
+    sync_config: bool = False
+
+    def validate(self) -> None:
+        for flag_name in ("auto_check", "auto_reload", "sync_config"):
+            if not isinstance(getattr(self, flag_name), bool):
+                raise ConfigValidationError(f"updates.{flag_name} must be a boolean")
 
 
 @dataclass(slots=True)
@@ -389,7 +859,15 @@ class ShellConfig:
     spotlight: SpotlightConfig = field(default_factory=SpotlightConfig)
     ai: AiConfig = field(default_factory=AiConfig)
     exe: ExeConfig = field(default_factory=ExeConfig)
+    profile: ProfileConfig = field(default_factory=ProfileConfig)
+    updates: UpdatesConfig = field(default_factory=UpdatesConfig)
     safety: SafetyPolicyConfig = field(default_factory=SafetyPolicyConfig)
+    computer_use: ComputerUseConfig = field(default_factory=ComputerUseConfig)
+    voice: VoiceConfig = field(default_factory=VoiceConfig)
+    agents: AgentsConfig = field(default_factory=AgentsConfig)
+    integrations: IntegrationsConfig = field(default_factory=IntegrationsConfig)
+    research: ResearchConfig = field(default_factory=ResearchConfig)
+    automation: AutomationConfig = field(default_factory=AutomationConfig)
 
     def validate(self) -> None:
         if isinstance(self.schema_version, bool) or self.schema_version != 1:
@@ -403,7 +881,15 @@ class ShellConfig:
         self.spotlight.validate()
         self.ai.validate()
         self.exe.validate()
+        self.profile.validate()
+        self.updates.validate()
         self.safety.validate()
+        self.computer_use.validate()
+        self.voice.validate()
+        self.agents.validate()
+        self.integrations.validate()
+        self.research.validate()
+        self.automation.validate()
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -411,6 +897,9 @@ class ShellConfig:
         data["safety"]["require_confirmation_from_tier"] = int(
             self.safety.require_confirmation_from_tier
         )
+        for srv in data.get("integrations", {}).get("mcp_servers", []):
+            if "default_tier" in srv:
+                srv["default_tier"] = int(srv["default_tier"])
         return data
 
     def to_json(self) -> str:
@@ -422,7 +911,22 @@ class ShellConfig:
             raise ConfigValidationError("Root config must be a JSON/TOML object")
 
         allowed_top = {
-            "schema_version", "ai_enabled", "theme", "panel", "spotlight", "ai", "exe", "safety"
+            "schema_version",
+            "ai_enabled",
+            "theme",
+            "panel",
+            "spotlight",
+            "ai",
+            "exe",
+            "profile",
+            "updates",
+            "safety",
+            "computer_use",
+            "voice",
+            "agents",
+            "integrations",
+            "research",
+            "automation",
         }
         unknown = set(data.keys()) - allowed_top
         if unknown:
@@ -433,7 +937,39 @@ class ShellConfig:
         spotlight_raw = _expect_mapping(data.get("spotlight", {}), "spotlight")
         ai_raw = _expect_mapping(data.get("ai", {}), "ai")
         exe_raw = _expect_mapping(data.get("exe", {}), "exe")
+        profile_raw = dict(_expect_mapping(data.get("profile", {}), "profile"))
+        if "display_name" in profile_raw and "displayName" not in profile_raw:
+            profile_raw["displayName"] = profile_raw.pop("display_name")
+        if "avatar_path" in profile_raw and "avatarPath" not in profile_raw:
+            profile_raw["avatarPath"] = profile_raw.pop("avatar_path")
+        updates_raw = _expect_mapping(data.get("updates", {}), "updates")
         safety_raw = _expect_mapping(data.get("safety", {}), "safety")
+        computer_use_raw = _expect_mapping(data.get("computer_use", {}), "computer_use")
+        voice_raw = _expect_mapping(data.get("voice", {}), "voice")
+        agents_raw = _expect_mapping(data.get("agents", {}), "agents")
+        integrations_raw = dict(_expect_mapping(data.get("integrations", {}), "integrations"))
+        research_raw = _expect_mapping(data.get("research", {}), "research")
+        automation_raw = _expect_mapping(data.get("automation", {}), "automation")
+
+        raw_servers = integrations_raw.get("mcp_servers", [])
+        if not isinstance(raw_servers, list):
+            raise ConfigValidationError("integrations.mcp_servers must be a list")
+        parsed_servers: list[McpServerConfig] = []
+        for idx, entry in enumerate(raw_servers):
+            srv_map = dict(_expect_mapping(entry, f"integrations.mcp_servers[{idx}]"))
+            if "default_tier" in srv_map:
+                srv_map["default_tier"] = _parse_tier(
+                    srv_map["default_tier"],
+                    f"integrations.mcp_servers[{idx}].default_tier",
+                )
+            try:
+                parsed_servers.append(McpServerConfig(**srv_map))
+            except TypeError as exc:
+                raise ConfigValidationError(
+                    f"Invalid integrations.mcp_servers[{idx}] field: {exc}"
+                ) from exc
+        if "mcp_servers" in integrations_raw:
+            integrations_raw["mcp_servers"] = parsed_servers
 
         if "max_autonomous_tier" in safety_raw:
             safety_raw = {
@@ -468,7 +1004,15 @@ class ShellConfig:
                 spotlight=SpotlightConfig(**spotlight_raw),
                 ai=AiConfig(**ai_raw),
                 exe=ExeConfig(**exe_raw),
+                profile=ProfileConfig(**profile_raw),
+                updates=UpdatesConfig(**updates_raw),
                 safety=SafetyPolicyConfig(**safety_raw),
+                computer_use=ComputerUseConfig(**computer_use_raw),
+                voice=VoiceConfig(**voice_raw),
+                agents=AgentsConfig(**agents_raw),
+                integrations=IntegrationsConfig(**integrations_raw),
+                research=ResearchConfig(**research_raw),
+                automation=AutomationConfig(**automation_raw),
             )
         except TypeError as exc:
             raise ConfigValidationError(f"Invalid config field: {exc}") from exc
@@ -524,6 +1068,17 @@ def load_config(path: Path | None = None, *, fallback_on_error: bool | None = No
         if isinstance(exc, ConfigValidationError):
             raise
         raise ConfigValidationError(f"Failed to parse config {target}: {exc}") from exc
+
+
+def save_config(cfg: ShellConfig, path: Path | None = None) -> Path:
+    """Validate and atomically write a JSON configuration file."""
+    cfg.validate()
+    target = default_config_path() if path is None else path.expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.write_text(cfg.to_json(), encoding="utf-8")
+    tmp.replace(target)
+    return target
 
 
 def save_default_config(path: Path | None = None, *, overwrite: bool = False) -> Path:

@@ -147,6 +147,72 @@ def analyze_exe_failure(
             "missing_dlls": [],
         }
 
+    is_msix_stub = False
+    msix_kind = ""
+    try:
+        from sidr_exe.msix_unpacker import detect_msix_stub
+
+        stub = detect_msix_stub(Path(exe_path))
+        is_msix_stub = bool(stub.get("is_msix_or_store_stub"))
+        msix_kind = str(stub.get("kind") or "")
+    except Exception:
+        pass
+
+    store_err = any(
+        tok in low_err
+        for tok in (
+            "error_bad_netpath",
+            "ms-windows-store",
+            "windows.applicationmodel",
+            "appinstaller",
+            ".msix",
+            ".appx",
+        )
+    )
+    store_name = any(
+        tok in exe_name.lower()
+        for tok in ("whatsapp installer", "appinstaller", ".msix", ".appx")
+    )
+
+    # Exit code 53 (ERROR_BAD_NETPATH) & Windows Store / MSIX stubs must NEVER propose --prune
+    if exit_code == 53 or is_msix_stub or store_err or store_name:
+        if msix_kind in ("msix", "msixbundle", "appx") or exe_path.lower().endswith(
+            (".msix", ".msixbundle", ".appx", ".appxbundle")
+        ):
+            fix_cmd = f"{shlex.quote(hrun)} --msix-unpack {shlex.quote(exe_path)}"
+            summary = (
+                f"{exe_name} is a Windows Store / MSIX package — unpack via Tier-1.5 Zero-VM "
+                "or launch in Tier-2 Seamless Windows VM (do not prune prefix)"
+            )
+            guidance = (
+                "Tier-1.5 Zero-VM MSIX Unpacker extracts x64 .msix/.appx directly without a VM; "
+                "use --engine=vm if UWP/kernel services are required."
+            )
+        else:
+            fix_cmd = f"{shlex.quote(hrun)} --engine=vm {shlex.quote(exe_path)}"
+            summary = (
+                f"{exe_name} hit exit code {exit_code} (ERROR_BAD_NETPATH / Store stub) — "
+                "unpack MSIX or escalate to Tier-2 Seamless Windows VM"
+            )
+            guidance = (
+                "Exit 53 indicates a Windows Store / AppInstaller / MSIX stub. "
+                "Prefix preserved (never pruned). Use Tier-1.5 MSIX unpack when an archive is "
+                "present, or --engine=vm (setup via scripts/setup-winapps-vm.sh)."
+            )
+        tail_snip = (stderr_text or "").strip()[-240:]
+        return {
+            "issue": "msix_store_stub",
+            "title": f"Windows Store / MSIX stub detected ({exe_name})",
+            "summary": summary,
+            "fix_command": fix_cmd,
+            "diff_preview": (
+                f"Executable: {exe_path}\nExit code: {exit_code} (ERROR_BAD_NETPATH / Store stub)\n"
+                f"Guidance: {guidance}\nProposed action: {fix_cmd}"
+                + (f"\n\nStderr:\n{tail_snip}" if tail_snip else "")
+            ),
+            "missing_dlls": [],
+        }
+
     if prefix_id:
         fix_cmd = f"{shlex.quote(hrun)} --prune {shlex.quote(prefix_id)}"
         summary = f"{exe_name} exited with code {exit_code} — reset prefix '{prefix_id}'"

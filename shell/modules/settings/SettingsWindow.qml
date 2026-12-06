@@ -45,6 +45,20 @@ FloatingWindow {
     property string omnirouteVersion: ""
     property bool omnirouteBusy: false
     property string aiProbeSummary: "Not probed yet (click Save & Test)"
+    property var aiMemories: []
+    property string aiMemoryQuery: ""
+    property string aiMemoryStatus: "Not loaded yet"
+    property bool aiMemoryBusy: false
+    property string aiNewMemoryText: ""
+    property string aiNewMemoryCategory: "preference"
+    property var aiSkillsList: []
+    property string aiSkillsStatus: "Not loaded yet"
+    property var aiMcpServersList: []
+    property string aiMcpStatus: "Not loaded yet"
+    property bool aiIntegrationsBusy: false
+    property var aiRoutinesList: []
+    property string aiRoutinesStatus: "Not loaded yet"
+    property bool aiRoutinesBusy: false
 
     // Profile state (loaded lazily on Profile tab)
     property int _profileLoadedRev: 0
@@ -71,7 +85,21 @@ FloatingWindow {
         backend: "wined3d",
         binfmt_registered: false,
         binfmt_conf_exists: false,
-        prefixes: []
+        direct_msix_unpack: true,
+        auto_escalate_vm: true,
+        vm_profile: "auto",
+        prefixes: [],
+        vm: ({
+            configured: false,
+            state: "not_configured",
+            status_label: "Not Configured",
+            ram_mb: 0,
+            profile: "nano",
+            kvm_available: false,
+            freerdp_installed: false,
+            vm_apps_count: 0,
+            recommended_profile: ({ name: "nano", ram_mb: 512, max_ram_mb: 1024, vcpus: 1, gfx_mode: "rfx", potato_mode: false })
+        })
     })
     property bool exeBusy: false
     property string exeStatusMsg: ""
@@ -424,8 +452,11 @@ FloatingWindow {
                     win.omnirouteRunning = !!obj.omniroute_running;
                     win.omnirouteVersion = obj.omniroute_version || "";
                     const parts = [];
+                    const omniBlocked = !!(obj.providers && obj.providers.omniroute && obj.providers.omniroute.blocked_by_local_only);
                     parts.push(obj.omniroute_running
-                               ? ("OmniRoute: Online" + (obj.omniroute_version ? (" (" + obj.omniroute_version + ")") : ""))
+                               ? ("OmniRoute: Online"
+                                  + (win.omnirouteVersion ? (" (" + win.omnirouteVersion + ")") : "")
+                                  + (omniBlocked ? " [Blocked by Local-Only]" : ""))
                                : (obj.omniroute_installed ? "OmniRoute: Stopped" : "OmniRoute: Not installed"));
                     parts.push(obj.ollama_running
                                ? ("Ollama: Ready (" + (obj.ollama_models || []).length + ")")
@@ -468,11 +499,441 @@ FloatingWindow {
         omniActionProc.running = true;
     }
 
+    Process {
+        id: aiMemoryListProc
+        command: ["true"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                win.aiMemoryBusy = false;
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    if (Array.isArray(obj.results)) {
+                        const list = [];
+                        for (let i = 0; i < obj.results.length; i++) {
+                            list.push(obj.results[i]);
+                        }
+                        win.aiMemories = list;
+                        win.aiMemoryStatus = list.length + " matching memory item(s)";
+                    } else if (Array.isArray(obj.memories)) {
+                        win.aiMemories = obj.memories;
+                        const tot = obj.stats && obj.stats.total !== undefined ? obj.stats.total : obj.memories.length;
+                        const pausedTxt = obj.paused ? " (paused)" : "";
+                        win.aiMemoryStatus = tot + " stored in memory.db" + pausedTxt;
+                    }
+                } catch (e) {
+                    win.aiMemoryStatus = "Could not load memory.db";
+                }
+            }
+        }
+        onExited: win.aiMemoryBusy = false
+    }
+
+    Process {
+        id: aiMemoryActionProc
+        command: ["true"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                win.aiMemoryBusy = false;
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    if (obj.action === "rejected_secret") {
+                        win.aiMemoryStatus = "Blocked: secret/token cannot be stored";
+                    } else if (obj.action === "contradiction") {
+                        win.aiMemoryStatus = "Saved with conflict flag (" + (obj.warning || "review") + ")";
+                    } else if (obj.output !== undefined) {
+                        win.aiMemoryStatus = "Exported Markdown: " + (obj.output || "memory.md");
+                    } else if (obj.added !== undefined) {
+                        win.aiMemoryStatus = "Imported +" + obj.added + " (merged " + (obj.merged || 0) + ", blocked " + (obj.rejected_secrets || 0) + ")";
+                    } else if (obj.deleted !== undefined) {
+                        win.aiMemoryStatus = "Deleted " + obj.deleted + " item(s)";
+                    } else if (obj.ok) {
+                        win.aiMemoryStatus = "Memory updated (" + (obj.action || "ok") + ")";
+                    } else {
+                        win.aiMemoryStatus = obj.reason || obj.error || "Memory action failed";
+                    }
+                } catch (e) {
+                    win.aiMemoryStatus = "Memory update complete";
+                }
+                win.loadAiMemories();
+            }
+        }
+        onExited: win.aiMemoryBusy = false
+    }
+
+    Process {
+        id: aiMemoryFileProc
+        property string mode: ""
+        command: ["true"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const chosen = (text || "").trim();
+                if (chosen === "") return;
+                win.aiMemoryBusy = true;
+                if (aiMemoryFileProc.mode === "export") {
+                    aiMemoryActionProc.command = [
+                        "sh", "-c",
+                        "\"$HOME/projects/ai-native-shell/scripts/sidr\" memory export --output \"$1\"",
+                        "sidr-mem-export",
+                        chosen
+                    ];
+                } else {
+                    aiMemoryActionProc.command = [
+                        "sh", "-c",
+                        "\"$HOME/projects/ai-native-shell/scripts/sidr\" memory import --input \"$1\"",
+                        "sidr-mem-import",
+                        chosen
+                    ];
+                }
+                aiMemoryActionProc.running = false;
+                aiMemoryActionProc.running = true;
+            }
+        }
+    }
+
+    function loadAiMemories() {
+        const q = win.aiMemoryQuery.trim();
+        win.aiMemoryBusy = true;
+        if (q !== "") {
+            aiMemoryListProc.command = [
+                "sh", "-c",
+                "\"$HOME/projects/ai-native-shell/scripts/sidr\" memory search --query \"$1\" --limit 20",
+                "sidr-mem-search",
+                q
+            ];
+        } else {
+            aiMemoryListProc.command = [
+                "sh", "-c",
+                "\"$HOME/projects/ai-native-shell/scripts/sidr\" memory list --limit 25"
+            ];
+        }
+        aiMemoryListProc.running = false;
+        aiMemoryListProc.running = true;
+    }
+
+    function addAiMemory() {
+        const txt = win.aiNewMemoryText.trim();
+        if (txt === "" || win.aiMemoryBusy) return;
+        win.aiMemoryBusy = true;
+        aiMemoryActionProc.command = [
+            "sh", "-c",
+            "\"$HOME/projects/ai-native-shell/scripts/sidr\" memory add --content \"$1\" --category \"$2\"",
+            "sidr-mem-add",
+            txt,
+            win.aiNewMemoryCategory || "preference"
+        ];
+        win.aiNewMemoryText = "";
+        aiMemoryActionProc.running = false;
+        aiMemoryActionProc.running = true;
+    }
+
+    function deleteAiMemory(memId) {
+        if (!memId || win.aiMemoryBusy) return;
+        win.aiMemoryBusy = true;
+        aiMemoryActionProc.command = [
+            "sh", "-c",
+            "\"$HOME/projects/ai-native-shell/scripts/sidr\" memory delete --id \"$1\"",
+            "sidr-mem-del",
+            String(memId)
+        ];
+        aiMemoryActionProc.running = false;
+        aiMemoryActionProc.running = true;
+    }
+
+    function clearAiMemories() {
+        if (win.aiMemoryBusy) return;
+        win.aiMemoryBusy = true;
+        aiMemoryActionProc.command = [
+            "sh", "-c",
+            "\"$HOME/projects/ai-native-shell/scripts/sidr\" memory delete --all"
+        ];
+        aiMemoryActionProc.running = false;
+        aiMemoryActionProc.running = true;
+    }
+
+    function exportAiMemories() {
+        if (aiMemoryFileProc.running) return;
+        aiMemoryFileProc.mode = "export";
+        aiMemoryFileProc.command = [
+            "kdialog", "--title", "Export Sidr Memory Markdown",
+            "--getsavefilename", Quickshell.env("HOME") + "/sidr-memory.md",
+            "Markdown (*.md)"
+        ];
+        aiMemoryFileProc.running = true;
+    }
+
+    function importAiMemories() {
+        if (aiMemoryFileProc.running) return;
+        aiMemoryFileProc.mode = "import";
+        aiMemoryFileProc.command = [
+            "kdialog", "--title", "Import Sidr Memory Markdown",
+            "--getopenfilename", Quickshell.env("HOME"),
+            "Markdown (*.md)"
+        ];
+        aiMemoryFileProc.running = true;
+    }
+
+    Process {
+        id: aiSkillsListProc
+        command: ["sh", "-c", "\"$HOME/projects/ai-native-shell/scripts/sidr\" skills list --all"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                win.aiIntegrationsBusy = false;
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    if (Array.isArray(obj.skills)) {
+                        win.aiSkillsList = obj.skills;
+                        const activeCount = obj.skills.filter(function(s) { return s && s.enabled; }).length;
+                        win.aiSkillsStatus = activeCount + "/" + obj.skills.length + " active skill(s)";
+                    }
+                } catch (e) {
+                    win.aiSkillsStatus = "Could not load skills";
+                }
+            }
+        }
+        onExited: win.aiIntegrationsBusy = false
+    }
+
+    Process {
+        id: aiMcpListProc
+        command: ["sh", "-c", "\"$HOME/projects/ai-native-shell/scripts/sidr\" mcp list"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                win.aiIntegrationsBusy = false;
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    if (Array.isArray(obj.servers)) {
+                        win.aiMcpServersList = obj.servers;
+                        const enCount = obj.servers.filter(function(s) { return s && s.enabled; }).length;
+                        const modeStr = obj.local_only ? "local_only" : "remote_ok";
+                        win.aiMcpStatus = enCount + "/" + obj.servers.length + " enabled (" + modeStr + ")";
+                    }
+                } catch (e) {
+                    win.aiMcpStatus = "Could not load MCP servers";
+                }
+            }
+        }
+        onExited: win.aiIntegrationsBusy = false
+    }
+
+    Process {
+        id: aiMcpActionProc
+        command: ["true"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                win.aiIntegrationsBusy = false;
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    if (obj && obj.handshake) {
+                        const toolCnt = Array.isArray(obj.tools) ? obj.tools.length : 0;
+                        win.aiMcpStatus = String(obj.server || "MCP") + ": OK (" + toolCnt + " tool(s))";
+                    } else if (obj && obj.error) {
+                        win.aiMcpStatus = String(obj.error);
+                    }
+                } catch (e) {}
+                win.loadAiIntegrations();
+            }
+        }
+        onExited: win.aiIntegrationsBusy = false
+    }
+
+    function loadAiIntegrations() {
+        win.aiIntegrationsBusy = true;
+        aiSkillsListProc.running = false;
+        aiSkillsListProc.running = true;
+        aiMcpListProc.running = false;
+        aiMcpListProc.running = true;
+    }
+
+    function toggleSkillEnabled(skillName, currentlyEnabled) {
+        if (!skillName) return;
+        const nextEnabled = !currentlyEnabled;
+        if (win.configStore) {
+            win.configStore.setSkillEnabled(skillName, nextEnabled);
+        }
+        aiMcpActionProc.command = [
+            "sh", "-c",
+            "\"$HOME/projects/ai-native-shell/scripts/sidr\" skills " + (nextEnabled ? "enable" : "disable") + " \"$1\"",
+            "sidr-skill-toggle",
+            String(skillName)
+        ];
+        aiMcpActionProc.running = false;
+        aiMcpActionProc.running = true;
+    }
+
+    function toggleMcpServerEnabled(serverName, currentlyEnabled) {
+        if (!serverName) return;
+        const nextEnabled = !currentlyEnabled;
+        if (win.configStore) {
+            win.configStore.setMcpServerEnabled(serverName, nextEnabled);
+        }
+        aiMcpActionProc.command = [
+            "sh", "-c",
+            "\"$HOME/projects/ai-native-shell/scripts/sidr\" mcp " + (nextEnabled ? "enable" : "disable") + " \"$1\"",
+            "sidr-mcp-toggle",
+            String(serverName)
+        ];
+        aiMcpActionProc.running = false;
+        aiMcpActionProc.running = true;
+    }
+
+    function testMcpServer(serverName) {
+        if (!serverName || win.aiIntegrationsBusy) return;
+        win.aiIntegrationsBusy = true;
+        win.aiMcpStatus = "Testing " + serverName + "...";
+        aiMcpActionProc.command = [
+            "sh", "-c",
+            "\"$HOME/projects/ai-native-shell/scripts/sidr\" mcp test \"$1\"",
+            "sidr-mcp-test",
+            String(serverName)
+        ];
+        aiMcpActionProc.running = false;
+        aiMcpActionProc.running = true;
+    }
+
     function loadAiSecretsAndProbe() {
         aiSecretsLoadProc.running = false;
         aiSecretsLoadProc.running = true;
         aiProbeProc.running = false;
         aiProbeProc.running = true;
+        win.loadAiMemories();
+        win.loadAiIntegrations();
+        win.loadAiRoutines();
+    }
+
+    Process {
+        id: aiRoutinesListProc
+        command: ["sh", "-c", "\"$HOME/projects/ai-native-shell/scripts/sidr\" routines list --all"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                win.aiRoutinesBusy = false;
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    if (Array.isArray(obj.routines)) {
+                        win.aiRoutinesList = obj.routines;
+                        const activeCnt = obj.routines.filter(function(r) { return r && r.enabled; }).length;
+                        win.aiRoutinesStatus = activeCnt + " active / " + obj.routines.length + " total";
+                    }
+                } catch (e) {
+                    win.aiRoutinesStatus = "Could not load routines";
+                }
+            }
+        }
+        onExited: win.aiRoutinesBusy = false
+    }
+
+    Process {
+        id: aiRoutinesActionProc
+        command: ["true"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                win.aiRoutinesBusy = false;
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    if (obj && obj.error) {
+                        win.aiRoutinesStatus = String(obj.error);
+                    } else if (obj && obj.summary) {
+                        win.aiRoutinesStatus = String(obj.summary);
+                    }
+                } catch (e) {}
+                win.loadAiRoutines();
+            }
+        }
+        onExited: win.aiRoutinesBusy = false
+    }
+
+    function loadAiRoutines() {
+        win.aiRoutinesBusy = true;
+        aiRoutinesListProc.running = false;
+        aiRoutinesListProc.running = true;
+    }
+
+    function toggleRoutineEnabled(routineName, currentlyEnabled) {
+        if (!routineName || win.aiRoutinesBusy) return;
+        win.aiRoutinesBusy = true;
+        const subCmd = currentlyEnabled ? "disable" : "enable";
+        aiRoutinesActionProc.command = [
+            "sh", "-c",
+            "\"$HOME/projects/ai-native-shell/scripts/sidr\" routines " + subCmd + " \"$1\"",
+            "sidr-rtn-toggle",
+            String(routineName)
+        ];
+        aiRoutinesActionProc.running = false;
+        aiRoutinesActionProc.running = true;
+    }
+
+    function removeRoutine(routineName) {
+        if (!routineName || win.aiRoutinesBusy) return;
+        win.aiRoutinesBusy = true;
+        aiRoutinesActionProc.command = [
+            "sh", "-c",
+            "\"$HOME/projects/ai-native-shell/scripts/sidr\" routines remove \"$1\"",
+            "sidr-rtn-rm",
+            String(routineName)
+        ];
+        aiRoutinesActionProc.running = false;
+        aiRoutinesActionProc.running = true;
+    }
+
+    function runRoutineNow(routineName) {
+        if (!routineName || win.aiRoutinesBusy) return;
+        win.aiRoutinesBusy = true;
+        win.aiRoutinesStatus = "Running " + routineName + "...";
+        aiRoutinesActionProc.command = [
+            "sh", "-c",
+            "\"$HOME/projects/ai-native-shell/scripts/sidr\" routines run \"$1\" --no-notify >/dev/null",
+            "sidr-rtn-run",
+            String(routineName)
+        ];
+        aiRoutinesActionProc.running = false;
+        aiRoutinesActionProc.running = true;
+    }
+
+    function addQuickReminder(msgText, atExpr) {
+        const cleanMsg = String(msgText || "").trim();
+        if (cleanMsg === "" || win.aiRoutinesBusy) return;
+        win.aiRoutinesBusy = true;
+        aiRoutinesActionProc.command = [
+            "sh", "-c",
+            "\"$HOME/projects/ai-native-shell/scripts/sidr\" routines remind --message \"$1\" --at \"$2\"",
+            "sidr-rtn-rem",
+            cleanMsg,
+            String(atExpr || "+15m").trim() || "+15m"
+        ];
+        aiRoutinesActionProc.running = false;
+        aiRoutinesActionProc.running = true;
+    }
+
+    function setupMorningBriefing() {
+        if (win.aiRoutinesBusy) return;
+        win.aiRoutinesBusy = true;
+        aiRoutinesActionProc.command = [
+            "sh", "-c",
+            "\"$HOME/projects/ai-native-shell/scripts/sidr\" routines add morning-briefing --kind morning_briefing --schedule-type daily --schedule 08:00 --prompt \"Daily Sidr briefing\" >/dev/null 2>&1 || true; "
+            + "\"$HOME/projects/ai-native-shell/scripts/sidr\" routines systemd-sync --enable && notify-send \"Sidr AI\" \"Configured 0-RAM Morning Briefing & sidr-automation.timer\"",
+            "sidr-brief-setup"
+        ];
+        aiRoutinesActionProc.running = false;
+        aiRoutinesActionProc.running = true;
+    }
+
+    function syncAutomationTimer(enableFlag) {
+        if (win.aiRoutinesBusy) return;
+        win.aiRoutinesBusy = true;
+        aiRoutinesActionProc.command = [
+            "sh", "-c",
+            "\"$HOME/projects/ai-native-shell/scripts/sidr\" routines systemd-sync " + (enableFlag ? "--enable" : "--disable"),
+            "sidr-sys-sync"
+        ];
+        aiRoutinesActionProc.running = false;
+        aiRoutinesActionProc.running = true;
     }
 
     Process {
@@ -551,6 +1012,58 @@ FloatingWindow {
         }
         exePruneProc.running = false;
         exePruneProc.running = true;
+    }
+
+    Process {
+        id: exeVmActionProc
+        command: ["true"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                win.exeBusy = false;
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    if (obj) {
+                        if (typeof obj.count === "number") {
+                            win.exeStatusMsg = "Scanned " + obj.count + " VM app(s) into Sidr Spotlight";
+                        } else if (obj.ok && obj.state === "running") {
+                            win.exeStatusMsg = "Tier-2 VM active (" + Number(obj.ram_mb || 0) + " MB · " + String(obj.profile || "nano") + ")";
+                        } else if (obj.ok) {
+                            win.exeStatusMsg = "Tier-2 VM torn down · 0 MB idle RAM";
+                        } else if (obj.error) {
+                            win.exeStatusMsg = String(obj.error);
+                        }
+                    }
+                } catch (e) {}
+                win.loadExeStatus();
+            }
+        }
+        onExited: win.exeBusy = false
+    }
+
+    function toggleVmPower() {
+        if (win.exeBusy) return;
+        const vmObj = win.exeStatus.vm || ({});
+        const isRunning = String(vmObj.state || "") === "running";
+        win.exeBusy = true;
+        win.exeStatusMsg = isRunning ? "Tearing down Tier-2 VM (0 MB RAM)…" : "Waking Tier-2 VM from hot snapshot…";
+        exeVmActionProc.command = [
+            "sh", "-c",
+            isRunning
+                ? "\"$HOME/projects/ai-native-shell/bin/hybrid-run\" --vm-teardown"
+                : "\"$HOME/projects/ai-native-shell/bin/hybrid-run\" --vm-wake"
+        ];
+        exeVmActionProc.running = false;
+        exeVmActionProc.running = true;
+    }
+
+    function scanVmApps() {
+        if (win.exeBusy) return;
+        win.exeBusy = true;
+        win.exeStatusMsg = "Scanning VM Start Menu apps…";
+        exeVmActionProc.command = ["sh", "-c", "\"$HOME/projects/ai-native-shell/bin/hybrid-run\" --vm-scan"];
+        exeVmActionProc.running = false;
+        exeVmActionProc.running = true;
     }
 
     function saveAiSecretsAndProbe() {
@@ -3006,7 +3519,7 @@ FloatingWindow {
 
                             // 7. SERVICES & AI TAB
                             SettingsCard {
-                                visible: win.matchesSearch("ai", "services ai robot assistant ollama gemini anthropic openai memory privacy strictness approval schedule dock pill")
+                                visible: win.matchesSearch("ai", "services ai robot assistant ollama gemini anthropic openai memory privacy strictness approval schedule dock pill skills mcp integrations research documents searxng duckduckgo brave excluded automation routines reminders briefing timer timezone")
                                 title: "AI Robot & System Services"
                                 subtitle: "Zero-idle-RAM Pydantic AI V2 Dock Pill, provider routing, privacy & 4-tier approvals"
 
@@ -3025,13 +3538,286 @@ FloatingWindow {
 
                                 SettingsToggleRow {
                                     label: "Pause AI Persistent Memory"
-                                    description: "Stop reading/writing ~/.local/share/sidr/USER.md & MEMORY.md cleanly"
+                                    description: "Pause reading/writing Sidr SQLite memory (memory.db) & legacy Markdown cleanly"
                                     iconName: "lock"
                                     checked: win.configStore ? win.configStore.aiMemoryPaused : false
                                     onToggled: function(val) {
                                         if (win.configStore) {
                                             win.configStore.aiMemoryPaused = val;
                                             win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Local-Only AI Mode"
+                                    description: "Block cloud providers & cloud OmniRoute combos; keep prompts strictly local"
+                                    iconName: "lock"
+                                    checked: win.configStore ? win.configStore.safetyLocalOnly : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.safetyLocalOnly = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Automatic Provider Failover"
+                                    description: "Automatically fail over across eligible providers on 429/timeout/5xx errors"
+                                    iconName: "robot"
+                                    checked: win.configStore ? win.configStore.aiFailoverEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.aiFailoverEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Enable Computer Use (Screen & Window)"
+                                    description: "Allow Sidr to inspect Wayland/Hyprland windows, capture regions, and run local OCR"
+                                    iconName: "monitor"
+                                    checked: win.configStore ? win.configStore.computerUseEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.computerUseEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Allow Desktop Input Control"
+                                    description: "Permit Tier-2 approval-gated pointer clicks, scrolls, and keyboard injection"
+                                    iconName: "keyboard"
+                                    checked: win.configStore ? win.configStore.computerUseAllowInputControl : false
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.computerUseAllowInputControl = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Allow Cloud Vision Upload"
+                                    description: "Permit Tier-2 approved screenshots to vision-capable cloud models when Local-Only is off"
+                                    iconName: "cloud"
+                                    checked: win.configStore ? win.configStore.computerUseAllowCloudVision : false
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.computerUseAllowCloudVision = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Retain Screenshot History"
+                                    description: "Keep screenshots on disk instead of deleting ephemeral /tmp captures immediately"
+                                    iconName: "save"
+                                    checked: win.configStore ? win.configStore.computerUseRetainScreenshots : false
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.computerUseRetainScreenshots = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Enable Voice Pipeline"
+                                    description: "On-demand PipeWire capture, CPU VAD, local STT/TTS & push-to-talk (0 idle RAM)"
+                                    iconName: "microphone"
+                                    checked: win.configStore ? win.configStore.voiceEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.voiceEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Mute Microphone (Privacy Lock)"
+                                    description: "Block all microphone capture across CLI and Dock push-to-talk"
+                                    iconName: "lock"
+                                    checked: win.configStore ? win.configStore.voiceMuted : false
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.voiceMuted = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Allow Cloud Voice STT/TTS"
+                                    description: "Permit hosted STT/TTS backends when Local-Only Mode is disabled"
+                                    iconName: "cloud"
+                                    checked: win.configStore ? win.configStore.voiceAllowCloudVoice : false
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.voiceAllowCloudVoice = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Wake-Word Detection"
+                                    description: "Require 'Sidr' / 'Hey Sidr' wake phrase before routing voice transcripts"
+                                    iconName: "robot"
+                                    checked: win.configStore ? win.configStore.voiceWakeWordEnabled : false
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.voiceWakeWordEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsSegmentedRow {
+                                    label: "STT Backend"
+                                    description: "Local speech-to-text runtime priority"
+                                    options: [
+                                        { value: "auto",           label: "Auto" },
+                                        { value: "whisper.cpp",    label: "whisper.cpp" },
+                                        { value: "faster-whisper", label: "faster-whisper" },
+                                        { value: "vosk",           label: "Vosk" },
+                                        { value: "cloud",          label: "Cloud" }
+                                    ]
+                                    currentValue: win.configStore ? win.configStore.voiceSttBackend : "auto"
+                                    onSelected: function(v) {
+                                        if (win.configStore) {
+                                            win.configStore.voiceSttBackend = v;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsSegmentedRow {
+                                    label: "TTS Backend"
+                                    description: "Local text-to-speech synthesizer with immediate barge-in stop"
+                                    options: [
+                                        { value: "auto",      label: "Auto" },
+                                        { value: "piper",     label: "Piper" },
+                                        { value: "espeak-ng", label: "eSpeak-NG" },
+                                        { value: "spd-say",   label: "SpeechD" },
+                                        { value: "cloud",     label: "Cloud" }
+                                    ]
+                                    currentValue: win.configStore ? win.configStore.voiceTtsBackend : "auto"
+                                    onSelected: function(v) {
+                                        if (win.configStore) {
+                                            win.configStore.voiceTtsBackend = v;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsSliderRow {
+                                    label: "TTS Speech Speed"
+                                    description: "Playback rate multiplier for voice responses"
+                                    from: 50
+                                    to: 250
+                                    stepSize: 10
+                                    suffix: "%"
+                                    value: win.configStore ? Math.round(win.configStore.voiceTtsSpeed * 100) : 100
+                                    onValueEdited: function(v) {
+                                        if (win.configStore) {
+                                            win.configStore.voiceTtsSpeed = Math.round(v) / 100.0;
+                                            win.configStore.scheduleSave();
+                                        }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Text {
+                                            text: "Provider Priority Order (click chip to promote)"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.Medium
+                                            color: Tokens.subtext1
+                                            Layout.fillWidth: true
+                                        }
+                                        Rectangle {
+                                            implicitHeight: 22
+                                            implicitWidth: resetPriLbl.implicitWidth + 14
+                                            radius: 7
+                                            color: resetPriMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+                                            Text {
+                                                id: resetPriLbl
+                                                anchors.centerIn: parent
+                                                text: "Reset Order"
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: 10
+                                                color: Tokens.subtext0
+                                            }
+                                            MouseArea {
+                                                id: resetPriMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    if (win.configStore) {
+                                                        win.configStore.aiProviderPriority = win.configStore.defaultAiProviderPriority.slice();
+                                                        win.configStore.saveConfig();
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+
+                                        Repeater {
+                                            model: win.configStore ? win.configStore.aiProviderPriority : []
+                                            delegate: Rectangle {
+                                                id: priChip
+                                                required property string modelData
+                                                required property int index
+                                                implicitHeight: 24
+                                                implicitWidth: priTxt.implicitWidth + 16
+                                                radius: 8
+                                                color: priChipMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+                                                border.color: priChip.index === 0 ? Tokens.accentMauve : Tokens.borderSubtle
+                                                border.width: 1
+
+                                                Text {
+                                                    id: priTxt
+                                                    anchors.centerIn: parent
+                                                    text: (priChip.index + 1) + ". " + priChip.modelData
+                                                    font.family: Tokens.fontMono
+                                                    font.pixelSize: 10
+                                                    color: priChip.index === 0 ? Tokens.accentMauve : Tokens.text
+                                                }
+
+                                                MouseArea {
+                                                    id: priChipMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: {
+                                                        if (win.configStore && priChip.index > 0) {
+                                                            const next = win.configStore.aiProviderPriority.slice();
+                                                            const tmp = next[priChip.index - 1];
+                                                            next[priChip.index - 1] = next[priChip.index];
+                                                            next[priChip.index] = tmp;
+                                                            win.configStore.aiProviderPriority = next;
+                                                            win.configStore.saveConfig();
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -3195,7 +3981,7 @@ FloatingWindow {
                                             anchors.centerIn: parent
                                             spacing: 6
                                             MonoIcon { anchors.verticalCenter: parent.verticalCenter; name: "timer"; size: 14; color: Tokens.accentMauve }
-                                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Generate 0-RAM Daily Timer"; font.family: Tokens.fontSans; font.pixelSize: Tokens.fontSizeXs; font.weight: Font.Medium; color: Tokens.text }
+                                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Enable Morning Briefing (0-RAM)"; font.family: Tokens.fontSans; font.pixelSize: Tokens.fontSizeXs; font.weight: Font.Medium; color: Tokens.text }
                                         }
 
                                         MouseArea {
@@ -3203,10 +3989,13 @@ FloatingWindow {
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: Quickshell.execDetached([
-                                                "sh", "-c",
-                                                "\"$HOME/projects/ai-native-shell/scripts/sidr\" schedule-template --name daily-brief --calendar daily --prompt \"system status\" --enable >/dev/null && notify-send \"Sidr AI\" \"Enabled sidr-ai-daily-brief.timer via systemd --user\""
-                                            ])
+                                            onClicked: {
+                                                if (win.configStore) {
+                                                    win.configStore.automationSystemdUserTimer = true;
+                                                    win.configStore.scheduleSave();
+                                                }
+                                                win.setupMorningBriefing();
+                                            }
                                         }
                                     }
                                 }
@@ -3558,10 +4347,7 @@ FloatingWindow {
                                                     anchors.fill: parent
                                                     hoverEnabled: true
                                                     cursorShape: Qt.PointingHandCursor
-                                                    onClicked: Quickshell.execDetached([
-                                                        "sh", "-c",
-                                                        "rm -f \"$HOME/.local/share/sidr/MEMORY.md\" && notify-send \"Sidr AI\" \"Cleared ~/.local/share/sidr/MEMORY.md\""
-                                                    ])
+                                                    onClicked: win.clearAiMemories()
                                                 }
                                             }
 
@@ -3572,6 +4358,1163 @@ FloatingWindow {
                                                 font.pixelSize: 10
                                                 color: Tokens.subtext1
                                                 elide: Text.ElideRight
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            implicitHeight: memPanelCol.implicitHeight + 16
+                                            radius: 10
+                                            color: Tokens.glassRecessed
+                                            border.color: Tokens.borderSubtle
+                                            border.width: 1
+
+                                            ColumnLayout {
+                                                id: memPanelCol
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.top: parent.top
+                                                anchors.margins: 8
+                                                spacing: 8
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 8
+
+                                                    Text {
+                                                        text: "Persistent Memory (memory.db)"
+                                                        font.family: Tokens.fontSans
+                                                        font.pixelSize: Tokens.fontSizeSm
+                                                        font.weight: Font.DemiBold
+                                                        color: Tokens.text
+                                                        Layout.fillWidth: true
+                                                    }
+
+                                                    Text {
+                                                        text: win.aiMemoryStatus
+                                                        font.family: Tokens.fontMono
+                                                        font.pixelSize: 10
+                                                        color: Tokens.subtext0
+                                                        elide: Text.ElideRight
+                                                    }
+                                                }
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 6
+
+                                                    Rectangle {
+                                                        Layout.fillWidth: true
+                                                        implicitHeight: 28
+                                                        radius: 7
+                                                        color: Tokens.base
+                                                        border.color: memSearchInput.activeFocus ? Tokens.accentMauve : Tokens.borderSubtle
+                                                        border.width: 1
+
+                                                        TextInput {
+                                                            id: memSearchInput
+                                                            anchors.fill: parent
+                                                            anchors.leftMargin: 8
+                                                            anchors.rightMargin: 8
+                                                            verticalAlignment: Text.AlignVCenter
+                                                            font.family: Tokens.fontSans
+                                                            font.pixelSize: Tokens.fontSizeXs
+                                                            color: Tokens.text
+                                                            clip: true
+                                                            onTextChanged: win.aiMemoryQuery = text
+                                                            Keys.onReturnPressed: win.loadAiMemories()
+
+                                                            Text {
+                                                                anchors.fill: parent
+                                                                verticalAlignment: Text.AlignVCenter
+                                                                visible: memSearchInput.text === ""
+                                                                text: "Search memories (BM25 + TF-IDF)..."
+                                                                font.family: Tokens.fontSans
+                                                                font.pixelSize: Tokens.fontSizeXs
+                                                                color: Tokens.overlay0
+                                                            }
+                                                        }
+                                                    }
+
+                                                    Rectangle {
+                                                        implicitHeight: 28
+                                                        implicitWidth: memSearchBtnLbl.implicitWidth + 14
+                                                        radius: 7
+                                                        color: memSearchBtnMouse.containsMouse ? Tokens.pillHover : Tokens.base
+                                                        Text {
+                                                            id: memSearchBtnLbl
+                                                            anchors.centerIn: parent
+                                                            text: "Search"
+                                                            font.family: Tokens.fontSans
+                                                            font.pixelSize: 11
+                                                            color: Tokens.text
+                                                        }
+                                                        MouseArea {
+                                                            id: memSearchBtnMouse
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: win.loadAiMemories()
+                                                        }
+                                                    }
+
+                                                    Rectangle {
+                                                        implicitHeight: 28
+                                                        implicitWidth: memExportBtnLbl.implicitWidth + 14
+                                                        radius: 7
+                                                        color: memExportBtnMouse.containsMouse ? Tokens.pillHover : Tokens.base
+                                                        Text {
+                                                            id: memExportBtnLbl
+                                                            anchors.centerIn: parent
+                                                            text: "Export MD"
+                                                            font.family: Tokens.fontSans
+                                                            font.pixelSize: 11
+                                                            color: Tokens.text
+                                                        }
+                                                        MouseArea {
+                                                            id: memExportBtnMouse
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: win.exportAiMemories()
+                                                        }
+                                                    }
+
+                                                    Rectangle {
+                                                        implicitHeight: 28
+                                                        implicitWidth: memImportBtnLbl.implicitWidth + 14
+                                                        radius: 7
+                                                        color: memImportBtnMouse.containsMouse ? Tokens.pillHover : Tokens.base
+                                                        Text {
+                                                            id: memImportBtnLbl
+                                                            anchors.centerIn: parent
+                                                            text: "Import MD"
+                                                            font.family: Tokens.fontSans
+                                                            font.pixelSize: 11
+                                                            color: Tokens.text
+                                                        }
+                                                        MouseArea {
+                                                            id: memImportBtnMouse
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: win.importAiMemories()
+                                                        }
+                                                    }
+                                                }
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 6
+
+                                                    Rectangle {
+                                                        Layout.fillWidth: true
+                                                        implicitHeight: 28
+                                                        radius: 7
+                                                        color: Tokens.base
+                                                        border.color: memAddInput.activeFocus ? Tokens.accentMauve : Tokens.borderSubtle
+                                                        border.width: 1
+
+                                                        TextInput {
+                                                            id: memAddInput
+                                                            anchors.fill: parent
+                                                            anchors.leftMargin: 8
+                                                            anchors.rightMargin: 8
+                                                            verticalAlignment: Text.AlignVCenter
+                                                            font.family: Tokens.fontSans
+                                                            font.pixelSize: Tokens.fontSizeXs
+                                                            color: Tokens.text
+                                                            clip: true
+                                                            text: win.aiNewMemoryText
+                                                            onTextChanged: {
+                                                                if (win.aiNewMemoryText !== text) {
+                                                                    win.aiNewMemoryText = text;
+                                                                }
+                                                            }
+                                                            Keys.onReturnPressed: win.addAiMemory()
+
+                                                            Text {
+                                                                anchors.fill: parent
+                                                                verticalAlignment: Text.AlignVCenter
+                                                                visible: memAddInput.text === ""
+                                                                text: "Add preference, profile, project, or decision note..."
+                                                                font.family: Tokens.fontSans
+                                                                font.pixelSize: Tokens.fontSizeXs
+                                                                color: Tokens.overlay0
+                                                            }
+                                                        }
+                                                    }
+
+                                                    Repeater {
+                                                        model: ["preference", "project", "decision", "profile", "task"]
+                                                        delegate: Rectangle {
+                                                            id: catChip
+                                                            required property string modelData
+                                                            implicitHeight: 24
+                                                            implicitWidth: catChipLbl.implicitWidth + 12
+                                                            radius: 6
+                                                            color: win.aiNewMemoryCategory === catChip.modelData ? Tokens.accentMauve : Tokens.base
+                                                            Text {
+                                                                id: catChipLbl
+                                                                anchors.centerIn: parent
+                                                                text: catChip.modelData
+                                                                font.family: Tokens.fontMono
+                                                                font.pixelSize: 10
+                                                                color: win.aiNewMemoryCategory === catChip.modelData ? Tokens.accentText : Tokens.subtext1
+                                                            }
+                                                            MouseArea {
+                                                                anchors.fill: parent
+                                                                cursorShape: Qt.PointingHandCursor
+                                                                onClicked: win.aiNewMemoryCategory = catChip.modelData
+                                                            }
+                                                        }
+                                                    }
+
+                                                    Rectangle {
+                                                        implicitHeight: 28
+                                                        implicitWidth: memAddBtnLbl.implicitWidth + 14
+                                                        radius: 7
+                                                        color: memAddBtnMouse.containsMouse ? Tokens.accentLavender : Tokens.accentMauve
+                                                        Text {
+                                                            id: memAddBtnLbl
+                                                            anchors.centerIn: parent
+                                                            text: "Save"
+                                                            font.family: Tokens.fontSans
+                                                            font.pixelSize: 11
+                                                            font.weight: Font.DemiBold
+                                                            color: Tokens.accentText
+                                                        }
+                                                        MouseArea {
+                                                            id: memAddBtnMouse
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: win.addAiMemory()
+                                                        }
+                                                    }
+                                                }
+
+                                                Text {
+                                                    visible: win.aiMemories.length === 0
+                                                    text: "No memories stored yet."
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: 11
+                                                    color: Tokens.overlay0
+                                                }
+
+                                                Repeater {
+                                                    model: win.aiMemories
+                                                    delegate: Rectangle {
+                                                        id: memRow
+                                                        required property var modelData
+                                                        Layout.fillWidth: true
+                                                        implicitHeight: memRowLayout.implicitHeight + 10
+                                                        radius: 7
+                                                        color: Tokens.base
+                                                        border.color: memRow.modelData.contradicts_id ? Tokens.red : Tokens.borderSubtle
+                                                        border.width: 1
+
+                                                        RowLayout {
+                                                            id: memRowLayout
+                                                            anchors.left: parent.left
+                                                            anchors.right: parent.right
+                                                            anchors.top: parent.top
+                                                            anchors.margins: 6
+                                                            spacing: 6
+
+                                                            Text {
+                                                                text: "[" + String(memRow.modelData.category || "memory") + "]"
+                                                                      + (memRow.modelData.project_scope ? (" (" + String(memRow.modelData.project_scope) + ")") : "")
+                                                                      + (memRow.modelData.contradicts_id ? " [conflict]" : "")
+                                                                font.family: Tokens.fontMono
+                                                                font.pixelSize: 10
+                                                                color: memRow.modelData.contradicts_id ? Tokens.red : Tokens.accentMauve
+                                                            }
+
+                                                            Text {
+                                                                Layout.fillWidth: true
+                                                                text: String(memRow.modelData.content || "")
+                                                                font.family: Tokens.fontSans
+                                                                font.pixelSize: 11
+                                                                color: Tokens.text
+                                                                wrapMode: Text.Wrap
+                                                            }
+
+                                                            Rectangle {
+                                                                implicitHeight: 22
+                                                                implicitWidth: delMemLbl.implicitWidth + 10
+                                                                radius: 6
+                                                                color: delMemMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+                                                                Text {
+                                                                    id: delMemLbl
+                                                                    anchors.centerIn: parent
+                                                                    text: "Delete"
+                                                                    font.family: Tokens.fontSans
+                                                                    font.pixelSize: 10
+                                                                    color: Tokens.red
+                                                                }
+                                                                MouseArea {
+                                                                    id: delMemMouse
+                                                                    anchors.fill: parent
+                                                                    hoverEnabled: true
+                                                                    cursorShape: Qt.PointingHandCursor
+                                                                    onClicked: win.deleteAiMemory(memRow.modelData.id)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Phase 7: Declarative Skills & MCP Servers Integrations
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            implicitHeight: intPanelCol.implicitHeight + 16
+                                            radius: 10
+                                            color: Tokens.glassRecessed
+                                            border.color: Tokens.borderSubtle
+                                            border.width: 1
+
+                                            ColumnLayout {
+                                                id: intPanelCol
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.top: parent.top
+                                                anchors.margins: 8
+                                                spacing: 8
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 8
+
+                                                    Text {
+                                                        text: "Skills & MCP Integrations"
+                                                        font.family: Tokens.fontSans
+                                                        font.pixelSize: Tokens.fontSizeSm
+                                                        font.weight: Font.DemiBold
+                                                        color: Tokens.text
+                                                        Layout.fillWidth: true
+                                                    }
+
+                                                    Text {
+                                                        text: win.aiSkillsStatus + " · " + win.aiMcpStatus
+                                                        font.family: Tokens.fontMono
+                                                        font.pixelSize: 10
+                                                        color: Tokens.subtext0
+                                                        elide: Text.ElideRight
+                                                    }
+
+                                                    Rectangle {
+                                                        implicitHeight: 24
+                                                        implicitWidth: intRefreshLbl.implicitWidth + 14
+                                                        radius: 6
+                                                        color: intRefreshMouse.containsMouse ? Tokens.pillHover : Tokens.base
+                                                        Text {
+                                                            id: intRefreshLbl
+                                                            anchors.centerIn: parent
+                                                            text: "Refresh"
+                                                            font.family: Tokens.fontSans
+                                                            font.pixelSize: 10
+                                                            color: Tokens.text
+                                                        }
+                                                        MouseArea {
+                                                            id: intRefreshMouse
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: win.loadAiIntegrations()
+                                                        }
+                                                    }
+                                                }
+
+                                                SettingsToggleRow {
+                                                    label: "Enable Declarative Skills"
+                                                    description: "Skills provide progressive SKILL.md guidance without escalating SafetyBroker permissions"
+                                                    iconName: "sparkles"
+                                                    checked: win.configStore ? win.configStore.integrationsSkillsEnabled : true
+                                                    onToggled: function(val) {
+                                                        if (win.configStore) {
+                                                            win.configStore.integrationsSkillsEnabled = val;
+                                                            win.configStore.saveConfig();
+                                                        }
+                                                    }
+                                                }
+
+                                                Text {
+                                                    text: "Installed & Built-in Skills (" + win.aiSkillsList.length + ")"
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.Medium
+                                                    color: Tokens.subtext1
+                                                }
+
+                                                Repeater {
+                                                    model: win.aiSkillsList
+                                                    delegate: Rectangle {
+                                                        id: skillRow
+                                                        required property var modelData
+                                                        Layout.fillWidth: true
+                                                        implicitHeight: skillRowLayout.implicitHeight + 10
+                                                        radius: 7
+                                                        color: Tokens.base
+                                                        border.color: skillRow.modelData.valid === false ? Tokens.red : Tokens.borderSubtle
+                                                        border.width: 1
+
+                                                        RowLayout {
+                                                            id: skillRowLayout
+                                                            anchors.left: parent.left
+                                                            anchors.right: parent.right
+                                                            anchors.top: parent.top
+                                                            anchors.margins: 6
+                                                            spacing: 6
+
+                                                            ColumnLayout {
+                                                                Layout.fillWidth: true
+                                                                spacing: 2
+
+                                                                Text {
+                                                                    text: String(skillRow.modelData.name || "skill")
+                                                                          + " v" + String(skillRow.modelData.version || "1.0.0")
+                                                                          + " (" + String(skillRow.modelData.source || "local") + ")"
+                                                                          + (skillRow.modelData.valid === false ? " [invalid]" : "")
+                                                                    font.family: Tokens.fontMono
+                                                                    font.pixelSize: 10
+                                                                    color: skillRow.modelData.valid === false ? Tokens.red : Tokens.accentMauve
+                                                                }
+
+                                                                Text {
+                                                                    Layout.fillWidth: true
+                                                                    text: String(skillRow.modelData.description || "")
+                                                                    font.family: Tokens.fontSans
+                                                                    font.pixelSize: 11
+                                                                    color: Tokens.subtext0
+                                                                    wrapMode: Text.Wrap
+                                                                }
+                                                            }
+
+                                                            Rectangle {
+                                                                implicitHeight: 22
+                                                                implicitWidth: skillTogLbl.implicitWidth + 12
+                                                                radius: 6
+                                                                color: skillRow.modelData.enabled ? Tokens.accentMauve : Tokens.glassRecessed
+                                                                Text {
+                                                                    id: skillTogLbl
+                                                                    anchors.centerIn: parent
+                                                                    text: skillRow.modelData.enabled ? "Enabled" : "Disabled"
+                                                                    font.family: Tokens.fontSans
+                                                                    font.pixelSize: 10
+                                                                    color: skillRow.modelData.enabled ? Tokens.accentText : Tokens.subtext1
+                                                                }
+                                                                MouseArea {
+                                                                    anchors.fill: parent
+                                                                    cursorShape: Qt.PointingHandCursor
+                                                                    onClicked: win.toggleSkillEnabled(skillRow.modelData.name, !!skillRow.modelData.enabled)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                Text {
+                                                    text: "Configured MCP Servers (" + win.aiMcpServersList.length + ")"
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.Medium
+                                                    color: Tokens.subtext1
+                                                }
+
+                                                Text {
+                                                    visible: win.aiMcpServersList.length === 0
+                                                    text: "No MCP servers configured (add entries in integrations.mcp_servers or ~/.config/sidr/mcp.json)."
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: 11
+                                                    color: Tokens.overlay0
+                                                    wrapMode: Text.Wrap
+                                                    Layout.fillWidth: true
+                                                }
+
+                                                Repeater {
+                                                    model: win.aiMcpServersList
+                                                    delegate: Rectangle {
+                                                        id: mcpRow
+                                                        required property var modelData
+                                                        Layout.fillWidth: true
+                                                        implicitHeight: mcpRowLayout.implicitHeight + 10
+                                                        radius: 7
+                                                        color: Tokens.base
+                                                        border.color: mcpRow.modelData.blocked_reason ? Tokens.red : Tokens.borderSubtle
+                                                        border.width: 1
+
+                                                        RowLayout {
+                                                            id: mcpRowLayout
+                                                            anchors.left: parent.left
+                                                            anchors.right: parent.right
+                                                            anchors.top: parent.top
+                                                            anchors.margins: 6
+                                                            spacing: 6
+
+                                                            ColumnLayout {
+                                                                Layout.fillWidth: true
+                                                                spacing: 2
+
+                                                                Text {
+                                                                    text: String(mcpRow.modelData.name || "mcp")
+                                                                          + " [" + String(mcpRow.modelData.transport || "stdio")
+                                                                          + " · Tier " + String(mcpRow.modelData.default_tier !== undefined ? mcpRow.modelData.default_tier : 2) + "]"
+                                                                          + (mcpRow.modelData.blocked_reason ? (" · " + String(mcpRow.modelData.blocked_reason)) : "")
+                                                                    font.family: Tokens.fontMono
+                                                                    font.pixelSize: 10
+                                                                    color: mcpRow.modelData.blocked_reason ? Tokens.red : Tokens.accentBlue
+                                                                }
+
+                                                                Text {
+                                                                    Layout.fillWidth: true
+                                                                    text: mcpRow.modelData.url
+                                                                          ? String(mcpRow.modelData.url)
+                                                                          : (String(mcpRow.modelData.command || "") + " " + (Array.isArray(mcpRow.modelData.args) ? mcpRow.modelData.args.join(" ") : "")).trim()
+                                                                    font.family: Tokens.fontMono
+                                                                    font.pixelSize: 10
+                                                                    color: Tokens.subtext0
+                                                                    elide: Text.ElideRight
+                                                                }
+                                                            }
+
+                                                            Rectangle {
+                                                                implicitHeight: 22
+                                                                implicitWidth: mcpTestLbl.implicitWidth + 10
+                                                                radius: 6
+                                                                color: mcpTestMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+                                                                Text {
+                                                                    id: mcpTestLbl
+                                                                    anchors.centerIn: parent
+                                                                    text: "Test"
+                                                                    font.family: Tokens.fontSans
+                                                                    font.pixelSize: 10
+                                                                    color: Tokens.text
+                                                                }
+                                                                MouseArea {
+                                                                    id: mcpTestMouse
+                                                                    anchors.fill: parent
+                                                                    hoverEnabled: true
+                                                                    cursorShape: Qt.PointingHandCursor
+                                                                    onClicked: win.testMcpServer(mcpRow.modelData.name)
+                                                                }
+                                                            }
+
+                                                            Rectangle {
+                                                                implicitHeight: 22
+                                                                implicitWidth: mcpTogLbl.implicitWidth + 12
+                                                                radius: 6
+                                                                color: mcpRow.modelData.enabled ? Tokens.accentMauve : Tokens.glassRecessed
+                                                                Text {
+                                                                    id: mcpTogLbl
+                                                                    anchors.centerIn: parent
+                                                                    text: mcpRow.modelData.enabled ? "Enabled" : "Disabled"
+                                                                    font.family: Tokens.fontSans
+                                                                    font.pixelSize: 10
+                                                                    color: mcpRow.modelData.enabled ? Tokens.accentText : Tokens.subtext1
+                                                                }
+                                                                MouseArea {
+                                                                    anchors.fill: parent
+                                                                    cursorShape: Qt.PointingHandCursor
+                                                                    onClicked: win.toggleMcpServerEnabled(mcpRow.modelData.name, !!mcpRow.modelData.enabled)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Phase 8: Web Research & Document Intelligence
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            implicitHeight: researchPanelCol.implicitHeight + 16
+                                            radius: 10
+                                            color: Tokens.glassRecessed
+                                            border.color: Tokens.borderSubtle
+                                            border.width: 1
+
+                                            ColumnLayout {
+                                                id: researchPanelCol
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.top: parent.top
+                                                anchors.margins: 8
+                                                spacing: 8
+
+                                                Text {
+                                                    text: "Web Research & Document Intelligence"
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: Tokens.fontSizeSm
+                                                    font.weight: Font.DemiBold
+                                                    color: Tokens.text
+                                                }
+
+                                                SettingsToggleRow {
+                                                    label: "Enable Research & Document Index"
+                                                    description: "Allow SSRF-safe web search (blocked externally when Local-Only is on) & local FTS5 indexing"
+                                                    iconName: "search"
+                                                    checked: win.configStore ? win.configStore.researchEnabled : true
+                                                    onToggled: function(val) {
+                                                        if (win.configStore) {
+                                                            win.configStore.researchEnabled = val;
+                                                            win.configStore.saveConfig();
+                                                        }
+                                                    }
+                                                }
+
+                                                SettingsSegmentedRow {
+                                                    label: "Web Search Provider"
+                                                    description: "Loopback SearXNG stays permitted in Local-Only mode; DuckDuckGo/Brave require Local-Only off"
+                                                    options: [
+                                                        { value: "auto",       label: "Auto" },
+                                                        { value: "searxng",    label: "SearXNG" },
+                                                        { value: "duckduckgo", label: "DuckDuckGo" },
+                                                        { value: "brave",      label: "Brave" }
+                                                    ]
+                                                    currentValue: win.configStore ? win.configStore.researchSearchProvider : "auto"
+                                                    onSelected: function(v) {
+                                                        if (win.configStore) {
+                                                            win.configStore.researchSearchProvider = v;
+                                                            win.configStore.saveConfig();
+                                                        }
+                                                    }
+                                                }
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 6
+
+                                                    Rectangle {
+                                                        Layout.fillWidth: true
+                                                        implicitHeight: 30
+                                                        radius: 8
+                                                        color: Tokens.base
+                                                        border.color: Tokens.borderSubtle
+                                                        border.width: 1
+
+                                                        TextInput {
+                                                            id: searxUrlInput
+                                                            anchors.fill: parent
+                                                            anchors.leftMargin: 8
+                                                            anchors.rightMargin: 8
+                                                            verticalAlignment: Text.AlignVCenter
+                                                            font.family: Tokens.fontMono
+                                                            font.pixelSize: 11
+                                                            color: Tokens.text
+                                                            clip: true
+                                                            text: win.configStore ? win.configStore.researchSearxngUrl : ""
+
+                                                            Text {
+                                                                anchors.fill: parent
+                                                                verticalAlignment: Text.AlignVCenter
+                                                                visible: searxUrlInput.text === ""
+                                                                text: "Loopback SearXNG URL (e.g. http://127.0.0.1:8080)"
+                                                                font.family: Tokens.fontSans
+                                                                font.pixelSize: 11
+                                                                color: Tokens.overlay0
+                                                            }
+                                                        }
+                                                    }
+
+                                                    Rectangle {
+                                                        implicitHeight: 30
+                                                        implicitWidth: saveSearxLbl.implicitWidth + 16
+                                                        radius: 8
+                                                        color: saveSearxMouse.containsMouse ? Tokens.pillHover : Tokens.base
+                                                        Text {
+                                                            id: saveSearxLbl
+                                                            anchors.centerIn: parent
+                                                            text: "Save URL"
+                                                            font.family: Tokens.fontSans
+                                                            font.pixelSize: 10
+                                                            color: Tokens.text
+                                                        }
+                                                        MouseArea {
+                                                            id: saveSearxMouse
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: {
+                                                                if (win.configStore) {
+                                                                    win.configStore.setResearchSearxngUrl(searxUrlInput.text);
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                Text {
+                                                    text: "Excluded Document Indexing Paths & Globs"
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.Medium
+                                                    color: Tokens.subtext1
+                                                }
+
+                                                Flow {
+                                                    Layout.fillWidth: true
+                                                    spacing: 6
+
+                                                    Repeater {
+                                                        model: win.configStore ? win.configStore.researchExcludedPaths : []
+                                                        delegate: Rectangle {
+                                                            id: docExChip
+                                                            required property string modelData
+                                                            implicitHeight: 24
+                                                            implicitWidth: docExRow.implicitWidth + 14
+                                                            radius: 8
+                                                            color: Tokens.base
+                                                            border.color: Tokens.borderSubtle
+                                                            border.width: 1
+
+                                                            Row {
+                                                                id: docExRow
+                                                                anchors.centerIn: parent
+                                                                spacing: 6
+
+                                                                Text {
+                                                                    text: docExChip.modelData
+                                                                    font.family: Tokens.fontMono
+                                                                    font.pixelSize: 10
+                                                                    color: Tokens.text
+                                                                }
+
+                                                                Text {
+                                                                    text: "×"
+                                                                    font.family: Tokens.fontMono
+                                                                    font.pixelSize: 12
+                                                                    color: Tokens.red
+                                                                    MouseArea {
+                                                                        anchors.fill: parent
+                                                                        cursorShape: Qt.PointingHandCursor
+                                                                        onClicked: {
+                                                                            if (!win.configStore) return;
+                                                                            const cur = (win.configStore.researchExcludedPaths || []).slice();
+                                                                            const next = cur.filter(function(item) { return item !== docExChip.modelData; });
+                                                                            win.configStore.setResearchExcludedPaths(next);
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 6
+
+                                                    Rectangle {
+                                                        Layout.fillWidth: true
+                                                        implicitHeight: 30
+                                                        radius: 8
+                                                        color: Tokens.base
+                                                        border.color: Tokens.borderSubtle
+                                                        border.width: 1
+
+                                                        TextInput {
+                                                            id: researchExcludeInput
+                                                            anchors.fill: parent
+                                                            anchors.leftMargin: 8
+                                                            anchors.rightMargin: 8
+                                                            verticalAlignment: Text.AlignVCenter
+                                                            font.family: Tokens.fontMono
+                                                            font.pixelSize: 11
+                                                            color: Tokens.text
+                                                            clip: true
+
+                                                            Text {
+                                                                anchors.fill: parent
+                                                                verticalAlignment: Text.AlignVCenter
+                                                                visible: researchExcludeInput.text === ""
+                                                                text: "Add excluded path or glob (e.g. private, *.bak)"
+                                                                font.family: Tokens.fontSans
+                                                                font.pixelSize: 11
+                                                                color: Tokens.overlay0
+                                                            }
+
+                                                            Keys.onReturnPressed: researchExcludeAddBtn.triggerAdd()
+                                                            Keys.onEnterPressed: researchExcludeAddBtn.triggerAdd()
+                                                        }
+                                                    }
+
+                                                    Rectangle {
+                                                        id: researchExcludeAddBtn
+                                                        implicitHeight: 30
+                                                        implicitWidth: 60
+                                                        radius: 8
+                                                        color: researchAddMouse.containsMouse ? Tokens.pillHover : Tokens.base
+
+                                                        function triggerAdd() {
+                                                            if (!win.configStore) return;
+                                                            const v = researchExcludeInput.text.trim();
+                                                            if (v === "") return;
+                                                            const cur = (win.configStore.researchExcludedPaths || []).slice();
+                                                            if (cur.indexOf(v) === -1) cur.push(v);
+                                                            win.configStore.setResearchExcludedPaths(cur);
+                                                            researchExcludeInput.text = "";
+                                                        }
+
+                                                        Text {
+                                                            anchors.centerIn: parent
+                                                            text: "Add"
+                                                            font.family: Tokens.fontSans
+                                                            font.pixelSize: 11
+                                                            color: Tokens.text
+                                                        }
+
+                                                        MouseArea {
+                                                            id: researchAddMouse
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: researchExcludeAddBtn.triggerAdd()
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Phase 9: Routines, Reminders & Zero-RAM Automation
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            implicitHeight: automationPanelCol.implicitHeight + 16
+                                            radius: 10
+                                            color: Tokens.glassRecessed
+                                            border.color: Tokens.borderSubtle
+                                            border.width: 1
+
+                                            ColumnLayout {
+                                                id: automationPanelCol
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.top: parent.top
+                                                anchors.margins: 8
+                                                spacing: 8
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 8
+
+                                                    ColumnLayout {
+                                                        Layout.fillWidth: true
+                                                        spacing: 2
+                                                        Text {
+                                                            text: "Routines, Reminders & Automation"
+                                                            font.family: Tokens.fontSans
+                                                            font.pixelSize: Tokens.fontSizeSm
+                                                            font.weight: Font.DemiBold
+                                                            color: Tokens.text
+                                                        }
+                                                        Text {
+                                                            text: win.aiRoutinesStatus
+                                                            font.family: Tokens.fontMono
+                                                            font.pixelSize: 10
+                                                            color: Tokens.subtext0
+                                                            elide: Text.ElideRight
+                                                            Layout.fillWidth: true
+                                                        }
+                                                    }
+
+                                                    Rectangle {
+                                                        implicitHeight: 26
+                                                        implicitWidth: rtnRefreshLbl.implicitWidth + 16
+                                                        radius: 8
+                                                        color: rtnRefreshMouse.containsMouse ? Tokens.pillHover : Tokens.base
+                                                        Text {
+                                                            id: rtnRefreshLbl
+                                                            anchors.centerIn: parent
+                                                            text: win.aiRoutinesBusy ? "Syncing..." : "Refresh"
+                                                            font.family: Tokens.fontSans
+                                                            font.pixelSize: 11
+                                                            color: Tokens.text
+                                                        }
+                                                        MouseArea {
+                                                            id: rtnRefreshMouse
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: win.loadAiRoutines()
+                                                        }
+                                                    }
+                                                }
+
+                                                SettingsToggleRow {
+                                                    Layout.fillWidth: true
+                                                    label: "Enable Automation Scheduler"
+                                                    description: "SQLite automation.db authoritative; policies & SafetyBroker re-checked on every run"
+                                                    iconName: "timer"
+                                                    checked: win.configStore ? win.configStore.automationEnabled : true
+                                                    onToggled: function(val) {
+                                                        if (win.configStore) {
+                                                            win.configStore.automationEnabled = val;
+                                                            win.configStore.scheduleSave();
+                                                        }
+                                                    }
+                                                }
+
+                                                SettingsToggleRow {
+                                                    Layout.fillWidth: true
+                                                    label: "systemd --user Background Timer"
+                                                    description: "Run zero-idle-RAM `sidr routines tick` every minute via sidr-automation.timer"
+                                                    iconName: "timer"
+                                                    checked: win.configStore ? win.configStore.automationSystemdUserTimer : false
+                                                    onToggled: function(val) {
+                                                        if (win.configStore) {
+                                                            win.configStore.automationSystemdUserTimer = val;
+                                                            win.configStore.scheduleSave();
+                                                        }
+                                                        win.syncAutomationTimer(val);
+                                                    }
+                                                }
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 8
+
+                                                    Rectangle {
+                                                        Layout.fillWidth: true
+                                                        implicitHeight: 30
+                                                        radius: 8
+                                                        color: Tokens.base
+                                                        border.color: Tokens.borderSubtle
+                                                        border.width: 1
+
+                                                        TextInput {
+                                                            id: autoTzInput
+                                                            anchors.fill: parent
+                                                            anchors.leftMargin: 8
+                                                            anchors.rightMargin: 8
+                                                            verticalAlignment: TextInput.AlignVCenter
+                                                            font.family: Tokens.fontMono
+                                                            font.pixelSize: 11
+                                                            color: Tokens.text
+                                                            text: win.configStore ? win.configStore.automationTimezone : "local"
+                                                            clip: true
+                                                            Keys.onReturnPressed: {
+                                                                if (win.configStore) win.configStore.setAutomationTimezone(autoTzInput.text);
+                                                            }
+                                                            Keys.onEnterPressed: {
+                                                                if (win.configStore) win.configStore.setAutomationTimezone(autoTzInput.text);
+                                                            }
+                                                        }
+                                                    }
+
+                                                    Rectangle {
+                                                        implicitHeight: 30
+                                                        implicitWidth: tzSaveLbl.implicitWidth + 16
+                                                        radius: 8
+                                                        color: tzSaveMouse.containsMouse ? Tokens.pillHover : Tokens.base
+                                                        Text {
+                                                            id: tzSaveLbl
+                                                            anchors.centerIn: parent
+                                                            text: "Set TZ"
+                                                            font.family: Tokens.fontSans
+                                                            font.pixelSize: 11
+                                                            color: Tokens.text
+                                                        }
+                                                        MouseArea {
+                                                            id: tzSaveMouse
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: {
+                                                                if (win.configStore) win.configStore.setAutomationTimezone(autoTzInput.text);
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 6
+
+                                                    Rectangle {
+                                                        Layout.fillWidth: true
+                                                        implicitHeight: 30
+                                                        radius: 8
+                                                        color: Tokens.base
+                                                        border.color: Tokens.borderSubtle
+                                                        border.width: 1
+
+                                                        TextInput {
+                                                            id: quickReminderMsgInput
+                                                            anchors.fill: parent
+                                                            anchors.leftMargin: 8
+                                                            anchors.rightMargin: 8
+                                                            verticalAlignment: TextInput.AlignVCenter
+                                                            font.family: Tokens.fontSans
+                                                            font.pixelSize: 11
+                                                            color: Tokens.text
+                                                            clip: true
+                                                            Text {
+                                                                anchors.fill: parent
+                                                                verticalAlignment: Text.AlignVCenter
+                                                                visible: quickReminderMsgInput.text === ""
+                                                                text: "New reminder (e.g. Check builds)..."
+                                                                font.family: Tokens.fontSans
+                                                                font.pixelSize: 11
+                                                                color: Tokens.overlay0
+                                                            }
+                                                        }
+                                                    }
+
+                                                    Rectangle {
+                                                        implicitWidth: 68
+                                                        implicitHeight: 30
+                                                        radius: 8
+                                                        color: Tokens.base
+                                                        border.color: Tokens.borderSubtle
+                                                        border.width: 1
+
+                                                        TextInput {
+                                                            id: quickReminderAtInput
+                                                            anchors.fill: parent
+                                                            anchors.leftMargin: 6
+                                                            anchors.rightMargin: 6
+                                                            verticalAlignment: TextInput.AlignVCenter
+                                                            font.family: Tokens.fontMono
+                                                            font.pixelSize: 11
+                                                            color: Tokens.text
+                                                            text: "+15m"
+                                                            clip: true
+                                                        }
+                                                    }
+
+                                                    Rectangle {
+                                                        implicitHeight: 30
+                                                        implicitWidth: 56
+                                                        radius: 8
+                                                        color: remAddMouse.containsMouse ? Tokens.pillHover : Tokens.base
+                                                        Text {
+                                                            anchors.centerIn: parent
+                                                            text: "Remind"
+                                                            font.family: Tokens.fontSans
+                                                            font.pixelSize: 11
+                                                            color: Tokens.text
+                                                        }
+                                                        MouseArea {
+                                                            id: remAddMouse
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: {
+                                                                win.addQuickReminder(quickReminderMsgInput.text, quickReminderAtInput.text);
+                                                                quickReminderMsgInput.text = "";
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                Repeater {
+                                                    model: win.aiRoutinesList
+                                                    delegate: Rectangle {
+                                                        id: rtnRow
+                                                        required property var modelData
+                                                        Layout.fillWidth: true
+                                                        implicitHeight: rtnInner.implicitHeight + 10
+                                                        radius: 8
+                                                        color: Tokens.base
+                                                        border.color: Tokens.borderSubtle
+                                                        border.width: 1
+
+                                                        RowLayout {
+                                                            id: rtnInner
+                                                            anchors.left: parent.left
+                                                            anchors.right: parent.right
+                                                            anchors.top: parent.top
+                                                            anchors.margins: 6
+                                                            spacing: 6
+
+                                                            ColumnLayout {
+                                                                Layout.fillWidth: true
+                                                                spacing: 1
+                                                                Text {
+                                                                    text: String(rtnRow.modelData.name || "routine") + " [" + String(rtnRow.modelData.kind || "") + "]"
+                                                                    font.family: Tokens.fontSans
+                                                                    font.pixelSize: 11
+                                                                    font.weight: Font.Medium
+                                                                    color: Tokens.text
+                                                                    elide: Text.ElideRight
+                                                                    Layout.fillWidth: true
+                                                                }
+                                                                Text {
+                                                                    text: String(rtnRow.modelData.schedule_type || "") + " " + String(rtnRow.modelData.schedule_expr || "") + " · " + String(rtnRow.modelData.last_status || "IDLE")
+                                                                    font.family: Tokens.fontMono
+                                                                    font.pixelSize: 9
+                                                                    color: Tokens.subtext0
+                                                                    elide: Text.ElideRight
+                                                                    Layout.fillWidth: true
+                                                                }
+                                                            }
+
+                                                            Rectangle {
+                                                                implicitHeight: 22
+                                                                implicitWidth: 36
+                                                                radius: 6
+                                                                color: rtnRunMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+                                                                Text {
+                                                                    anchors.centerIn: parent
+                                                                    text: "Run"
+                                                                    font.family: Tokens.fontSans
+                                                                    font.pixelSize: 10
+                                                                    color: Tokens.text
+                                                                }
+                                                                MouseArea {
+                                                                    id: rtnRunMouse
+                                                                    anchors.fill: parent
+                                                                    hoverEnabled: true
+                                                                    cursorShape: Qt.PointingHandCursor
+                                                                    onClicked: win.runRoutineNow(rtnRow.modelData.name)
+                                                                }
+                                                            }
+
+                                                            Rectangle {
+                                                                implicitHeight: 22
+                                                                implicitWidth: rtnTogTxt.implicitWidth + 10
+                                                                radius: 6
+                                                                color: rtnRow.modelData.enabled ? Tokens.accentMauve : Tokens.glassRecessed
+                                                                Text {
+                                                                    id: rtnTogTxt
+                                                                    anchors.centerIn: parent
+                                                                    text: rtnRow.modelData.enabled ? "On" : "Off"
+                                                                    font.family: Tokens.fontSans
+                                                                    font.pixelSize: 10
+                                                                    color: rtnRow.modelData.enabled ? Tokens.accentText : Tokens.subtext1
+                                                                }
+                                                                MouseArea {
+                                                                    anchors.fill: parent
+                                                                    cursorShape: Qt.PointingHandCursor
+                                                                    onClicked: win.toggleRoutineEnabled(rtnRow.modelData.name, !!rtnRow.modelData.enabled)
+                                                                }
+                                                            }
+
+                                                            Rectangle {
+                                                                implicitHeight: 22
+                                                                implicitWidth: 22
+                                                                radius: 6
+                                                                color: rtnDelMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+                                                                Text {
+                                                                    anchors.centerIn: parent
+                                                                    text: "×"
+                                                                    font.family: Tokens.fontMono
+                                                                    font.pixelSize: 12
+                                                                    color: Tokens.red
+                                                                }
+                                                                MouseArea {
+                                                                    id: rtnDelMouse
+                                                                    anchors.fill: parent
+                                                                    hoverEnabled: true
+                                                                    cursorShape: Qt.PointingHandCursor
+                                                                    onClicked: win.removeRoutine(rtnRow.modelData.name)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -3964,6 +5907,249 @@ FloatingWindow {
                                                     }
                                                 }
                                             }
+                                        }
+                                    }
+                                }
+                            }
+
+                            SettingsCard {
+                                visible: win.matchesSearch("exe", "tier 2 seamless windows vm msix nano creative kvm virtiofs freerdp hot snapshot wake teardown scan")
+                                title: "Tier 2: Seamless Windows Engine"
+                                subtitle: "Tier-1.5 Zero-VM MSIX unpacker + hot-snapshot Nano-VM (0 MB idle RAM)"
+
+                                Rectangle {
+                                    id: vmBannerCard
+                                    readonly property var vmObj: (win.exeStatus && win.exeStatus.vm) ? win.exeStatus.vm : ({})
+                                    readonly property var recProf: vmObj.recommended_profile ? vmObj.recommended_profile : ({})
+                                    readonly property string vmState: String(vmObj.state || "not_configured")
+                                    readonly property string vmLabel: String(vmObj.status_label || "Not Configured")
+                                    readonly property string activeProf: String(vmObj.profile || recProf.name || "nano")
+                                    Layout.fillWidth: true
+                                    implicitHeight: vmBannerCol.implicitHeight + Tokens.spaceSm * 2
+                                    radius: 12
+                                    color: Tokens.glassRecessed
+                                    border.color: Qt.rgba(1, 1, 1, 0.06)
+                                    border.width: 1
+
+                                    ColumnLayout {
+                                        id: vmBannerCol
+                                        anchors.fill: parent
+                                        anchors.margins: Tokens.spaceSm
+                                        spacing: 6
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+
+                                            Rectangle {
+                                                implicitWidth: 8
+                                                implicitHeight: 8
+                                                radius: 4
+                                                color: vmBannerCard.vmState === "running"
+                                                       ? Tokens.green
+                                                       : (vmBannerCard.vmState === "hibernated" ? Tokens.teal : Tokens.overlay0)
+                                            }
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: vmBannerCard.vmLabel
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: Tokens.fontSizeXs
+                                                font.weight: Font.DemiBold
+                                                color: Tokens.text
+                                            }
+
+                                            Text {
+                                                text: "Profile: "
+                                                      + (vmBannerCard.activeProf === "creative"
+                                                         ? "Creative (" + Number(vmBannerCard.recProf.ram_mb || 6144) + " MB · VirGL)"
+                                                         : "Nano (" + Number(vmBannerCard.recProf.ram_mb || 512) + " MB · RFX)")
+                                                font.family: Tokens.fontMono
+                                                font.pixelSize: 10
+                                                font.weight: Font.DemiBold
+                                                color: vmBannerCard.activeProf === "creative" ? Tokens.peach : Tokens.teal
+                                            }
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: "KVM: " + (vmBannerCard.vmObj.kvm_available ? "Ready" : "Unavailable")
+                                                  + "  ·  FreeRDP: " + (vmBannerCard.vmObj.freerdp_installed ? "Ready" : "Missing")
+                                                  + "  ·  Spotlight VM Apps: " + Number(vmBannerCard.vmObj.vm_apps_count || 0)
+                                            font.family: Tokens.fontMono
+                                            font.pixelSize: 10
+                                            color: Tokens.subtext1
+                                            elide: Text.ElideRight
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+
+                                            Text {
+                                                text: "Scaling Mode:"
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: Tokens.fontSizeXs
+                                                color: Tokens.subtext1
+                                            }
+
+                                            Repeater {
+                                                model: [
+                                                    { id: "auto", label: "Auto" },
+                                                    { id: "nano", label: "Nano (512-768 MB)" },
+                                                    { id: "creative", label: "Creative (6-8 GB)" }
+                                                ]
+
+                                                delegate: Rectangle {
+                                                    id: profPill
+                                                    required property var modelData
+                                                    readonly property bool selected: (win.configStore ? win.configStore.exeVmProfile : "auto") === modelData.id
+                                                    implicitWidth: profLabel.implicitWidth + 16
+                                                    implicitHeight: 24
+                                                    radius: 8
+                                                    color: selected ? Qt.rgba(0.231, 0.510, 0.965, 0.22) : Tokens.surface0
+                                                    border.color: selected ? Tokens.accentBlue : Qt.rgba(1, 1, 1, 0.06)
+                                                    border.width: 1
+
+                                                    Text {
+                                                        id: profLabel
+                                                        anchors.centerIn: parent
+                                                        text: profPill.modelData.label
+                                                        font.family: Tokens.fontSans
+                                                        font.pixelSize: 10
+                                                        font.weight: profPill.selected ? Font.DemiBold : Font.Normal
+                                                        color: profPill.selected ? Tokens.accentBlue : Tokens.subtext1
+                                                    }
+
+                                                    MouseArea {
+                                                        anchors.fill: parent
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: {
+                                                            if (win.configStore) {
+                                                                win.configStore.exeVmProfile = String(profPill.modelData.id);
+                                                                win.configStore.saveConfig();
+                                                                win.loadExeStatus();
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Direct MSIX Unpack (Tier 1.5)"
+                                    description: "Extract x64 .msix/.appx/.msixbundle archives into Tier-1 CoW prefixes without booting a VM"
+                                    iconName: "package"
+                                    checked: win.configStore ? win.configStore.exeDirectMsixUnpack : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.exeDirectMsixUnpack = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Auto-Escalate to Tier 2 VM"
+                                    description: "Escalate Store/UWP or DirectX 12 creative apps automatically when Tier-1.5 is insufficient"
+                                    iconName: "cpu"
+                                    checked: win.configStore ? win.configStore.exeAutoEscalateVm : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.exeAutoEscalateVm = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Tokens.spaceSm
+
+                                    Rectangle {
+                                        id: vmPowerBtn
+                                        readonly property bool isRunning: Boolean(win.exeStatus && win.exeStatus.vm && win.exeStatus.vm.state === "running")
+                                        Layout.fillWidth: true
+                                        implicitHeight: 32
+                                        radius: 10
+                                        color: vmWakeMouse.containsMouse
+                                               ? (isRunning ? Qt.rgba(0.957, 0.314, 0.369, 0.24) : Qt.rgba(0.231, 0.510, 0.965, 0.24))
+                                               : (isRunning ? Qt.rgba(0.957, 0.314, 0.369, 0.14) : Qt.rgba(0.231, 0.510, 0.965, 0.14))
+                                        border.color: isRunning ? Qt.rgba(0.957, 0.314, 0.369, 0.28) : Qt.rgba(0.231, 0.510, 0.965, 0.28)
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: vmPowerBtn.isRunning ? "Tear Down Now" : "Wake Now"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.DemiBold
+                                            color: vmPowerBtn.isRunning ? "#FCA5A5" : Tokens.accentBlue
+                                        }
+
+                                        MouseArea {
+                                            id: vmWakeMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win.toggleVmPower()
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 32
+                                        radius: 10
+                                        color: vmScanMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+                                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "Scan Installed Apps"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.Medium
+                                            color: Tokens.text
+                                        }
+
+                                        MouseArea {
+                                            id: vmScanMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win.scanVmApps()
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 32
+                                        radius: 10
+                                        color: vmSetupMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+                                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "Setup Nano-VM"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.Medium
+                                            color: Tokens.teal
+                                        }
+
+                                        MouseArea {
+                                            id: vmSetupMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: Quickshell.execDetached([
+                                                "kitty", "--title", "Sidr Tier-2 Nano-VM Setup", "-e", "bash", "-c",
+                                                "bash \"$HOME/projects/ai-native-shell/scripts/setup-winapps-vm.sh\" --install; echo; read -n 1 -s -r -p 'Press any key to close...'"
+                                            ])
                                         }
                                     }
                                 }

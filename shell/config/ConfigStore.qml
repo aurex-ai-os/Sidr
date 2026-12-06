@@ -89,18 +89,73 @@ Item {
     property var spotlightExcludedDirs: [".git", "node_modules", ".cache", ".ssh"]
     readonly property var defaultSpotlightExcludedDirs: [".git", "node_modules", ".cache", ".ssh"]
 
-    // Phase 6 AI Robot Pill configuration
+    // Phase 6 AI Robot Pill configuration & safety.local_only
+    readonly property var defaultAiProviderPriority: ["omniroute", "ollama", "llamacpp", "gemini", "anthropic", "openai", "openrouter", "offline"]
     property bool aiDockPillEnabled: true
     property string aiProvider: "auto"
     property string aiModel: ""
     property bool aiMemoryPaused: false
     property string aiApprovalStrictness: "balanced"
+    property var aiProviderPriority: ["omniroute", "ollama", "llamacpp", "gemini", "anthropic", "openai", "openrouter", "offline"]
+    property bool aiFailoverEnabled: true
+    property int aiMaxRetriesPerProvider: 1
+    property bool safetyLocalOnly: true
+
+    // Phase 4 Native Computer Use privacy and control flags
+    property bool computerUseEnabled: true
+    property bool computerUseAllowInputControl: false
+    property bool computerUseAllowCloudVision: false
+    property bool computerUseRetainScreenshots: false
+
+    // Phase 5 Local-First Voice Pipeline preferences
+    property bool voiceEnabled: true
+    property bool voiceMuted: false
+    property string voiceSttBackend: "auto"
+    property string voiceTtsBackend: "auto"
+    property string voiceTtsVoice: ""
+    property real voiceTtsSpeed: 1.0
+    property string voiceInputDevice: "default"
+    property string voiceOutputDevice: "default"
+    property bool voiceAllowCloudVoice: false
+    property bool voiceWakeWordEnabled: false
+    property real voiceIdleUnloadS: 30.0
+
+    // Phase 6 Background Agents & Task Planner constraints
+    property bool agentsEnabled: true
+    property int agentsMaxConcurrent: 2
+    property int agentsMaxStepsPerTask: 12
+    property bool agentsRequirePlanApproval: true
+    property var agentsAllowedProjectRoots: []
+
+    // Phase 7 Declarative Skills & MCP Servers integrations
+    property bool integrationsSkillsEnabled: true
+    property string integrationsSkillsDir: ""
+    property var integrationsDisabledSkills: []
+    property var integrationsMcpServers: []
+    property string integrationsMcpConfigPath: ""
+
+    // Phase 8 Web Research & Document Intelligence settings
+    property bool researchEnabled: true
+    property string researchSearchProvider: "auto"
+    property string researchSearxngUrl: ""
+    property int researchMaxFetchBytes: 1048576
+    property var researchExcludedPaths: []
+    property int researchMaxIndexFileMb: 20
+
+    // Phase 9 Routines, Reminders & Automation settings
+    property bool automationEnabled: true
+    property string automationTimezone: "local"
+    property int automationMaxConcurrentRoutines: 1
+    property bool automationSystemdUserTimer: false
 
     // Phase 5 Windows (.exe) compatibility layer
     property bool exeDxvkEnabled: true
     property bool exeIsolateHome: true
     property bool exeAutoHealEnabled: true
     property int exeDiskCapMb: 1024
+    property bool exeDirectMsixUnpack: true
+    property bool exeAutoEscalateVm: true
+    property string exeVmProfile: "auto"
 
     // GitHub Updates preferences
     property bool updatesAutoCheck: true
@@ -209,10 +264,52 @@ Item {
         store.aiModel = "";
         store.aiMemoryPaused = false;
         store.aiApprovalStrictness = "balanced";
+        store.aiProviderPriority = store.defaultAiProviderPriority.slice();
+        store.aiFailoverEnabled = true;
+        store.aiMaxRetriesPerProvider = 1;
+        store.safetyLocalOnly = true;
+        store.computerUseEnabled = true;
+        store.computerUseAllowInputControl = false;
+        store.computerUseAllowCloudVision = false;
+        store.computerUseRetainScreenshots = false;
+        store.voiceEnabled = true;
+        store.voiceMuted = false;
+        store.voiceSttBackend = "auto";
+        store.voiceTtsBackend = "auto";
+        store.voiceTtsVoice = "";
+        store.voiceTtsSpeed = 1.0;
+        store.voiceInputDevice = "default";
+        store.voiceOutputDevice = "default";
+        store.voiceAllowCloudVoice = false;
+        store.voiceWakeWordEnabled = false;
+        store.voiceIdleUnloadS = 30.0;
+        store.agentsEnabled = true;
+        store.agentsMaxConcurrent = 2;
+        store.agentsMaxStepsPerTask = 12;
+        store.agentsRequirePlanApproval = true;
+        store.agentsAllowedProjectRoots = [];
+        store.integrationsSkillsEnabled = true;
+        store.integrationsSkillsDir = "";
+        store.integrationsDisabledSkills = [];
+        store.integrationsMcpServers = [];
+        store.integrationsMcpConfigPath = "";
+        store.researchEnabled = true;
+        store.researchSearchProvider = "auto";
+        store.researchSearxngUrl = "";
+        store.researchMaxFetchBytes = 1048576;
+        store.researchExcludedPaths = [];
+        store.researchMaxIndexFileMb = 20;
+        store.automationEnabled = true;
+        store.automationTimezone = "local";
+        store.automationMaxConcurrentRoutines = 1;
+        store.automationSystemdUserTimer = false;
         store.exeDxvkEnabled = true;
         store.exeIsolateHome = true;
         store.exeAutoHealEnabled = true;
         store.exeDiskCapMb = 1024;
+        store.exeDirectMsixUnpack = true;
+        store.exeAutoEscalateVm = true;
+        store.exeVmProfile = "auto";
         store.updatesAutoCheck = true;
         store.updatesAutoReload = true;
         store.updatesSyncConfig = false;
@@ -384,6 +481,88 @@ Item {
             store.aiModel = typeof aiSec.model === "string" ? aiSec.model : "";
             store.aiMemoryPaused = (typeof aiSec.memory_paused === "boolean") ? aiSec.memory_paused : false;
             store.aiApprovalStrictness = (aiSec.approval_strictness === "strict") ? "strict" : "balanced";
+            if (Array.isArray(aiSec.provider_priority) && aiSec.provider_priority.length > 0) {
+                const priCleaned = [];
+                for (let k = 0; k < aiSec.provider_priority.length; k++) {
+                    const pName = String(aiSec.provider_priority[k] || "").trim().toLowerCase();
+                    if (pName !== "" && pName !== "auto" && priCleaned.indexOf(pName) < 0) {
+                        priCleaned.push(pName);
+                    }
+                }
+                store.aiProviderPriority = priCleaned.length > 0 ? priCleaned : store.defaultAiProviderPriority.slice();
+            } else {
+                store.aiProviderPriority = store.defaultAiProviderPriority.slice();
+            }
+            store.aiFailoverEnabled = (typeof aiSec.failover_enabled === "boolean") ? aiSec.failover_enabled : true;
+            const maxRet = aiSec.max_retries_per_provider;
+            store.aiMaxRetriesPerProvider = (typeof maxRet === "number" && Number.isInteger(maxRet) && maxRet >= 0 && maxRet <= 5) ? maxRet : 1;
+
+            const safetySec = (typeof parsed.safety === "object" && parsed.safety !== null) ? parsed.safety : {};
+            store.safetyLocalOnly = (typeof safetySec.local_only === "boolean") ? safetySec.local_only : true;
+
+            const cuSec = (typeof parsed.computer_use === "object" && parsed.computer_use !== null) ? parsed.computer_use : {};
+            store.computerUseEnabled = (typeof cuSec.enabled === "boolean") ? cuSec.enabled : true;
+            store.computerUseAllowInputControl = (typeof cuSec.allow_input_control === "boolean") ? cuSec.allow_input_control : false;
+            store.computerUseAllowCloudVision = (typeof cuSec.allow_cloud_vision === "boolean") ? cuSec.allow_cloud_vision : false;
+            store.computerUseRetainScreenshots = (typeof cuSec.retain_screenshots === "boolean") ? cuSec.retain_screenshots : false;
+
+            const vSec = (typeof parsed.voice === "object" && parsed.voice !== null) ? parsed.voice : {};
+            store.voiceEnabled = (typeof vSec.enabled === "boolean") ? vSec.enabled : true;
+            store.voiceMuted = (typeof vSec.muted === "boolean") ? vSec.muted : false;
+            store.voiceSttBackend = (typeof vSec.stt_backend === "string" && vSec.stt_backend !== "") ? vSec.stt_backend : "auto";
+            store.voiceTtsBackend = (typeof vSec.tts_backend === "string" && vSec.tts_backend !== "") ? vSec.tts_backend : "auto";
+            store.voiceTtsVoice = (typeof vSec.tts_voice === "string") ? vSec.tts_voice : "";
+            const vSpd = vSec.tts_speed;
+            store.voiceTtsSpeed = (typeof vSpd === "number" && vSpd >= 0.5 && vSpd <= 2.5) ? vSpd : 1.0;
+            store.voiceInputDevice = (typeof vSec.input_device === "string" && vSec.input_device.trim() !== "") ? vSec.input_device.trim() : "default";
+            store.voiceOutputDevice = (typeof vSec.output_device === "string" && vSec.output_device.trim() !== "") ? vSec.output_device.trim() : "default";
+            store.voiceAllowCloudVoice = (typeof vSec.allow_cloud_voice === "boolean") ? vSec.allow_cloud_voice : false;
+            store.voiceWakeWordEnabled = (typeof vSec.wake_word_enabled === "boolean") ? vSec.wake_word_enabled : false;
+            const vIdle = vSec.idle_unload_s;
+            store.voiceIdleUnloadS = (typeof vIdle === "number" && vIdle >= 1.0 && vIdle <= 3600.0) ? vIdle : 30.0;
+
+            const agSec = (typeof parsed.agents === "object" && parsed.agents !== null) ? parsed.agents : {};
+            store.agentsEnabled = (typeof agSec.enabled === "boolean") ? agSec.enabled : true;
+            const agConc = agSec.max_concurrent;
+            store.agentsMaxConcurrent = (typeof agConc === "number" && Number.isInteger(agConc) && agConc >= 1 && agConc <= 8) ? agConc : 2;
+            const agSteps = agSec.max_steps_per_task;
+            store.agentsMaxStepsPerTask = (typeof agSteps === "number" && Number.isInteger(agSteps) && agSteps >= 1 && agSteps <= 50) ? agSteps : 12;
+            store.agentsRequirePlanApproval = (typeof agSec.require_plan_approval === "boolean") ? agSec.require_plan_approval : true;
+            store.agentsAllowedProjectRoots = Array.isArray(agSec.allowed_project_roots)
+                                              ? agSec.allowed_project_roots.map(function(p) { return String(p || "").trim(); }).filter(function(p) { return p !== ""; })
+                                              : [];
+
+            const intSec = (typeof parsed.integrations === "object" && parsed.integrations !== null) ? parsed.integrations : {};
+            store.integrationsSkillsEnabled = (typeof intSec.skills_enabled === "boolean") ? intSec.skills_enabled : true;
+            store.integrationsSkillsDir = (typeof intSec.skills_dir === "string") ? intSec.skills_dir.trim() : "";
+            store.integrationsMcpConfigPath = (typeof intSec.mcp_config_path === "string") ? intSec.mcp_config_path.trim() : "";
+            store.integrationsDisabledSkills = Array.isArray(intSec.disabled_skills)
+                                               ? intSec.disabled_skills.map(function(s) { return String(s || "").trim(); }).filter(function(s) { return s !== ""; })
+                                               : [];
+            store.integrationsMcpServers = Array.isArray(intSec.mcp_servers)
+                                           ? JSON.parse(JSON.stringify(intSec.mcp_servers))
+                                           : [];
+
+            const resSec = (typeof parsed.research === "object" && parsed.research !== null) ? parsed.research : {};
+            store.researchEnabled = (typeof resSec.enabled === "boolean") ? resSec.enabled : true;
+            const rProv = String(resSec.search_provider || "auto").trim().toLowerCase();
+            store.researchSearchProvider = (rProv === "auto" || rProv === "searxng" || rProv === "duckduckgo" || rProv === "brave") ? rProv : "auto";
+            store.researchSearxngUrl = (typeof resSec.searxng_url === "string") ? resSec.searxng_url.trim() : "";
+            const rFetch = resSec.max_fetch_bytes;
+            store.researchMaxFetchBytes = (typeof rFetch === "number" && Number.isInteger(rFetch) && rFetch >= 1024 && rFetch <= 10485760) ? rFetch : 1048576;
+            store.researchExcludedPaths = Array.isArray(resSec.excluded_paths)
+                                          ? resSec.excluded_paths.map(function(p) { return String(p || "").trim(); }).filter(function(p) { return p !== ""; })
+                                          : [];
+            const rMb = resSec.max_index_file_mb;
+            store.researchMaxIndexFileMb = (typeof rMb === "number" && Number.isInteger(rMb) && rMb >= 1 && rMb <= 100) ? rMb : 20;
+
+            const autoSec = (typeof parsed.automation === "object" && parsed.automation !== null) ? parsed.automation : {};
+            store.automationEnabled = (typeof autoSec.enabled === "boolean") ? autoSec.enabled : true;
+            const autoTz = (typeof autoSec.timezone === "string" && autoSec.timezone.trim() !== "") ? autoSec.timezone.trim() : "local";
+            store.automationTimezone = autoTz;
+            const aConc = autoSec.max_concurrent_routines;
+            store.automationMaxConcurrentRoutines = (typeof aConc === "number" && Number.isInteger(aConc) && aConc >= 1 && aConc <= 4) ? aConc : 1;
+            store.automationSystemdUserTimer = (typeof autoSec.systemd_user_timer === "boolean") ? autoSec.systemd_user_timer : false;
 
             const exeSec = (typeof parsed.exe === "object" && parsed.exe !== null) ? parsed.exe : {};
             store.exeDxvkEnabled = (typeof exeSec.dxvk_enabled === "boolean") ? exeSec.dxvk_enabled : true;
@@ -391,6 +570,10 @@ Item {
             store.exeAutoHealEnabled = (typeof exeSec.auto_heal_enabled === "boolean") ? exeSec.auto_heal_enabled : true;
             const dCap = exeSec.disk_cap_mb;
             store.exeDiskCapMb = (typeof dCap === "number" && Number.isInteger(dCap) && dCap >= 128 && dCap <= 1024) ? dCap : 1024;
+            store.exeDirectMsixUnpack = (typeof exeSec.direct_msix_unpack === "boolean") ? exeSec.direct_msix_unpack : true;
+            store.exeAutoEscalateVm = (typeof exeSec.auto_escalate_vm === "boolean") ? exeSec.auto_escalate_vm : true;
+            const vProf = (typeof exeSec.vm_profile === "string") ? exeSec.vm_profile.trim().toLowerCase() : "auto";
+            store.exeVmProfile = (vProf === "nano" || vProf === "creative") ? vProf : "auto";
 
             const updSec = (typeof parsed.updates === "object" && parsed.updates !== null) ? parsed.updates : {};
             store.updatesAutoCheck = (typeof updSec.auto_check === "boolean") ? updSec.auto_check : true;
@@ -488,12 +671,18 @@ Item {
         baseObj.ai.model = store.aiModel;
         baseObj.ai.memory_paused = store.aiMemoryPaused;
         baseObj.ai.approval_strictness = store.aiApprovalStrictness;
+        baseObj.ai.provider_priority = store.aiProviderPriority.slice();
+        baseObj.ai.failover_enabled = store.aiFailoverEnabled;
+        baseObj.ai.max_retries_per_provider = store.aiMaxRetriesPerProvider;
 
         baseObj.exe = (typeof baseObj.exe === "object" && baseObj.exe !== null) ? baseObj.exe : {};
         baseObj.exe.dxvk_enabled = store.exeDxvkEnabled;
         baseObj.exe.isolate_home = store.exeIsolateHome;
         baseObj.exe.auto_heal_enabled = store.exeAutoHealEnabled;
         baseObj.exe.disk_cap_mb = store.exeDiskCapMb;
+        baseObj.exe.direct_msix_unpack = store.exeDirectMsixUnpack;
+        baseObj.exe.auto_escalate_vm = store.exeAutoEscalateVm;
+        baseObj.exe.vm_profile = store.exeVmProfile;
 
         baseObj.updates = (typeof baseObj.updates === "object" && baseObj.updates !== null) ? baseObj.updates : {};
         baseObj.updates.auto_check = store.updatesAutoCheck;
@@ -506,6 +695,54 @@ Item {
             require_confirmation_from_tier: 2,
             audit_log_enabled: true
         };
+        baseObj.safety.local_only = store.safetyLocalOnly;
+
+        baseObj.computer_use = (typeof baseObj.computer_use === "object" && baseObj.computer_use !== null) ? baseObj.computer_use : {};
+        baseObj.computer_use.enabled = store.computerUseEnabled;
+        baseObj.computer_use.allow_input_control = store.computerUseAllowInputControl;
+        baseObj.computer_use.allow_cloud_vision = store.computerUseAllowCloudVision;
+        baseObj.computer_use.retain_screenshots = store.computerUseRetainScreenshots;
+
+        baseObj.voice = (typeof baseObj.voice === "object" && baseObj.voice !== null) ? baseObj.voice : {};
+        baseObj.voice.enabled = store.voiceEnabled;
+        baseObj.voice.muted = store.voiceMuted;
+        baseObj.voice.stt_backend = store.voiceSttBackend;
+        baseObj.voice.tts_backend = store.voiceTtsBackend;
+        baseObj.voice.tts_voice = store.voiceTtsVoice;
+        baseObj.voice.tts_speed = Math.round(store.voiceTtsSpeed * 100) / 100;
+        baseObj.voice.input_device = store.voiceInputDevice;
+        baseObj.voice.output_device = store.voiceOutputDevice;
+        baseObj.voice.allow_cloud_voice = store.voiceAllowCloudVoice;
+        baseObj.voice.wake_word_enabled = store.voiceWakeWordEnabled;
+        baseObj.voice.idle_unload_s = store.voiceIdleUnloadS;
+
+        baseObj.agents = (typeof baseObj.agents === "object" && baseObj.agents !== null) ? baseObj.agents : {};
+        baseObj.agents.enabled = store.agentsEnabled;
+        baseObj.agents.max_concurrent = store.agentsMaxConcurrent;
+        baseObj.agents.max_steps_per_task = store.agentsMaxStepsPerTask;
+        baseObj.agents.require_plan_approval = store.agentsRequirePlanApproval;
+        baseObj.agents.allowed_project_roots = store.agentsAllowedProjectRoots.slice();
+
+        baseObj.integrations = (typeof baseObj.integrations === "object" && baseObj.integrations !== null) ? baseObj.integrations : {};
+        baseObj.integrations.skills_enabled = store.integrationsSkillsEnabled;
+        baseObj.integrations.skills_dir = store.integrationsSkillsDir;
+        baseObj.integrations.disabled_skills = store.integrationsDisabledSkills.slice();
+        baseObj.integrations.mcp_servers = JSON.parse(JSON.stringify(store.integrationsMcpServers || []));
+        baseObj.integrations.mcp_config_path = store.integrationsMcpConfigPath;
+
+        baseObj.research = (typeof baseObj.research === "object" && baseObj.research !== null) ? baseObj.research : {};
+        baseObj.research.enabled = store.researchEnabled;
+        baseObj.research.search_provider = store.researchSearchProvider;
+        baseObj.research.searxng_url = store.researchSearxngUrl;
+        baseObj.research.max_fetch_bytes = store.researchMaxFetchBytes;
+        baseObj.research.excluded_paths = store.researchExcludedPaths.slice();
+        baseObj.research.max_index_file_mb = store.researchMaxIndexFileMb;
+
+        baseObj.automation = (typeof baseObj.automation === "object" && baseObj.automation !== null) ? baseObj.automation : {};
+        baseObj.automation.enabled = store.automationEnabled;
+        baseObj.automation.timezone = store.automationTimezone;
+        baseObj.automation.max_concurrent_routines = store.automationMaxConcurrentRoutines;
+        baseObj.automation.systemd_user_timer = store.automationSystemdUserTimer;
 
         store._lastParsedRaw = baseObj;
         store._lastSelfWriteMs = Date.now();
@@ -710,6 +947,68 @@ Item {
 
     function setLiveWallpaperDir(dirPath) {
         store.liveWallpaperDir = (dirPath || "").trim();
+        store.saveConfig();
+    }
+
+    function setSkillEnabled(skillName, enabled) {
+        const cleaned = String(skillName || "").trim();
+        if (cleaned === "") return;
+        const low = cleaned.toLowerCase();
+        const next = [];
+        const cur = store.integrationsDisabledSkills || [];
+        for (let i = 0; i < cur.length; i++) {
+            const item = String(cur[i] || "").trim();
+            if (item !== "" && item.toLowerCase() !== low) {
+                next.push(item);
+            }
+        }
+        if (!enabled) {
+            next.push(cleaned);
+        }
+        store.integrationsDisabledSkills = next;
+        store.saveConfig();
+    }
+
+    function setMcpServerEnabled(serverName, enabled) {
+        const cleaned = String(serverName || "").trim();
+        if (cleaned === "") return;
+        const list = JSON.parse(JSON.stringify(store.integrationsMcpServers || []));
+        let updated = false;
+        for (let i = 0; i < list.length; i++) {
+            if (list[i] && String(list[i].name || "") === cleaned) {
+                list[i].enabled = !!enabled;
+                updated = true;
+                break;
+            }
+        }
+        if (updated) {
+            store.integrationsMcpServers = list;
+            store.saveConfig();
+        }
+    }
+
+    function setResearchExcludedPaths(paths) {
+        const cleaned = [];
+        for (let i = 0; i < (paths || []).length; i++) {
+            const p = String(paths[i] || "").trim();
+            if (p !== "" && cleaned.indexOf(p) < 0) cleaned.push(p);
+        }
+        store.researchExcludedPaths = cleaned;
+        store.saveConfig();
+    }
+
+    function setResearchSearxngUrl(urlText) {
+        const cleaned = String(urlText || "").trim();
+        if (cleaned !== "" && !cleaned.startsWith("http://") && !cleaned.startsWith("https://")) {
+            return;
+        }
+        store.researchSearxngUrl = cleaned;
+        store.saveConfig();
+    }
+
+    function setAutomationTimezone(tzText) {
+        const cleaned = String(tzText || "").trim() || "local";
+        store.automationTimezone = cleaned;
         store.saveConfig();
     }
 
