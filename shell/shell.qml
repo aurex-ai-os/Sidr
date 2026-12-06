@@ -24,6 +24,7 @@ import "./modules/display"
 import "./modules/kdeconnect"
 import "./modules/bluetooth"
 import "./modules/parcel"
+import "./modules/store"
 
 ShellRoot {
     id: root

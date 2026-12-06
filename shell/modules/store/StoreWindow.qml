@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import "../../themes"
 import "../../components"
+import "."
 
 FloatingWindow {
     id: storeWin
