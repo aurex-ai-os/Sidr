@@ -178,8 +178,10 @@ StyledRect {
                 MouseArea {
                     id: actMouse
                     anchors.fill: parent
+                    z: 2
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
+                    enabled: !card.busy
                     onClicked: card.actionRequested(card.item)
                 }
             }

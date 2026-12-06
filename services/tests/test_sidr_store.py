@@ -190,8 +190,16 @@ def test_install_uninstall_routing_and_disk_cap_guard(
     assert inst_nat["ok"] is True
     assert calls[-1] == ["pkexec", "pacman", "-S", "--noconfirm", "vlc"]
 
-    inst_fp = install_store_item(
+    inst_aur = install_store_item(
         "localsend",
+        runner=fake_runner,
+        which_fn=lambda n: f"/usr/bin/{n}" if n == "paru" else None,
+    )
+    assert inst_aur["ok"] is True
+    assert calls[-1] == ["paru", "-S", "--noconfirm", "localsend-bin"]
+
+    inst_fp = install_store_item(
+        "org.localsend.localsend_app",
         runner=fake_runner,
         which_fn=lambda n: f"/usr/bin/{n}" if n == "flatpak" else None,
     )
@@ -206,7 +214,7 @@ def test_install_uninstall_routing_and_disk_cap_guard(
     ]
 
     rm_fp = uninstall_store_item(
-        "localsend",
+        "org.localsend.localsend_app",
         runner=fake_runner,
         which_fn=lambda n: f"/usr/bin/{n}" if n == "flatpak" else None,
     )

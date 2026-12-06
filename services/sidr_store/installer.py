@@ -6,6 +6,8 @@ import json
 import os
 import shutil
 import subprocess
+import urllib.parse
+import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -116,6 +118,42 @@ def install_store_item(
                 }
 
         target_path = Path(os.path.expanduser(pkg_id))
+        if (
+            not target_path.is_file()
+            and pkg_id.startswith(("https://", "http://"))
+            and urllib.parse.urlsplit(pkg_id).path.lower().endswith(
+                (".exe", ".msi", ".msix", ".msixbundle", ".appinstaller")
+            )
+        ):
+            dl_dir = (home_dir or Path.home()) / "Downloads"
+            dl_dir.mkdir(parents=True, exist_ok=True)
+            fname = Path(urllib.parse.urlsplit(pkg_id).path).name or f"{display_name}.exe"
+            dl_target = dl_dir / fname
+            if not dl_target.is_file():
+                _emit(
+                    stream_cb,
+                    "install",
+                    35,
+                    f"Downloading {fname} to ~/Downloads…",
+                    stream_stdout=stream_stdout,
+                )
+                try:
+                    req = urllib.request.Request(
+                        pkg_id,
+                        headers={"User-Agent": "Mozilla/5.0 SidrStore/1.0"},
+                    )
+                    with urllib.request.urlopen(req, timeout=30.0) as resp:  # noqa: S310
+                        dl_target.write_bytes(resp.read())
+                except Exception as exc:
+                    return {
+                        "ok": False,
+                        "engine": eff_engine,
+                        "needs_payload": True,
+                        "download_url": pkg_id,
+                        "error": f"Download failed ({exc}). Open {pkg_id} in browser.",
+                    }
+            target_path = dl_target
+
         if target_path.is_file():
             _emit(
                 stream_cb,

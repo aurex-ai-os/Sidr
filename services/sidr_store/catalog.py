@@ -628,10 +628,35 @@ def resolve_catalog_entry(
         ) and (not engine or _engine_matches(str(entry["engine"]), engine)):
             return entry
 
+    is_flatpak_rdns = bool(
+        re.match(r"^[a-z0-9_-]+(?:\.[a-z0-9_-]+){2,}$", needle, re.I)
+        and not re.search(r"\.(?:com|org|net|io|app|ai|dev|so|tv|gg|me|edu|gov)$", needle, re.I)
+    )
+    if (not engine or engine == "native_linux") and is_flatpak_rdns:
+        return {
+            "id": f"flatpak-{slugify(needle)}",
+            "name": needle,
+            "summary": "Flatpak application",
+            "engine": "native_linux",
+            "engine_badge": "Native Linux",
+            "source": "flatpak",
+            "package_id": needle,
+            "disk_mb": 100,
+            "ram_mb": 0,
+        }
+
     # Fallback: treat as Web App if engine=='webapp' or bare alias/URL
-    if engine == "webapp" or low in BARE_NAME_ALIASES or (
-        ("." in needle or "://" in needle)
-        and not needle.lower().endswith((".exe", ".msi", ".msix", ".msixbundle", ".appinstaller"))
+    if engine == "webapp" or (
+        engine in ("", "all")
+        and (
+            low in BARE_NAME_ALIASES
+            or (
+                ("." in needle or "://" in needle)
+                and not needle.lower().endswith(
+                    (".exe", ".msi", ".msix", ".msixbundle", ".appinstaller")
+                )
+            )
+        )
     ):
         with contextlib.suppress(ValueError):
             url, title = normalize_url(needle)

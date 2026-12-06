@@ -70,11 +70,29 @@ FloatingWindow {
 
     function runAction(actionName, item) {
         if (storeWin.busy || !item) return;
-        storeWin.busy = true;
-        storeWin.progressPercent = 15;
-        storeWin.progressText = (actionName === "uninstall" ? "Removing " : "Installing ") + String(item.name || item.id) + "…";
         const tgt = String(item.package_id || item.slug || item.id || "");
         const eng = String(item.engine || "");
+        const src = String(item.source || "");
+        storeWin.busy = true;
+        storeWin.progressPercent = 15;
+        storeWin.progressText = (actionName === "uninstall" ? "Removing " : "Installing ")
+                                + String(item.name || item.id) + "…";
+
+        // AUR / interactive Linux packages require a TTY for sudo prompt
+        if (actionName === "install" && eng === "native_linux" && src === "aur") {
+            const safePkg = tgt.replace(/[^a-zA-Z0-9._+-]/g, "");
+            actionProc.command = [
+                "kitty", "--title", "Installing " + String(item.name || safePkg), "-e", "bash", "-c",
+                "if command -v paru >/dev/null 2>&1; then paru -S --noconfirm '" + safePkg + "'; "
+                + "elif command -v yay >/dev/null 2>&1; then yay -S --noconfirm '" + safePkg + "'; "
+                + "else sudo pacman -S --noconfirm '" + safePkg + "'; fi; "
+                + "rc=$?; echo; if [ $rc -ne 0 ]; then read -n 1 -s -r -p 'Failed (press any key)...'; fi; exit $rc"
+            ];
+            actionProc.running = false;
+            actionProc.running = true;
+            return;
+        }
+
         const cmd = [storeWin.sidrBin, "store", actionName, tgt, "--stream", "--json"];
         if (eng !== "") {
             cmd.push("--engine", eng);
@@ -120,6 +138,15 @@ FloatingWindow {
                         storeWin.items = obj.items;
                         storeWin.wineDiskMb = Number(obj.wine_disk_mb || 0);
                         storeWin.wineLimitMb = Number(obj.wine_limit_mb || 1024);
+                        if (storeWin.selectedItem && storeWin.selectedItem.id) {
+                            const selId = String(storeWin.selectedItem.id);
+                            for (let k = 0; k < obj.items.length; k++) {
+                                if (String(obj.items[k].id) === selId) {
+                                    storeWin.selectedItem = obj.items[k];
+                                    break;
+                                }
+                            }
+                        }
                     }
                 } catch (e) {}
             }
@@ -131,9 +158,11 @@ FloatingWindow {
         id: actionProc
         command: ["true"]
         running: false
+        property string _errText: ""
         stdout: StdioCollector {
             onStreamFinished: {
                 storeWin.busy = false;
+                let parsedFinal = false;
                 const lines = (text || "").trim().split("\n");
                 for (let i = 0; i < lines.length; i++) {
                     const ln = lines[i].trim();
@@ -144,17 +173,42 @@ FloatingWindow {
                             storeWin.progressPercent = Number(obj.percent || 50);
                             storeWin.progressText = String(obj.message || "");
                         } else if (typeof obj.ok === "boolean") {
+                            parsedFinal = true;
                             storeWin.progressPercent = obj.ok ? 100 : 0;
                             storeWin.progressText = obj.ok
                                 ? "Completed successfully"
                                 : String(obj.error || "Action failed");
+                            if (!obj.ok && obj.needs_payload && obj.download_url) {
+                                Quickshell.execDetached(["xdg-open", String(obj.download_url)]);
+                            }
                         }
                     } catch (e) {}
                 }
+                if (!parsedFinal && actionProc._errText.trim() !== "") {
+                    storeWin.progressPercent = 0;
+                    storeWin.progressText = actionProc._errText.trim().split("\n").slice(-1)[0];
+                }
+                actionProc._errText = "";
                 storeWin.loadCatalog();
             }
         }
-        onExited: storeWin.busy = false
+        stderr: StdioCollector {
+            onStreamFinished: {
+                actionProc._errText = (text || "").trim();
+            }
+        }
+        onExited: function(exitCode) {
+            storeWin.busy = false;
+            if (exitCode === 0 && storeWin.progressText.indexOf("Installing") === 0) {
+                storeWin.progressPercent = 100;
+                storeWin.progressText = "Completed successfully";
+                storeWin.loadCatalog();
+            } else if (exitCode !== 0 && actionProc._errText !== "") {
+                storeWin.progressPercent = 0;
+                storeWin.progressText = actionProc._errText.split("\n").slice(-1)[0];
+                storeWin.loadCatalog();
+            }
+        }
     }
 
     StyledRect {
@@ -545,6 +599,42 @@ FloatingWindow {
                         onInstallRequested: function(it) { storeWin.runAction("install", it); }
                         onUninstallRequested: function(it) { storeWin.runAction("uninstall", it); }
                         onLaunchRequested: function(it) { storeWin.launchItem(it); }
+                    }
+                }
+
+                // Bottom live status / progress bar (visible even when drawer is closed)
+                Rectangle {
+                    visible: storeWin.busy || storeWin.progressText !== ""
+                    Layout.fillWidth: true
+                    implicitHeight: 34
+                    radius: 10
+                    color: Tokens.surface0
+                    border.color: Qt.rgba(1, 1, 1, 0.08)
+                    border.width: 1
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: 10
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: storeWin.progressText
+                            font.family: Tokens.fontMono
+                            font.pixelSize: 11
+                            color: storeWin.progressPercent === 100 ? Tokens.green : Tokens.text
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            visible: storeWin.busy || storeWin.progressPercent > 0
+                            text: storeWin.progressPercent + "%"
+                            font.family: Tokens.fontMono
+                            font.pixelSize: 11
+                            font.weight: Font.DemiBold
+                            color: Tokens.accentBlue
+                        }
                     }
                 }
             }
