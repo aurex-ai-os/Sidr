@@ -28,6 +28,7 @@ INSTALL_SDDM="ask"  # ask | true | false
 INSTALL_HERMES="ask"  # ask | true | false
 INSTALL_ZEN="ask"     # ask | true | false
 INSTALL_WINE="ask"    # ask | true | false
+SILENT_BOOT=false
 SKIP_DEPS=false
 AUTO_YES=false
 DRY_RUN=false
@@ -93,6 +94,7 @@ Modifiers:
   --no-zen        Skip Zen browser installation
   --with-wine     Include optional Windows (.exe) tools (wine, winetricks, wtype)
   --no-wine       Skip optional Windows (.exe) tools
+  --silent-boot   Configure zero-boot-menu silent boot (Plymouth sidr theme, timeout 0, silent kargs)
   --yes, -y       Non-interactive mode (auto-accept required deps & defaults; keeps wine optional unless --with-wine)
   --dry-run       Preview every step and command without making changes
   -h, --help      Show this help message and exit
@@ -114,6 +116,7 @@ while [[ $# -gt 0 ]]; do
         --no-zen)      INSTALL_ZEN="false"; shift ;;
         --with-wine)   INSTALL_WINE="true"; shift ;;
         --no-wine)     INSTALL_WINE="false"; shift ;;
+        --silent-boot) SILENT_BOOT=true; shift ;;
         --yes|-y)      AUTO_YES=true; shift ;;
         --dry-run)     DRY_RUN=true; shift ;;
         -h|--help)     usage; exit 0 ;;
@@ -928,10 +931,12 @@ EOF
 
     local desktop_target="$DESKTOP_DIR/sidr-settings.desktop"
     local icon_target="$ICON_DIR/sidr-settings.svg"
+    local sidr_icon_target="$ICON_DIR/sidr.svg"
     local store_desktop_target="$DESKTOP_DIR/sidr-store.desktop"
     local store_icon_target="$ICON_DIR/sidr-store.svg"
     backup_target_to_manifest "$desktop_target" "$backup_dir" "$manifest" "COPY"
     backup_target_to_manifest "$icon_target" "$backup_dir" "$manifest" "COPY"
+    backup_target_to_manifest "$sidr_icon_target" "$backup_dir" "$manifest" "COPY"
     backup_target_to_manifest "$store_desktop_target" "$backup_dir" "$manifest" "COPY"
     backup_target_to_manifest "$store_icon_target" "$backup_dir" "$manifest" "COPY"
 
@@ -942,6 +947,11 @@ EOF
         sed "s|/home/hell/projects/ai-native-shell|$REPO_ROOT|g" \
             "$REPO_ROOT/integrations/applications/sidr-settings.desktop" > "$desktop_target"
         cp "$REPO_ROOT/integrations/icons/sidr-settings.svg" "$icon_target"
+        if [[ -f "$REPO_ROOT/assets/icons/sidr.svg" ]]; then
+            cp "$REPO_ROOT/assets/icons/sidr.svg" "$sidr_icon_target"
+        elif [[ -f "$REPO_ROOT/integrations/icons/sidr.svg" ]]; then
+            cp "$REPO_ROOT/integrations/icons/sidr.svg" "$sidr_icon_target"
+        fi
         if [[ -f "$REPO_ROOT/integrations/applications/sidr-store.desktop" ]]; then
             sed "s|/home/hell/projects/ai-native-shell|$REPO_ROOT|g" \
                 "$REPO_ROOT/integrations/applications/sidr-store.desktop" > "$store_desktop_target"
@@ -1193,7 +1203,7 @@ p.write_text(txt, encoding="utf-8")
         done < "$latest_dir/manifest.txt"
     else
         warn "No backup manifest found in $BACKUP_BASE; removing known Sidr targets safely."
-        for p in "$QS_TARGET" "$HYPR_CONF_DIR" "$DESKTOP_DIR/sidr-settings.desktop" "$ICON_DIR/sidr-settings.svg"; do
+        for p in "$QS_TARGET" "$HYPR_CONF_DIR" "$DESKTOP_DIR/sidr-settings.desktop" "$DESKTOP_DIR/sidr-store.desktop" "$ICON_DIR/sidr.svg" "$ICON_DIR/sidr-settings.svg" "$ICON_DIR/sidr-store.svg"; do
             [[ -e "$p" || -L "$p" ]] && run_cmd rm -rf "$p"
         done
     fi
@@ -1215,6 +1225,219 @@ p.write_text(txt, encoding="utf-8")
     fi
 
     ok "Uninstall complete. Your personal ~/.config/ai-native-shell/config.json was preserved."
+}
+
+install_silent_boot() {
+    step_banner "Configuring Silent Zero-Boot-Menu Plymouth Pipeline (--silent-boot)"
+    local ply_src="$REPO_ROOT/assets/plymouth/sidr"
+    local ply_dst="/usr/share/plymouth/themes/sidr"
+    local silent_kargs="quiet splash loglevel=0 rd.systemd.show_status=false rd.udev.log_level=0 vt.global_cursor_default=0"
+
+    if [[ ! -d "$ply_src" || ! -f "$ply_src/sidr.plymouth" ]]; then
+        err "Missing Sidr Plymouth theme at $ply_src"
+        return 1
+    fi
+
+    if $DRY_RUN; then
+        info "[DRY-RUN] Install $ply_src -> $ply_dst and configure /etc/plymouth/plymouthd.conf (Theme=sidr)"
+        info "[DRY-RUN] Ensure 'plymouth' hook in /etc/mkinitcpio.conf (if present) and rebuild initramfs"
+        info "[DRY-RUN] Configure zero-timeout + silent kernel params ($silent_kargs) in systemd-boot / GRUB"
+        return 0
+    fi
+
+    ensure_sudo
+
+    if ! command -v plymouth >/dev/null 2>&1 && ! command -v plymouth-set-default-theme >/dev/null 2>&1; then
+        case "$DISTRO_FAMILY" in
+            arch)
+                local pac_flags=(--needed)
+                $AUTO_YES && pac_flags+=(--noconfirm)
+                run_with_retry "install plymouth" sudo pacman -S "${pac_flags[@]}" plymouth
+                ;;
+            fedora)
+                local dnf_flags=()
+                $AUTO_YES && dnf_flags+=(-y)
+                run_with_retry "install plymouth" sudo dnf install "${dnf_flags[@]}" plymouth plymouth-plugin-script
+                ;;
+            ubuntu|debian)
+                local apt_flags=()
+                $AUTO_YES && apt_flags+=(-y)
+                run_with_retry "install plymouth" sudo apt-get install "${apt_flags[@]}" plymouth plymouth-themes
+                ;;
+            opensuse)
+                run_with_retry "install plymouth" sudo zypper --non-interactive install -y plymouth plymouth-plugin-script
+                ;;
+            void)
+                run_with_retry "install plymouth" sudo xbps-install -Sy plymouth
+                ;;
+            nixos)
+                warn "On NixOS, configure boot.plymouth.enable = true and silent boot kernelParams declaratively."
+                ;;
+        esac
+    fi
+
+    sudo mkdir -p /usr/share/plymouth/themes /etc/plymouth
+    sudo rm -rf "$ply_dst"
+    sudo cp -r "$ply_src" "$ply_dst"
+    sudo chmod -R a+rX "$ply_dst"
+
+    sudo tee /etc/plymouth/plymouthd.conf >/dev/null <<'EOF'
+[Daemon]
+Theme=sidr
+ShowDelay=0
+DeviceTimeout=8
+EOF
+
+    if [[ -f /etc/mkinitcpio.conf ]]; then
+        sudo cp -a /etc/mkinitcpio.conf "/etc/mkinitcpio.conf.sidr-bak.$(date +%Y%m%d%H%M%S)"
+        sudo python3 - <<'PY'
+from pathlib import Path
+import re
+
+p = Path("/etc/mkinitcpio.conf")
+txt = p.read_text(encoding="utf-8")
+
+def patch_hooks(m):
+    body = m.group(1)
+    tokens = body.split()
+    if "plymouth" in tokens:
+        return m.group(0)
+    inserted = False
+    out = []
+    for tok in tokens:
+        out.append(tok)
+        if not inserted and tok in ("systemd", "udev"):
+            out.append("plymouth")
+            inserted = True
+    if not inserted:
+        out.insert(0, "plymouth")
+    return f'HOOKS=({" ".join(out)})'
+
+new_txt, count = re.subn(r'^HOOKS=\(([^)]*)\)', patch_hooks, txt, flags=re.MULTILINE)
+if count and new_txt != txt:
+    p.write_text(new_txt, encoding="utf-8")
+PY
+        ok "Ensured 'plymouth' hook in /etc/mkinitcpio.conf."
+    fi
+
+    if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+        sudo plymouth-set-default-theme -R sidr || sudo plymouth-set-default-theme sidr || true
+    fi
+    if command -v mkinitcpio >/dev/null 2>&1 && [[ -f /etc/mkinitcpio.conf ]]; then
+        sudo mkinitcpio -P
+        ok "Rebuilt initramfs with Sidr Plymouth theme."
+    fi
+
+    local loader_root=""
+    for candidate in /boot/loader /efi/loader /boot/efi/loader; do
+        if [[ -d "$candidate" ]]; then
+            loader_root="$candidate"
+            break
+        fi
+    done
+
+    if [[ -n "$loader_root" ]]; then
+        local loader_conf="$loader_root/loader.conf"
+        if [[ -f "$loader_conf" ]]; then
+            sudo cp -a "$loader_conf" "${loader_conf}.sidr-bak.$(date +%Y%m%d%H%M%S)"
+        fi
+        sudo python3 - "$loader_conf" <<'PY'
+import sys, re
+from pathlib import Path
+
+p = Path(sys.argv[1])
+txt = p.read_text(encoding="utf-8") if p.exists() else ""
+lines = txt.splitlines()
+out = []
+saw_timeout = False
+saw_editor = False
+for line in lines:
+    if re.match(r'^\s*timeout\s+', line):
+        out.append("timeout 0")
+        saw_timeout = True
+    elif re.match(r'^\s*editor\s+', line):
+        out.append("editor no")
+        saw_editor = True
+    else:
+        out.append(line)
+if not saw_timeout:
+    out.append("timeout 0")
+if not saw_editor:
+    out.append("editor no")
+p.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8")
+PY
+        if [[ -d "$loader_root/entries" ]]; then
+            local entry
+            for entry in "$loader_root/entries/"*.conf; do
+                [[ -f "$entry" ]] || continue
+                sudo cp -a "$entry" "${entry}.sidr-bak.$(date +%Y%m%d%H%M%S)"
+                sudo python3 - "$entry" "$silent_kargs" <<'PY'
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+kargs = sys.argv[2].split()
+lines = p.read_text(encoding="utf-8").splitlines()
+out = []
+saw_opts = False
+for line in lines:
+    if line.lstrip().startswith("options "):
+        saw_opts = True
+        existing = line.split(None, 1)[1].split() if len(line.split(None, 1)) > 1 else []
+        for k in kargs:
+            key = k.split("=", 1)[0]
+            existing = [e for e in existing if not (e == k or (("=" in k) and e.startswith(key + "=")))]
+            existing.append(k)
+        out.append("options " + " ".join(existing))
+    else:
+        out.append(line)
+if not saw_opts:
+    out.append("options " + " ".join(kargs))
+p.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8")
+PY
+            done
+        fi
+        ok "Configured systemd-boot ($loader_root) for zero-timeout silent boot."
+    fi
+
+    if [[ -f /etc/default/grub ]]; then
+        sudo cp -a /etc/default/grub "/etc/default/grub.sidr-bak.$(date +%Y%m%d%H%M%S)"
+        sudo python3 - "$silent_kargs" <<'PY'
+import sys, re
+from pathlib import Path
+
+p = Path("/etc/default/grub")
+kargs = sys.argv[1].split()
+txt = p.read_text(encoding="utf-8")
+
+def set_kv(src, key, val):
+    pat = re.compile(rf'^\s*#?\s*{re.escape(key)}=.*$', re.MULTILINE)
+    line = f'{key}={val}'
+    if pat.search(src):
+        return pat.sub(line, src, count=1)
+    return src.rstrip() + "\n" + line + "\n"
+
+txt = set_kv(txt, "GRUB_TIMEOUT", "0")
+txt = set_kv(txt, "GRUB_TIMEOUT_STYLE", "hidden")
+
+m = re.search(r'^\s*GRUB_CMDLINE_LINUX_DEFAULT="([^"]*)"', txt, re.MULTILINE)
+existing = m.group(1).split() if m else []
+for k in kargs:
+    key = k.split("=", 1)[0]
+    existing = [e for e in existing if not (e == k or (("=" in k) and e.startswith(key + "=")))]
+    existing.append(k)
+txt = set_kv(txt, "GRUB_CMDLINE_LINUX_DEFAULT", f'"{" ".join(existing)}"')
+p.write_text(txt, encoding="utf-8")
+PY
+        if command -v grub-mkconfig >/dev/null 2>&1 && [[ -d /boot/grub ]]; then
+            sudo grub-mkconfig -o /boot/grub/grub.cfg
+        elif command -v update-grub >/dev/null 2>&1; then
+            sudo update-grub
+        fi
+        ok "Configured GRUB (/etc/default/grub) for hidden zero-timeout silent boot."
+    fi
+
+    ok "Silent boot pipeline configured (theme=sidr, timeout=0, silent kernel params)."
 }
 
 print_post_install_summary() {
@@ -1537,9 +1760,15 @@ main() {
             ;;
         config)
             install_files
+            if $SILENT_BOOT; then
+                install_silent_boot
+            fi
             ;;
         sddm)
             install_sddm
+            if $SILENT_BOOT; then
+                install_silent_boot
+            fi
             ;;
         full)
             prompt_sddm_choice
@@ -1556,6 +1785,9 @@ main() {
             fi
             if [[ "$INSTALL_ZEN" == "true" ]]; then
                 install_zen_browser
+            fi
+            if $SILENT_BOOT; then
+                install_silent_boot
             fi
             ;;
     esac

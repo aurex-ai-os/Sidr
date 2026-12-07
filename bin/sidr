@@ -26,6 +26,19 @@ if [[ "${1:-}" == "webapp" ]]; then
     exec "$REPO_ROOT/bin/sidr-webapp" "$@"
 fi
 
+if [[ "${1:-}" == "boot-preview" ]]; then
+    shift
+    SHELL_QML="$REPO_ROOT/shell/shell.qml"
+    if ! command -v quickshell >/dev/null 2>&1; then
+        echo "sidr boot-preview: quickshell not found in PATH" >&2
+        exit 1
+    fi
+    if quickshell ipc -p "$SHELL_QML" call shell playBootAnimation >/dev/null 2>&1; then
+        exit 0
+    fi
+    exec quickshell -p "$REPO_ROOT/shell/modules/boot/BootSplash.qml" "$@"
+fi
+
 export PYTHONPATH="$REPO_ROOT/services:$REPO_ROOT/services/src${PYTHONPATH:+:$PYTHONPATH}"
 
 PY_BIN="$REPO_ROOT/services/.venv/bin/python"

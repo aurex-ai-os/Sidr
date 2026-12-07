@@ -140,14 +140,14 @@
   - QML Settings Automation card and Dock Pill toast handlers were statically verified via `qmllint` rather than headless QML UI click tests.
 - **Evidence**: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`services/tests/test_automation_scheduler.py`](services/tests/test_automation_scheduler.py)
 
-### Visual Intelligence & Presentation (`services/sidr_ai/visual/`, `VisualResponseCard.qml`, `CoucouIslandPopup.qml`)
+### Visual Intelligence & Presentation (`services/sidr_ai/visual/`, `VisualResponseCard.qml`, `SidrIslandPopup.qml`)
 - **Status**: **Phase 10 Implemented + Unit-Tested (`5` tests) + Statically Checked**
 - **Verified**:
   - [x] Strictly bounded Pydantic v2 visual models (`CardVisual`, `TableVisual`, `ChecklistVisual`, `ChartVisual`, `DiagramVisual`, `CodePreviewVisual`, `AnnotationVisual`, `VisualPayload`) enforcing row/point/node/line caps, non-empty `alt_text`, and mandatory `fallback_markdown` (`test_schema_validation_accessibility_and_bounds_enforcement`).
   - [x] Builders (`build_research_comparison_visual`, `build_task_plan_visual`, `build_diagnostics_visual`, `parse_visual_payload`) enforcing `redact_secrets()` across payloads (`test_secret_redaction_and_builders`).
   - [x] Deterministic Markdown (`export_visual_markdown`) and theme-aware XML-escaped SVG (`export_visual_svg`, dark & light modes) verified with `xml.etree.ElementTree` parsing across all 7 block types (`test_markdown_and_xml_escaped_svg_export_across_all_blocks`).
   - [x] `SidrAgentRunner` emitting `visual.rendered` JSONL events for diagnostics, task plans, and explicit visual responses (`test_agent_runner_emits_visual_rendered_jsonl_and_task_plan`), plus `sidr visual render|export` CLI supporting `PathPolicy`-checked exports (`test_sidr_visual_cli_render_and_export`).
-  - [x] Native `VisualResponseCard.qml` (Compact + Expanded modes, theme tokens, keyboard focus navigation, `Accessible.*`, reduced-motion / low-resource gating, Export MD/SVG actions) wired into `AiDockPill.qml` (`visual.rendered`) and `CoucouIslandPopup.qml` (`qmllint` exit `0`).
+  - [x] Native `VisualResponseCard.qml` (Compact + Expanded modes, theme tokens, keyboard focus navigation, `Accessible.*`, reduced-motion / low-resource gating, Export MD/SVG actions) wired into `AiDockPill.qml` (`visual.rendered`) and `SidrIslandPopup.qml` (`qmllint` exit `0`).
 - **Known Limitations**:
   - Interactive QML click/keyboard rendering of `VisualResponseCard.qml` inside Quickshell (`wl-copy` clipboard piping, Overview vs Prompt card resize transitions) was verified statically with `qmllint` rather than headless QML GUI tests.
 - **Evidence**: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`services/tests/test_visual_intelligence.py`](services/tests/test_visual_intelligence.py)
@@ -183,7 +183,7 @@
 - **Verified**:
   - [x] Backend file search (`spotlight-search.py --files`) and FX cache lookup (`--fx`) tested end-to-end with invalid-input recovery (`test_e2e_scout_search_backend_files_and_recovery`).
   - [x] Search backend latency (`77 ms` `--files`, `62 ms` `--fx`) and Quickshell IPC toggle round-trip (`97 ms` open+close) measured via `scripts/bench.sh`.
-  - [x] QML launcher UI with Coucou Mochi avatar states verified interactively on Garuda desktop and statically checked with `qmllint`.
+  - [x] QML launcher UI with Sidr Mochi avatar states verified interactively on Garuda desktop and statically checked with `qmllint`.
 - **Unverified / Known Limitations**:
   - [ ] Automated headless QML UI suite for keyboard navigation, drag-and-drop, and Quick Look rendering does not exist yet (manual verification only).
   - Config JSON schema keys retain internal `spotlight.*` names for backward compatibility.
@@ -203,7 +203,8 @@
 ### Installer, SDDM Login Theme & Multi-Distro Support (`install.sh`, `integrations/sddm/sidr/`, `scripts/doctor.sh`)
 - **Status**: **Theme Implemented + Qt6 Render-Verified (`qml6` preview) + Interactive Dependency Audit & `--dry-run` Verified; Live Root `sddm` Enablement Pending User `sudo`**
 - **Verified**:
-  - [x] Custom Qt6 SDDM theme ([`integrations/sddm/sidr/Main.qml`](integrations/sddm/sidr/Main.qml) + [`SidrBuddyAvatar.qml`](integrations/sddm/sidr/SidrBuddyAvatar.qml)) renders cleanly via `/usr/bin/qml6` with Coucou Mochi pop-out greeting animation, user personalization, session selector, and wallpaper blur (`preview.png`).
+  - [x] Custom Qt6 SDDM theme ([`integrations/sddm/sidr/Main.qml`](integrations/sddm/sidr/Main.qml) + [`SidrBuddyAvatar.qml`](integrations/sddm/sidr/SidrBuddyAvatar.qml)) renders cleanly via `/usr/bin/qml6` with Sidr Mochi pop-out greeting animation, user personalization, session selector, and wallpaper blur (`preview.png`).
+  - [x] Silent zero-boot-menu boot pipeline: official Liquid Glass icon ([`assets/icons/sidr.svg`](assets/icons/sidr.svg)), early `#070B14` Plymouth splash ([`assets/plymouth/sidr/`](assets/plymouth/sidr/sidr.plymouth)), opt-in `--silent-boot` setup in [`install.sh`](install.sh) (`timeout 0` / `GRUB_TIMEOUT_STYLE=hidden`, `plymouth` mkinitcpio hook, silent kernel parameters), and GPU-accelerated cursive `"Sidr"` reveal ([`shell/modules/boot/BootSplash.qml`](shell/modules/boot/BootSplash.qml), `sidr boot-preview` / `playBootAnimation` IPC) unloading to `0 MB` idle RAM.
   - [x] `./install.sh --dry-run`, `./install.sh --dry-run --with-wine --no-sddm`, `./install.sh --dry-run --no-deps`, `bash -n install.sh`, `./scripts/doctor.sh --fix --dry-run`, and `sidr doctor` (`71 OK | 2 WARN | 0 FIX`; `wine`, `winetricks`, `binfmt_misc`, `xdg-mime`, `Gio`, `breeze-icons`, and XDG `.exe` MIME active) verified on Garuda Linux.
 - **Unverified / Known Limitations**:
   - [ ] Live boot through `sddm.service` -> `/usr/share/sddm/themes/sidr` is unverified until `sddm` is installed with `sudo` (`./install.sh --sddm-only`) and rebooted.

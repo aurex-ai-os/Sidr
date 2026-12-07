@@ -1,0 +1,123 @@
+# Sidr — Silent Obsidian & Liquid Glass Early Boot Splash
+# Zero boot logs, zero text; breathing sapphire emblem + pill progress bar.
+
+Window.SetBackgroundTopColor(0.02745, 0.04314, 0.07843);     # #070B14
+Window.SetBackgroundBottomColor(0.02745, 0.04314, 0.07843);  # #070B14
+
+screen_w = Window.GetWidth();
+screen_h = Window.GetHeight();
+cx = screen_w / 2;
+cy = screen_h / 2;
+
+glow_img = Image("glow.png");
+glow_sprite = Sprite(glow_img);
+glow_sprite.SetPosition(cx - glow_img.GetWidth() / 2, cy - 24 - glow_img.GetHeight() / 2, 1);
+glow_sprite.SetOpacity(0.55);
+
+emblem_img = Image("emblem.png");
+emblem_sprite = Sprite(emblem_img);
+emblem_y = cy - 24 - emblem_img.GetHeight() / 2;
+emblem_sprite.SetPosition(cx - emblem_img.GetWidth() / 2, emblem_y, 2);
+emblem_sprite.SetOpacity(1.0);
+
+track_img = Image("pill-track.png");
+track_w = track_img.GetWidth();
+track_h = track_img.GetHeight();
+track_x = cx - track_w / 2;
+track_y = emblem_y + emblem_img.GetHeight() + 28;
+
+track_sprite = Sprite(track_img);
+track_sprite.SetPosition(track_x, track_y, 2);
+track_sprite.SetOpacity(0.9);
+
+fill_img = Image("pill-fill.png");
+fill_sprite = Sprite();
+fill_sprite.SetPosition(track_x, track_y, 3);
+fill_sprite.SetOpacity(0.95);
+
+dot_img = Image("dot.png");
+bullet_sprites = [];
+
+tick = 0;
+current_progress = 0.04;
+target_progress = 0.08;
+
+fun update_progress_bar(p) {
+    if (p < 0.04) p = 0.04;
+    if (p > 1.0) p = 1.0;
+    w = Math.Int(track_w * p);
+    if (w < 12) w = 12;
+    fill_sprite.SetImage(fill_img.Crop(0, 0, w, track_h));
+}
+
+update_progress_bar(current_progress);
+
+fun refresh_callback() {
+    tick += 1;
+
+    # Smooth breathing glow (sine wave, ~2.8s period at 50Hz)
+    alpha = 0.45 + 0.30 * Math.Sin(tick * 0.055);
+    glow_sprite.SetOpacity(alpha);
+
+    # Smoothly ease progress bar forward
+    if (current_progress < target_progress) {
+        current_progress += (target_progress - current_progress) * 0.14;
+        if (target_progress - current_progress < 0.002) {
+            current_progress = target_progress;
+        }
+        update_progress_bar(current_progress);
+    }
+}
+Plymouth.SetRefreshFunction(refresh_callback);
+
+fun boot_progress_callback(duration, progress) {
+    if (progress > target_progress) {
+        target_progress = progress;
+    }
+}
+Plymouth.SetBootProgressFunction(boot_progress_callback);
+
+fun display_password_callback(prompt, bullets) {
+    # Clear existing dots
+    for (i = 0; bullet_sprites[i]; i++) {
+        bullet_sprites[i].SetOpacity(0);
+    }
+    if (bullets <= 0) return;
+
+    max_dots = bullets;
+    if (max_dots > 24) max_dots = 24;
+    spacing = 16;
+    total_w = max_dots * spacing - 6;
+    start_x = cx - total_w / 2;
+    dot_y = track_y + 24;
+
+    for (i = 0; i < max_dots; i++) {
+        if (!bullet_sprites[i]) {
+            bullet_sprites[i] = Sprite(dot_img);
+        }
+        bullet_sprites[i].SetPosition(start_x + i * spacing, dot_y, 4);
+        bullet_sprites[i].SetOpacity(0.95);
+    }
+}
+Plymouth.SetDisplayPasswordFunction(display_password_callback);
+
+fun display_normal_callback() {
+    for (i = 0; bullet_sprites[i]; i++) {
+        bullet_sprites[i].SetOpacity(0);
+    }
+}
+Plymouth.SetDisplayNormalFunction(display_normal_callback);
+
+# Explicitly suppress all text messages and systemd status strings
+fun suppress_message_callback(text) {
+}
+Plymouth.SetMessageFunction(suppress_message_callback);
+Plymouth.SetUpdateStatusFunction(suppress_message_callback);
+
+fun quit_callback() {
+    glow_sprite.SetOpacity(0);
+    emblem_sprite.SetOpacity(0);
+    track_sprite.SetOpacity(0);
+    fill_sprite.SetOpacity(0);
+}
+Plymouth.SetQuitFunction(quit_callback);

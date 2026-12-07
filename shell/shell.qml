@@ -25,6 +25,8 @@ import "./modules/kdeconnect"
 import "./modules/bluetooth"
 import "./modules/parcel"
 import "./modules/store"
+import "./modules/companion"
+import "./modules/onboarding"
 
 ShellRoot {
     id: root
@@ -437,10 +439,74 @@ ShellRoot {
         configStore: cfgStore
         mediaService: mediaService
         windowSyncRevision: root.windowSyncRevision
+        onAiScreenAnnotationRequested: function(payload) {
+            screenAnnotationOverlay.handleEvent(payload);
+        }
     }
 
     ScreenAnnotationOverlay {
         id: screenAnnotationOverlay
+        configStore: cfgStore
+        onPenRegionCaptured: function(geom) {
+            cursorAskBar.open = true;
+            Quickshell.execDetached([
+                String(Qt.resolvedUrl("../scripts/sidr")).replace(/^file:\/\//, ""),
+                "desktop",
+                "ocr",
+                "--geometry",
+                geom
+            ]);
+        }
+    }
+
+    SidrCompanionStage {
+        id: companionStage
+        configStore: cfgStore
+        buddyState: dock.aiBuddyState
+        toolName: dock.aiBuddyTool
+        sidebarOpen: cfgStore.aiGameModeSidebar
+        onToggleAskRequested: cursorAskBar.open = !cursorAskBar.open
+        onTogglePanelRequested: companionPanel.open = !companionPanel.open
+        onQuickVoiceRequested: Quickshell.execDetached([
+            String(Qt.resolvedUrl("../scripts/sidr")).replace(/^file:\/\//, ""),
+            "voice",
+            "ptt"
+        ])
+        onQuickScreenRequested: screenAnnotationOverlay.penMode = true
+    }
+
+    SidrCompanionPanel {
+        id: companionPanel
+        configStore: cfgStore
+        onRequestAskBar: cursorAskBar.open = true
+        onRequestSidebar: companionStage.sidebarOpen = !companionStage.sidebarOpen
+        onRequestPenLasso: screenAnnotationOverlay.penMode = true
+        onRequestOnboarding: onboardingWizard.open = true
+    }
+
+    CursorAskBar {
+        id: cursorAskBar
+        configStore: cfgStore
+        onRequestPenLasso: screenAnnotationOverlay.penMode = true
+        onScreenAnnotationRequested: function(payload) {
+            screenAnnotationOverlay.handleEvent(payload);
+        }
+        onOpenInDockRequested: function(promptText) {
+            cursorAskBar.open = false;
+            dock.openAiWithPrompt(promptText);
+        }
+    }
+
+    AgentCornerOverlay {
+        id: agentCornerOverlay
+    }
+
+    RemindersOverlay {
+        id: remindersOverlay
+    }
+
+    OnboardingWizard {
+        id: onboardingWizard
         configStore: cfgStore
     }
 
@@ -582,6 +648,48 @@ ShellRoot {
         ignoreUnknownSignals: true
         function onClosedRequested() {
             storeLoader.active = false;
+        }
+    }
+
+    Loader {
+        id: bootLoader
+        active: false
+    }
+
+    Connections {
+        target: bootLoader.item
+        ignoreUnknownSignals: true
+        function onFinished() {
+            bootLoader.active = false;
+        }
+    }
+
+    function playBootAnimation(): void {
+        if (bootLoader.active) {
+            bootLoader.active = false;
+        }
+        bootLoader.setSource("modules/boot/BootSplash.qml");
+        bootLoader.active = true;
+    }
+
+    // Play the cursive "Sidr" startup reveal once per Hyprland session startup, then unload (0 MB idle RAM)
+    Process {
+        id: bootStartupGateProc
+        command: [
+            "sh", "-c",
+            "rt=\"${XDG_RUNTIME_DIR:-/tmp}\"; "
+            + "sig=\"${HYPRLAND_INSTANCE_SIGNATURE:-default}\"; "
+            + "mark=\"$rt/sidr-boot-${sig}.done\"; "
+            + "if [ ! -f \"$mark\" ]; then : > \"$mark\"; echo 1; else echo 0; fi"
+        ]
+        running: true
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if ((text || "").trim() === "1") {
+                    root.playBootAnimation();
+                }
+            }
         }
     }
 
@@ -801,8 +909,63 @@ ShellRoot {
             try {
                 const parsed = JSON.parse(raw);
                 screenAnnotationOverlay.handleEvent(parsed);
+                const tName = String(parsed.tool || "");
+                const st = String(parsed.state || "");
+                if (tName === "desktop_input_action" || tName === "act_in_app") {
+                    agentCornerOverlay.runningAction = (st === "tool" || st === "thinking");
+                    agentCornerOverlay.toolLabel = tName;
+                    agentCornerOverlay.statusNote = String(parsed.summary || "");
+                } else if (st === "idle" || st === "done" || st === "error") {
+                    agentCornerOverlay.runningAction = false;
+                }
+                if (parsed.type === "focus.nudge") {
+                    remindersOverlay.pushReminder({
+                        id: "focus-" + Date.now(),
+                        title: "Focus Guard · " + String(parsed.goal || "Focus"),
+                        detail: String(parsed.message || "Distraction window detected."),
+                        kind: "focus"
+                    });
+                } else if (parsed.type === "automation.triggered") {
+                    const rKind = String(parsed.kind || "reminder");
+                    const rName = String(parsed.name || parsed.routine || "Routine");
+                    const rSummary = String(parsed.summary || parsed.message || "");
+                    if (rKind === "reminder" || parsed.notify !== false) {
+                        remindersOverlay.pushReminder({
+                            id: "rtn-" + Date.now(),
+                            title: (rKind === "reminder" ? "Reminder · " : "Routine · ") + rName,
+                            detail: rSummary,
+                            kind: "reminder"
+                        });
+                    }
+                }
             } catch (e) {}
             dock.handleAiAgentEvent(raw);
+        }
+
+        function toggleCompanionBar(): void {
+            cursorAskBar.open = !cursorAskBar.open;
+        }
+
+        function toggleCompanionPanel(): void {
+            companionPanel.open = !companionPanel.open;
+        }
+
+        function openCompanionPanel(tabName: string): void {
+            if (tabName && tabName !== "") companionPanel.activeTab = tabName;
+            companionPanel.open = true;
+        }
+
+        function toggleCompanionSidebar(): void {
+            companionStage.sidebarOpen = !companionStage.sidebarOpen;
+        }
+
+        function openOnboarding(): void {
+            onboardingWizard.stepIndex = 0;
+            onboardingWizard.open = true;
+        }
+
+        function startPenLasso(): void {
+            screenAnnotationOverlay.penMode = true;
         }
 
         function screenAnnotate(payloadJson: string): void {
@@ -903,6 +1066,10 @@ ShellRoot {
             missionControl.hide();
             windowSwitcher.cancel(false);
             lockOverlay.lock();
+        }
+
+        function playBootAnimation(): void {
+            root.playBootAnimation();
         }
     }
 }
