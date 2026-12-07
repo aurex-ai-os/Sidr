@@ -197,9 +197,15 @@ def select_bundle_resource_members(names: list[str], primary_member: str) -> lis
         low = n.lower()
         if n == primary_member or "__macosx" in low or not low.endswith((".msix", ".appx")):
             continue
-        if any(tok in low for tok in ("scale-100", "scale-125", "scale-150", "language-en", "neutral")):
-            if "arm64" not in low and "_arm" not in low:
-                res_members.append(n)
+        if (
+            any(
+                tok in low
+                for tok in ("scale-100", "scale-125", "scale-150", "language-en", "neutral")
+            )
+            and "arm64" not in low
+            and "_arm" not in low
+        ):
+            res_members.append(n)
     return res_members
 
 
@@ -314,10 +320,12 @@ def _bridge_msix_dependencies(
             for cand in sorted(source_dir.glob(ext)):
                 low = cand.name.lower()
                 if "vclibs" in low and "arm" not in low:
-                    with contextlib.suppress(Exception):
-                        with zipfile.ZipFile(cand, "r") as dep_zf:
-                            _safe_extract_zip(dep_zf, extract_root, max_bytes=max_bytes)
-                            bridged = True
+                    with (
+                        contextlib.suppress(Exception),
+                        zipfile.ZipFile(cand, "r") as dep_zf,
+                    ):
+                        _safe_extract_zip(dep_zf, extract_root, max_bytes=max_bytes)
+                        bridged = True
 
     if need_vclibs and prefix_dir is not None:
         sys32 = prefix_dir / "drive_c" / "windows" / "system32"
@@ -567,8 +575,12 @@ def unpack_msix_to_prefix(
                 kind="appinstaller",
                 requires_tier2=True,
                 appinstaller_urls=urls,
-                reason="AppInstaller references remote package URI without local or reachable archive",
-                error="Remote AppInstaller URI could not be fetched; check network or use Tier-2 VM",
+                reason=(
+                    "AppInstaller references remote package URI without local or reachable archive"
+                ),
+                error=(
+                    "Remote AppInstaller URI could not be fetched; check network or use Tier-2 VM"
+                ),
             )
 
     if archive_path is None and archive_offset >= 0:
@@ -635,11 +647,13 @@ def unpack_msix_to_prefix(
                         res_pkg = stage_dir / Path(res_member).name
                         with zf.open(rinfo, "r") as src, res_pkg.open("wb") as dst:
                             shutil.copyfileobj(src, dst)
-                        with contextlib.suppress(zipfile.BadZipFile, ValueError, OSError):
-                            with zipfile.ZipFile(res_pkg, "r") as rzf:
-                                extra_written += _safe_extract_zip(
-                                    rzf, extract_root, max_bytes=max_bytes
-                                )
+                        with (
+                            contextlib.suppress(zipfile.BadZipFile, ValueError, OSError),
+                            zipfile.ZipFile(res_pkg, "r") as rzf,
+                        ):
+                            extra_written += _safe_extract_zip(
+                                rzf, extract_root, max_bytes=max_bytes
+                            )
                 with zipfile.ZipFile(inner_pkg, "r") as inner_zf:
                     res_out = _extract_single_msix(
                         inner_zf,

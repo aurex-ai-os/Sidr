@@ -220,11 +220,17 @@ def analyze_exe_failure(
         }
 
     if prefix_id:
-        fix_cmd = f"{shlex.quote(hrun)} --prune {shlex.quote(prefix_id)}"
-        summary = f"{exe_name} exited with code {exit_code} — reset prefix '{prefix_id}'"
+        fix_cmd = (
+            f"{shlex.quote(hrun)} --no-dxvk --refresh "
+            f"--prefix {shlex.quote(prefix_id)} {shlex.quote(exe_path)}"
+        )
+        summary = (
+            f"{exe_name} exited with code {exit_code} — "
+            f"refresh prefix '{prefix_id}' & retry with wined3d"
+        )
     else:
-        fix_cmd = f"{shlex.quote(hrun)} --no-dxvk {shlex.quote(exe_path)}"
-        summary = f"{exe_name} exited with code {exit_code} — retry with wined3d"
+        fix_cmd = f"{shlex.quote(hrun)} --no-dxvk --refresh {shlex.quote(exe_path)}"
+        summary = f"{exe_name} exited with code {exit_code} — refresh & retry with wined3d"
 
     tail_snip = (stderr_text or "").strip()[-240:]
     return {

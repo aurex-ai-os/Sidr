@@ -130,6 +130,8 @@ if $FASTPATH_ELIGIBLE && [[ -n "$TARGET_EXE" ]]; then
         FP_WINESERVER_BIN=""
         FP_WINE_TARGET=""
         FP_EXE_PATH=""
+        FP_SCHEMA=""
+        FP_JAVA_TOOL_OPTIONS=""
 
         while IFS='=' read -r k v; do
             case "$k" in
@@ -143,6 +145,8 @@ if $FASTPATH_ELIGIBLE && [[ -n "$TARGET_EXE" ]]; then
                 WINESERVER_BIN) FP_WINESERVER_BIN="$v" ;;
                 WINE_TARGET) FP_WINE_TARGET="$v" ;;
                 SIDR_EXE_PATH) FP_EXE_PATH="$v" ;;
+                FASTPATH_SCHEMA) FP_SCHEMA="$v" ;;
+                JAVA_TOOL_OPTIONS) FP_JAVA_TOOL_OPTIONS="$v" ;;
             esac
         done < "$FASTPATH_ENV"
 
@@ -152,6 +156,7 @@ if $FASTPATH_ELIGIBLE && [[ -n "$TARGET_EXE" ]]; then
         if [[ -n "$FP_WINEPREFIX" && -d "$FP_WINEPREFIX" \
             && -n "$FP_WINE_BIN" && -x "$FP_WINE_BIN" \
             && -n "$FP_WINE_TARGET" \
+            && "$FP_SCHEMA" == "2" \
             && "$FP_EXE_MTIME" == "$CUR_MTIME" \
             && "$FP_THEME_HASH" == "$CUR_THEME_HASH" \
             && "$FP_EXE_PATH" == "$TARGET_EXE" ]]; then
@@ -159,6 +164,9 @@ if $FASTPATH_ELIGIBLE && [[ -n "$TARGET_EXE" ]]; then
             export WINEARCH="${FP_WINEARCH:-win64}"
             export WINEDLLOVERRIDES="$FP_WINEDLLOVERRIDES"
             export WINEDEBUG="${FP_WINEDEBUG:--all}"
+            if [[ -n "$FP_JAVA_TOOL_OPTIONS" ]]; then
+                export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }$FP_JAVA_TOOL_OPTIONS"
+            fi
 
             # 15-second wineserver linger window -> returns to 0 MB idle RAM afterward
             if [[ -n "$FP_WINESERVER_BIN" && -x "$FP_WINESERVER_BIN" ]]; then

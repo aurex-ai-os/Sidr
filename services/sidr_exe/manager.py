@@ -27,6 +27,8 @@ from .vm_manager import WinVmManager
 DEFAULT_DISK_CAP_MB = 1024
 MAX_DISK_CAP_MB = 8192
 FASTPATH_FILENAME = ".sidr-fastpath.env"
+FASTPATH_SCHEMA = "2"
+WINED3D_JAVA_TOOL_OPTIONS = "-Dprism.order=sw -Dsun.java2d.d3d=false"
 BASE_DLL_OVERRIDES = "mscoree,mshtml,winemenubuilder.exe="
 DXVK_DLL_OVERRIDES = "mscoree,mshtml,winemenubuilder.exe=;d3d9,d3d10core,d3d11,dxgi=n,b"
 DXVK_DLL_NAMES = ("d3d9.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll")
@@ -888,12 +890,18 @@ def generate_desktop_entry(
 def _make_tree_writable(root: Path) -> None:
     if not root.exists():
         return
+    try:
+        st = root.lstat()
+        if st.st_mode and not stat.S_ISLNK(st.st_mode) and root.is_dir():
+            os.chmod(root, st.st_mode | stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
+    except OSError:
+        pass
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dp = Path(dirpath)
         try:
             st = dp.lstat()
             if not stat.S_ISLNK(st.st_mode):
-                os.chmod(dp, st.st_mode | stat.S_IWUSR | stat.S_IXUSR)
+                os.chmod(dp, st.st_mode | stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
         except OSError:
             pass
         for fn in filenames:
@@ -901,7 +909,7 @@ def _make_tree_writable(root: Path) -> None:
             try:
                 st = fp.lstat()
                 if not stat.S_ISLNK(st.st_mode):
-                    os.chmod(fp, st.st_mode | stat.S_IWUSR)
+                    os.chmod(fp, st.st_mode | stat.S_IRUSR | stat.S_IWUSR)
             except OSError:
                 pass
         for dn in dirnames:
@@ -909,7 +917,7 @@ def _make_tree_writable(root: Path) -> None:
             try:
                 st = sub.lstat()
                 if not stat.S_ISLNK(st.st_mode):
-                    os.chmod(sub, st.st_mode | stat.S_IWUSR | stat.S_IXUSR)
+                    os.chmod(sub, st.st_mode | stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
             except OSError:
                 pass
 
@@ -1044,6 +1052,15 @@ class WinePrefixManager:
         )
         env.setdefault("WINEDEBUG", "-all")
         env["WINEARCH"] = wine_arch if wine_arch in ("win32", "win64") else "win64"
+        if not dxvk:
+            existing_jto = env.get("JAVA_TOOL_OPTIONS", "").strip()
+            add_opts = [
+                opt for opt in WINED3D_JAVA_TOOL_OPTIONS.split()
+                if opt.split("=", 1)[0] not in existing_jto
+            ]
+            if add_opts:
+                suffix = " ".join(add_opts)
+                env["JAVA_TOOL_OPTIONS"] = f"{existing_jto} {suffix}" if existing_jto else suffix
         if extra_env:
             env.update(extra_env)
         return env
@@ -1147,7 +1164,7 @@ class WinePrefixManager:
         """Symlink Wine & Linux system fonts into drive_c/windows/Fonts (0 MB overhead)."""
         fonts_dir = prefix_dir / "drive_c" / "windows" / "Fonts"
         marker = fonts_dir / ".sidr-fonts"
-        font_version = "3"
+        font_version = "4"
         if marker.is_file():
             with contextlib.suppress(OSError):
                 if marker.read_text(encoding="utf-8", errors="ignore").strip() == font_version:
@@ -1224,8 +1241,24 @@ class WinePrefixManager:
             ("timesbd.ttf", ("LiberationSerif-Bold.ttf", "DejaVuSerif-Bold.ttf")),
             ("cour.ttf", ("LiberationMono-Regular.ttf", "DejaVuSansMono.ttf")),
             ("courbd.ttf", ("LiberationMono-Bold.ttf", "DejaVuSansMono-Bold.ttf")),
-            ("segoeui.ttf", ("Inter-Regular.ttf", "NotoSans-Regular.ttf", "DejaVuSans.ttf")),
-            ("segoeuib.ttf", ("Inter-Bold.ttf", "NotoSans-Bold.ttf", "DejaVuSans-Bold.ttf")),
+            (
+                "segoeui.ttf",
+                (
+                    "NotoSans-Regular.ttf",
+                    "LiberationSans-Regular.ttf",
+                    "DejaVuSans.ttf",
+                    "Inter-Regular.ttf",
+                ),
+            ),
+            (
+                "segoeuib.ttf",
+                (
+                    "NotoSans-Bold.ttf",
+                    "LiberationSans-Bold.ttf",
+                    "DejaVuSans-Bold.ttf",
+                    "Inter-Bold.ttf",
+                ),
+            ),
             ("inter.ttc", ("Inter.ttc",)),
             ("seguisym.ttf", ("NotoSansSymbols2-Regular.ttf", "NotoSansSymbols-Regular.ttf")),
             ("segmdl2.ttf", ("NotoSansSymbols2-Regular.ttf", "NotoSansSymbols-Regular.ttf")),
@@ -1241,11 +1274,11 @@ class WinePrefixManager:
                 link_font(found)
 
         crisp_candidates = (
-            ("Inter.ttc", "Inter"),
-            ("Inter-Regular.ttf", "Inter"),
-            ("NotoSans-Regular.ttf", "Noto Sans"),
             ("LiberationSans-Regular.ttf", "Liberation Sans"),
+            ("NotoSans-Regular.ttf", "Noto Sans"),
             ("DejaVuSans.ttf", "DejaVu Sans"),
+            ("Inter-Regular.ttf", "Inter"),
+            ("Inter.ttc", "Inter"),
         )
         ui_family = "Liberation Sans"
         for fname, family in crisp_candidates:
@@ -1289,6 +1322,18 @@ class WinePrefixManager:
                     "Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\FontSubstitutes": (
                         substitutes
                     ),
+                    "Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Fonts": {
+                        "Segoe UI (TrueType)": '"segoeui.ttf"',
+                        "Segoe UI Bold (TrueType)": '"segoeuib.ttf"',
+                        "Arial (TrueType)": '"arial.ttf"',
+                        "Arial Bold (TrueType)": '"arialbd.ttf"',
+                        "Tahoma (TrueType)": '"arial.ttf"',
+                        "Microsoft Sans Serif (TrueType)": '"arial.ttf"',
+                        "Liberation Sans (TrueType)": '"LiberationSans-Regular.ttf"',
+                        "Noto Sans (TrueType)": '"NotoSans-Regular.ttf"',
+                        "Courier New (TrueType)": '"cour.ttf"',
+                        "Times New Roman (TrueType)": '"times.ttf"',
+                    },
                 }
                 if linked_fallbacks:
                     sys_link_items = "\\0".join(linked_fallbacks)
@@ -1610,6 +1655,8 @@ class WinePrefixManager:
             "WINE_TARGET": wine_target,
             "SIDR_EXE_PATH": str(exe_path),
             "SIDR_PREFIX_ID": prefix_dir.name,
+            "FASTPATH_SCHEMA": FASTPATH_SCHEMA,
+            "JAVA_TOOL_OPTIONS": "" if dxvk else WINED3D_JAVA_TOOL_OPTIONS,
         }
         lines = [
             f"{k}={str(v).replace(chr(10), '').replace(chr(13), '')}"
@@ -1645,6 +1692,10 @@ class WinePrefixManager:
         if not fields:
             return
         fields["THEME_HASH"] = compute_theme_hash(self.config_path)
+        fields["FASTPATH_SCHEMA"] = FASTPATH_SCHEMA
+        meta = self._read_prefix_meta(prefix_dir)
+        dxvk_active = bool(meta.get("dxvk", False))
+        fields["JAVA_TOOL_OPTIONS"] = "" if dxvk_active else WINED3D_JAVA_TOOL_OPTIONS
         lines = [
             f"{k}={str(v).replace(chr(10), '').replace(chr(13), '')}"
             for k, v in fields.items()
@@ -1927,7 +1978,8 @@ class WinePrefixManager:
         syswow = prefix_dir / "drive_c" / "windows" / "syswow64"
         installed_any = False
 
-        for target_dir, src_str in ((sys32, layer_dirs.get("x64", "")), (syswow, layer_dirs.get("x32", ""))):
+        pairs = ((sys32, layer_dirs.get("x64", "")), (syswow, layer_dirs.get("x32", "")))
+        for target_dir, src_str in pairs:
             if not src_str or not target_dir.is_dir():
                 continue
             src_dir = Path(src_str)
@@ -2156,7 +2208,7 @@ class WinePrefixManager:
             v for v in all_requested if v != "dxvk" and v not in installed
         ]
         if skip_heavy_auto:
-            needed = [v for v in needed if v not in ("dotnet48", "webview2")]
+            needed = [v for v in needed if v not in ("dotnet48", "webview2", "gdiplus")]
         if not needed:
             return []
 

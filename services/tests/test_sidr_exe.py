@@ -496,17 +496,18 @@ def test_provision_fonts_symlinks_and_systemlink(tmp_path: Path) -> None:
     WinePrefixManager.provision_fonts(prefix_dir, font_search_dirs=(sys_fonts,))
 
     fonts_dir = prefix_dir / "drive_c" / "windows" / "Fonts"
-    assert (fonts_dir / ".sidr-fonts").read_text(encoding="utf-8").strip() == "3"
+    assert (fonts_dir / ".sidr-fonts").read_text(encoding="utf-8").strip() == "4"
     assert (fonts_dir / "arial.ttf").is_symlink()
     assert (fonts_dir / "inter.ttc").is_symlink()
     assert (fonts_dir / "seguisym.ttf").is_symlink()
     assert (fonts_dir / "NotoSansDevanagari-Regular.ttf").is_symlink()
 
     reg_txt = sys_reg.read_text(encoding="utf-8")
-    assert '"SidrFontLink"="3"' in reg_txt
-    assert '"Segoe UI"="Inter"' in reg_txt
-    assert '"MS Shell Dlg"="Inter"' in reg_txt
-    assert '"Inter"=str(7):' in reg_txt
+    assert '"SidrFontLink"="4"' in reg_txt
+    assert '"Segoe UI"="Liberation Sans"' in reg_txt
+    assert '"MS Shell Dlg"="Liberation Sans"' in reg_txt
+    assert '"Segoe UI (TrueType)"="segoeui.ttf"' in reg_txt
+    assert '"Liberation Sans"=str(7):' in reg_txt
     assert "NotoSansDevanagari-Regular.ttf,Noto Sans Devanagari" in reg_txt
     # Substituted faces must not appear in FontLink\\SystemLink (Wine ignores them)
     sys_link_section = reg_txt.split("FontLink\\\\SystemLink", 1)[1]
@@ -1264,6 +1265,7 @@ def test_msix_vfs_mapping_vclibs_bridge_and_appinstaller_https(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import io
+
     from sidr_exe.msix_unpacker import unpack_msix_to_prefix
 
     # 1. Build MSIX with VFS/SystemX64 DLL + Microsoft.VCLibs dependency
@@ -1277,7 +1279,8 @@ def test_msix_vfs_mapping_vclibs_bridge_and_appinstaller_https(
         '<PackageDependency Name="Microsoft.VCLibs.140.00.UWPDesktop" />'
         "</Dependencies>"
         "<Applications>"
-        '<Application Id="App" Executable="ModernTool.exe" EntryPoint="Windows.FullTrustApplication" />'
+        '<Application Id="App" Executable="ModernTool.exe" '
+        'EntryPoint="Windows.FullTrustApplication" />'
         "</Applications>"
         "</Package>"
     )
@@ -1361,5 +1364,71 @@ def test_installer_7z_extract_fallback_and_setup_runtimes(
     rt_res = mgr.ensure_base_runtimes()
     assert rt_res["ok"] is True
     assert (tmp_path / "sidr-data" / "wine-base" / "system.reg").is_file()
+
+
+def test_prune_cleans_unreadable_dirs_and_nonzero_exit_never_prunes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir = _make_mock_wine_env(tmp_path)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ.get('PATH', '')}")
+
+    mgr = WinePrefixManager(data_dir=tmp_path / "sidr-data", disk_cap_mb=1024)
+    pfx = mgr.prefixes_dir / "locked-app"
+    locked = pfx / "drive_c" / "Temp" / "TL-Offer-Locked"
+    locked.mkdir(parents=True)
+    (locked / "payload.txt").write_text("stub", encoding="utf-8")
+    os.chmod(locked, 0o300)
+
+    try:
+        res = mgr.prune_prefixes("locked-app")
+        assert res["ok"] is True
+        assert "locked-app" in res["removed"]
+        assert not pfx.exists()
+    finally:
+        if locked.exists():
+            os.chmod(locked, 0o700)
+
+    diag = analyze_exe_failure(
+        "/tmp/TLauncher.exe",
+        1,
+        "Fatal error",
+        prefix_id="tlauncher-installer-2-1-1-0-9f18e5",
+    )
+    assert diag["issue"] == "nonzero_exit"
+    assert "--prune" not in diag["fix_command"]
+    assert "--refresh" in diag["fix_command"]
+    assert "--no-dxvk" in diag["fix_command"]
+    assert "--prefix tlauncher-installer-2-1-1-0-9f18e5" in diag["fix_command"]
+
+    from types import SimpleNamespace
+
+    # Heavy runtime downloads like gdiplus/dotnet48/webview2 must be skipped by default
+    applied = mgr._provision_verbs(
+        mgr.base_dir,
+        {"installed_verbs": [], "dxvk": False, "vkd3d": False, "arch": "win64"},
+        SimpleNamespace(
+            path="/tmp/app.exe",
+            winetricks_verbs=["gdiplus", "dotnet48", "webview2"],
+        ),
+        allow_heavy_prompt=False,
+        skip_heavy_auto=True,
+    )
+    assert applied == []
+
+    # WineD3D fastpath env includes FASTPATH_SCHEMA=2 and JavaFX/Java2D software fallback
+    fp_dir = mgr.prefixes_dir / "fp-test"
+    fp_dir.mkdir(parents=True)
+    fp = mgr.write_fastpath_env(
+        fp_dir,
+        tmp_path / "TLauncher.exe",
+        wine_bin="/usr/bin/wine",
+        wineserver_bin="/usr/bin/wineserver",
+        wine_target="C:\\TLauncher.exe",
+        dxvk=False,
+    )
+    fp_txt = fp.read_text(encoding="utf-8")
+    assert "FASTPATH_SCHEMA=2" in fp_txt
+    assert "JAVA_TOOL_OPTIONS=-Dprism.order=sw -Dsun.java2d.d3d=false" in fp_txt
+
 
 
