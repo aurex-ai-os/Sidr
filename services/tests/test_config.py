@@ -284,4 +284,36 @@ def test_spotlight_and_potato_config() -> None:
     assert custom.spotlight.excluded_dirs == [".git", "target", "build"]
 
 
+def test_panel_desktop_widget_validation_and_dedup_parity() -> None:
+    cfg = ShellConfig.from_dict(
+        {
+            "panel": {
+                "widget_clock_size": "expanded",
+                "desktop_icon_size": 72,
+                "desktop_grid_spacing": 32,
+                "desktop_sort_by": "modified",
+                "pinned_apps": ["Kitty.desktop", "kitty", "zen"],
+            },
+            "spotlight": {
+                "excluded_dirs": [".git", "build", ".git"],
+            },
+        }
+    )
+    assert cfg.panel.widget_clock_size == "expanded"
+    assert cfg.panel.desktop_icon_size == 72
+    assert cfg.panel.desktop_sort_by == "modified"
+    assert cfg.panel.pinned_apps == ["kitty", "zen"]
+    assert cfg.spotlight.excluded_dirs == [".git", "build"]
+    assert cfg.ai.keep_replies is True
+    assert cfg.ai.game_mode_sidebar is False
+
+    with pytest.raises(ConfigValidationError, match="widget_clock_size"):
+        ShellConfig.from_dict({"panel": {"widget_clock_size": "giant"}})
+    with pytest.raises(ConfigValidationError, match="desktop_icon_size"):
+        ShellConfig.from_dict({"panel": {"desktop_icon_size": 200}})
+    with pytest.raises(ConfigValidationError, match="desktop_sort_by"):
+        ShellConfig.from_dict({"panel": {"desktop_sort_by": "random"}})
+
+
+
 

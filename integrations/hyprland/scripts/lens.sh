@@ -121,8 +121,8 @@ except Exception:
 
 if [ -n "$LENS_URL" ]; then
   xdg-open "$LENS_URL" >/dev/null 2>&1 &
-  notify-send "Google Lens" "Opening selection in Google Lens (image also copied)."
+  notify-send -i sidr "Google Lens" "Opening selection in Google Lens (image also copied)."
 else
   xdg-open "https://lens.google.com/" >/dev/null 2>&1 &
-  notify-send "Google Lens" "Copied image to clipboard — press Ctrl+V in Google Lens."
+  notify-send -i sidr "Google Lens" "Copied image to clipboard — press Ctrl+V in Google Lens."
 fi

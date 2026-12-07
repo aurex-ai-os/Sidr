@@ -158,6 +158,8 @@ PanelWindow {
     readonly property string aiBuddyTool: aiIsland.buddyTool
     readonly property bool aiPopupOpen: aiIsland.popupVisible
 
+    signal aiScreenAnnotationRequested(var payload)
+
     function toggleMusicPopup() {
         musicIsland.togglePopup();
     }
@@ -1683,5 +1685,8 @@ PanelWindow {
         revealed: dock.revealed
         iconPx: dock.iconPx
         dockCardWidth: dockCard.width
+        onScreenAnnotationRequested: function(payload) {
+            dock.aiScreenAnnotationRequested(payload);
+        }
     }
 }

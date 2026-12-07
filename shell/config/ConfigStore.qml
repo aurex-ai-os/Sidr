@@ -13,7 +13,11 @@ Item {
 
     // Validated defaults (synchronized with services/src/ai_shell/config.py)
     property bool aiEnabled: false
+    property string themeName: "catppuccin-mocha-mokka"
     property string themePreset: "mokka"             // "mokka" | "ryoku-noir" | "nord-slate"
+    property string themeAccentColor: "#cba6f7"
+    property string themeFontSans: "Inter"
+    property string themeFontMono: "JetBrainsMono Nerd Font"
     property bool reducedMotion: false
     property bool potatoMode: false
     property real glassOpacity: 0.62
@@ -99,7 +103,24 @@ Item {
     property var aiProviderPriority: ["omniroute", "ollama", "llamacpp", "gemini", "anthropic", "openai", "openrouter", "offline"]
     property bool aiFailoverEnabled: true
     property int aiMaxRetriesPerProvider: 1
+    property var aiHybridSlots: ({})
+    property var aiEffortLevels: ({})
+    property bool aiLiteMode: false
+    property string aiNotchStyle: "dock_pill"
+    property bool aiKeepReplies: true
+    property bool aiCompanionFloating: false
+    property string aiCompanionSize: "default"
+    property var aiCompanionPin: null
+    property bool aiGameModeSidebar: false
+    property real aiDaemonIdleTtlS: 300.0
+    property string aiSyncDir: ""
+    property bool aiAutoLearnSkills: true
     property bool safetyLocalOnly: true
+    property int safetyMaxAutonomousTier: 1
+    property int safetyRequireConfirmationFromTier: 2
+    property bool safetyAuditLogEnabled: true
+    property var safetyProtectedPaths: ["/etc", "/usr", "/boot", "/var", "/root", "/sys", "/proc", "/dev"]
+    readonly property var defaultSafetyProtectedPaths: ["/etc", "/usr", "/boot", "/var", "/root", "/sys", "/proc", "/dev"]
 
     // Phase 4 Native Computer Use privacy and control flags
     property bool computerUseEnabled: true
@@ -118,6 +139,9 @@ Item {
     property string voiceOutputDevice: "default"
     property bool voiceAllowCloudVoice: false
     property bool voiceWakeWordEnabled: false
+    property string voiceWakeWord: "Hey Sidr"
+    property bool voiceLiveMode: false
+    property bool voiceSfxEnabled: true
     property real voiceIdleUnloadS: 30.0
 
     // Phase 6 Background Agents & Task Planner constraints
@@ -147,6 +171,7 @@ Item {
     property string automationTimezone: "local"
     property int automationMaxConcurrentRoutines: 1
     property bool automationSystemdUserTimer: false
+    property var automationFocusDistractions: []
 
     // Phase 5 Windows (.exe) compatibility layer
     property bool exeDxvkEnabled: true
@@ -165,6 +190,8 @@ Item {
     property bool loadedFromFile: false
     property var _lastParsedRaw: ({})
     property double _lastSelfWriteMs: 0
+    property bool _savePending: false
+    property string _pendingSaveLine: ""
 
     function normalizeAppId(appId) {
         if (!appId) return "";
@@ -191,9 +218,32 @@ Item {
         return mode === "static" || mode === "live";
     }
 
+    function isValidAiProvider(providerName) {
+        return ["auto", "omniroute", "ollama", "llamacpp", "gemini", "anthropic", "openai", "openrouter", "offline"].indexOf(providerName) >= 0;
+    }
+
+    function isValidSttBackend(backend) {
+        return ["auto", "parakeet", "whisper.cpp", "faster-whisper", "vosk", "cloud"].indexOf(backend) >= 0;
+    }
+
+    function isValidTtsBackend(backend) {
+        return ["auto", "piper", "espeak-ng", "spd-say", "voicestudio", "cloud"].indexOf(backend) >= 0;
+    }
+
+    function isValidTimezone(tzText) {
+        const cleaned = String(tzText || "").trim();
+        if (cleaned === "") return false;
+        const lower = cleaned.toLowerCase();
+        return lower === "local" || lower === "utc" || /^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+){1,2}$/.test(cleaned);
+    }
+
     function resetDefaults() {
         store.aiEnabled = false;
+        store.themeName = "catppuccin-mocha-mokka";
         store.themePreset = "mokka";
+        store.themeAccentColor = "#cba6f7";
+        store.themeFontSans = "Inter";
+        store.themeFontMono = "JetBrainsMono Nerd Font";
         store.reducedMotion = false;
         store.potatoMode = false;
         store.glassOpacity = 0.62;
@@ -268,6 +318,10 @@ Item {
         store.aiFailoverEnabled = true;
         store.aiMaxRetriesPerProvider = 1;
         store.safetyLocalOnly = true;
+        store.safetyMaxAutonomousTier = 1;
+        store.safetyRequireConfirmationFromTier = 2;
+        store.safetyAuditLogEnabled = true;
+        store.safetyProtectedPaths = store.defaultSafetyProtectedPaths.slice();
         store.computerUseEnabled = true;
         store.computerUseAllowInputControl = false;
         store.computerUseAllowCloudVision = false;
@@ -282,11 +336,26 @@ Item {
         store.voiceOutputDevice = "default";
         store.voiceAllowCloudVoice = false;
         store.voiceWakeWordEnabled = false;
+        store.voiceWakeWord = "Hey Sidr";
         store.voiceIdleUnloadS = 30.0;
         store.agentsEnabled = true;
         store.agentsMaxConcurrent = 2;
         store.agentsMaxStepsPerTask = 12;
         store.agentsRequirePlanApproval = true;
+        store.aiHybridSlots = ({});
+        store.aiEffortLevels = ({});
+        store.aiLiteMode = false;
+        store.aiNotchStyle = "dock_pill";
+        store.aiKeepReplies = true;
+        store.aiCompanionFloating = false;
+        store.aiCompanionSize = "default";
+        store.aiCompanionPin = null;
+        store.aiGameModeSidebar = false;
+        store.aiDaemonIdleTtlS = 300.0;
+        store.aiSyncDir = "";
+        store.aiAutoLearnSkills = true;
+        store.voiceLiveMode = false;
+        store.voiceSfxEnabled = true;
         store.agentsAllowedProjectRoots = [];
         store.integrationsSkillsEnabled = true;
         store.integrationsSkillsDir = "";
@@ -303,6 +372,7 @@ Item {
         store.automationTimezone = "local";
         store.automationMaxConcurrentRoutines = 1;
         store.automationSystemdUserTimer = false;
+        store.automationFocusDistractions = [];
         store.exeDxvkEnabled = true;
         store.exeIsolateHome = true;
         store.exeAutoHealEnabled = true;
@@ -318,10 +388,24 @@ Item {
     }
 
     function resetAllToDefaults() {
+        const prevProfile = (store._lastParsedRaw && typeof store._lastParsedRaw.profile === "object" && store._lastParsedRaw.profile !== null)
+                            ? JSON.parse(JSON.stringify(store._lastParsedRaw.profile))
+                            : null;
         store.resetDefaults();
+        store.loadedFromFile = true;
+        if (prevProfile !== null) {
+            store._lastParsedRaw = { profile: prevProfile };
+        }
         store.saveConfig();
         store.applyHyprDecoration();
-        store.applyWallpaper(store.wallpaperPath);
+        if (store.wallpaperPath && store.wallpaperPath.trim() !== "") {
+            wallpaperProc.command = [
+                store.homeDir + "/.config/hypr/scripts/set-wallpaper.sh",
+                "static",
+                store.wallpaperPath
+            ];
+            wallpaperProc.running = true;
+        }
     }
 
     function applyJsonText(rawText) {
@@ -347,7 +431,11 @@ Item {
             store.aiEnabled = (typeof parsed.ai_enabled === "boolean") ? parsed.ai_enabled : false;
 
             const theme = (typeof parsed.theme === "object" && parsed.theme !== null) ? parsed.theme : {};
+            store.themeName = (typeof theme.name === "string" && theme.name.trim() !== "") ? theme.name.trim() : "catppuccin-mocha-mokka";
             store.themePreset = store.isValidTheme(theme.preset) ? theme.preset : "mokka";
+            store.themeAccentColor = (typeof theme.accent_color === "string" && /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(theme.accent_color)) ? theme.accent_color : "#cba6f7";
+            store.themeFontSans = (typeof theme.font_sans === "string" && theme.font_sans.trim() !== "") ? theme.font_sans.trim() : "Inter";
+            store.themeFontMono = (typeof theme.font_mono === "string" && theme.font_mono.trim() !== "") ? theme.font_mono.trim() : "JetBrainsMono Nerd Font";
             store.reducedMotion = (typeof theme.reduced_motion === "boolean") ? theme.reduced_motion : false;
             store.potatoMode = (typeof theme.potato_mode === "boolean") ? theme.potato_mode : false;
             const gOp = theme.glass_opacity;
@@ -417,7 +505,7 @@ Item {
                           ? panel.dock_dodge_windows
                           : ((typeof panel.dock_auto_hide === "boolean") ? panel.dock_auto_hide : true);
             store.dockDodgeWindows = dodge;
-            store.dockAutoHide = dodge;
+            store.dockAutoHide = (typeof panel.dock_auto_hide === "boolean") ? panel.dock_auto_hide : dodge;
 
             const iconSz = panel.dock_icon_size;
             store.dockIconSize = (typeof iconSz === "number" && Number.isInteger(iconSz) && iconSz >= 24 && iconSz <= 48)
@@ -477,7 +565,8 @@ Item {
 
             const aiSec = (typeof parsed.ai === "object" && parsed.ai !== null) ? parsed.ai : {};
             store.aiDockPillEnabled = (typeof aiSec.dock_pill_enabled === "boolean") ? aiSec.dock_pill_enabled : true;
-            store.aiProvider = typeof aiSec.provider === "string" && aiSec.provider !== "" ? aiSec.provider : "auto";
+            const rawProv = typeof aiSec.provider === "string" ? aiSec.provider.trim().toLowerCase() : "auto";
+            store.aiProvider = store.isValidAiProvider(rawProv) ? rawProv : "auto";
             store.aiModel = typeof aiSec.model === "string" ? aiSec.model : "";
             store.aiMemoryPaused = (typeof aiSec.memory_paused === "boolean") ? aiSec.memory_paused : false;
             store.aiApprovalStrictness = (aiSec.approval_strictness === "strict") ? "strict" : "balanced";
@@ -485,7 +574,7 @@ Item {
                 const priCleaned = [];
                 for (let k = 0; k < aiSec.provider_priority.length; k++) {
                     const pName = String(aiSec.provider_priority[k] || "").trim().toLowerCase();
-                    if (pName !== "" && pName !== "auto" && priCleaned.indexOf(pName) < 0) {
+                    if (pName !== "" && pName !== "auto" && store.isValidAiProvider(pName) && priCleaned.indexOf(pName) < 0) {
                         priCleaned.push(pName);
                     }
                 }
@@ -496,9 +585,43 @@ Item {
             store.aiFailoverEnabled = (typeof aiSec.failover_enabled === "boolean") ? aiSec.failover_enabled : true;
             const maxRet = aiSec.max_retries_per_provider;
             store.aiMaxRetriesPerProvider = (typeof maxRet === "number" && Number.isInteger(maxRet) && maxRet >= 0 && maxRet <= 5) ? maxRet : 1;
+            store.aiHybridSlots = (typeof aiSec.hybrid_slots === "object" && aiSec.hybrid_slots !== null && !Array.isArray(aiSec.hybrid_slots))
+                                  ? JSON.parse(JSON.stringify(aiSec.hybrid_slots))
+                                  : ({});
+            store.aiEffortLevels = (typeof aiSec.effort_levels === "object" && aiSec.effort_levels !== null && !Array.isArray(aiSec.effort_levels))
+                                   ? JSON.parse(JSON.stringify(aiSec.effort_levels))
+                                   : ({});
+            store.aiLiteMode = (typeof aiSec.lite_mode === "boolean") ? aiSec.lite_mode : false;
+            const nSty = String(aiSec.notch_style || "dock_pill").trim().toLowerCase();
+            store.aiNotchStyle = (nSty === "top_drop" || nSty === "top_spread") ? nSty : "dock_pill";
+            store.aiKeepReplies = (typeof aiSec.keep_replies === "boolean") ? aiSec.keep_replies : true;
+            store.aiCompanionFloating = (typeof aiSec.companion_floating === "boolean") ? aiSec.companion_floating : false;
+            const cSz = String(aiSec.companion_size || "default").trim().toLowerCase();
+            store.aiCompanionSize = (cSz === "compact" || cSz === "cursor") ? cSz : "default";
+            store.aiCompanionPin = (typeof aiSec.companion_pin === "object" && aiSec.companion_pin !== null && !Array.isArray(aiSec.companion_pin))
+                                   ? JSON.parse(JSON.stringify(aiSec.companion_pin))
+                                   : null;
+            store.aiGameModeSidebar = (typeof aiSec.game_mode_sidebar === "boolean") ? aiSec.game_mode_sidebar : false;
+            const dTtl = aiSec.daemon_idle_ttl_s;
+            store.aiDaemonIdleTtlS = (typeof dTtl === "number" && (dTtl === 0 || (dTtl >= 10.0 && dTtl <= 3600.0))) ? dTtl : 300.0;
+            store.aiSyncDir = (typeof aiSec.sync_dir === "string") ? aiSec.sync_dir.trim() : "";
+            store.aiAutoLearnSkills = (typeof aiSec.auto_learn_skills === "boolean") ? aiSec.auto_learn_skills : true;
 
             const safetySec = (typeof parsed.safety === "object" && parsed.safety !== null) ? parsed.safety : {};
             store.safetyLocalOnly = (typeof safetySec.local_only === "boolean") ? safetySec.local_only : true;
+            const maxAut = safetySec.max_autonomous_tier;
+            store.safetyMaxAutonomousTier = (typeof maxAut === "number" && Number.isInteger(maxAut) && maxAut >= 0 && maxAut <= 2) ? maxAut : 1;
+            const reqConf = safetySec.require_confirmation_from_tier;
+            store.safetyRequireConfirmationFromTier = (typeof reqConf === "number" && Number.isInteger(reqConf) && reqConf > store.safetyMaxAutonomousTier && reqConf <= 3)
+                                                      ? reqConf
+                                                      : Math.max(2, store.safetyMaxAutonomousTier + 1);
+            store.safetyAuditLogEnabled = (typeof safetySec.audit_log_enabled === "boolean") ? safetySec.audit_log_enabled : true;
+            if (Array.isArray(safetySec.protected_paths)) {
+                const pClean = safetySec.protected_paths.map(function(p) { return String(p || "").trim(); }).filter(function(p) { return p !== ""; });
+                store.safetyProtectedPaths = pClean.length > 0 ? pClean : store.defaultSafetyProtectedPaths.slice();
+            } else {
+                store.safetyProtectedPaths = store.defaultSafetyProtectedPaths.slice();
+            }
 
             const cuSec = (typeof parsed.computer_use === "object" && parsed.computer_use !== null) ? parsed.computer_use : {};
             store.computerUseEnabled = (typeof cuSec.enabled === "boolean") ? cuSec.enabled : true;
@@ -509,8 +632,10 @@ Item {
             const vSec = (typeof parsed.voice === "object" && parsed.voice !== null) ? parsed.voice : {};
             store.voiceEnabled = (typeof vSec.enabled === "boolean") ? vSec.enabled : true;
             store.voiceMuted = (typeof vSec.muted === "boolean") ? vSec.muted : false;
-            store.voiceSttBackend = (typeof vSec.stt_backend === "string" && vSec.stt_backend !== "") ? vSec.stt_backend : "auto";
-            store.voiceTtsBackend = (typeof vSec.tts_backend === "string" && vSec.tts_backend !== "") ? vSec.tts_backend : "auto";
+            const rawStt = typeof vSec.stt_backend === "string" ? vSec.stt_backend.trim().toLowerCase() : "auto";
+            store.voiceSttBackend = store.isValidSttBackend(rawStt) ? rawStt : "auto";
+            const rawTts = typeof vSec.tts_backend === "string" ? vSec.tts_backend.trim().toLowerCase() : "auto";
+            store.voiceTtsBackend = store.isValidTtsBackend(rawTts) ? rawTts : "auto";
             store.voiceTtsVoice = (typeof vSec.tts_voice === "string") ? vSec.tts_voice : "";
             const vSpd = vSec.tts_speed;
             store.voiceTtsSpeed = (typeof vSpd === "number" && vSpd >= 0.5 && vSpd <= 2.5) ? vSpd : 1.0;
@@ -518,6 +643,10 @@ Item {
             store.voiceOutputDevice = (typeof vSec.output_device === "string" && vSec.output_device.trim() !== "") ? vSec.output_device.trim() : "default";
             store.voiceAllowCloudVoice = (typeof vSec.allow_cloud_voice === "boolean") ? vSec.allow_cloud_voice : false;
             store.voiceWakeWordEnabled = (typeof vSec.wake_word_enabled === "boolean") ? vSec.wake_word_enabled : false;
+            const vw = (typeof vSec.wake_word === "string") ? vSec.wake_word.trim() : "Hey Sidr";
+            store.voiceWakeWord = (vw.length >= 2 && vw.length <= 40) ? vw : "Hey Sidr";
+            store.voiceLiveMode = (typeof vSec.live_mode === "boolean") ? vSec.live_mode : false;
+            store.voiceSfxEnabled = (typeof vSec.sfx_enabled === "boolean") ? vSec.sfx_enabled : true;
             const vIdle = vSec.idle_unload_s;
             store.voiceIdleUnloadS = (typeof vIdle === "number" && vIdle >= 1.0 && vIdle <= 3600.0) ? vIdle : 30.0;
 
@@ -547,7 +676,8 @@ Item {
             store.researchEnabled = (typeof resSec.enabled === "boolean") ? resSec.enabled : true;
             const rProv = String(resSec.search_provider || "auto").trim().toLowerCase();
             store.researchSearchProvider = (rProv === "auto" || rProv === "searxng" || rProv === "duckduckgo" || rProv === "brave") ? rProv : "auto";
-            store.researchSearxngUrl = (typeof resSec.searxng_url === "string") ? resSec.searxng_url.trim() : "";
+            const rawSxUrl = (typeof resSec.searxng_url === "string") ? resSec.searxng_url.trim() : "";
+            store.researchSearxngUrl = (rawSxUrl === "" || rawSxUrl.startsWith("http://") || rawSxUrl.startsWith("https://")) ? rawSxUrl : "";
             const rFetch = resSec.max_fetch_bytes;
             store.researchMaxFetchBytes = (typeof rFetch === "number" && Number.isInteger(rFetch) && rFetch >= 1024 && rFetch <= 10485760) ? rFetch : 1048576;
             store.researchExcludedPaths = Array.isArray(resSec.excluded_paths)
@@ -558,11 +688,14 @@ Item {
 
             const autoSec = (typeof parsed.automation === "object" && parsed.automation !== null) ? parsed.automation : {};
             store.automationEnabled = (typeof autoSec.enabled === "boolean") ? autoSec.enabled : true;
-            const autoTz = (typeof autoSec.timezone === "string" && autoSec.timezone.trim() !== "") ? autoSec.timezone.trim() : "local";
-            store.automationTimezone = autoTz;
+            const autoTz = (typeof autoSec.timezone === "string" && store.isValidTimezone(autoSec.timezone)) ? autoSec.timezone.trim() : "local";
+            store.automationTimezone = (autoTz.toLowerCase() === "local") ? "local" : autoTz;
             const aConc = autoSec.max_concurrent_routines;
             store.automationMaxConcurrentRoutines = (typeof aConc === "number" && Number.isInteger(aConc) && aConc >= 1 && aConc <= 4) ? aConc : 1;
             store.automationSystemdUserTimer = (typeof autoSec.systemd_user_timer === "boolean") ? autoSec.systemd_user_timer : false;
+            store.automationFocusDistractions = Array.isArray(autoSec.focus_distractions)
+                                                ? autoSec.focus_distractions.map(function(d) { return String(d || "").trim().toLowerCase(); }).filter(function(d) { return d !== ""; })
+                                                : [];
 
             const exeSec = (typeof parsed.exe === "object" && parsed.exe !== null) ? parsed.exe : {};
             store.exeDxvkEnabled = (typeof exeSec.dxvk_enabled === "boolean") ? exeSec.dxvk_enabled : true;
@@ -595,7 +728,11 @@ Item {
         baseObj.ai_enabled = store.aiEnabled;
 
         baseObj.theme = (typeof baseObj.theme === "object" && baseObj.theme !== null) ? baseObj.theme : {};
+        baseObj.theme.name = store.themeName;
         baseObj.theme.preset = store.themePreset;
+        baseObj.theme.accent_color = store.themeAccentColor;
+        baseObj.theme.font_sans = store.themeFontSans;
+        baseObj.theme.font_mono = store.themeFontMono;
         baseObj.theme.reduced_motion = store.reducedMotion;
         baseObj.theme.potato_mode = store.potatoMode;
         baseObj.theme.glass_opacity = Math.round(store.glassOpacity * 100) / 100;
@@ -615,7 +752,9 @@ Item {
         baseObj.panel.show_active_title = store.showActiveTitle;
         baseObj.panel.show_dynamic_notch = store.showDynamicNotch;
         baseObj.panel.clock_24h = store.clock24h;
-        baseObj.panel.clock_format = store.clock24h ? "HH:mm" : "hh:mm AP";
+        baseObj.panel.clock_format = (store.clockFormat && store.clockFormat.trim() !== "")
+                                     ? store.clockFormat
+                                     : (store.clock24h ? "HH:mm" : "hh:mm AP");
         baseObj.panel.bar_style = store.barStyle;
         baseObj.panel.show_ai_placeholder = store.showAiPlaceholder;
         baseObj.panel.show_desktop_widgets = store.showDesktopWidgets;
@@ -641,7 +780,7 @@ Item {
         baseObj.panel.weather_lon = Math.round(store.weatherLon * 10000) / 10000;
         baseObj.panel.dock_enabled = store.dockEnabled;
         baseObj.panel.dock_dodge_windows = store.dockDodgeWindows;
-        baseObj.panel.dock_auto_hide = store.dockDodgeWindows;
+        baseObj.panel.dock_auto_hide = store.dockAutoHide;
         baseObj.panel.dock_icon_size = store.dockIconSize;
         baseObj.panel.notification_timeout_ms = store.notificationTimeoutMs;
         baseObj.panel.notification_sound_enabled = store.notificationSoundEnabled;
@@ -667,13 +806,26 @@ Item {
 
         baseObj.ai = (typeof baseObj.ai === "object" && baseObj.ai !== null) ? baseObj.ai : {};
         baseObj.ai.dock_pill_enabled = store.aiDockPillEnabled;
-        baseObj.ai.provider = store.aiProvider;
+        baseObj.ai.provider = store.isValidAiProvider(store.aiProvider) ? store.aiProvider : "auto";
         baseObj.ai.model = store.aiModel;
         baseObj.ai.memory_paused = store.aiMemoryPaused;
         baseObj.ai.approval_strictness = store.aiApprovalStrictness;
-        baseObj.ai.provider_priority = store.aiProviderPriority.slice();
+        baseObj.ai.provider_priority = (store.aiProviderPriority || []).filter(function(p) { return p !== "auto" && store.isValidAiProvider(p); });
+        if (baseObj.ai.provider_priority.length === 0) baseObj.ai.provider_priority = store.defaultAiProviderPriority.slice();
         baseObj.ai.failover_enabled = store.aiFailoverEnabled;
         baseObj.ai.max_retries_per_provider = store.aiMaxRetriesPerProvider;
+        baseObj.ai.hybrid_slots = JSON.parse(JSON.stringify(store.aiHybridSlots || {}));
+        baseObj.ai.effort_levels = JSON.parse(JSON.stringify(store.aiEffortLevels || {}));
+        baseObj.ai.lite_mode = store.aiLiteMode;
+        baseObj.ai.notch_style = store.aiNotchStyle;
+        baseObj.ai.keep_replies = store.aiKeepReplies;
+        baseObj.ai.companion_floating = store.aiCompanionFloating;
+        baseObj.ai.companion_size = store.aiCompanionSize;
+        baseObj.ai.companion_pin = store.aiCompanionPin ? JSON.parse(JSON.stringify(store.aiCompanionPin)) : null;
+        baseObj.ai.game_mode_sidebar = store.aiGameModeSidebar;
+        baseObj.ai.daemon_idle_ttl_s = store.aiDaemonIdleTtlS;
+        baseObj.ai.sync_dir = store.aiSyncDir;
+        baseObj.ai.auto_learn_skills = store.aiAutoLearnSkills;
 
         baseObj.exe = (typeof baseObj.exe === "object" && baseObj.exe !== null) ? baseObj.exe : {};
         baseObj.exe.dxvk_enabled = store.exeDxvkEnabled;
@@ -689,13 +841,14 @@ Item {
         baseObj.updates.auto_reload = store.updatesAutoReload;
         baseObj.updates.sync_config = store.updatesSyncConfig;
 
-        baseObj.safety = (typeof baseObj.safety === "object" && baseObj.safety !== null) ? baseObj.safety : {
-            local_only: true,
-            max_autonomous_tier: 1,
-            require_confirmation_from_tier: 2,
-            audit_log_enabled: true
-        };
+        baseObj.safety = (typeof baseObj.safety === "object" && baseObj.safety !== null) ? baseObj.safety : {};
         baseObj.safety.local_only = store.safetyLocalOnly;
+        baseObj.safety.max_autonomous_tier = store.safetyMaxAutonomousTier;
+        baseObj.safety.require_confirmation_from_tier = store.safetyRequireConfirmationFromTier;
+        baseObj.safety.audit_log_enabled = store.safetyAuditLogEnabled;
+        baseObj.safety.protected_paths = (store.safetyProtectedPaths && store.safetyProtectedPaths.length > 0)
+                                          ? store.safetyProtectedPaths.slice()
+                                          : store.defaultSafetyProtectedPaths.slice();
 
         baseObj.computer_use = (typeof baseObj.computer_use === "object" && baseObj.computer_use !== null) ? baseObj.computer_use : {};
         baseObj.computer_use.enabled = store.computerUseEnabled;
@@ -706,14 +859,17 @@ Item {
         baseObj.voice = (typeof baseObj.voice === "object" && baseObj.voice !== null) ? baseObj.voice : {};
         baseObj.voice.enabled = store.voiceEnabled;
         baseObj.voice.muted = store.voiceMuted;
-        baseObj.voice.stt_backend = store.voiceSttBackend;
-        baseObj.voice.tts_backend = store.voiceTtsBackend;
+        baseObj.voice.stt_backend = store.isValidSttBackend(store.voiceSttBackend) ? store.voiceSttBackend : "auto";
+        baseObj.voice.tts_backend = store.isValidTtsBackend(store.voiceTtsBackend) ? store.voiceTtsBackend : "auto";
         baseObj.voice.tts_voice = store.voiceTtsVoice;
         baseObj.voice.tts_speed = Math.round(store.voiceTtsSpeed * 100) / 100;
         baseObj.voice.input_device = store.voiceInputDevice;
         baseObj.voice.output_device = store.voiceOutputDevice;
         baseObj.voice.allow_cloud_voice = store.voiceAllowCloudVoice;
         baseObj.voice.wake_word_enabled = store.voiceWakeWordEnabled;
+        baseObj.voice.wake_word = (store.voiceWakeWord && store.voiceWakeWord.trim().length >= 2) ? store.voiceWakeWord.trim() : "Hey Sidr";
+        baseObj.voice.live_mode = store.voiceLiveMode;
+        baseObj.voice.sfx_enabled = store.voiceSfxEnabled;
         baseObj.voice.idle_unload_s = store.voiceIdleUnloadS;
 
         baseObj.agents = (typeof baseObj.agents === "object" && baseObj.agents !== null) ? baseObj.agents : {};
@@ -740,20 +896,31 @@ Item {
 
         baseObj.automation = (typeof baseObj.automation === "object" && baseObj.automation !== null) ? baseObj.automation : {};
         baseObj.automation.enabled = store.automationEnabled;
-        baseObj.automation.timezone = store.automationTimezone;
+        baseObj.automation.timezone = store.isValidTimezone(store.automationTimezone) ? store.automationTimezone : "local";
         baseObj.automation.max_concurrent_routines = store.automationMaxConcurrentRoutines;
         baseObj.automation.systemd_user_timer = store.automationSystemdUserTimer;
+        baseObj.automation.focus_distractions = (store.automationFocusDistractions || []).slice();
 
         store._lastParsedRaw = baseObj;
+        if (saveProc.running) {
+            store._savePending = true;
+            return;
+        }
         store._lastSelfWriteMs = Date.now();
-        const payload = JSON.stringify(baseObj, null, 2) + "\n";
+        store._pendingSaveLine = JSON.stringify(baseObj);
         saveProc.command = [
-            "sh",
+            "python3",
             "-c",
-            "mkdir -p \"$(dirname \"$1\")\" && if [ -f \"$1\" ]; then cp \"$1\" \"$1.bak\"; fi && printf '%s' \"$2\" > \"$1\"",
-            "save-config",
-            store.configPath,
-            payload
+            "import json,os,shutil,sys; from pathlib import Path\n"
+            + "p=Path(sys.argv[1]).expanduser(); p.parent.mkdir(parents=True, exist_ok=True)\n"
+            + "raw=sys.stdin.readline()\n"
+            + "if not raw.strip(): sys.exit(1)\n"
+            + "obj=json.loads(raw)\n"
+            + "if p.is_file(): shutil.copy2(p, p.with_name(p.name+'.bak'))\n"
+            + "tmp=p.with_name(p.name+'.tmp')\n"
+            + "tmp.write_text(json.dumps(obj, indent=2)+'\\n', encoding='utf-8')\n"
+            + "os.replace(tmp, p)",
+            store.configPath
         ];
         saveProc.running = true;
     }
@@ -1000,16 +1167,34 @@ Item {
     function setResearchSearxngUrl(urlText) {
         const cleaned = String(urlText || "").trim();
         if (cleaned !== "" && !cleaned.startsWith("http://") && !cleaned.startsWith("https://")) {
-            return;
+            return false;
         }
         store.researchSearxngUrl = cleaned;
         store.saveConfig();
+        return true;
     }
 
     function setAutomationTimezone(tzText) {
         const cleaned = String(tzText || "").trim() || "local";
-        store.automationTimezone = cleaned;
+        if (!store.isValidTimezone(cleaned)) {
+            return false;
+        }
+        store.automationTimezone = (cleaned.toLowerCase() === "local") ? "local" : cleaned;
         store.saveConfig();
+        return true;
+    }
+
+    function setCompanionPin(pinObj) {
+        if (pinObj && typeof pinObj === "object") {
+            store.aiCompanionPin = {
+                x: Math.round(Number(pinObj.x || 0)),
+                y: Math.round(Number(pinObj.y || 0)),
+                pinned: pinObj.pinned !== false
+            };
+        } else {
+            store.aiCompanionPin = null;
+        }
+        store.scheduleSave();
     }
 
     function setWeatherLocation(name, lat, lon) {
@@ -1032,7 +1217,22 @@ Item {
     Process {
         id: saveProc
         command: ["true"]
+        stdinEnabled: true
         running: false
+        onRunningChanged: {
+            if (saveProc.running && store._pendingSaveLine !== "") {
+                const line = store._pendingSaveLine;
+                store._pendingSaveLine = "";
+                saveProc.write(line + "\n");
+            }
+        }
+        onExited: function(_code) {
+            store._lastSelfWriteMs = Date.now();
+            if (store._savePending) {
+                store._savePending = false;
+                store.saveConfig();
+            }
+        }
     }
 
     Process {

@@ -450,7 +450,7 @@ ShellRoot {
         onPenRegionCaptured: function(geom) {
             cursorAskBar.open = true;
             Quickshell.execDetached([
-                String(Qt.resolvedUrl("../scripts/sidr")).replace(/^file:\/\//, ""),
+                Tokens.repoRoot + "/scripts/sidr",
                 "desktop",
                 "ocr",
                 "--geometry",
@@ -468,7 +468,7 @@ ShellRoot {
         onToggleAskRequested: cursorAskBar.open = !cursorAskBar.open
         onTogglePanelRequested: companionPanel.open = !companionPanel.open
         onQuickVoiceRequested: Quickshell.execDetached([
-            String(Qt.resolvedUrl("../scripts/sidr")).replace(/^file:\/\//, ""),
+            Tokens.repoRoot + "/scripts/sidr",
             "voice",
             "ptt"
         ])

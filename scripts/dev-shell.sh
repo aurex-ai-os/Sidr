@@ -25,12 +25,17 @@ case "${1:-}" in
         pkill -x swaync 2>/dev/null || true
         pkill -x swaync-client 2>/dev/null || true
         pkill -f "[s]ystemd-inhibit.*--who=ai-native-shell" 2>/dev/null || true
-        mapfile -t _qs_pids < <(pgrep -a -x quickshell 2>/dev/null | awk '/shell\.qml/ {print $1}' || true)
+        _list_qs_pids() {
+            ps -C quickshell -o pid=,stat=,args= 2>/dev/null \
+                | awk '$2 !~ /^Z/ && $0 !~ /settings-app\.qml|LockscreenPreviewWindow\.qml/ {print $1}' \
+                || true
+        }
+        mapfile -t _qs_pids < <(_list_qs_pids)
         if (( ${#_qs_pids[@]} > 0 )); then
             kill -TERM "${_qs_pids[@]}" 2>/dev/null || true
             for _ in $(seq 1 20); do
                 sleep 0.1
-                mapfile -t _qs_pids < <(pgrep -a -x quickshell 2>/dev/null | awk '/shell\.qml/ {print $1}' || true)
+                mapfile -t _qs_pids < <(_list_qs_pids)
                 (( ${#_qs_pids[@]} == 0 )) && break
             done
             if (( ${#_qs_pids[@]} > 0 )); then

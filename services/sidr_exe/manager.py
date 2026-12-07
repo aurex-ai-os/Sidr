@@ -21,13 +21,16 @@ from typing import Any
 
 from .analyzer import VERB_ESTIMATED_MB, ExeAnalysis, analyze_exe, extract_jar_overlay
 from .msix_unpacker import unpack_msix_to_prefix
+from .recipes import AppRecipe, match_app_recipe
 from .vm_manager import WinVmManager
 
 DEFAULT_DISK_CAP_MB = 1024
+MAX_DISK_CAP_MB = 8192
 FASTPATH_FILENAME = ".sidr-fastpath.env"
 BASE_DLL_OVERRIDES = "mscoree,mshtml,winemenubuilder.exe="
 DXVK_DLL_OVERRIDES = "mscoree,mshtml,winemenubuilder.exe=;d3d9,d3d10core,d3d11,dxgi=n,b"
 DXVK_DLL_NAMES = ("d3d9.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll")
+VKD3D_DLL_NAMES = ("d3d12.dll", "d3d12core.dll")
 
 
 SYSTEM_GECKO_DIRS = (
@@ -35,26 +38,52 @@ SYSTEM_GECKO_DIRS = (
     Path("/usr/share/wine-gecko"),
     Path("/opt/wine/gecko"),
 )
+SYSTEM_MONO_DIRS = (
+    Path("/usr/share/wine/mono"),
+    Path("/usr/share/wine-mono"),
+    Path("/opt/wine/mono"),
+)
 
 
-def _has_system_gecko(gecko_dirs: tuple[Path, ...] = SYSTEM_GECKO_DIRS) -> bool:
-    """Return True when Wine Gecko is preinstalled locally (never triggers download popup)."""
-    for gecko_dir in gecko_dirs:
+def _has_local_runtime(dirs: tuple[Path, ...]) -> bool:
+    """Return True when a local runtime directory (Gecko/Mono) is populated."""
+    for d in dirs:
         try:
-            if gecko_dir.is_dir() and any(gecko_dir.iterdir()):
+            if d.is_dir() and any(d.iterdir()):
                 return True
         except OSError:
             continue
     return False
 
 
+def _has_system_gecko(gecko_dirs: tuple[Path, ...] = SYSTEM_GECKO_DIRS) -> bool:
+    """Return True when Wine Gecko is preinstalled locally (never triggers download popup)."""
+    return _has_local_runtime(gecko_dirs)
+
+
+def _has_system_mono(mono_dirs: tuple[Path, ...] = SYSTEM_MONO_DIRS) -> bool:
+    """Return True when Wine Mono is preinstalled locally for ISO-free .NET support."""
+    return _has_local_runtime(mono_dirs)
+
+
 def _effective_dll_overrides(
-    *, dxvk: bool = False, gecko_dirs: tuple[Path, ...] = SYSTEM_GECKO_DIRS
+    *,
+    dxvk: bool = False,
+    vkd3d: bool = False,
+    gecko_dirs: tuple[Path, ...] = SYSTEM_GECKO_DIRS,
+    mono_dirs: tuple[Path, ...] = SYSTEM_MONO_DIRS,
+    extra_overrides: str = "",
 ) -> str:
-    """Return WINEDLLOVERRIDES, keeping mshtml disabled unless local Gecko exists."""
+    """Return WINEDLLOVERRIDES, keeping mshtml/mscoree disabled unless local runtimes exist."""
     overrides = DXVK_DLL_OVERRIDES if dxvk else BASE_DLL_OVERRIDES
     if _has_system_gecko(gecko_dirs):
-        return overrides.replace(",mshtml,", ",")
+        overrides = overrides.replace(",mshtml,", ",")
+    if _has_system_mono(mono_dirs):
+        overrides = overrides.replace("mscoree,", "", 1)
+    if vkd3d:
+        overrides = f"{overrides};d3d12,d3d12core=n,b"
+    if extra_overrides:
+        overrides = f"{overrides};{extra_overrides}"
     return overrides
 USER_XDG_DIRS = (
     "Desktop",
@@ -190,7 +219,7 @@ def load_exe_runtime_config(config_path: Path | None = None) -> ExeRuntimeConfig
             if isinstance(cap, int) and not isinstance(cap, bool)
             else DEFAULT_DISK_CAP_MB
         )
-        cap_int = max(128, min(DEFAULT_DISK_CAP_MB, cap_int))
+        cap_int = max(128, min(MAX_DISK_CAP_MB, cap_int))
         vm_prof = str(exe_sec.get("vm_profile", "auto")).strip().lower()
         if vm_prof not in ("auto", "nano", "creative"):
             vm_prof = "auto"
@@ -435,13 +464,7 @@ def detect_vulkan() -> dict[str, Any]:
     return {"available": available, "icds": icds, "vulkaninfo": has_vulkaninfo}
 
 
-def detect_dxvk_dirs() -> dict[str, str]:
-    candidates = [
-        Path.home() / ".local/share/sidr/dxvk",
-        Path("/usr/share/dxvk"),
-        Path("/usr/lib/dxvk"),
-        Path("/usr/share/wine/dxvk"),
-    ]
+def _detect_d3d_layer_dirs(candidates: list[Path], probe_files: tuple[str, ...]) -> dict[str, Any]:
     x64_dir = ""
     x32_dir = ""
     for root in candidates:
@@ -449,17 +472,42 @@ def detect_dxvk_dirs() -> dict[str, str]:
             continue
         for sub64 in ("x64", "lib64", "64"):
             p64 = root / sub64
-            if (p64 / "d3d11.dll").is_file() or (p64 / "dxgi.dll").is_file():
+            if any((p64 / fn).is_file() for fn in probe_files):
                 x64_dir = str(p64)
                 break
         for sub32 in ("x32", "lib32", "32", "x86"):
             p32 = root / sub32
-            if (p32 / "d3d11.dll").is_file() or (p32 / "dxgi.dll").is_file():
+            if any((p32 / fn).is_file() for fn in probe_files):
                 x32_dir = str(p32)
                 break
         if x64_dir or x32_dir:
             break
-    return {"available": bool(x64_dir or x32_dir), "x64": x64_dir, "x32": x32_dir}  # type: ignore[dict-item]
+    return {"available": bool(x64_dir or x32_dir), "x64": x64_dir, "x32": x32_dir}
+
+
+def detect_dxvk_dirs() -> dict[str, str]:
+    candidates = [
+        Path.home() / ".local/share/sidr/dxvk",
+        Path("/usr/share/dxvk"),
+        Path("/usr/lib/dxvk"),
+        Path("/usr/share/wine/dxvk"),
+    ]
+    return _detect_d3d_layer_dirs(candidates, ("d3d11.dll", "dxgi.dll"))  # type: ignore[return-value]
+
+
+def detect_vkd3d_dirs() -> dict[str, str]:
+    candidates = [
+        Path.home() / ".local/share/sidr/vkd3d",
+        Path("/usr/share/vkd3d-proton"),
+        Path("/usr/lib/vkd3d-proton"),
+        Path("/usr/share/wine/vkd3d-proton"),
+    ]
+    return _detect_d3d_layer_dirs(candidates, ("d3d12.dll", "d3d12core.dll"))  # type: ignore[return-value]
+
+
+def detect_mono_dirs() -> dict[str, Any]:
+    found = [str(d) for d in SYSTEM_MONO_DIRS if d.is_dir() and any(d.iterdir())]
+    return {"available": bool(found), "dirs": found}
 
 
 def is_binfmt_registered() -> bool:
@@ -969,11 +1017,12 @@ class WinePrefixManager:
         )
         self.data_dir = resolved_data.expanduser()
         self.base_dir = self.data_dir / "wine-base"
+        self.base_dir_32 = self.data_dir / "wine-base-32"
         self.prefixes_dir = self.data_dir / "prefixes"
         self.config_path = config_path
         self.config = load_exe_runtime_config(config_path)
         cap = disk_cap_mb if disk_cap_mb is not None else self.config.disk_cap_mb
-        self.disk_cap_bytes = max(128, min(DEFAULT_DISK_CAP_MB, cap)) * 1024 * 1024
+        self.disk_cap_bytes = max(128, min(MAX_DISK_CAP_MB, cap)) * 1024 * 1024
         self.vm_manager = WinVmManager(self.data_dir, config_path=config_path)
 
     def _base_env(
@@ -981,13 +1030,20 @@ class WinePrefixManager:
         prefix_dir: Path,
         *,
         dxvk: bool = False,
+        vkd3d: bool = False,
+        wine_arch: str = "win64",
+        extra_overrides: str = "",
         extra_env: dict[str, str] | None = None,
     ) -> dict[str, str]:
         env = os.environ.copy()
         env["WINEPREFIX"] = str(prefix_dir)
-        env["WINEDLLOVERRIDES"] = _effective_dll_overrides(dxvk=dxvk)
+        env["WINEDLLOVERRIDES"] = _effective_dll_overrides(
+            dxvk=dxvk,
+            vkd3d=vkd3d,
+            extra_overrides=extra_overrides,
+        )
         env.setdefault("WINEDEBUG", "-all")
-        env["WINEARCH"] = env.get("WINEARCH", "win64")
+        env["WINEARCH"] = wine_arch if wine_arch in ("win32", "win64") else "win64"
         if extra_env:
             env.update(extra_env)
         return env
@@ -1006,12 +1062,27 @@ class WinePrefixManager:
                 check=False,
             )
 
-    def _wait_wineserver(self, prefix_dir: Path) -> None:
+    def _linger_wineserver(self, prefix_dir: Path, seconds: int = 15) -> None:
         wserver = find_wineserver_bin()
         if not wserver or not prefix_dir.exists():
             return
         env = self._base_env(prefix_dir)
         with contextlib.suppress(Exception):
+            subprocess.run(
+                [wserver, f"-p{max(1, seconds)}"],
+                env=env,
+                capture_output=True,
+                timeout=2.0,
+                check=False,
+            )
+
+    def _wait_wineserver(self, prefix_dir: Path) -> bool:
+        """Wait for Wine processes in prefix_dir; return False if still running after timeout."""
+        wserver = find_wineserver_bin()
+        if not wserver or not prefix_dir.exists():
+            return True
+        env = self._base_env(prefix_dir)
+        try:
             subprocess.run(
                 [wserver, "-w"],
                 env=env,
@@ -1019,6 +1090,11 @@ class WinePrefixManager:
                 timeout=8.0,
                 check=False,
             )
+            return True
+        except subprocess.TimeoutExpired:
+            return False
+        except Exception:
+            return True
 
     @staticmethod
     def isolate_prefix_home(prefix_dir: Path) -> None:
@@ -1513,11 +1589,15 @@ class WinePrefixManager:
         wineserver_bin: str,
         wine_target: str,
         dxvk: bool,
+        vkd3d: bool = False,
         wine_arch: str = "win64",
         wine_debug: str = "-all",
+        extra_overrides: str = "",
     ) -> Path:
         """Atomically write .sidr-fastpath.env inside prefix_dir for shell fast-path."""
-        overrides = _effective_dll_overrides(dxvk=dxvk)
+        overrides = _effective_dll_overrides(
+            dxvk=dxvk, vkd3d=vkd3d, extra_overrides=extra_overrides
+        )
         fields = {
             "WINEPREFIX": str(prefix_dir),
             "WINEARCH": wine_arch,
@@ -1601,10 +1681,13 @@ class WinePrefixManager:
         return generate_desktop_entry(app_title, app_slug, primary_exe, pid)
 
     def total_disk_bytes(self) -> int:
-        total, seen_inodes = compute_dedup_tree_bytes([self.base_dir])
+        base_roots = [b for b in (self.base_dir, self.base_dir_32) if b.exists()]
+        total, seen_inodes = compute_dedup_tree_bytes(base_roots)
         if not self.prefixes_dir.is_dir():
             return total
         base_sigs = _collect_reflink_sigs(self.base_dir)
+        if self.base_dir_32.is_dir():
+            base_sigs |= _collect_reflink_sigs(self.base_dir_32)
         for entry in sorted(self.prefixes_dir.iterdir()):
             if not entry.is_dir():
                 continue
@@ -1680,9 +1763,11 @@ class WinePrefixManager:
         items.sort(key=lambda x: x["last_used"], reverse=True)
         return items
 
-    def ensure_base_prefix(self) -> Path:
-        if (self.base_dir / "system.reg").is_file() and (self.base_dir / "drive_c").is_dir():
-            return self.base_dir
+    def ensure_base_prefix(self, arch: str = "win64") -> Path:
+        eff_arch = "win32" if arch == "win32" else "win64"
+        target_base = self.base_dir_32 if eff_arch == "win32" else self.base_dir
+        if (target_base / "system.reg").is_file() and (target_base / "drive_c").is_dir():
+            return target_base
 
         wine_bin = find_wine_bin()
         if not wine_bin:
@@ -1690,13 +1775,13 @@ class WinePrefixManager:
                 "Wine is not installed. Install wine (e.g. 'sudo pacman -S wine') to run .exe."
             )
 
-        self.base_dir.parent.mkdir(parents=True, exist_ok=True)
-        if self.base_dir.exists():
-            _make_tree_writable(self.base_dir)
+        target_base.parent.mkdir(parents=True, exist_ok=True)
+        if target_base.exists():
+            _make_tree_writable(target_base)
 
         wineboot = shutil.which("wineboot")
         init_cmd = [wineboot, "--init"] if wineboot else [wine_bin, "wineboot", "--init"]
-        env = self._base_env(self.base_dir, dxvk=False)
+        env = self._base_env(target_base, dxvk=False, wine_arch=eff_arch)
         env["DISPLAY"] = ""
         env["WAYLAND_DISPLAY"] = ""
         try:
@@ -1708,17 +1793,61 @@ class WinePrefixManager:
                 timeout=90.0,
                 check=False,
             )
-            self._wait_wineserver(self.base_dir)
-            if res.returncode != 0 and not (self.base_dir / "system.reg").is_file():
+            self._wait_wineserver(target_base)
+            if res.returncode != 0 and not (target_base / "system.reg").is_file():
                 raise RuntimeError(f"wineboot --init failed: {res.stderr.strip()}")
         finally:
-            self._kill_wineserver(self.base_dir)
+            self._kill_wineserver(target_base)
 
-        self.strip_prefix_bloat(self.base_dir)
-        self.isolate_prefix_home(self.base_dir)
-        self.provision_fonts(self.base_dir)
-        _make_tree_readonly(self.base_dir)
-        return self.base_dir
+        self.strip_prefix_bloat(target_base)
+        self.isolate_prefix_home(target_base)
+        self.provision_fonts(target_base)
+        _make_tree_readonly(target_base)
+        return target_base
+
+    def ensure_base_runtimes(self, *, arch: str = "win64") -> dict[str, Any]:
+        """Pre-seed shared DXVK/VKD3D/vcrun2022/fonts once into read-only wine-base."""
+        base = self.ensure_base_prefix(arch=arch)
+        _make_tree_writable(base)
+        applied_verbs: list[str] = []
+        dxvk_applied = False
+        vkd3d_applied = False
+        try:
+            self.provision_fonts(base)
+            self.sync_theme_and_dpi(base)
+            dxvk_applied = self._apply_dxvk(base, self.config.dxvk_enabled)
+            vkd3d_applied = self._apply_vkd3d(base, True)
+            wtricks = shutil.which("winetricks")
+            if wtricks:
+                env = self._base_env(base, dxvk=dxvk_applied, wine_arch=arch)
+                env["DISPLAY"] = ""
+                for verb in ("vcrun2022", "d3dcompiler_47"):
+                    res = subprocess.run(
+                        [wtricks, "-q", verb],
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        timeout=180.0,
+                        check=False,
+                    )
+                    self._wait_wineserver(base)
+                    self._kill_wineserver(base)
+                    if res.returncode == 0:
+                        applied_verbs.append(verb)
+            self.strip_prefix_bloat(base)
+        finally:
+            _make_tree_readonly(base)
+
+        return {
+            "ok": True,
+            "base": str(base),
+            "arch": arch,
+            "dxvk": dxvk_applied,
+            "vkd3d": vkd3d_applied,
+            "mono": _has_system_mono(),
+            "gecko": _has_system_gecko(),
+            "verbs": applied_verbs,
+        }
 
     def _copy_cow_prefix(self, src: Path, dst: Path) -> str:
         """Provision per-app CoW prefix via reflink, hardlink+writable-reg fallback, or cp."""
@@ -1788,23 +1917,21 @@ class WinePrefixManager:
         _make_tree_writable(dst)
         return "copy"
 
-    def _apply_dxvk(self, prefix_dir: Path, enabled: bool) -> bool:
-        if not enabled:
-            return False
-        vk = detect_vulkan()
-        dxvk = detect_dxvk_dirs()
-        if not vk["available"] or not dxvk["available"]:
-            return False
-
+    @staticmethod
+    def _copy_d3d_dlls(
+        prefix_dir: Path,
+        dll_names: tuple[str, ...],
+        layer_dirs: dict[str, str],
+    ) -> bool:
         sys32 = prefix_dir / "drive_c" / "windows" / "system32"
         syswow = prefix_dir / "drive_c" / "windows" / "syswow64"
         installed_any = False
 
-        for target_dir, src_str in ((sys32, dxvk["x64"]), (syswow, dxvk["x32"])):
+        for target_dir, src_str in ((sys32, layer_dirs.get("x64", "")), (syswow, layer_dirs.get("x32", ""))):
             if not src_str or not target_dir.is_dir():
                 continue
             src_dir = Path(src_str)
-            for dll in DXVK_DLL_NAMES:
+            for dll in dll_names:
                 src_dll = src_dir / dll
                 if src_dll.is_file():
                     dst_dll = target_dir / dll
@@ -1816,6 +1943,59 @@ class WinePrefixManager:
                     os.chmod(dst_dll, 0o644)
                     installed_any = True
         return installed_any
+
+    def _apply_dxvk(self, prefix_dir: Path, enabled: bool) -> bool:
+        if not enabled:
+            return False
+        vk = detect_vulkan()
+        dxvk = detect_dxvk_dirs()
+        if not vk["available"] or not dxvk["available"]:
+            return False
+        return self._copy_d3d_dlls(prefix_dir, DXVK_DLL_NAMES, dxvk)
+
+    def _apply_vkd3d(self, prefix_dir: Path, enabled: bool) -> bool:
+        if not enabled:
+            return False
+        vk = detect_vulkan()
+        vkd3d = detect_vkd3d_dirs()
+        if not vk["available"] or not vkd3d["available"]:
+            return False
+        return self._copy_d3d_dlls(prefix_dir, VKD3D_DLL_NAMES, vkd3d)
+
+    @staticmethod
+    def apply_windows_version_and_recipe(
+        prefix_dir: Path,
+        *,
+        windows_version: str = "win10",
+        recipe: AppRecipe | None = None,
+    ) -> None:
+        """Apply Windows build/version reporting and optional MS/Adobe registry tweaks."""
+        ver = (windows_version or "win10").strip().lower()
+        user_sections: dict[str, dict[str, str]] = {
+            "Software\\\\Wine": {"Version": f'"{ver}"'},
+        }
+        if recipe is not None:
+            if recipe.min_vram_mb > 0:
+                user_sections["Software\\\\Wine\\\\Direct3D"] = {
+                    "VideoMemorySize": f'"{int(recipe.min_vram_mb)}"',
+                }
+            for sec, kv in recipe.registry_tweaks.items():
+                merged = dict(user_sections.get(sec, {}))
+                merged.update(kv)
+                user_sections[sec] = merged
+        _upsert_wine_reg_sections(prefix_dir / "user.reg", user_sections)
+
+        if ver in ("win10", "win11"):
+            build = "22631" if ver == "win11" else "19045"
+            sys_sections = {
+                "Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion": {
+                    "CurrentBuild": f'"{build}"',
+                    "CurrentBuildNumber": f'"{build}"',
+                    "CurrentVersion": '"6.3"',
+                    "ProductName": f'"Windows {11 if ver == "win11" else 10} Pro"',
+                }
+            }
+            _upsert_wine_reg_sections(prefix_dir / "system.reg", sys_sections)
 
     def enforce_disk_ceiling(self, *, reserve_bytes: int = 0) -> list[str]:
         """Prune LRU prefixes if total disk usage + reserve_bytes exceeds disk_cap_bytes."""
@@ -1844,13 +2024,18 @@ class WinePrefixManager:
         exe_path: Path,
         *,
         prefix_id: str | None = None,
+        arch: str = "win64",
         dxvk: bool | None = None,
+        vkd3d: bool | None = None,
         isolate_home: bool | None = None,
+        recipe: AppRecipe | None = None,
     ) -> tuple[Path, dict[str, Any]]:
-        self.ensure_base_prefix()
+        eff_arch = "win32" if arch == "win32" else "win64"
+        base_src = self.ensure_base_prefix(arch=eff_arch)
         app_id = prefix_id or slugify_app_id(exe_path)
         prefix_dir = self.prefixes_dir / app_id
         use_dxvk = self.config.dxvk_enabled if dxvk is None else dxvk
+        use_vkd3d = bool(vkd3d) if vkd3d is not None else False
         use_iso = self.config.isolate_home if isolate_home is None else isolate_home
 
         created_new = not prefix_dir.exists()
@@ -1862,17 +2047,25 @@ class WinePrefixManager:
         if created_new:
             # Ensure we have room before creating a new CoW prefix
             self.enforce_disk_ceiling(reserve_bytes=4 * 1024 * 1024)
-            cow_mode = self._copy_cow_prefix(self.base_dir, prefix_dir)
+            cow_mode = self._copy_cow_prefix(base_src, prefix_dir)
         else:
             cow_mode = str(prev_meta.get("cow_mode") or "existing")
+            eff_arch = str(prev_meta.get("arch") or eff_arch)
 
         if use_iso and created_new:
             self.isolate_prefix_home(prefix_dir)
 
         refresh_info = self.refresh_prefix(prefix_dir, isolate_home=use_iso)
+        if recipe is not None and created_new:
+            self.apply_windows_version_and_recipe(
+                prefix_dir, windows_version=recipe.windows_version, recipe=recipe
+            )
 
         dxvk_active = self._apply_dxvk(prefix_dir, use_dxvk) if created_new else bool(
             self._read_prefix_meta(prefix_dir).get("dxvk", False)
+        )
+        vkd3d_active = self._apply_vkd3d(prefix_dir, use_vkd3d) if created_new else bool(
+            self._read_prefix_meta(prefix_dir).get("vkd3d", False)
         )
         now = time.time()
         meta_file = prefix_dir / META_FILENAME
@@ -1895,9 +2088,12 @@ class WinePrefixManager:
             "name": exe_path.stem or app_id,
             "exe_path": str(exe_path),
             "installer_exe_path": installer_exe_path,
+            "arch": eff_arch,
             "created_at": float(prev_meta.get("created_at") or now),
             "last_used": now,
             "dxvk": dxvk_active,
+            "vkd3d": vkd3d_active,
+            "recipe": recipe.id if recipe is not None else str(prev_meta.get("recipe") or ""),
             "isolated_home": use_iso,
             "cow_mode": cow_mode,
             "theme": refresh_info["theme"],
@@ -1945,13 +2141,22 @@ class WinePrefixManager:
         meta: dict[str, Any],
         analysis: ExeAnalysis,
         *,
+        extra_verbs: tuple[str, ...] = (),
         allow_heavy_prompt: bool = True,
+        skip_heavy_auto: bool = False,
     ) -> list[str]:
         """Auto-install required winetricks verbs deterministically within disk cap."""
         installed: list[str] = list(meta.get("installed_verbs") or [])
+        all_requested: list[str] = list(analysis.winetricks_verbs)
+        for v in extra_verbs:
+            if v not in all_requested:
+                all_requested.append(v)
+
         needed = [
-            v for v in analysis.winetricks_verbs if v != "dxvk" and v not in installed
+            v for v in all_requested if v != "dxvk" and v not in installed
         ]
+        if skip_heavy_auto:
+            needed = [v for v in needed if v not in ("dotnet48", "webview2")]
         if not needed:
             return []
 
@@ -1960,10 +2165,17 @@ class WinePrefixManager:
             return []
 
         applied: list[str] = []
-        env = self._base_env(prefix_dir, dxvk=bool(meta.get("dxvk", False)))
+        env = self._base_env(
+            prefix_dir,
+            dxvk=bool(meta.get("dxvk", False)),
+            vkd3d=bool(meta.get("vkd3d", False)),
+            wine_arch=str(meta.get("arch") or "win64"),
+        )
         env["DISPLAY"] = env.get("DISPLAY", "")
 
         for verb in needed:
+            if verb == "dotnet48" and _has_system_mono():
+                continue
             est_bytes = VERB_ESTIMATED_MB.get(verb, 15) * 1024 * 1024
             if self.total_disk_bytes() + est_bytes > self.disk_cap_bytes:
                 self.enforce_disk_ceiling(reserve_bytes=est_bytes)
@@ -1999,6 +2211,59 @@ class WinePrefixManager:
             self.enforce_disk_ceiling()
         return applied
 
+    @staticmethod
+    def _try_extract_installer(
+        target: Path,
+        prefix_dir: Path,
+        installer_type: str,
+    ) -> Path | None:
+        """Fallback extraction for stubborn Inno/NSIS/7z-SFX/MSI installers."""
+        slug = re.sub(r"[^a-z0-9._-]+", "-", target.stem.lower()).strip("-") or "extracted-app"
+        extract_dir = prefix_dir / "drive_c" / "Program Files" / "SidrApps" / slug
+        extract_dir.mkdir(parents=True, exist_ok=True)
+        extracted = False
+
+        if installer_type == "inno":
+            innoextract = shutil.which("innoextract")
+            if innoextract:
+                res = subprocess.run(
+                    [innoextract, "-s", "-d", str(extract_dir), str(target)],
+                    capture_output=True,
+                    timeout=90.0,
+                    check=False,
+                )
+                extracted = res.returncode == 0
+        elif installer_type == "msi":
+            msiextract = shutil.which("msiextract")
+            if msiextract:
+                res = subprocess.run(
+                    [msiextract, "-C", str(extract_dir), str(target)],
+                    capture_output=True,
+                    timeout=90.0,
+                    check=False,
+                )
+                extracted = res.returncode == 0
+
+        if not extracted:
+            sevenz = shutil.which("7z") or shutil.which("7zz")
+            if sevenz:
+                res = subprocess.run(
+                    [sevenz, "x", "-y", f"-o{extract_dir}", str(target)],
+                    capture_output=True,
+                    timeout=90.0,
+                    check=False,
+                )
+                extracted = res.returncode == 0
+
+        if not extracted:
+            return None
+        cands = [
+            fp
+            for fp in sorted(extract_dir.rglob("*.exe"))
+            if not _SKIP_INSTALLER_EXE_RE.search(fp.name)
+        ]
+        return _pick_primary_installed_exe(cands, target.stem)
+
     def run_exe(
         self,
         exe_path: str | Path,
@@ -2009,11 +2274,12 @@ class WinePrefixManager:
         isolate_home: bool | None = None,
         auto_heal: bool | None = None,
         force_wine: bool = False,
-        auto_verbs: bool = False,
+        auto_verbs: bool | None = None,
         auto_launch_installed: bool = True,
         engine: str = "auto",
         vm_profile: str | None = None,
         msix_unpack: bool | None = None,
+        extract_only: bool = False,
         _post_install_scan: bool = True,
     ) -> dict[str, Any]:
         target = Path(os.path.expanduser(str(exe_path)))
@@ -2031,6 +2297,7 @@ class WinePrefixManager:
             return {"ok": False, "exit_code": 2, "error": f"Executable not found: {target}"}
 
         analysis = analyze_exe(target)
+        recipe = match_app_recipe(target, analysis.imports)
         use_iso = self.config.isolate_home if isolate_home is None else isolate_home
         use_heal = self.config.auto_heal_enabled if auto_heal is None else auto_heal
         use_msix = self.config.direct_msix_unpack if msix_unpack is None else msix_unpack
@@ -2157,7 +2424,18 @@ class WinePrefixManager:
                         "analysis": analysis.to_dict(),
                     }
 
-        eff_dxvk = True if (dxvk is None and analysis.needs_dxvk) else dxvk
+        eff_arch = recipe.arch if recipe is not None else "win64"
+        eff_dxvk = (
+            dxvk
+            if dxvk is not None
+            else (
+                recipe.dxvk
+                if (recipe is not None and recipe.dxvk is not None)
+                else (True if (analysis.needs_dxvk or analysis.needs_vkd3d) else None)
+            )
+        )
+        eff_vkd3d = bool(analysis.needs_vkd3d or (recipe is not None and recipe.vkd3d))
+        extra_overrides = recipe.dll_overrides if recipe is not None else ""
 
         wine_bin = find_wine_bin()
         if not wine_bin:
@@ -2170,11 +2448,28 @@ class WinePrefixManager:
             prefix_dir, meta = self.provision_app_prefix(
                 target,
                 prefix_id=prefix_id,
+                arch=eff_arch,
                 dxvk=eff_dxvk,
+                vkd3d=eff_vkd3d,
                 isolate_home=use_iso,
+                recipe=recipe,
             )
-            if auto_verbs:
-                self._provision_verbs(prefix_dir, meta, analysis)
+            if auto_verbs is True:
+                self._provision_verbs(
+                    prefix_dir,
+                    meta,
+                    analysis,
+                    extra_verbs=recipe.verbs if recipe is not None else (),
+                )
+            elif auto_verbs is None and (analysis.winetricks_verbs or recipe is not None):
+                self._provision_verbs(
+                    prefix_dir,
+                    meta,
+                    analysis,
+                    extra_verbs=recipe.verbs if recipe is not None else (),
+                    allow_heavy_prompt=False,
+                    skip_heavy_auto=True,
+                )
         except DiskCeilingExceededError as exc:
             if use_heal:
                 self._emit_heal(str(target), 28, str(exc), wine_installed=True, disk_over_cap=True)
@@ -2184,9 +2479,47 @@ class WinePrefixManager:
                 self._emit_heal(str(target), 1, str(exc), wine_installed=True)
             return {"ok": False, "exit_code": 1, "error": str(exc)}
 
+        if extract_only and analysis.installer_type in ("inno", "nsis", "7z-sfx", "msi"):
+            ext_exe = self._try_extract_installer(target, prefix_dir, analysis.installer_type)
+            if ext_exe is not None:
+                app_title = ext_exe.stem.replace("_", " ").strip() or target.stem
+                app_slug = re.sub(r"[^a-z0-9_-]+", "-", ext_exe.stem.lower()).strip("-")
+                desktop_path = generate_desktop_entry(
+                    app_title, app_slug or str(meta["id"]), ext_exe, str(meta["id"])
+                )
+                if auto_launch_installed:
+                    inner_res = self.run_exe(
+                        ext_exe,
+                        prefix_id=str(meta["id"]),
+                        dxvk=eff_dxvk,
+                        isolate_home=use_iso,
+                        auto_heal=use_heal,
+                        force_wine=True,
+                        auto_verbs=False,
+                        _post_install_scan=False,
+                    )
+                    inner_res["installed_exe"] = str(ext_exe)
+                    inner_res["desktop_file"] = str(desktop_path)
+                    inner_res["runner"] = f"extract-{analysis.installer_type}"
+                    return inner_res
+                return {
+                    "ok": True,
+                    "exit_code": 0,
+                    "prefix": str(prefix_dir),
+                    "installed_exe": str(ext_exe),
+                    "desktop_file": str(desktop_path),
+                    "runner": f"extract-{analysis.installer_type}",
+                }
+
         pre_exes = _snapshot_drive_c_exes(prefix_dir) if _post_install_scan else set()
         wine_target = self._prepare_launch_target(prefix_dir, target, isolate_home=use_iso)
-        env = self._base_env(prefix_dir, dxvk=bool(meta.get("dxvk", False)))
+        env = self._base_env(
+            prefix_dir,
+            dxvk=bool(meta.get("dxvk", False)),
+            vkd3d=bool(meta.get("vkd3d", False)),
+            wine_arch=str(meta.get("arch") or eff_arch),
+            extra_overrides=extra_overrides,
+        )
         try:
             translated_args = self.translate_linux_path_args(
                 prefix_dir,
@@ -2213,6 +2546,7 @@ class WinePrefixManager:
 
         stderr_tail = ""
         exit_code = 1
+        children_finished = True
         try:
             proc = subprocess.run(
                 cmd,
@@ -2227,9 +2561,12 @@ class WinePrefixManager:
             if stderr_tail:
                 sys.stderr.write(stderr_tail)
                 sys.stderr.flush()
-            self._wait_wineserver(prefix_dir)
+            children_finished = self._wait_wineserver(prefix_dir)
         finally:
-            self._kill_wineserver(prefix_dir)
+            if children_finished:
+                self._kill_wineserver(prefix_dir)
+            else:
+                self._linger_wineserver(prefix_dir, 15)
 
         installed_exe_str = ""
         desktop_file_str = ""
@@ -2237,6 +2574,16 @@ class WinePrefixManager:
             post_exes = _snapshot_drive_c_exes(prefix_dir)
             new_exes = sorted(post_exes - pre_exes)
             primary_exe = _pick_primary_installed_exe(new_exes, target.stem)
+            if (
+                primary_exe is None
+                and exit_code != 0
+                and analysis.installer_type in ("inno", "nsis", "7z-sfx", "msi")
+            ):
+                primary_exe = self._try_extract_installer(
+                    target, prefix_dir, analysis.installer_type
+                )
+                if primary_exe is not None:
+                    exit_code = 0
             if primary_exe is not None and primary_exe.resolve() != target.resolve():
                 app_title = primary_exe.stem.replace("_", " ").strip() or target.stem
                 app_slug = re.sub(r"[^a-z0-9_-]+", "-", primary_exe.stem.lower()).strip("-")
@@ -2256,6 +2603,7 @@ class WinePrefixManager:
                         isolate_home=use_iso,
                         auto_heal=use_heal,
                         force_wine=force_wine,
+                        auto_verbs=False,
                         _post_install_scan=False,
                     )
 
@@ -2281,8 +2629,10 @@ class WinePrefixManager:
                     wineserver_bin=find_wineserver_bin() or "",
                     wine_target=wine_target,
                     dxvk=bool(meta.get("dxvk", False)),
+                    vkd3d=bool(meta.get("vkd3d", False)),
                     wine_arch=env.get("WINEARCH", "win64"),
                     wine_debug=env.get("WINEDEBUG", "-all"),
+                    extra_overrides=extra_overrides,
                 )
             )
 
@@ -2389,6 +2739,8 @@ class WinePrefixManager:
         wine_bin = find_wine_bin()
         vk = detect_vulkan()
         dxvk = detect_dxvk_dirs()
+        vkd3d = detect_vkd3d_dirs()
+        mono = detect_mono_dirs()
         base_exists = (self.base_dir / "system.reg").is_file()
         base_bytes = (
             compute_dedup_tree_bytes([self.base_dir])[0] if self.base_dir.exists() else 0
@@ -2405,6 +2757,9 @@ class WinePrefixManager:
             "vulkan_available": bool(vk["available"]),
             "vulkan_icds": vk["icds"],
             "dxvk_available": bool(dxvk["available"]),
+            "vkd3d_available": bool(vkd3d["available"]),
+            "mono_available": bool(mono["available"]),
+            "gecko_available": _has_system_gecko(),
             "dxvk_enabled": self.config.dxvk_enabled,
             "backend": (
                 "dxvk"
@@ -2481,6 +2836,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Do not auto-launch newly installed .exe after installer finishes",
     )
+    p.add_argument(
+        "--setup-runtimes",
+        action="store_true",
+        help="Pre-seed shared DXVK/VKD3D/vcrun2022/fonts into read-only wine-base",
+    )
+    p.add_argument(
+        "--extract",
+        action="store_true",
+        help="Extract installer (.exe/.msi) directly into prefix without running setup GUI",
+    )
     p.add_argument("--prefix", default=None, help="Explicit prefix ID override")
     p.add_argument(
         "--engine",
@@ -2527,6 +2892,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.status:
         print(json.dumps(mgr.get_status(), ensure_ascii=False))
         return 0
+
+    if args.setup_runtimes:
+        res = mgr.ensure_base_runtimes()
+        print(json.dumps(res, ensure_ascii=False))
+        return 0 if res.get("ok") else 1
 
     if args.vm_wake:
         res = mgr.vm_manager.wake_vm(requested_profile=args.profile or mgr.config.vm_profile)
@@ -2578,10 +2948,11 @@ def main(argv: list[str] | None = None) -> int:
         isolate_home=False if args.expose_home else None,
         auto_heal=False if args.no_heal else None,
         force_wine=bool(args.force_wine),
-        auto_verbs=bool(args.auto_verbs),
+        auto_verbs=True if args.auto_verbs else None,
         auto_launch_installed=not bool(args.no_auto_launch),
         engine=args.engine,
         vm_profile=args.profile,
+        extract_only=bool(args.extract),
     )
     if not res.get("ok") and res.get("error"):
         sys.stderr.write(f"[hybrid-run] {res['error']}\n")

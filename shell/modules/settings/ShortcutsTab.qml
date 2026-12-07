@@ -29,8 +29,7 @@ ColumnLayout {
     signal editRequested(var shortcut)
     signal mutationCompleted(bool ok, string errorMessage)
 
-    readonly property string scriptPath: (Quickshell.env("HOME") || "/home/hell")
-                                         + "/projects/ai-native-shell/scripts/sidr-shortcuts.py"
+    readonly property string scriptPath: Tokens.repoRoot + "/scripts/sidr-shortcuts.py"
 
     readonly property string effectiveQuery: (root.filterQuery.trim() !== "" ? root.filterQuery : root.externalSearchQuery).trim().toLowerCase()
 
@@ -126,25 +125,37 @@ ColumnLayout {
 
     Process {
         id: listProc
+        property string _rawOut: ""
         command: ["python3", root.scriptPath, "list"]
         running: false
+        onRunningChanged: {
+            if (listProc.running) listProc._rawOut = "";
+        }
 
         stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const obj = JSON.parse((text || "").trim() || "{}");
-                    if (obj && obj.ok) {
-                        root.shortcuts = Array.isArray(obj.shortcuts) ? obj.shortcuts : [];
-                        root.categories = Array.isArray(obj.categories) ? obj.categories : [{ id: "All", label: "All", count: root.shortcuts.length }];
-                        root.keybindsPath = obj.path || "";
-                        root.hasBackup = !!obj.hasBackup;
-                        root.hasOriginal = !!obj.hasOriginal;
-                    } else if (obj && obj.error) {
-                        root.showStatus(obj.error, true);
-                    }
-                } catch (e) {
-                    root.showStatus("Failed to load shortcuts list", true);
+            onStreamFinished: listProc._rawOut = (text || "").trim()
+        }
+
+        onExited: function(code) {
+            const raw = listProc._rawOut;
+            listProc._rawOut = "";
+            if (raw === "") {
+                if (code !== 0) root.showStatus("Failed to load shortcuts (exit " + code + ")", true);
+                return;
+            }
+            try {
+                const obj = JSON.parse(raw);
+                if (obj && obj.ok) {
+                    root.shortcuts = Array.isArray(obj.shortcuts) ? obj.shortcuts : [];
+                    root.categories = Array.isArray(obj.categories) ? obj.categories : [{ id: "All", label: "All", count: root.shortcuts.length }];
+                    root.keybindsPath = obj.path || "";
+                    root.hasBackup = !!obj.hasBackup;
+                    root.hasOriginal = !!obj.hasOriginal;
+                } else if (obj && obj.error) {
+                    root.showStatus(obj.error, true);
                 }
+            } catch (e) {
+                root.showStatus("Failed to load shortcuts list", true);
             }
         }
     }

@@ -10,15 +10,19 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from .recipes import match_app_recipe, suggest_web_bridge_url
+
 # Deterministic DLL -> winetricks verb mapping (no network AI calls)
 IMPORT_DLL_VERB_MAP: dict[str, list[str]] = {
     "vcruntime140.dll": ["vcrun2022"],
     "vcruntime140_1.dll": ["vcrun2022"],
     "msvcp140.dll": ["vcrun2022"],
     "msvcp140_1.dll": ["vcrun2022"],
+    "msvcp140_2.dll": ["vcrun2022"],
     "concrt140.dll": ["vcrun2022"],
     "vcomp140.dll": ["vcrun2022"],
     "ucrtbase.dll": ["vcrun2022"],
+    "api-ms-win-crt-runtime-l1-1-0.dll": ["vcrun2022"],
     "mfc140u.dll": ["vcrun2022"],
     "mfc140.dll": ["vcrun2022"],
     "vcruntime120.dll": ["vcrun2013"],
@@ -34,11 +38,17 @@ IMPORT_DLL_VERB_MAP: dict[str, list[str]] = {
     "d3dx9_42.dll": ["d3dx9"],
     "d3dcompiler_47.dll": ["d3dcompiler_47"],
     "d3dcompiler_43.dll": ["d3dcompiler_43"],
+    "d3dx10_43.dll": ["d3dcompiler_43"],
+    "d3dx11_43.dll": ["d3dcompiler_47"],
     "xinput1_3.dll": ["xinput"],
     "xaudio2_7.dll": ["xact"],
     "gdiplus.dll": ["gdiplus", "corefonts"],
     "dwrite.dll": ["corefonts"],
     "usp10.dll": ["corefonts"],
+    "msxml3.dll": ["msxml3"],
+    "msxml6.dll": ["msxml6"],
+    "riched20.dll": ["riched20"],
+    "webview2loader.dll": ["vcrun2022", "webview2"],
     "mscoree.dll": ["dotnet48"],
 }
 
@@ -57,6 +67,12 @@ VERB_ESTIMATED_MB: dict[str, int] = {
     "xact": 15,
     "gdiplus": 10,
     "corefonts": 15,
+    "msxml3": 4,
+    "msxml6": 6,
+    "atmlib": 3,
+    "riched20": 4,
+    "usp10": 3,
+    "webview2": 140,
     "dotnet48": 450,
 }
 
@@ -124,11 +140,18 @@ class ExeAnalysis:
     java_wrapper_kind: str = ""  # "" | "launch4j" | "jsmooth" | "jar-overlay"
     has_jar_overlay: bool = False
     native_java_available: bool = False
+    is_electron_asar: bool = False
+    is_7z_sfx: bool = False
     overlay_offset: int = 0
     overlay_size: int = 0
     imports: list[str] = field(default_factory=list)
     needs_dxvk: bool = False
+    needs_vkd3d: bool = False
     needs_dotnet: bool = False
+    has_net_framework: bool = False
+    matched_recipe: str = ""
+    recipe_arch: str = ""
+    web_bridge_url: str = ""
     winetricks_verbs: list[str] = field(default_factory=list)
     estimated_runtime_mb: int = 0
 
@@ -177,9 +200,43 @@ def _map_imports(imports: list[str]) -> tuple[list[str], bool, bool]:
     return verbs, needs_dxvk, needs_dotnet
 
 
-def _scan_chunks_for_markers(chunks: list[bytes]) -> tuple[str, str]:
+def _has_local_vkd3d() -> bool:
+    """Return True when VKD3D-Proton DLLs and at least one hardware Vulkan ICD exist."""
+    icd_dirs = (
+        Path("/usr/share/vulkan/icd.d"),
+        Path("/etc/vulkan/icd.d"),
+        Path.home() / ".local/share/vulkan/icd.d",
+    )
+    has_hw_vk = any(
+        d.is_dir()
+        and any(
+            "lvp" not in p.name.lower() and "swiftshader" not in p.name.lower()
+            for p in d.glob("*.json")
+        )
+        for d in icd_dirs
+    )
+    if not has_hw_vk:
+        return False
+    vkd3d_dirs = (
+        Path.home() / ".local/share/sidr/vkd3d",
+        Path("/usr/share/vkd3d-proton"),
+        Path("/usr/lib/vkd3d-proton"),
+        Path("/usr/share/wine/vkd3d-proton"),
+    )
+    for root in vkd3d_dirs:
+        if not root.is_dir():
+            continue
+        for sub in ("x64", "lib64", "64", "x86", "x32", "lib32"):
+            if (root / sub / "d3d12.dll").is_file():
+                return True
+    return False
+
+
+def _scan_chunks_for_markers(chunks: list[bytes]) -> tuple[str, str, bool, bool]:
     installer = ""
     java_kind = ""
+    is_7z_sfx = False
+    is_electron = False
     for chunk in chunks:
         if not installer:
             if any(sig in chunk for sig in _INNO_SIGS):
@@ -193,9 +250,11 @@ def _scan_chunks_for_markers(chunks: list[bytes]) -> tuple[str, str]:
                 java_kind = "jsmooth"
             elif any(sig in chunk for sig in _JAVA_WRAPPER_SIGS):
                 java_kind = "jar-overlay"
-        if installer and java_kind:
-            break
-    return installer, java_kind
+        if not is_7z_sfx and (b"7z\xbc\xaf\x27\x1c" in chunk or b"7-Zip SFX" in chunk):
+            is_7z_sfx = True
+        if not is_electron and (b"app.asar" in chunk or b"Electron/" in chunk):
+            is_electron = True
+    return installer, java_kind, is_7z_sfx, is_electron
 
 
 def analyze_exe(target: str | Path) -> ExeAnalysis:
@@ -336,11 +395,16 @@ def analyze_exe(target: str | Path) -> ExeAnalysis:
             res.winetricks_verbs = verbs
             res.needs_dxvk = needs_dxvk
             res.needs_dotnet = needs_dotnet
+            res.has_net_framework = needs_dotnet
 
             low_imports = {i.lower() for i in imports}
             if low_imports & _TIER2_CREATIVE_DLLS:
-                res.requires_tier2_vm = True
-                res.tier2_reason = "DirectX 12 runtime required"
+                res.needs_vkd3d = True
+                if not _has_local_vkd3d():
+                    res.requires_tier2_vm = True
+                    res.tier2_reason = (
+                        "DirectX 12 runtime required (install vkd3d-proton for ISO-free GPU run)"
+                    )
             elif low_imports & _TIER2_UWP_DLLS:
                 res.requires_tier2_vm = True
                 res.tier2_reason = "Windows UWP / WinRT kernel services required"
@@ -366,9 +430,13 @@ def analyze_exe(target: str | Path) -> ExeAnalysis:
                 fh.seek(max(0, file_size - 65536))
                 chunks.append(fh.read(65536))
 
-            installer, java_kind = _scan_chunks_for_markers(chunks)
+            installer, java_kind, is_7z_sfx, is_electron = _scan_chunks_for_markers(chunks)
+            if not installer and is_7z_sfx:
+                installer = "7z-sfx"
             res.installer_type = installer
             res.is_installer = bool(installer)
+            res.is_7z_sfx = is_7z_sfx
+            res.is_electron_asar = is_electron or (p.parent / "resources" / "app.asar").is_file()
 
             if overlay_head.startswith(b"PK\x03\x04"):
                 res.has_jar_overlay = True
@@ -382,6 +450,16 @@ def analyze_exe(target: str | Path) -> ExeAnalysis:
             if java_kind:
                 res.is_java_wrapper = True
                 res.java_wrapper_kind = java_kind
+
+            recipe = match_app_recipe(p, imports)
+            if recipe is not None:
+                res.matched_recipe = recipe.id
+                res.recipe_arch = recipe.arch
+                res.web_bridge_url = recipe.web_bridge_url or suggest_web_bridge_url(p)
+                if recipe.vkd3d:
+                    res.needs_vkd3d = True
+            else:
+                res.web_bridge_url = suggest_web_bridge_url(p)
 
             est_mb = sum(VERB_ESTIMATED_MB.get(v, 10) for v in res.winetricks_verbs)
             res.estimated_runtime_mb = est_mb

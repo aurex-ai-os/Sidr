@@ -24,6 +24,9 @@ Item {
 
     readonly property string resolvedImage: NotificationUtils.resolveIconSource(root.image)
     readonly property string resolvedAppIcon: NotificationUtils.resolveIconSource(root.appIcon)
+    readonly property bool useSidrBrandIcon: root.urgency !== NotificationUrgency.Critical
+                                          && root.appName !== "Pomodoro"
+                                          && root.appName !== "Focus"
 
     implicitWidth: size
     implicitHeight: size
@@ -36,7 +39,9 @@ Item {
         Rectangle {
             id: fallbackBg
             anchors.fill: parent
-            color: root.urgency === NotificationUrgency.Critical ? Tokens.crust : Tokens.surface0
+            color: root.urgency === NotificationUrgency.Critical
+                   ? Tokens.crust
+                   : (root.useSidrBrandIcon ? "transparent" : Tokens.surface0)
             border.width: root.urgency === NotificationUrgency.Critical ? 2 : 0
             border.color: root.urgency === NotificationUrgency.Critical ? Tokens.red : "transparent"
             radius: root.radius
@@ -44,8 +49,20 @@ Item {
                      || (root.resolvedImage === "" && appIconLoader.item && appIconLoader.item.status === Image.Error)
                      || (root.resolvedImage !== "" && notifImageLoader.item && notifImageLoader.item.failedBoth)
 
+            Image {
+                anchors.fill: parent
+                visible: root.useSidrBrandIcon
+                source: "../../assets/icons/sidr.svg"
+                sourceSize.width: Math.max(32, root.size * 2)
+                sourceSize.height: Math.max(32, root.size * 2)
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                mipmap: true
+            }
+
             MonoIcon {
                 anchors.centerIn: parent
+                visible: !root.useSidrBrandIcon
                 name: {
                     if (root.urgency === NotificationUrgency.Critical) return "info";
                     if (root.appName === "Pomodoro" || root.appName === "Focus") return "timer";

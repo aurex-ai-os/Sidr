@@ -21,6 +21,10 @@ hl.bind(mainMod .. " + slash",   hl.dsp.exec_cmd(qsIpc .. "openLauncherWith '<'"
 hl.bind(mainMod .. " + period",  hl.dsp.exec_cmd(qsIpc .. "toggleEmoji"),               { desc = "Emoji picker (Spotlight)" })
 hl.bind(mainMod .. " + V",       hl.dsp.exec_cmd(qsIpc .. "toggleClipboard"),           { desc = "Clipboard history (Spotlight)" })
 hl.bind(mainMod .. " + A",       hl.dsp.exec_cmd(qsIpc .. "toggleAiOverlay"),           { desc = "Toggle AI Command Center" })
+hl.bind(mainMod .. " + CTRL + A", hl.dsp.exec_cmd(qsIpc .. "toggleCompanionBar"),       { desc = "Toggle Sidr Cursor Ask Bar" })
+hl.bind(mainMod .. " + ALT + A",  hl.dsp.exec_cmd(qsIpc .. "toggleCompanionPanel"),     { desc = "Toggle Sidr Companion Control Panel" })
+hl.bind(mainMod .. " + SHIFT + G", hl.dsp.exec_cmd(qsIpc .. "toggleCompanionSidebar"),  { desc = "Toggle 420px Game Mode AI Sidebar" })
+hl.bind(mainMod .. " + CTRL + D", hl.dsp.exec_cmd(qsIpc .. "startPenLasso"),            { desc = "Pen / Lasso Screen OCR Capture" })
 hl.bind(mainMod .. " + Tab",     hl.dsp.exec_cmd(qsIpc .. "toggleOverview"),            { desc = "Mission Control workspace overview" })
 
 -- Core Applications

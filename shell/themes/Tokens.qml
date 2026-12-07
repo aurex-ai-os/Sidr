@@ -1,8 +1,14 @@
 pragma Singleton
 import QtQuick
+import Quickshell
 
 QtObject {
     id: tokens
+
+    readonly property string shellDir: String(Quickshell.shellDir || "").replace(/^file:\/\//, "").replace(/\/+$/, "")
+    readonly property string repoRoot: tokens.shellDir !== ""
+                                       ? tokens.shellDir.replace(/\/[^\/]+$/, "")
+                                       : ((Quickshell.env("HOME") || "") + "/projects/ai-native-shell")
 
     // Live theme & accessibility state
     property string themePreset: "mokka" // "mokka" | "ryoku-noir" | "nord-slate"

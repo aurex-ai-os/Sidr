@@ -16,9 +16,9 @@ if [[ ! -d "$REPO_ROOT/services/sidr_ai" ]]; then
     done
 fi
 
-if [[ "${1:-}" == "doctor" ]]; then
+if [[ "${1:-}" == "doctor" && $# -eq 1 ]]; then
     shift
-    exec "$REPO_ROOT/scripts/doctor.sh" "$@"
+    exec "$REPO_ROOT/scripts/doctor.sh"
 fi
 
 if [[ "${1:-}" == "webapp" ]]; then

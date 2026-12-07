@@ -368,7 +368,7 @@ Item {
                                     anchors.bottomMargin: parent.criticalMargins
                                     anchors.leftMargin: parent.criticalMargins > 0 ? 8 : 0
                                     anchors.rightMargin: parent.criticalMargins > 0 ? 8 : 0
-                                    implicitHeight: Math.max(root.hovered ? 48 : 32, textContainer.implicitHeight)
+                                    implicitHeight: Math.max(root.hovered ? 48 : 40, textContainer.implicitHeight)
                                     spacing: 8
 
                                     RowLayout {
@@ -377,7 +377,7 @@ Item {
 
                                         NotificationAppIcon {
                                             id: appIcon
-                                            property int iconSize: root.hovered ? 48 : 32
+                                            property int iconSize: root.hovered ? 48 : 36
                                             Layout.preferredWidth: iconSize
                                             Layout.preferredHeight: iconSize
                                             Layout.alignment: Qt.AlignTop
@@ -401,6 +401,7 @@ Item {
                                         Item {
                                             id: textContainer
                                             Layout.fillWidth: true
+                                            Layout.fillHeight: true
                                             implicitHeight: root.hovered ? textColumnExpanded.implicitHeight : textRowCollapsed.implicitHeight
 
                                             Column {
@@ -493,6 +494,7 @@ Item {
                                             Row {
                                                 id: textRowCollapsed
                                                 width: parent.width
+                                                height: parent.height
                                                 spacing: 4
                                                 visible: !root.hovered
 

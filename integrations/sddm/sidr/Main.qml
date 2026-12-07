@@ -380,7 +380,7 @@ Rectangle {
         anchors.verticalCenterOffset: 54
         spacing: 16
 
-        // Soft glowing aura behind Coucou Mochi avatar
+        // Soft glowing aura behind Sidr Mochi avatar
         Item {
             Layout.alignment: Qt.AlignHCenter
             implicitWidth: 146

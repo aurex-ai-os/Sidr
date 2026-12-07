@@ -55,6 +55,7 @@ PanelWindow {
     property bool activeWinMaximizedTag: false
     property int activeWinW: 0
     property int activeWinH: 0
+    property bool workspaceMaximizedExists: false
 
     readonly property int screenW: panel.screen ? panel.screen.width : 1920
     readonly property int screenH: panel.screen ? panel.screen.height : 1080
@@ -63,7 +64,10 @@ PanelWindow {
     readonly property bool isWindowMaximized: panel.activeWinValid
                                               && (panel.activeWinFullscreen === 1
                                                   || (panel.activeWinMaximizedTag && panel.activeWinFillsWorkArea))
-    readonly property bool isMergedBar: panel.isLiquid || panel.isWindowMaximized
+    // Keep top bar flush & docked whenever any visible window on the active workspace fills the workarea,
+    // preventing floating pill overlap above maximized background windows when dialogs/terminals focus on top.
+    readonly property bool isBarDocked: panel.isWindowMaximized || panel.workspaceMaximizedExists
+    readonly property bool isMergedBar: panel.isLiquid || panel.isBarDocked
     readonly property bool showBarTrafficLights: (!panel.configStore || panel.configStore.trafficLightsOverlayEnabled)
                                                  && panel.activeWinValid
                                                  && (panel.isWindowMaximized || (!panel.hyprbarsLoaded && !panel.activeWinFloating))
@@ -76,13 +80,13 @@ PanelWindow {
     }
 
     margins {
-        top: (panel.isBottom || panel.isWindowMaximized) ? 0 : Tokens.panelMarginTop
-        bottom: panel.isBottom ? (panel.isWindowMaximized ? 0 : Tokens.panelMarginTop) : 0
-        left: panel.isWindowMaximized ? 0 : Tokens.panelMarginSide
-        right: panel.isWindowMaximized ? 0 : Tokens.panelMarginSide
+        top: (panel.isBottom || panel.isBarDocked) ? 0 : Tokens.panelMarginTop
+        bottom: panel.isBottom ? (panel.isBarDocked ? 0 : Tokens.panelMarginTop) : 0
+        left: panel.isBarDocked ? 0 : Tokens.panelMarginSide
+        right: panel.isBarDocked ? 0 : Tokens.panelMarginSide
     }
 
-    implicitHeight: panel.isWindowMaximized
+    implicitHeight: panel.isBarDocked
                     ? 34
                     : ((panel.configStore && panel.configStore.panelHeight)
                        ? panel.configStore.panelHeight
@@ -228,12 +232,30 @@ PanelWindow {
                 try {
                     const arr = JSON.parse(text.trim() || "[]");
                     let count = 0;
+                    let wsMax = false;
+                    const activeWsId = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : -1;
                     if (Array.isArray(arr)) {
                         for (let i = 0; i < arr.length; i++) {
-                            if (panel.isClientMinimizedObj(arr[i])) count++;
+                            const c = arr[i];
+                            if (panel.isClientMinimizedObj(c)) {
+                                count++;
+                                continue;
+                            }
+                            if (!c || c.mapped === false || c.hidden) continue;
+                            const cWsId = (c.workspace && c.workspace.id !== undefined) ? c.workspace.id : -2;
+                            if (activeWsId >= 0 && cWsId !== activeWsId) continue;
+                            const cFs = Number(c.fullscreen || 0);
+                            const cTags = Array.isArray(c.tags) ? c.tags : [];
+                            const cW = (c.size && c.size[0]) ? Number(c.size[0]) : 0;
+                            const cH = (c.size && c.size[1]) ? Number(c.size[1]) : 0;
+                            const fillsArea = cW >= (panel.screenW - 24) && cH >= (panel.screenH - 52);
+                            if (cFs === 1 || (cTags.indexOf("maximized") >= 0 && fillsArea)) {
+                                wsMax = true;
+                            }
                         }
                     }
                     panel.ipcMinimizedCount = count;
+                    panel.workspaceMaximizedExists = wsMax;
                 } catch (e) {
                     // keep previous count on transient IPC error
                 }
@@ -359,18 +381,18 @@ PanelWindow {
         onTriggered: panel.refreshWindowState()
     }
 
-    // Unified merged bar backdrop when barStyle === "liquid" OR active window is maximized
+    // Unified merged bar backdrop when barStyle === "liquid" OR active workspace has a maximized window
     StyledRect {
         anchors.fill: parent
         visible: panel.isMergedBar
         variant: "bar"
-        shadowEnabled: !panel.isWindowMaximized
-        radius: panel.isWindowMaximized ? 0 : 16
-        border.width: panel.isWindowMaximized ? 0 : 1
-        color: panel.isWindowMaximized ? Tokens.glassElevated : Tokens.glassBase
+        shadowEnabled: !panel.isBarDocked
+        radius: panel.isBarDocked ? 0 : 16
+        border.width: panel.isBarDocked ? 0 : 1
+        color: panel.isBarDocked ? Tokens.glassElevated : Tokens.glassBase
 
         Rectangle {
-            visible: panel.isWindowMaximized && !panel.isBottom
+            visible: panel.isBarDocked && !panel.isBottom
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
@@ -379,7 +401,7 @@ PanelWindow {
         }
 
         Rectangle {
-            visible: panel.isWindowMaximized && panel.isBottom
+            visible: panel.isBarDocked && panel.isBottom
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
@@ -425,9 +447,13 @@ PanelWindow {
 
                     MonoIcon {
                         anchors.centerIn: parent
-                        name: "launcher"
-                        size: 14
-                        color: launcherMouse.containsMouse ? Tokens.text : Tokens.subtext1
+                        name: "sidr"
+                        size: 18
+                        opacity: launcherMouse.containsMouse ? 1.0 : 0.92
+                        scale: launcherMouse.pressed ? 0.92 : (launcherMouse.containsMouse ? 1.06 : 1.0)
+
+                        Behavior on opacity { NumberAnimation { duration: Tokens.animFast } }
+                        Behavior on scale { NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
                     }
 
                     MouseArea {

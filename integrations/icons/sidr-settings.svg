@@ -1,49 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <linearGradient id="bgGrad" x1="16" y1="8" x2="112" y2="120" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#24273a"/>
-      <stop offset="55%" stop-color="#181825"/>
-      <stop offset="100%" stop-color="#11111b"/>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0D1322" />
+      <stop offset="50%" stop-color="#111C35" />
+      <stop offset="100%" stop-color="#070B14" />
     </linearGradient>
-    <radialGradient id="glowGrad" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(64 56) rotate(90) scale(52)">
-      <stop offset="0%" stop-color="#cba6f7" stop-opacity="0.24"/>
-      <stop offset="60%" stop-color="#89b4fa" stop-opacity="0.10"/>
-      <stop offset="100%" stop-color="#11111b" stop-opacity="0"/>
+    <radialGradient id="glow" cx="35%" cy="25%" r="75%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.45" />
+      <stop offset="55%" stop-color="#2563EB" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#090D16" stop-opacity="0" />
     </radialGradient>
-    <linearGradient id="rimGrad" x1="20" y1="10" x2="108" y2="118" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
-      <stop offset="50%" stop-color="#cba6f7" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="#89b4fa" stop-opacity="0.14"/>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.85" />
+      <stop offset="45%" stop-color="#38BDF8" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#1D4ED8" stop-opacity="0.7" />
     </linearGradient>
-    <linearGradient id="leafLeft" x1="36" y1="26" x2="72" y2="100" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#94e2d5"/>
-      <stop offset="55%" stop-color="#89b4fa"/>
-      <stop offset="100%" stop-color="#cba6f7"/>
-    </linearGradient>
-    <linearGradient id="leafRight" x1="64" y1="22" x2="94" y2="98" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#cba6f7"/>
-      <stop offset="60%" stop-color="#89b4fa"/>
-      <stop offset="100%" stop-color="#74c7ec"/>
+    <linearGradient id="leaf" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#BAE6FD" stop-opacity="0.95" />
+      <stop offset="55%" stop-color="#38BDF8" stop-opacity="0.75" />
+      <stop offset="100%" stop-color="#2563EB" stop-opacity="0.85" />
     </linearGradient>
   </defs>
-
-  <!-- Squircle obsidian glass base -->
-  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#bgGrad)"/>
-  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#glowGrad)"/>
-  <rect x="9" y="9" width="110" height="110" rx="27" stroke="url(#rimGrad)" stroke-width="2"/>
-
-  <!-- Subtle outer orbital calibration ring -->
-  <circle cx="64" cy="64" r="39" stroke="#cdd6f4" stroke-opacity="0.10" stroke-width="1.5" stroke-dasharray="4 6"/>
-
-  <!-- Stylized Sidr botanical canopy / dual-arc sacred leaf -->
-  <path d="M64 24C44.5 34 34 52.5 37 72C39.2 86.2 50 96 64 101V24Z" fill="url(#leafLeft)" fill-opacity="0.88"/>
-  <path d="M64 24C83.5 34 94 52.5 91 72C88.8 86.2 78 96 64 101V24Z" fill="url(#leafRight)" fill-opacity="0.62"/>
-
-  <!-- Delicate central midrib & branching veins -->
-  <path d="M64 26V102" stroke="#11111b" stroke-opacity="0.55" stroke-width="2.5" stroke-linecap="round"/>
-  <path d="M64 49L49 41M64 65L45 56M64 57L80 48M64 73L81 65" stroke="#ffffff" stroke-opacity="0.55" stroke-width="2" stroke-linecap="round"/>
-
-  <!-- Precision settings core ring at heart of the Sidr leaf -->
-  <circle cx="64" cy="63" r="11" fill="#181825" stroke="#cdd6f4" stroke-opacity="0.85" stroke-width="2"/>
-  <circle cx="64" cy="63" r="4.5" fill="#cba6f7"/>
+  
+  <rect x="28" y="28" width="456" height="456" rx="108" fill="url(#bg)" />
+  <rect x="28" y="28" width="456" height="456" rx="108" fill="url(#glow)" />
+  <rect x="31" y="31" width="450" height="450" rx="105" fill="none" stroke="url(#rim)" stroke-width="5" />
+  
+  <g fill="url(#leaf)" stroke="#E0F2FE" stroke-width="2.5" stroke-linejoin="round">
+    <polygon points="256,124 294,202 256,282 218,202" />
+    <polygon points="206,162 246,222 248,292 186,232" opacity="0.85" />
+    <polygon points="306,162 326,232 264,292 266,222" opacity="0.85" />
+    <polygon points="154,218 214,254 244,306 168,284" opacity="0.7" />
+    <polygon points="358,218 344,284 268,306 298,254" opacity="0.7" />
+    <polygon points="136,282 204,296 242,324 166,332" opacity="0.55" />
+    <polygon points="376,282 346,332 270,324 308,296" opacity="0.55" />
+  </g>
 </svg>

@@ -32,7 +32,11 @@ function processNotificationBody(body, appName) {
     if (!body)
         return "";
 
-    let processedBody = String(body);
+    let processedBody = String(body).trim();
+    
+    // If body is empty or whitespace-only after trimming, return empty string
+    if (processedBody.length === 0)
+        return "";
 
     // Strip leading hyperlink header added by Chromium-based browsers
     if (appName) {

@@ -13,8 +13,24 @@ Item {
     property var service: null
     property int urgency: NotificationUrgency.Normal
 
+    readonly property var visibleActions: {
+        const list = root.actions || [];
+        const out = [];
+        for (let i = 0; i < list.length; i++) {
+            const a = list[i];
+            if (!a) continue;
+            const lbl = String(a.text || "").trim();
+            const ident = String(a.identifier || "").trim().toLowerCase();
+            if (lbl !== "" || ident === "default") {
+                out.push(a);
+            }
+        }
+        return out;
+    }
+
     Layout.fillWidth: true
-    implicitHeight: showWhen && actions && actions.length > 0 ? 32 : 0
+    visible: showWhen && visibleActions.length > 0
+    implicitHeight: visible ? 32 : 0
     height: implicitHeight
     clip: true
 
@@ -23,7 +39,7 @@ Item {
         spacing: 4
 
         Repeater {
-            model: root.actions || []
+            model: root.visibleActions
 
             Button {
                 id: actButton
@@ -35,7 +51,13 @@ Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 32
 
-                text: actButton.modelData ? (actButton.modelData.text || "") : ""
+                text: {
+                    if (!actButton.modelData) return "";
+                    const lbl = String(actButton.modelData.text || "").trim();
+                    if (lbl !== "") return lbl;
+                    const ident = String(actButton.modelData.identifier || "").trim().toLowerCase();
+                    return ident === "default" ? "Open" : "";
+                }
                 font.family: Tokens.fontSans
                 font.pixelSize: Tokens.fontSizeSm
                 font.weight: Font.Bold

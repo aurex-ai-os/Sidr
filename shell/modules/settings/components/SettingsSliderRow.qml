@@ -29,7 +29,8 @@ Item {
             raw = Math.round((raw - sliderRoot.from) / sliderRoot.stepSize) * sliderRoot.stepSize + sliderRoot.from;
         }
         const bounded = Math.max(sliderRoot.from, Math.min(sliderRoot.to, raw));
-        sliderRoot.valueEdited(bounded);
+        const factor = Math.pow(10, Math.max(0, sliderRoot.decimals + 2));
+        sliderRoot.valueEdited(Math.round(bounded * factor) / factor);
     }
 
     Layout.fillWidth: true
@@ -49,19 +50,23 @@ Item {
                 spacing: 1
 
                 Text {
+                    Layout.fillWidth: true
                     text: sliderRoot.label
                     font.family: Tokens.fontSans
                     font.pixelSize: Tokens.fontSizeSm
                     font.weight: Font.Medium
                     color: Tokens.text
+                    wrapMode: Text.WordWrap
                 }
 
                 Text {
+                    Layout.fillWidth: true
                     visible: sliderRoot.description !== ""
                     text: sliderRoot.description
                     font.family: Tokens.fontSans
                     font.pixelSize: Tokens.fontSizeXs
                     color: Tokens.subtext0
+                    wrapMode: Text.WordWrap
                 }
             }
 
@@ -117,11 +122,16 @@ Item {
                     if (pressed && width > 0) sliderRoot.applyRatio(mouse.x / width);
                 }
                 onWheel: function(wheel) {
+                    if (!(wheel.modifiers & Qt.ControlModifier)) {
+                        wheel.accepted = false;
+                        return;
+                    }
                     const dir = wheel.angleDelta.y > 0 ? 1 : (wheel.angleDelta.y < 0 ? -1 : 0);
                     if (dir === 0) return;
                     const step = sliderRoot.stepSize > 0 ? sliderRoot.stepSize : ((sliderRoot.to - sliderRoot.from) / 20);
                     const next = Math.max(sliderRoot.from, Math.min(sliderRoot.to, sliderRoot.value + dir * step));
-                    sliderRoot.valueEdited(next);
+                    const factor = Math.pow(10, Math.max(0, sliderRoot.decimals + 2));
+                    sliderRoot.valueEdited(Math.round(next * factor) / factor);
                     wheel.accepted = true;
                 }
             }

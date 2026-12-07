@@ -27,20 +27,24 @@ Item {
             visible: segRoot.label !== "" || segRoot.description !== ""
 
             Text {
+                Layout.fillWidth: true
                 visible: segRoot.label !== ""
                 text: segRoot.label
                 font.family: Tokens.fontSans
                 font.pixelSize: Tokens.fontSizeSm
                 font.weight: Font.Medium
                 color: Tokens.text
+                wrapMode: Text.WordWrap
             }
 
             Text {
+                Layout.fillWidth: true
                 visible: segRoot.description !== ""
                 text: segRoot.description
                 font.family: Tokens.fontSans
                 font.pixelSize: Tokens.fontSizeXs
                 color: Tokens.subtext0
+                wrapMode: Text.WordWrap
             }
         }
 

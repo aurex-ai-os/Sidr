@@ -20,6 +20,8 @@ _VALID_BAR_STYLES = frozenset({"minimal-pills", "liquid"})
 _VALID_BAR_POSITIONS = frozenset({"top", "bottom"})
 _VALID_CLOCK_POSITIONS = frozenset({"top-left", "top-center", "top-right"})
 _VALID_WALLPAPER_MODES = frozenset({"static", "live"})
+_VALID_WIDGET_SIZES = frozenset({"compact", "medium", "expanded"})
+_VALID_DESKTOP_SORT_MODES = frozenset({"none", "name", "kind", "modified", "size"})
 _DEFAULT_WALLPAPER = "/usr/share/wallpapers/Mokka-tree/contents/images/3840x2160.jpg"
 
 
@@ -194,9 +196,42 @@ class PanelConfig:
             "widget_weather_enabled",
             "widget_scratchpad_enabled",
             "widget_rings_enabled",
+            "show_desktop_icons",
+            "desktop_use_stacks",
+            "desktop_show_item_info",
         ):
             if not isinstance(getattr(self, flag_name), bool):
                 raise ConfigValidationError(f"panel.{flag_name} must be a boolean")
+        for size_name in (
+            "widget_clock_size",
+            "widget_media_size",
+            "widget_weather_size",
+            "widget_scratchpad_size",
+            "widget_rings_size",
+        ):
+            val = getattr(self, size_name)
+            if not isinstance(val, str) or val not in _VALID_WIDGET_SIZES:
+                raise ConfigValidationError(
+                    f"panel.{size_name} must be one of {sorted(_VALID_WIDGET_SIZES)}, got {val!r}"
+                )
+        if isinstance(self.desktop_icon_size, bool) or not 36 <= self.desktop_icon_size <= 96:
+            raise ConfigValidationError(
+                f"panel.desktop_icon_size must be in 36..96, got {self.desktop_icon_size}"
+            )
+        if (
+            isinstance(self.desktop_grid_spacing, bool)
+            or not 12 <= self.desktop_grid_spacing <= 64
+        ):
+            raise ConfigValidationError(
+                f"panel.desktop_grid_spacing must be in 12..64, got {self.desktop_grid_spacing}"
+            )
+        if not isinstance(self.desktop_sort_by, str) or (
+            self.desktop_sort_by not in _VALID_DESKTOP_SORT_MODES
+        ):
+            raise ConfigValidationError(
+                f"panel.desktop_sort_by must be one of {sorted(_VALID_DESKTOP_SORT_MODES)}, "
+                f"got {self.desktop_sort_by!r}"
+            )
         if not isinstance(self.weather_location, str) or not self.weather_location.strip():
             raise ConfigValidationError("panel.weather_location must not be empty")
         if isinstance(self.weather_lat, bool) or not -90.0 <= float(self.weather_lat) <= 90.0:
@@ -250,9 +285,12 @@ class PanelConfig:
             not isinstance(app, str) or not app.strip() for app in self.pinned_apps
         ):
             raise ConfigValidationError("panel.pinned_apps must be a list of non-empty strings")
-        self.pinned_apps = [
-            app.strip().lower().removesuffix(".desktop") for app in self.pinned_apps
-        ]
+        dedup_apps: list[str] = []
+        for app in self.pinned_apps:
+            norm = app.strip().lower().removesuffix(".desktop")
+            if norm not in dedup_apps:
+                dedup_apps.append(norm)
+        self.pinned_apps = dedup_apps
 
 
 DEFAULT_PROTECTED_PATHS: list[str] = [
@@ -340,7 +378,12 @@ class SpotlightConfig:
             raise ConfigValidationError(
                 "spotlight.excluded_dirs must be a list of non-empty strings"
             )
-        self.excluded_dirs = [d.strip() for d in self.excluded_dirs]
+        dedup_excl: list[str] = []
+        for d in self.excluded_dirs:
+            norm = d.strip()
+            if norm not in dedup_excl:
+                dedup_excl.append(norm)
+        self.excluded_dirs = dedup_excl
 
 
 DEFAULT_PROVIDER_PRIORITY: list[str] = [
@@ -367,9 +410,15 @@ VALID_PROVIDERS: tuple[str, ...] = (
 )
 
 
+VALID_HYBRID_SLOTS: tuple[str, ...] = ("computer", "code", "agents", "draw", "web")
+VALID_EFFORT_LEVELS: tuple[str, ...] = ("", "off", "low", "medium", "high", "xhigh", "max", "ultra")
+VALID_NOTCH_STYLES: tuple[str, ...] = ("dock_pill", "top_drop", "top_spread")
+VALID_COMPANION_SIZES: tuple[str, ...] = ("default", "compact", "cursor")
+
+
 @dataclass(slots=True)
 class AiConfig:
-    """Right-side dock AI Robot Pill, provider routing, memory privacy, and strictness."""
+    """Right-side dock AI Mochi Pill, provider routing, companion, memory privacy & strictness."""
 
     dock_pill_enabled: bool = True
     provider: str = "auto"
@@ -379,6 +428,18 @@ class AiConfig:
     provider_priority: list[str] = field(default_factory=lambda: list(DEFAULT_PROVIDER_PRIORITY))
     failover_enabled: bool = True
     max_retries_per_provider: int = 1
+    hybrid_slots: dict[str, str] = field(default_factory=dict)
+    effort_levels: dict[str, str] = field(default_factory=dict)
+    lite_mode: bool = False
+    notch_style: str = "dock_pill"
+    keep_replies: bool = True
+    companion_floating: bool = False
+    companion_size: str = "default"
+    companion_pin: dict[str, Any] | None = None
+    game_mode_sidebar: bool = False
+    daemon_idle_ttl_s: float = 300.0
+    sync_dir: str = ""
+    auto_learn_skills: bool = True
 
     def validate(self) -> None:
         if not isinstance(self.dock_pill_enabled, bool):
@@ -387,8 +448,17 @@ class AiConfig:
             raise ConfigValidationError(f"Unsupported ai.provider: {self.provider}")
         if not isinstance(self.model, str):
             raise ConfigValidationError("ai.model must be a string")
-        if not isinstance(self.memory_paused, bool):
-            raise ConfigValidationError("ai.memory_paused must be a boolean")
+        for flag_name in (
+            "memory_paused",
+            "failover_enabled",
+            "lite_mode",
+            "keep_replies",
+            "companion_floating",
+            "game_mode_sidebar",
+            "auto_learn_skills",
+        ):
+            if not isinstance(getattr(self, flag_name), bool):
+                raise ConfigValidationError(f"ai.{flag_name} must be a boolean")
         if self.approval_strictness not in ("balanced", "strict"):
             raise ConfigValidationError(
                 f"ai.approval_strictness must be balanced|strict: {self.approval_strictness}"
@@ -408,8 +478,6 @@ class AiConfig:
             if norm not in cleaned_priority:
                 cleaned_priority.append(norm)
         self.provider_priority = cleaned_priority
-        if not isinstance(self.failover_enabled, bool):
-            raise ConfigValidationError("ai.failover_enabled must be a boolean")
         if (
             isinstance(self.max_retries_per_provider, bool)
             or not isinstance(self.max_retries_per_provider, int)
@@ -418,6 +486,55 @@ class AiConfig:
             raise ConfigValidationError(
                 "ai.max_retries_per_provider must be an integer between 0 and 5"
             )
+        if not isinstance(self.hybrid_slots, dict):
+            raise ConfigValidationError("ai.hybrid_slots must be a dict")
+        cleaned_slots: dict[str, str] = {}
+        for k, v in self.hybrid_slots.items():
+            if k not in VALID_HYBRID_SLOTS or not isinstance(v, str):
+                raise ConfigValidationError(
+                    f"ai.hybrid_slots keys must be in {VALID_HYBRID_SLOTS} with string values"
+                )
+            cleaned_slots[k] = v.strip()
+        self.hybrid_slots = cleaned_slots
+        if not isinstance(self.effort_levels, dict):
+            raise ConfigValidationError("ai.effort_levels must be a dict")
+        cleaned_efforts: dict[str, str] = {}
+        for k, v in self.effort_levels.items():
+            if not isinstance(k, str) or not isinstance(v, str):
+                raise ConfigValidationError("ai.effort_levels must map strings to effort strings")
+            nv = v.strip().lower()
+            if nv not in VALID_EFFORT_LEVELS:
+                raise ConfigValidationError(
+                    f"ai.effort_levels[{k}] must be one of {VALID_EFFORT_LEVELS}, got {v!r}"
+                )
+            cleaned_efforts[k.strip()] = nv
+        self.effort_levels = cleaned_efforts
+        if self.notch_style not in VALID_NOTCH_STYLES:
+            raise ConfigValidationError(
+                f"ai.notch_style must be one of {VALID_NOTCH_STYLES}, got {self.notch_style!r}"
+            )
+        if self.companion_size not in VALID_COMPANION_SIZES:
+            raise ConfigValidationError(
+                f"ai.companion_size must be one of {VALID_COMPANION_SIZES}, "
+                f"got {self.companion_size!r}"
+            )
+        if self.companion_pin is not None and not isinstance(self.companion_pin, dict):
+            raise ConfigValidationError("ai.companion_pin must be an object or null")
+        if (
+            isinstance(self.daemon_idle_ttl_s, bool)
+            or not isinstance(self.daemon_idle_ttl_s, (int, float))
+            or (
+                float(self.daemon_idle_ttl_s) != 0.0
+                and not (10.0 <= float(self.daemon_idle_ttl_s) <= 3600.0)
+            )
+        ):
+            raise ConfigValidationError(
+                "ai.daemon_idle_ttl_s must be 0 or between 10.0 and 3600.0"
+            )
+        self.daemon_idle_ttl_s = float(self.daemon_idle_ttl_s)
+        if not isinstance(self.sync_dir, str):
+            raise ConfigValidationError("ai.sync_dir must be a string")
+        self.sync_dir = self.sync_dir.strip()
 
 
 @dataclass(slots=True)
@@ -473,8 +590,8 @@ class ComputerUseConfig:
             raise ConfigValidationError("computer_use.retain_screenshots must be a boolean")
 
 
-VALID_STT_BACKENDS = ("auto", "whisper.cpp", "faster-whisper", "vosk", "cloud")
-VALID_TTS_BACKENDS = ("auto", "piper", "espeak-ng", "spd-say", "cloud")
+VALID_STT_BACKENDS = ("auto", "parakeet", "whisper.cpp", "faster-whisper", "vosk", "cloud")
+VALID_TTS_BACKENDS = ("auto", "piper", "espeak-ng", "spd-say", "voicestudio", "cloud")
 
 
 @dataclass(slots=True)
@@ -491,12 +608,25 @@ class VoiceConfig:
     output_device: str = "default"
     allow_cloud_voice: bool = False
     wake_word_enabled: bool = False
+    wake_word: str = "Hey Sidr"
+    live_mode: bool = False
+    sfx_enabled: bool = True
     idle_unload_s: float = 30.0
 
     def validate(self) -> None:
-        for flag_name in ("enabled", "muted", "allow_cloud_voice", "wake_word_enabled"):
+        for flag_name in (
+            "enabled",
+            "muted",
+            "allow_cloud_voice",
+            "wake_word_enabled",
+            "live_mode",
+            "sfx_enabled",
+        ):
             if not isinstance(getattr(self, flag_name), bool):
                 raise ConfigValidationError(f"voice.{flag_name} must be a boolean")
+        if not isinstance(self.wake_word, str) or not (2 <= len(self.wake_word.strip()) <= 40):
+            raise ConfigValidationError("voice.wake_word must be 2..40 characters")
+        self.wake_word = self.wake_word.strip()
         if not isinstance(self.stt_backend, str) or self.stt_backend not in VALID_STT_BACKENDS:
             raise ConfigValidationError(
                 f"voice.stt_backend must be one of {VALID_STT_BACKENDS}, got {self.stt_backend!r}"
@@ -779,12 +909,13 @@ class ResearchConfig:
 
 @dataclass(slots=True)
 class AutomationConfig:
-    """Zero-idle-RAM scheduled routines, reminders & systemd user timer configuration."""
+    """Zero-idle-RAM scheduled routines, reminders, focus guard & systemd user timer."""
 
     enabled: bool = True
     timezone: str = "local"
     max_concurrent_routines: int = 1
     systemd_user_timer: bool = False
+    focus_distractions: list[str] = field(default_factory=list)
 
     def validate(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -811,6 +942,13 @@ class AutomationConfig:
             )
         if not isinstance(self.systemd_user_timer, bool):
             raise ConfigValidationError("automation.systemd_user_timer must be a boolean")
+        if not isinstance(self.focus_distractions, list) or any(
+            not isinstance(d, str) or not d.strip() for d in self.focus_distractions
+        ):
+            raise ConfigValidationError(
+                "automation.focus_distractions must be a list of non-empty strings"
+            )
+        self.focus_distractions = [d.strip().lower() for d in self.focus_distractions]
 
 
 @dataclass(slots=True)

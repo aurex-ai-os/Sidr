@@ -12,7 +12,11 @@ if ! flock -n 9; then
 fi
 
 list_shell_pids() {
-    pgrep -a -x quickshell 2>/dev/null | awk '/shell\.qml/ {print $1}' | sort -n || true
+    # Match both `quickshell -p .../shell.qml` and instances whose argv became `/usr/bin/quickshell`,
+    # excluding zombie processes and standalone Settings/Preview windows.
+    ps -C quickshell -o pid=,stat=,args= 2>/dev/null \
+        | awk '$2 !~ /^Z/ && $0 !~ /settings-app\.qml|LockscreenPreviewWindow\.qml/ {print $1}' \
+        | sort -n || true
 }
 
 terminate_pid_list() {
@@ -103,11 +107,11 @@ if [ -f "$SHELL_QML" ] && command -v quickshell >/dev/null 2>&1; then
 
     enforce_single_bar
     if $notif_ready && command -v notify-send >/dev/null 2>&1; then
-        notify-send "Hyprland Shell" "Reloaded Hyprland, Sidr Shell, and Wallpaper." </dev/null >/dev/null 2>&1 9>&- || true
+        notify-send -i sidr "Hyprland Shell" "Reloaded Hyprland, Sidr Shell, and Wallpaper." </dev/null >/dev/null 2>&1 9>&- || true
     fi
 else
     setsid -f waybar </dev/null >/dev/null 2>&1 9>&-
     setsid -f swaync </dev/null >/dev/null 2>&1 9>&-
     sleep 0.4
-    notify-send "Hyprland Shell" "Reloaded Hyprland, Waybar, SwayNC, and Wallpaper." </dev/null >/dev/null 2>&1 9>&- || true
+    notify-send -i sidr "Hyprland Shell" "Reloaded Hyprland, Waybar, SwayNC, and Wallpaper." </dev/null >/dev/null 2>&1 9>&- || true
 fi

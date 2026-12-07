@@ -8,6 +8,9 @@ Item {
     property string name: ""
     property int size: 16
     property color color: Tokens.text
+    readonly property bool isBrandColorIcon: iconRoot.name === "sidr"
+                                          || iconRoot.name === "sidr-settings"
+                                          || iconRoot.name === "sidr-store"
 
     implicitWidth: iconRoot.size
     implicitHeight: iconRoot.size
@@ -21,13 +24,13 @@ Item {
         fillMode: Image.PreserveAspectFit
         smooth: true
         mipmap: true
-        visible: false
+        visible: iconRoot.isBrandColorIcon && img.status === Image.Ready
     }
 
     MultiEffect {
         anchors.fill: img
         source: img
-        visible: img.status === Image.Ready
+        visible: !iconRoot.isBrandColorIcon && img.status === Image.Ready
         colorization: 1.0
         colorizationColor: iconRoot.color
     }

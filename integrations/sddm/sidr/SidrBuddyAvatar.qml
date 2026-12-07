@@ -1,6 +1,6 @@
 import QtQuick
 
-// Self-contained QtQuick Canvas port of Sidr's Coucou Mochi physics & 3D squircle avatar
+// Self-contained QtQuick Canvas 3D squircle physics for Sidr Mochi avatar
 // for SDDM (zero Quickshell / KDE dependencies). Features boot pop-out + wave + happy greet.
 Item {
     id: buddy

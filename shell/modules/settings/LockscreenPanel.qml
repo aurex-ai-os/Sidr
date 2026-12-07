@@ -8,6 +8,7 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import Quickshell.Widgets
+import "../../themes"
 import "../lockscreen/compat"
 import "../lockscreen"
 import "../lockscreen/widgets" as Widgets
@@ -60,7 +61,7 @@ Control {
     readonly property string desktopWallpaperPath: GlobalStates.wallpaperManager?.wallpaperDir || ""
     readonly property string galleryFolder: desktopWallpaperPath || libraryPath
     readonly property string desktopThumbnailPath: Quickshell.env("HOME") + "/.cache/ai-native-shell/thumbnails"
-    readonly property url helper: Qt.resolvedUrl("../../../scripts/lockscreen_wallpapers.py")
+    readonly property url helper: "file://" + Tokens.repoRoot + "/scripts/lockscreen_wallpapers.py"
     readonly property url samples: "file:///usr/share/wallpapers"
     readonly property var targetScreen: Quickshell.screens.find(screen => screen.name === GlobalStates.settingsTargetScreenName)
                                         || Quickshell.screens[0]

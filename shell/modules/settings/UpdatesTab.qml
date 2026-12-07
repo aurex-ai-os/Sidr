@@ -20,7 +20,6 @@ ColumnLayout {
     property bool autoStashDirty: false
     property string selectedTarget: ""
     property string lastOutputLog: ""
-    property bool showLogDetails: true
     property bool _autoCheckedOnce: false
 
     property var info: ({
@@ -65,10 +64,13 @@ ColumnLayout {
         lastUpdatePreviousSha: ""
     })
 
-    readonly property string scriptPath: (Quickshell.env("HOME") || "/home/hell")
-                                         + "/projects/ai-native-shell/scripts/sidr-updater.py"
-    readonly property string doctorPath: (Quickshell.env("HOME") || "/home/hell")
-                                         + "/projects/ai-native-shell/scripts/doctor.sh"
+    readonly property string scriptPath: Tokens.repoRoot + "/scripts/sidr-updater.py"
+    readonly property string doctorPath: Tokens.repoRoot + "/scripts/doctor.sh"
+    readonly property string reloadShellScriptPath: Tokens.repoRoot + "/integrations/hyprland/scripts/reload-shell.sh"
+
+    function reloadDesktopShell() {
+        Quickshell.execDetached(["sh", "-c", "setsid -f \"$1\" >/dev/null 2>&1", "reload-shell", root.reloadShellScriptPath]);
+    }
 
     readonly property bool hasInstallableTarget: {
         if (!root.info || !root.info.isGitRepo) return false;
@@ -243,13 +245,22 @@ ColumnLayout {
                 }
             }
         }
+        onExited: function(code) {
+            if (root.busy) {
+                root.busy = false;
+                root.busyAction = "";
+                if (code !== 0) {
+                    root.showBanner("Updater command failed (exit " + code + ").", true);
+                }
+            }
+        }
     }
 
     Timer {
         id: reloadDelayTimer
         interval: 900
         repeat: false
-        onTriggered: Quickshell.reload(false)
+        onTriggered: root.reloadDesktopShell()
     }
 
     // 1. GITHUB CONNECTION & VERSION STATUS CARD
@@ -287,8 +298,8 @@ ColumnLayout {
                     spacing: Tokens.spaceSm
 
                     Rectangle {
-                        width: 34
-                        height: 34
+                        Layout.preferredWidth: 34
+                        Layout.preferredHeight: 34
                         radius: 10
                         color: {
                             const k = root.info.statusKind || "up_to_date";
@@ -890,7 +901,7 @@ ColumnLayout {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: Quickshell.reload(false)
+                    onClicked: root.reloadDesktopShell()
                 }
             }
 

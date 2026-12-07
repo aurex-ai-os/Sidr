@@ -1197,3 +1197,169 @@ def test_vm_hardware_scaling_virtiofs_desktop_and_zero_ram_teardown(
     with pytest.raises(ConfigValidationError, match="vm_profile"):
         ShellConfig.from_dict({"exe": {"vm_profile": "invalid"}})
 
+
+def test_ms_and_adobe_recipes_win32_win10_and_dx12_vkd3d_routing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sidr_exe.recipes import match_app_recipe
+
+    ps_exe = _make_pe_with_imports_and_overlay(
+        tmp_path / "Photoshop.exe",
+        imports=["vcruntime140.dll", "d3d12.dll"],
+    )
+    acrobat_exe = _make_synthetic_pe(
+        tmp_path / "AcroRd32.exe", machine=0x014C, magic=0x10B
+    )
+    office_exe = _make_synthetic_pe(
+        tmp_path / "Office2016Setup.exe", machine=0x014C, magic=0x10B
+    )
+    teams_exe = _make_synthetic_pe(tmp_path / "MSTeamsSetup.exe")
+
+    r_ps = match_app_recipe(ps_exe, ["d3d12.dll"])
+    assert r_ps is not None and r_ps.id == "adobe-creative"
+    assert r_ps.arch == "win64"
+    assert r_ps.windows_version == "win10"
+    assert r_ps.min_vram_mb == 2048
+    assert r_ps.vkd3d is True
+
+    r_acro = match_app_recipe(acrobat_exe)
+    assert r_acro is not None and r_acro.id == "adobe-acrobat"
+    assert r_acro.arch == "win32"
+
+    r_off = match_app_recipe(office_exe)
+    assert r_off is not None and r_off.id == "ms-office-legacy"
+    assert r_off.arch == "win32"
+    assert r_off.windows_version == "win7"
+
+    r_teams = match_app_recipe(teams_exe)
+    assert r_teams is not None and r_teams.id == "ms-365-web-bridge"
+    assert r_teams.web_bridge_url == "https://teams.microsoft.com"
+
+    # When VKD3D-Proton + hardware Vulkan are available, DX12 does not force Tier-2 VM
+    import sidr_exe.analyzer as analyzer_mod
+
+    monkeypatch.setattr(analyzer_mod, "_has_local_vkd3d", lambda: True)
+    a_ps = analyze_exe(ps_exe)
+    assert a_ps.needs_vkd3d is True
+    assert a_ps.requires_tier2_vm is False
+    assert a_ps.matched_recipe == "adobe-creative"
+
+    # Provisioning Adobe Acrobat uses wine-base-32 + Protected Mode registry tweak
+    bin_dir = _make_mock_wine_env(tmp_path, exit_code=0)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ.get('PATH', '')}")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    (tmp_path / "home" / ".local" / "share" / "applications").mkdir(parents=True)
+
+    mgr = WinePrefixManager(data_dir=tmp_path / "sidr-data", disk_cap_mb=2048)
+    res = mgr.run_exe(acrobat_exe, auto_heal=False, auto_verbs=False)
+    assert res["ok"] is True
+    assert (tmp_path / "sidr-data" / "wine-base-32" / "system.reg").is_file()
+    pfx = Path(res["prefix"])
+    user_reg = (pfx / "user.reg").read_text(encoding="utf-8")
+    assert '"bProtectedMode"=dword:00000000' in user_reg
+    assert '"Version"="win10"' in user_reg
+
+
+def test_msix_vfs_mapping_vclibs_bridge_and_appinstaller_https(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+    from sidr_exe.msix_unpacker import unpack_msix_to_prefix
+
+    # 1. Build MSIX with VFS/SystemX64 DLL + Microsoft.VCLibs dependency
+    msix_path = tmp_path / "ModernTool_x64.msix"
+    manifest = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10">'
+        '<Identity Name="Sidr.ModernTool" ProcessorArchitecture="x64" Version="1.0.0.0" />'
+        "<Properties><DisplayName>ModernTool</DisplayName></Properties>"
+        "<Dependencies>"
+        '<PackageDependency Name="Microsoft.VCLibs.140.00.UWPDesktop" />'
+        "</Dependencies>"
+        "<Applications>"
+        '<Application Id="App" Executable="ModernTool.exe" EntryPoint="Windows.FullTrustApplication" />'
+        "</Applications>"
+        "</Package>"
+    )
+    with zipfile.ZipFile(msix_path, "w") as zf:
+        zf.writestr("AppxManifest.xml", manifest)
+        zf.writestr("ModernTool.exe", b"MZ" + b"\x00" * 1024)
+        zf.writestr("VFS/SystemX64/custom_vfs.dll", b"MZ-DLL")
+
+    pfx = tmp_path / "pfx"
+    sys32 = pfx / "drive_c" / "windows" / "system32"
+    sys32.mkdir(parents=True)
+    (sys32 / "vcruntime140.dll").write_bytes(b"MZ-VCRUN")
+    (sys32 / "msvcp140.dll").write_bytes(b"MZ-MSVCP")
+
+    res = unpack_msix_to_prefix(msix_path, pfx)
+    assert res.ok is True
+    assert res.vfs_mapped_files >= 1
+    assert res.bridged_vclibs is True
+    extract_dir = Path(res.extracted_dir)
+    assert (extract_dir / "custom_vfs.dll").is_file()
+    assert (extract_dir / "vcruntime140_app.dll").is_file()
+    assert (extract_dir / "msvcp140_app.dll").is_file()
+
+    # 2. HTTPS .appinstaller downloads and unpacks payload cleanly
+    appinst = tmp_path / "ModernTool.appinstaller"
+    appinst.write_text(
+        '<AppInstaller Uri="https://example.com/ModernTool.appinstaller">'
+        '<MainPackage Uri="https://example.com/ModernTool_x64.msix" />'
+        "</AppInstaller>",
+        encoding="utf-8",
+    )
+    msix_bytes = msix_path.read_bytes()
+
+    class _FakeResp(io.BytesIO):
+        headers = {"Content-Length": str(len(msix_bytes))}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    import urllib.request
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: _FakeResp(msix_bytes))
+    res2 = unpack_msix_to_prefix(appinst, tmp_path / "pfx2")
+    assert res2.ok is True
+    assert Path(res2.launch_exe).name == "ModernTool.exe"
+
+
+def test_installer_7z_extract_fallback_and_setup_runtimes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir = _make_mock_wine_env(tmp_path, exit_code=1)
+    # Add mock 7z that extracts an app .exe when wine installer fails
+    sevenz = bin_dir / "7z"
+    sevenz.write_text(
+        "#!/usr/bin/env python3\n"
+        "import pathlib, sys\n"
+        "out = next((a[2:] for a in sys.argv[1:] if a.startswith('-o')), '')\n"
+        "d = pathlib.Path(out) / 'CoolApp'\n"
+        "d.mkdir(parents=True, exist_ok=True)\n"
+        "(d / 'CoolApp.exe').write_bytes(b'MZ' + b'\\x00' * 1024)\n",
+        encoding="utf-8",
+    )
+    sevenz.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ.get('PATH', '')}")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    (tmp_path / "home" / ".local" / "share" / "applications").mkdir(parents=True)
+
+    sfx = _make_pe_with_imports_and_overlay(
+        tmp_path / "CoolAppInstaller.exe",
+        overlay=b"7z\xbc\xaf\x27\x1c" + b"\x00" * 64,
+    )
+    mgr = WinePrefixManager(data_dir=tmp_path / "sidr-data", disk_cap_mb=2048)
+    res = mgr.run_exe(sfx, auto_heal=False, auto_verbs=False, auto_launch_installed=False)
+    assert res["ok"] is True
+    assert res["installed_exe"].endswith("CoolApp.exe")
+    assert Path(res["desktop_file"]).is_file()
+
+    rt_res = mgr.ensure_base_runtimes()
+    assert rt_res["ok"] is True
+    assert (tmp_path / "sidr-data" / "wine-base" / "system.reg").is_file()
+
+

@@ -116,5 +116,5 @@ else
   fi
   [ -s "$TMP_IMG" ] || exit 0
   wl-copy --type image/png < "$TMP_IMG"
-  notify-send "Screenshot Copied" "Copied to clipboard."
+  notify-send -i sidr "Screenshot Copied" "Copied to clipboard."
 fi

@@ -123,7 +123,7 @@ PanelWindow {
 
     readonly property string activeMode: launcher.effectiveMode
 
-    // Coucou Scout Buddy animation state reactive to every search type & launcher action
+    // Sidr Scout Buddy animation state reactive to every search type & launcher action
     readonly property string buddyState: {
         const mode = launcher.effectiveMode;
         const asyncBusy = launcher.filesLoading || launcher.webLoading || launcher.dictLoading;
@@ -240,7 +240,7 @@ PanelWindow {
         { id: "parcel",      qk: "pk", title: "Parcel Package Manager",     subtitle: "Check Arch updates, search & install packages", category: "System",     iconName: "sliders",   keywords: "parcel pacman aur updates packages install remove arch" },
         { id: "nightlight",  qk: "nl", title: "Toggle Night Light",         subtitle: (launcher.configStore && launcher.configStore.nightLightEnabled) ? "Currently On (4200K) — Click to disable" : "Warm 4200K evening display filter", category: "Display", iconName: "moon", keywords: "night light blue light hyprsunset redshift" },
         { id: "potato",      qk: "pp", title: "Toggle Potato-PC Mode",      subtitle: (launcher.configStore && launcher.configStore.potatoMode) ? "Currently On (Zero-cost FX) — Disable" : "Disable heavy blur & animations cleanly", category: "Performance", iconName: "sliders", keywords: "potato performance reduced motion fx low spec" },
-        { id: "reload",      qk: "rs", title: "Reload Shell",               subtitle: "Restart Quickshell daemon seamlessly",         category: "Shell",       iconName: "refresh",   keywords: "reload restart quickshell sidr refresh" },
+        { id: "reload",      qk: "rs", title: "Reload Shell",               subtitle: "Restart Quickshell daemon seamlessly",         category: "Shell",       iconName: "sidr",      keywords: "reload restart quickshell sidr refresh" },
         { id: "colorpicker", qk: "cp", title: "Pick Screen Color",          subtitle: "Sample pixel hex color via hyprpicker",        category: "Capture",     iconName: "palette",   keywords: "color picker eyedropper hex hyprpicker" },
         { id: "screenshot",  qk: "ss", title: "Screenshot Region",          subtitle: "Capture screen region with annotation",        category: "Capture",     iconName: "region",    keywords: "screenshot snip capture grim slurp" },
         { id: "ocr",         qk: "oc", title: "OCR Screen Text",            subtitle: "Extract text from screen region to clipboard", category: "Capture",     iconName: "scan-text", keywords: "ocr extract text tesseract lens" },
@@ -371,7 +371,7 @@ PanelWindow {
                     title: wa.name,
                     subtitle: wa.url,
                     detail: "Sidr Web App (" + wa.url + ")\nDesktop ID: sidr-webapp-" + wa.slug,
-                    iconName: "launcher",
+                    iconName: "sidr",
                     iconSource: wa.icon || "",
                     desktopEntry: null,
                     isWebApp: true,
@@ -395,7 +395,7 @@ PanelWindow {
                 title: e.name || "Unknown",
                 subtitle: isWa ? wa.url : ((e.genericName && e.genericName !== "") ? e.genericName : (e.comment || e.id || "")),
                 detail: (e.comment || "") + (e.id ? ("\nDesktop ID: " + e.id) : ""),
-                iconName: "launcher",
+                iconName: "sidr",
                 iconSource: e.icon || "",
                 desktopEntry: e,
                 isWebApp: isWa,
@@ -426,7 +426,7 @@ PanelWindow {
             customTitle: titleName,
             targetArg: cand.target,
             url: cand.url,
-            iconName: "launcher",
+            iconName: "sidr",
             iconSource: "",
             badge: launcher.webAppBusy ? "Installing…" : "Web App",
             badgeColor: Tokens.accentBlue,
@@ -450,7 +450,7 @@ PanelWindow {
                 title: wa.name,
                 subtitle: wa.url,
                 detail: "Sidr Web App (" + wa.url + ")\nDesktop ID: sidr-webapp-" + wa.slug,
-                iconName: "launcher",
+                iconName: "sidr",
                 iconSource: wa.icon || "",
                 isWebApp: true,
                 webAppSlug: wa.slug,
@@ -756,7 +756,7 @@ PanelWindow {
                 title: promptText !== "" ? ("Ask Sidr AI: \"" + promptText + "\"") : "Ask Sidr AI",
                 subtitle: "Press Enter to open Dock AI Robot Bento Card",
                 detail: "Handoff prompt to Right-Dock AI Robot Pill:\n" + (promptText || "(interactive desktop assistant)"),
-                iconName: "robot",
+                iconName: "sidr",
                 iconSource: "",
                 badge: "Sidr AI",
                 badgeColor: Tokens.accentMauve,
@@ -901,7 +901,7 @@ PanelWindow {
                     title: "Type a domain, URL, or app name (e.g. figma.com, whatsapp)",
                     subtitle: "Press Enter to install on ~/Desktop & Applications",
                     detail: "Usage: /webapp <url-or-name>",
-                    iconName: "launcher",
+                    iconName: "sidr",
                     iconSource: "",
                     badge: "/webapp",
                     badgeColor: Tokens.accentBlue,
@@ -2002,7 +2002,7 @@ PanelWindow {
                         anchors.rightMargin: 14
                         spacing: 10
 
-                        // Coucou Scout Companion Avatar reacting live to every search mode & result
+                        // Sidr Scout Companion Avatar reacting live to every search mode & result
                         AiBuddyAvatar {
                             id: scoutBuddy
                             Layout.alignment: Qt.AlignVCenter
@@ -2818,12 +2818,16 @@ PanelWindow {
                                                     anchors.fill: parent
                                                     radius: 8
                                                     visible: !delegateWrap.modelData.thumbPath && !(delegateWrap.modelData.iconSource && delegateWrap.modelData.iconSource !== "")
-                                                    color: launcher.rgbaTint(delegateWrap.modelData.badgeColor || Tokens.accentMauve, delegateWrap.isHeroRow ? 0.24 : 0.16)
+                                                    color: delegateWrap.modelData.iconName === "sidr"
+                                                           ? "transparent"
+                                                           : launcher.rgbaTint(delegateWrap.modelData.badgeColor || Tokens.accentMauve, delegateWrap.isHeroRow ? 0.24 : 0.16)
 
                                                     MonoIcon {
                                                         anchors.centerIn: parent
                                                         name: delegateWrap.modelData.iconName || "search"
-                                                        size: delegateWrap.isHeroRow ? 17 : 14
+                                                        size: delegateWrap.modelData.iconName === "sidr"
+                                                              ? (delegateWrap.isHeroRow ? 32 : 26)
+                                                              : (delegateWrap.isHeroRow ? 17 : 14)
                                                         color: delegateWrap.modelData.badgeColor || Tokens.accentMauve
                                                     }
                                                 }

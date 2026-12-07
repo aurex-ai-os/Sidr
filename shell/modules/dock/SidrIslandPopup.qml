@@ -6,11 +6,10 @@ import Quickshell
 import Quickshell.Wayland
 import "../../themes"
 
-// Faithful QML port of Coucou's Obsidian Floating Island expanded view:
-// #000000 shell (22px radius, subtle hairline rim), IslandHeader tabs/actions,
-// #141518 inner CardBackground with bottom radial state wash, floating left Hero
-// 3D Mochi over soft radial glow, Overview 2-card split (info + AgentPillsView),
-// ApprovalView (CodeBlock/Diff + white Allow / dark Deny capsules), and PromptView.
+// Sidr Floating Island expanded view (Liquid Glass / Tokens.qml themed):
+// Frosted dark glass shell, IslandHeader tabs/actions,
+// Inner card with bottom radial state wash, single Hero Mochi avatar over soft glow,
+// Overview 2-card split, ApprovalView (Diff + Allow/Deny capsules), and PromptView.
 PanelWindow {
     id: islandWin
 
@@ -18,6 +17,21 @@ PanelWindow {
     required property Item anchorHitArea
     required property int iconPx
 
+    property string lastFeedbackVote: "" // "" | "good" | "bad"
+
+    Connections {
+        target: islandWin.aiWin
+        function onSessionsChanged() {
+            const s = islandWin.aiWin ? islandWin.aiWin.sessions["sidr"] : null;
+            if (s && s.state === "thinking" && islandWin.lastFeedbackVote !== "") {
+                islandWin.lastFeedbackVote = "";
+            }
+        }
+    }
+    readonly property string notchStyle: (islandWin.aiWin && islandWin.aiWin.configStore && islandWin.aiWin.configStore.aiNotchStyle)
+                                         ? String(islandWin.aiWin.configStore.aiNotchStyle)
+                                         : "dock_pill"
+    readonly property bool isTopNotch: notchStyle === "top_drop" || notchStyle === "top_spread"
     readonly property bool popupHovered: popupHover.hovered
     property alias promptText: promptInput.text
 
@@ -367,7 +381,7 @@ PanelWindow {
             onClicked: islandWin.aiWin.expanded = false
         }
 
-        // Coucou Obsidian Floating Island Container (#000000, radius: 22)
+        // Sidr Floating Island Container (Tokens.crust frosted glass, radius: 22)
         Rectangle {
             id: islandContainer
 
@@ -390,6 +404,9 @@ PanelWindow {
 
             readonly property real targetWidth: {
                 const cap = Math.max(360, parent.width - 36);
+                if (islandWin.notchStyle === "top_spread") {
+                    return Math.min(920, cap);
+                }
                 if (isApproval || islandWin.aiWin.expandedView === "prompt") {
                     return Math.min(820, cap);
                 }
@@ -399,18 +416,21 @@ PanelWindow {
             width: targetWidth
             height: targetHeight
             radius: 22
-            color: "#000000"
-            border.color: Qt.rgba(1, 1, 1, 0.11)
+            color: Qt.rgba(Tokens.crust.r, Tokens.crust.g, Tokens.crust.b, 0.96)
+            border.color: Tokens.rimSubtle
             border.width: 1
 
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: islandWin.iconPx + 40
-            x: Math.max(18, Math.min(parent.width - width - 18,
-               Math.round(islandWin.anchorHitArea.x + islandWin.anchorHitArea.width / 2 - width / 2)))
+            y: islandWin.isTopNotch
+               ? 54
+               : Math.max(18, parent.height - height - (islandWin.iconPx + 40))
+            x: islandWin.isTopNotch
+               ? Math.round((parent.width - width) / 2)
+               : Math.max(18, Math.min(parent.width - width - 18,
+                  Math.round(islandWin.anchorHitArea.x + islandWin.anchorHitArea.width / 2 - width / 2)))
 
             opacity: islandWin.aiWin.popupVisible ? 1.0 : 0.0
             scale: islandWin.aiWin.popupVisible ? 1.0 : 0.88
-            transformOrigin: Item.Bottom
+            transformOrigin: islandWin.isTopNotch ? Item.Top : Item.Bottom
 
             Behavior on width {
                 NumberAnimation {
@@ -469,7 +489,7 @@ PanelWindow {
                 anchors.rightMargin: 10
                 spacing: 4
 
-                // 1. Coucou IslandHeader (Tab pills on left, provider/toast/close on right)
+                // 1. Sidr IslandHeader (Tab pills on left, provider/toast/close on right)
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 30
@@ -587,7 +607,7 @@ PanelWindow {
                         }
                     }
 
-                    // Close Button (hidden while Approval holds island open, matching Coucou)
+                    // Close Button (hidden while Approval holds island open)
                     Text {
                         visible: !islandContainer.isApproval
                         text: "×"
@@ -606,7 +626,7 @@ PanelWindow {
                     }
                 }
 
-                // 2. Inner Coucou CardBackground (#141518, radius: 20, subtle stroke, bottom radial wash)
+                // 2. Inner Sidr CardBackground (Tokens.mantle, radius: 20, subtle stroke, bottom radial wash)
                 Rectangle {
                     id: cardWrapper
                     readonly property bool largeBuddyRail: islandContainer.isApproval || islandWin.aiWin.expandedView === "prompt"
@@ -618,7 +638,7 @@ PanelWindow {
                     border.width: 1
                     clip: true
 
-                    // Coucou bottom-center radial wash Canvas matching washColors
+                    // Bottom-center radial wash Canvas matching state washColors
                     Canvas {
                         id: washCanvas
                         anchors.fill: parent
@@ -660,7 +680,7 @@ PanelWindow {
                         }
                     }
 
-                    // Coucou Left Hero Mochi Placement + Soft Radial Halo (`BotPlacement`)
+                    // Left Hero Mochi Placement + Soft Radial Halo (`BotPlacement`)
                     Item {
                         id: heroPlacement
                         x: 12
@@ -822,7 +842,7 @@ PanelWindow {
                                 }
                             }
 
-                            // Coucou CodeBlock / Live Unified Diff
+                            // CodeBlock / Live Unified Diff
                             Rectangle {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
@@ -911,7 +931,7 @@ PanelWindow {
                                 }
                             }
 
-                            // Coucou SecondaryButton (Deny) + PrimaryButton (Bright White Allow Capsule)
+                            // SecondaryButton (Deny) + PrimaryButton (Allow Capsule)
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 8
@@ -970,7 +990,7 @@ PanelWindow {
                             }
                         }
 
-                        // B. OVERVIEW VIEW (Coucou Asymmetric 2-Card Split: Active Ticker Left + AgentPillsView Right)
+                        // B. OVERVIEW VIEW (Asymmetric 2-Card Split: Active Ticker Left + AgentPillsView Right)
                         RowLayout {
                             id: overviewLayout
                             anchors.fill: parent
@@ -1047,11 +1067,32 @@ PanelWindow {
                                     }
                                 }
 
-                                // Ticker / Last message snippet
+                                // Ticker / Compact Visual Card / Last message snippet
+                                VisualResponseCard {
+                                    Layout.fillWidth: true
+                                    compact: true
+                                    configStore: islandWin.aiWin.configStore
+                                    visualPayload: (islandContainer.sess && islandContainer.sess.latestVisual) ? islandContainer.sess.latestVisual : null
+                                    visible: hasPayload && islandWin.aiWin.activeBackgroundTaskCount === 0
+                                    onExpandRequested: {
+                                        islandWin.aiWin.expandedView = "prompt";
+                                        islandWin.focusPrompt();
+                                    }
+                                    onExportRequested: function(fmt, payloadObj) {
+                                        islandWin.aiWin.exportVisual(fmt, payloadObj);
+                                    }
+                                }
+
                                 Text {
+                                    visible: !(islandContainer.sess && islandContainer.sess.latestVisual && islandWin.aiWin.activeBackgroundTaskCount === 0)
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
                                     text: {
+                                        const bt = islandWin.aiWin.primaryBackgroundTask;
+                                        if (bt && islandWin.aiWin.activeBackgroundTaskCount > 0) {
+                                            return "Task [" + bt.specialist + " " + bt.completedSteps + "/" + Math.max(1, bt.totalSteps) + "]: "
+                                                   + (bt.stepTitle || bt.title);
+                                        }
                                         const s = islandContainer.sess;
                                         if (s && s.tool) return "Running " + s.tool + (s.summary ? (" — " + s.summary) : "");
                                         if (s && (s.responseText || "") !== "") return islandWin.stripMarkdownPlain(s.responseText);
@@ -1067,37 +1108,70 @@ PanelWindow {
                                     verticalAlignment: Text.AlignVCenter
                                 }
 
-                                // Quick Ask button matching Coucou Empty/Overview capsule
-                                Rectangle {
-                                    Layout.preferredHeight: 26
-                                    Layout.preferredWidth: askQuickLbl.implicitWidth + 22
-                                    radius: 13
-                                    color: askQuickM.containsMouse ? "#FFFFFF" : "#F5F6F8"
+                                RowLayout {
+                                    spacing: 6
 
-                                    Text {
-                                        id: askQuickLbl
-                                        anchors.centerIn: parent
-                                        text: "Ask Sidr"
-                                        font.family: Tokens.fontSans
-                                        font.pixelSize: 12
-                                        font.weight: Font.Medium
-                                        color: "#0B0C0E"
+                                    // Quick Ask capsule button
+                                    Rectangle {
+                                        Layout.preferredHeight: 26
+                                        Layout.preferredWidth: askQuickLbl.implicitWidth + 22
+                                        radius: 13
+                                        color: askQuickM.containsMouse ? "#FFFFFF" : "#F5F6F8"
+
+                                        Text {
+                                            id: askQuickLbl
+                                            anchors.centerIn: parent
+                                            text: "Ask Sidr"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: 12
+                                            font.weight: Font.Medium
+                                            color: "#0B0C0E"
+                                        }
+
+                                        MouseArea {
+                                            id: askQuickM
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                islandWin.aiWin.expandedView = "prompt";
+                                                islandWin.focusPrompt();
+                                            }
+                                        }
                                     }
 
-                                    MouseArea {
-                                        id: askQuickM
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            islandWin.aiWin.expandedView = "prompt";
-                                            islandWin.focusPrompt();
+                                    // Quick Cancel pill for active background tasks
+                                    Rectangle {
+                                        visible: islandWin.aiWin.activeBackgroundTaskCount > 0
+                                        Layout.preferredHeight: 26
+                                        Layout.preferredWidth: bgCancelLbl.implicitWidth + 18
+                                        radius: 13
+                                        color: bgCancelM.containsMouse ? Qt.rgba(Tokens.red.r, Tokens.red.g, Tokens.red.b, 0.26) : Qt.rgba(Tokens.red.r, Tokens.red.g, Tokens.red.b, 0.16)
+                                        border.width: 1
+                                        border.color: Qt.rgba(Tokens.red.r, Tokens.red.g, Tokens.red.b, 0.6)
+
+                                        Text {
+                                            id: bgCancelLbl
+                                            anchors.centerIn: parent
+                                            text: "Cancel Task"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: 11
+                                            font.weight: Font.Medium
+                                            color: "#F87171"
+                                        }
+
+                                        MouseArea {
+                                            id: bgCancelM
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: islandWin.aiWin.cancelBackgroundTask("")
                                         }
                                     }
                                 }
                             }
 
-                            // Right card: Coucou 2-column AgentPillsView
+                            // Right card: 2-column AgentPillsView
                             Rectangle {
                                 Layout.preferredWidth: 214
                                 Layout.fillHeight: true
@@ -1194,7 +1268,7 @@ PanelWindow {
                             }
                         }
 
-                        // C. PROMPT VIEW (Coucou Indigo Prompt Card with context capsules, persistent multi-turn thread & white ↑ button)
+                        // C. PROMPT VIEW (Sidr Prompt Card with context capsules, persistent multi-turn thread & ↑ button)
                         ColumnLayout {
                             id: promptLayout
                             property bool historyOpen: false
@@ -1651,11 +1725,67 @@ PanelWindow {
                                                 return "Thinking on demand via Pydantic AI…";
                                             }
                                         }
+
+                                        VisualResponseCard {
+                                            width: chatThreadCol.width
+                                            compact: false
+                                            configStore: islandWin.aiWin.configStore
+                                            visualPayload: (islandContainer.sess && islandContainer.sess.latestVisual) ? islandContainer.sess.latestVisual : null
+                                            onExportRequested: function(fmt, payloadObj) {
+                                                islandWin.aiWin.exportVisual(fmt, payloadObj);
+                                            }
+                                        }
+
+                                        // Subtle "Was this right?" feedback bar
+                                        RowLayout {
+                                            visible: !!(islandContainer.sess && islandContainer.sess.state === "done" && String(islandContainer.sess.responseText || "").trim() !== "")
+                                            spacing: 6
+                                            Text {
+                                                text: "Was this right?"
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: 10
+                                                color: Tokens.subtext0
+                                            }
+                                            Rectangle {
+                                                implicitHeight: 20
+                                                implicitWidth: 26
+                                                radius: 6
+                                                color: islandWin.lastFeedbackVote === "good" ? Qt.rgba(Tokens.green.r, Tokens.green.g, Tokens.green.b, 0.25) : Qt.rgba(1, 1, 1, 0.06)
+                                                border.width: 1
+                                                border.color: islandWin.lastFeedbackVote === "good" ? Tokens.green : "transparent"
+                                                Text { anchors.centerIn: parent; text: "👍"; font.pixelSize: 10 }
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: {
+                                                        islandWin.lastFeedbackVote = "good";
+                                                        Quickshell.execDetached([islandWin.aiWin.sidrBin, "feedback", "--good", "--conversation", String(islandWin.aiWin.activeConversationId || "")]);
+                                                    }
+                                                }
+                                            }
+                                            Rectangle {
+                                                implicitHeight: 20
+                                                implicitWidth: 26
+                                                radius: 6
+                                                color: islandWin.lastFeedbackVote === "bad" ? Qt.rgba(Tokens.red.r, Tokens.red.g, Tokens.red.b, 0.25) : Qt.rgba(1, 1, 1, 0.06)
+                                                border.width: 1
+                                                border.color: islandWin.lastFeedbackVote === "bad" ? Tokens.red : "transparent"
+                                                Text { anchors.centerIn: parent; text: "👎"; font.pixelSize: 10 }
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: {
+                                                        islandWin.lastFeedbackVote = "bad";
+                                                        Quickshell.execDetached([islandWin.aiWin.sidrBin, "feedback", "--bad", "--conversation", String(islandWin.aiWin.activeConversationId || "")]);
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
 
-                            // Coucou Input Field + White Circular ↑ Button
+                            // Sidr Input Field + Circular ↑ Button
                             Rectangle {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 36

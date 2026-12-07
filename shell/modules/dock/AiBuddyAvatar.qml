@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../../themes"
 
-// Faithful QML Canvas port of Coucou's BotEngine + 3D squircle projection physics:
+// Sidr's native QML Canvas 3D squircle Mochi avatar engine:
 // superellipse body with pearl + state tint shading & specular highlight, rosy blush,
 // spherical 3D eye projection & foreshortening (yaw/pitch/roll), rapid blinks,
 // peeking hands, animated status badge, spark/heart/z/sweat particles,
@@ -12,8 +12,10 @@ Item {
 
     property string stateName: "idle" // "idle"|"thinking"|"tool"|"searching"|"approval"|"question"|"done"|"error"|"sleeping"|"dizzy"
     property string toolName: ""
+    property string companionSize: "default" // "default" | "compact" | "cursor"
+    property real mouthAmp: 0.0
     property bool reducedMotion: Tokens.reducedMotion
-    property real buddySize: 38
+    property real buddySize: companionSize === "cursor" ? 30 : (companionSize === "compact" ? 50 : 38)
     property color accentColor: Tokens.accentMauve
 
     // Cursor look vector (-1 .. 1) and ambient state inputs

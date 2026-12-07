@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell.Io
+import "../../../themes"
 
 QtObject {
     id: root
@@ -27,7 +28,7 @@ QtObject {
 
     readonly property Process analyzer: Process {
         running: root.consumers > 0
-        command: ["python3", decodeURIComponent(Qt.resolvedUrl("../../../../scripts/lockscreen_spectrum.py").toString().replace(/^file:\/\//, ""))]
+        command: ["python3", Tokens.repoRoot + "/scripts/lockscreen_spectrum.py"]
         stdout: SplitParser {
             onRead: line => root.receiveFrame(line)
         }

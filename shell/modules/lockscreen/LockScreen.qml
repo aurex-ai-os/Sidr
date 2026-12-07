@@ -233,9 +233,8 @@ Item {
                             spacing: 8
 
                             MonoIcon {
-                                name: "robot"
-                                size: 15
-                                color: Tokens.yellow
+                                name: "sidr"
+                                size: 18
                             }
 
                             Text {

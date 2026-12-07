@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import os
 import re
 import shutil
+import urllib.error
+import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import asdict, dataclass, field
@@ -51,6 +55,9 @@ class MsixUnpackResult:
     arch: str = ""
     package_count: int = 0
     extracted_bytes: int = 0
+    vfs_mapped_files: int = 0
+    dependencies: list[str] = field(default_factory=list)
+    bridged_vclibs: bool = False
     requires_tier2: bool = False
     reason: str = ""
     appinstaller_urls: list[str] = field(default_factory=list)
@@ -86,12 +93,14 @@ def parse_appx_manifest(xml_bytes: bytes) -> dict[str, Any]:
         "entry_point": "",
         "run_full_trust": False,
         "uwp_only": False,
+        "dependencies": [],
     }
     try:
         root = ET.fromstring(xml_bytes)
     except ET.ParseError:
         return info
 
+    deps: list[str] = []
     for elem in root.iter():
         tag = _strip_xml_ns(elem.tag)
         if tag == "Identity":
@@ -111,6 +120,12 @@ def parse_appx_manifest(xml_bytes: bytes) -> dict[str, Any]:
             cname = str(elem.attrib.get("Name") or "").lower()
             if cname == "runfulltrust":
                 info["run_full_trust"] = True
+        elif tag == "PackageDependency":
+            dep_name = str(elem.attrib.get("Name") or "").strip()
+            if dep_name and dep_name not in deps:
+                deps.append(dep_name)
+
+    info["dependencies"] = deps
 
     ep_low = str(info["entry_point"]).lower()
     exe_str = str(info["executable"]).strip()
@@ -173,6 +188,160 @@ def select_x64_bundle_member(names: list[str]) -> str | None:
     if ("arm64" in best.lower() or "_arm" in best.lower()) and "x64" not in best.lower():
         return None
     return best
+
+
+def select_bundle_resource_members(names: list[str], primary_member: str) -> list[str]:
+    """Return scale/language resource .msix/.appx members inside an .msixbundle."""
+    res_members: list[str] = []
+    for n in names:
+        low = n.lower()
+        if n == primary_member or "__macosx" in low or not low.endswith((".msix", ".appx")):
+            continue
+        if any(tok in low for tok in ("scale-100", "scale-125", "scale-150", "language-en", "neutral")):
+            if "arm64" not in low and "_arm" not in low:
+                res_members.append(n)
+    return res_members
+
+
+def _download_appinstaller_payload(
+    url: str,
+    stage_dir: Path,
+    *,
+    max_bytes: int,
+    timeout: float = 20.0,
+) -> Path | None:
+    """Download an HTTPS .msix/.msixbundle referenced by an .appinstaller file."""
+    if not url.lower().startswith("https://"):
+        return None
+    cap = min(max_bytes, 512 * 1024 * 1024)
+    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
+    suffix = ".msixbundle" if ".msixbundle" in url.lower() else ".msix"
+    dest = stage_dir / f"appinstaller-{digest}{suffix}"
+    if dest.is_file() and dest.stat().st_size > 0:
+        return dest
+
+    stage_dir.mkdir(parents=True, exist_ok=True)
+    tmp = stage_dir / f".tmp-{digest}{suffix}"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Sidr-MSIX/1.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            clen = resp.headers.get("Content-Length")
+            if clen and clen.isdigit() and int(clen) > cap:
+                return None
+            written = 0
+            with tmp.open("wb") as out:
+                while chunk := resp.read(65536):
+                    written += len(chunk)
+                    if written > cap:
+                        tmp.unlink(missing_ok=True)
+                        return None
+                    out.write(chunk)
+        os.replace(tmp, dest)
+        return dest
+    except (urllib.error.URLError, OSError, ValueError):
+        tmp.unlink(missing_ok=True)
+        return None
+
+
+def _map_vfs_to_app_and_prefix(extract_root: Path, prefix_dir: Path | None = None) -> int:
+    """Map MSIX VFS virtual folders (SystemX64/SystemX86/ProgramFiles) so DLLs resolve."""
+    vfs_dir = extract_root / "VFS"
+    if not vfs_dir.is_dir():
+        return 0
+
+    mapped = 0
+    sys_dirs_64 = ("SystemX64", "AppVSystem32", "Windows/System32")
+    sys_dirs_32 = ("SystemX86", "AppVSystemX86", "Windows/SysWOW64")
+    pfx_sys32 = (prefix_dir / "drive_c" / "windows" / "system32") if prefix_dir else None
+    pfx_syswow = (prefix_dir / "drive_c" / "windows" / "syswow64") if prefix_dir else None
+
+    def _link_or_copy(src: Path, dst: Path) -> bool:
+        if dst.exists() or dst.is_symlink():
+            return False
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(OSError):
+            os.link(src, dst)
+            return True
+        with contextlib.suppress(OSError):
+            shutil.copy2(src, dst)
+            return True
+        return False
+
+    for rel_sub in sys_dirs_64:
+        cand = vfs_dir / rel_sub
+        if not cand.is_dir():
+            continue
+        for fp in cand.rglob("*"):
+            if not fp.is_file():
+                continue
+            rel = fp.relative_to(cand)
+            if _link_or_copy(fp, extract_root / rel):
+                mapped += 1
+            if pfx_sys32 is not None and pfx_sys32.is_dir():
+                _link_or_copy(fp, pfx_sys32 / rel)
+
+    for rel_sub in sys_dirs_32:
+        cand = vfs_dir / rel_sub
+        if not cand.is_dir():
+            continue
+        for fp in cand.rglob("*"):
+            if not fp.is_file():
+                continue
+            rel = fp.relative_to(cand)
+            if pfx_syswow is not None and pfx_syswow.is_dir():
+                if _link_or_copy(fp, pfx_syswow / rel):
+                    mapped += 1
+            elif _link_or_copy(fp, extract_root / rel):
+                mapped += 1
+
+    return mapped
+
+
+def _bridge_msix_dependencies(
+    dependencies: list[str],
+    *,
+    source_dir: Path | None,
+    extract_root: Path,
+    prefix_dir: Path | None,
+    max_bytes: int,
+) -> bool:
+    """Extract sibling VCLibs/AppRuntime packages or alias prefix VC++ DLLs to *_app.dll."""
+    need_vclibs = any("vclibs" in d.lower() for d in dependencies)
+    bridged = False
+
+    if need_vclibs and source_dir is not None and source_dir.is_dir():
+        for ext in ("*.appx", "*.msix"):
+            for cand in sorted(source_dir.glob(ext)):
+                low = cand.name.lower()
+                if "vclibs" in low and "arm" not in low:
+                    with contextlib.suppress(Exception):
+                        with zipfile.ZipFile(cand, "r") as dep_zf:
+                            _safe_extract_zip(dep_zf, extract_root, max_bytes=max_bytes)
+                            bridged = True
+
+    if need_vclibs and prefix_dir is not None:
+        sys32 = prefix_dir / "drive_c" / "windows" / "system32"
+        app_aliases = {
+            "vcruntime140_app.dll": "vcruntime140.dll",
+            "vcruntime140_1_app.dll": "vcruntime140_1.dll",
+            "msvcp140_app.dll": "msvcp140.dll",
+            "msvcp140_1_app.dll": "msvcp140_1.dll",
+            "msvcp140_2_app.dll": "msvcp140_2.dll",
+            "concrt140_app.dll": "concrt140.dll",
+        }
+        for app_dll, std_dll in app_aliases.items():
+            dst = extract_root / app_dll
+            if dst.exists():
+                bridged = True
+                continue
+            for search_dir in (extract_root, sys32):
+                src = search_dir / std_dll
+                if src.is_file():
+                    with contextlib.suppress(OSError):
+                        shutil.copy2(src, dst)
+                        bridged = True
+                        break
+    return bridged
 
 
 def detect_msix_stub(target: Path) -> dict[str, Any]:
@@ -382,13 +551,24 @@ def unpack_msix_to_prefix(
                 archive_offset = 0
                 break
         if archive_path is None:
+            stage_dir = cache_dir or (prefix_dir / ".sidr-msix-cache")
+            for uri in urls:
+                if uri.lower().startswith("https://"):
+                    downloaded = _download_appinstaller_payload(
+                        uri, stage_dir, max_bytes=max_bytes
+                    )
+                    if downloaded is not None and downloaded.is_file():
+                        archive_path = downloaded
+                        archive_offset = 0
+                        break
+        if archive_path is None:
             return MsixUnpackResult(
                 ok=False,
                 kind="appinstaller",
                 requires_tier2=True,
                 appinstaller_urls=urls,
-                reason="AppInstaller references remote package URI without local archive",
-                error="Remote AppInstaller URI requires network download or Tier-2 VM",
+                reason="AppInstaller references remote package URI without local or reachable archive",
+                error="Remote AppInstaller URI could not be fetched; check network or use Tier-2 VM",
             )
 
     if archive_path is None and archive_offset >= 0:
@@ -447,15 +627,32 @@ def unpack_msix_to_prefix(
                     )
                 with zf.open(info, "r") as src, inner_pkg.open("wb") as dst:
                     shutil.copyfileobj(src, dst)
+                # Merge optional scale/language resource packages if present
+                extra_written = 0
+                for res_member in select_bundle_resource_members(names, bundle_member):
+                    rinfo = zf.getinfo(res_member)
+                    if rinfo.file_size <= max_bytes // 2:
+                        res_pkg = stage_dir / Path(res_member).name
+                        with zf.open(rinfo, "r") as src, res_pkg.open("wb") as dst:
+                            shutil.copyfileobj(src, dst)
+                        with contextlib.suppress(zipfile.BadZipFile, ValueError, OSError):
+                            with zipfile.ZipFile(res_pkg, "r") as rzf:
+                                extra_written += _safe_extract_zip(
+                                    rzf, extract_root, max_bytes=max_bytes
+                                )
                 with zipfile.ZipFile(inner_pkg, "r") as inner_zf:
-                    return _extract_single_msix(
+                    res_out = _extract_single_msix(
                         inner_zf,
                         extract_root,
                         kind="msixbundle",
                         max_bytes=max_bytes,
                         hint_name=target.stem,
                         urls=urls,
+                        prefix_dir=prefix_dir,
+                        source_dir=target.parent,
                     )
+                    res_out.extracted_bytes += extra_written
+                    return res_out
 
             return _extract_single_msix(
                 zf,
@@ -464,6 +661,8 @@ def unpack_msix_to_prefix(
                 max_bytes=max_bytes,
                 hint_name=target.stem,
                 urls=urls,
+                prefix_dir=prefix_dir,
+                source_dir=target.parent,
             )
     except (zipfile.BadZipFile, ValueError, OSError) as exc:
         return MsixUnpackResult(ok=False, kind=kind, error=str(exc))
@@ -477,6 +676,8 @@ def _extract_single_msix(
     max_bytes: int,
     hint_name: str,
     urls: list[str],
+    prefix_dir: Path | None = None,
+    source_dir: Path | None = None,
 ) -> MsixUnpackResult:
     names = zf.namelist()
     manifest_name = next((n for n in names if n.lower() == "appxmanifest.xml"), None)
@@ -485,6 +686,15 @@ def _extract_single_msix(
         manifest = parse_appx_manifest(zf.read(manifest_name))
 
     written = _safe_extract_zip(zf, extract_root, max_bytes=max_bytes)
+    vfs_count = _map_vfs_to_app_and_prefix(extract_root, prefix_dir)
+    deps: list[str] = list(manifest.get("dependencies") or [])
+    bridged = _bridge_msix_dependencies(
+        deps,
+        source_dir=source_dir,
+        extract_root=extract_root,
+        prefix_dir=prefix_dir,
+        max_bytes=max_bytes,
+    )
     manifest_exe = str(manifest.get("executable") or "")
     launch_exe = _pick_unpacked_exe(extract_root, manifest_exe, hint_name)
 
@@ -501,6 +711,9 @@ def _extract_single_msix(
             arch=arch,
             package_count=len(names),
             extracted_bytes=written,
+            vfs_mapped_files=vfs_count,
+            dependencies=deps,
+            bridged_vclibs=bridged,
             requires_tier2=True,
             appinstaller_urls=urls,
             reason="No Win32 executable found inside MSIX package (pure UWP/WinRT)",
@@ -530,6 +743,9 @@ def _extract_single_msix(
         arch=arch,
         package_count=len(names),
         extracted_bytes=written,
+        vfs_mapped_files=vfs_count,
+        dependencies=deps,
+        bridged_vclibs=bridged,
         requires_tier2=requires_tier2,
         reason=reason,
         appinstaller_urls=urls,

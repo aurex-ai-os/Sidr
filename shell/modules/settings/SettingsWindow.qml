@@ -59,6 +59,16 @@ FloatingWindow {
     property var aiRoutinesList: []
     property string aiRoutinesStatus: "Not loaded yet"
     property bool aiRoutinesBusy: false
+    property string aiResearchUrlStatus: ""
+    property string aiAutomationTzStatus: ""
+    readonly property string reloadShellScriptPath: Tokens.repoRoot + "/integrations/hyprland/scripts/reload-shell.sh"
+    readonly property string hybridRunPath: Tokens.repoRoot + "/bin/hybrid-run"
+    readonly property string shellQmlPath: Tokens.shellDir + "/shell.qml"
+    readonly property string doctorScriptPath: Tokens.repoRoot + "/scripts/doctor.sh"
+    readonly property string setupBinfmtPath: Tokens.repoRoot + "/scripts/setup-binfmt.sh"
+    readonly property string setupVmPath: Tokens.repoRoot + "/scripts/setup-winapps-vm.sh"
+    readonly property string syncSddmScriptPath: Tokens.repoRoot + "/scripts/sync-sddm-avatar.sh"
+    readonly property string sddmThemePath: Tokens.repoRoot + "/integrations/sddm/sidr"
 
     // Profile state (loaded lazily on Profile tab)
     property int _profileLoadedRev: 0
@@ -227,14 +237,17 @@ FloatingWindow {
         if (win.activeTab === "exe") {
             win.loadExeStatus();
         }
-        if (win.activeTab === "shortcuts") {
-            shortcutsTab.loadShortcuts();
+        if (win.activeTab === "ai") {
+            win.loadAiSecretsAndProbe();
         }
         if (win.activeTab === "controllers") {
             controllersTab.loadStatus();
         }
         if (win.activeTab === "updates") {
             updatesTab.onTabActivated();
+        }
+        if (shortcutsTab.shortcuts.length === 0) {
+            shortcutsTab.loadShortcuts();
         }
         if (win.profileUsername === "" || win.profileAvatarUrl === "") {
             win.loadProfileData();
@@ -370,7 +383,7 @@ FloatingWindow {
                 } else if (win.browseKind === "avatar") {
                     win.profileAvatarPath = chosen;
                     win._avatarUrlRev += 1;
-                    win.profileAvatarUrl = "file://" + chosen;
+                    win.profileAvatarUrl = "file://" + chosen + "?rev=" + win._avatarUrlRev;
                 }
             }
         }
@@ -396,19 +409,11 @@ FloatingWindow {
         onExited: win.citySearching = false
     }
 
+    readonly property string sidrScriptPath: Tokens.repoRoot + "/scripts/sidr"
+
     Process {
         id: aiSecretsLoadProc
-        command: [
-            "python3", "-c",
-            "import json,os; from pathlib import Path\n"
-            + "p=Path.home()/'.config'/'sidr'/'secrets.env'; d={}\n"
-            + "if p.is_file():\n"
-            + "  for l in p.read_text(errors='ignore').splitlines():\n"
-            + "    s=l.strip()\n"
-            + "    if s and not s.startswith('#') and '=' in s:\n"
-            + "      k,v=s.split('=',1); d[k.strip()]=v.strip().strip('\"\\'')\n"
-            + "print(json.dumps(d))"
-        ]
+        command: [win.sidrScriptPath, "secrets", "get-json"]
         running: false
 
         stdout: StdioCollector {
@@ -431,8 +436,17 @@ FloatingWindow {
 
     Process {
         id: aiSecretsSaveProc
-        command: ["true"]
+        property string pendingPayload: ""
+        command: [win.sidrScriptPath, "secrets", "set-batch", "--stdin"]
+        stdinEnabled: true
         running: false
+        onRunningChanged: {
+            if (aiSecretsSaveProc.running && aiSecretsSaveProc.pendingPayload !== "") {
+                const body = aiSecretsSaveProc.pendingPayload;
+                aiSecretsSaveProc.pendingPayload = "";
+                aiSecretsSaveProc.write(body + "\n");
+            }
+        }
         onExited: {
             aiProbeProc.running = false;
             aiProbeProc.running = true;
@@ -441,39 +455,57 @@ FloatingWindow {
 
     Process {
         id: aiProbeProc
-        command: ["sh", "-c", "\"$HOME/projects/ai-native-shell/scripts/sidr\" providers"]
+        property string _rawOut: ""
+        command: [win.sidrScriptPath, "providers"]
         running: false
+        onRunningChanged: {
+            if (aiProbeProc.running) {
+                aiProbeProc._rawOut = "";
+            }
+        }
 
         stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const obj = JSON.parse((text || "").trim() || "{}");
-                    win.omnirouteInstalled = !!obj.omniroute_installed;
-                    win.omnirouteRunning = !!obj.omniroute_running;
-                    win.omnirouteVersion = obj.omniroute_version || "";
-                    const parts = [];
-                    const omniBlocked = !!(obj.providers && obj.providers.omniroute && obj.providers.omniroute.blocked_by_local_only);
-                    parts.push(obj.omniroute_running
-                               ? ("OmniRoute: Online"
-                                  + (win.omnirouteVersion ? (" (" + win.omnirouteVersion + ")") : "")
-                                  + (omniBlocked ? " [Blocked by Local-Only]" : ""))
-                               : (obj.omniroute_installed ? "OmniRoute: Stopped" : "OmniRoute: Not installed"));
-                    parts.push(obj.ollama_running
-                               ? ("Ollama: Ready (" + (obj.ollama_models || []).length + ")")
-                               : "Ollama: Offline");
-                    const clouds = [];
-                    if (obj.cloud) {
-                        if (obj.cloud.gemini) clouds.push("Gemini");
-                        if (obj.cloud.anthropic) clouds.push("Claude");
-                        if (obj.cloud.openai) clouds.push("OpenAI");
-                        if (obj.cloud.openrouter) clouds.push("OpenRouter");
-                    }
-                    parts.push("Cloud: " + (clouds.length > 0 ? clouds.join(", ") : "None"));
-                    if (obj.llamacpp_configured) parts.push("llama.cpp: Configured");
-                    win.aiProbeSummary = parts.join(" · ");
-                } catch (e) {
-                    win.aiProbeSummary = "Probe failed (check Python/sidr CLI)";
+            onStreamFinished: aiProbeProc._rawOut = (text || "").trim()
+        }
+
+        onExited: function(code) {
+            const raw = aiProbeProc._rawOut;
+            aiProbeProc._rawOut = "";
+            if (raw === "") {
+                win.aiProbeSummary = "Probe failed (exit " + code + ")";
+                return;
+            }
+            try {
+                const obj = JSON.parse(raw);
+                if (!obj || typeof obj !== "object" || (code !== 0 && !obj.providers)) {
+                    win.aiProbeSummary = "Probe failed (exit " + code + ")";
+                    return;
                 }
+                win.omnirouteInstalled = !!obj.omniroute_installed;
+                win.omnirouteRunning = !!obj.omniroute_running;
+                win.omnirouteVersion = obj.omniroute_version || "";
+                const parts = [];
+                const omniBlocked = !!(obj.providers && obj.providers.omniroute && obj.providers.omniroute.blocked_by_local_only);
+                parts.push(obj.omniroute_running
+                           ? ("OmniRoute: Online"
+                              + (win.omnirouteVersion ? (" (" + win.omnirouteVersion + ")") : "")
+                              + (omniBlocked ? " [Blocked by Local-Only]" : ""))
+                           : (obj.omniroute_installed ? "OmniRoute: Stopped" : "OmniRoute: Not installed"));
+                parts.push(obj.ollama_running
+                           ? ("Ollama: Ready (" + (obj.ollama_models || []).length + ")")
+                           : "Ollama: Offline");
+                const clouds = [];
+                if (obj.cloud) {
+                    if (obj.cloud.gemini) clouds.push("Gemini");
+                    if (obj.cloud.anthropic) clouds.push("Claude");
+                    if (obj.cloud.openai) clouds.push("OpenAI");
+                    if (obj.cloud.openrouter) clouds.push("OpenRouter");
+                }
+                parts.push("Cloud: " + (clouds.length > 0 ? clouds.join(", ") : "None"));
+                if (obj.llamacpp_configured) parts.push("llama.cpp: Configured");
+                win.aiProbeSummary = parts.join(" · ");
+            } catch (e) {
+                win.aiProbeSummary = "Probe failed (check Python/sidr CLI)";
             }
         }
     }
@@ -494,7 +526,7 @@ FloatingWindow {
     function runOmnirouteAction(subcmd) {
         if (win.omnirouteBusy) return;
         win.omnirouteBusy = true;
-        omniActionProc.command = ["sh", "-c", "\"$HOME/projects/ai-native-shell/scripts/sidr\" omniroute " + subcmd];
+        omniActionProc.command = [win.sidrScriptPath, "omniroute", String(subcmd)];
         omniActionProc.running = false;
         omniActionProc.running = true;
     }
@@ -573,19 +605,9 @@ FloatingWindow {
                 if (chosen === "") return;
                 win.aiMemoryBusy = true;
                 if (aiMemoryFileProc.mode === "export") {
-                    aiMemoryActionProc.command = [
-                        "sh", "-c",
-                        "\"$HOME/projects/ai-native-shell/scripts/sidr\" memory export --output \"$1\"",
-                        "sidr-mem-export",
-                        chosen
-                    ];
+                    aiMemoryActionProc.command = [win.sidrScriptPath, "memory", "export", "--output", chosen];
                 } else {
-                    aiMemoryActionProc.command = [
-                        "sh", "-c",
-                        "\"$HOME/projects/ai-native-shell/scripts/sidr\" memory import --input \"$1\"",
-                        "sidr-mem-import",
-                        chosen
-                    ];
+                    aiMemoryActionProc.command = [win.sidrScriptPath, "memory", "import", "--input", chosen];
                 }
                 aiMemoryActionProc.running = false;
                 aiMemoryActionProc.running = true;
@@ -597,17 +619,9 @@ FloatingWindow {
         const q = win.aiMemoryQuery.trim();
         win.aiMemoryBusy = true;
         if (q !== "") {
-            aiMemoryListProc.command = [
-                "sh", "-c",
-                "\"$HOME/projects/ai-native-shell/scripts/sidr\" memory search --query \"$1\" --limit 20",
-                "sidr-mem-search",
-                q
-            ];
+            aiMemoryListProc.command = [win.sidrScriptPath, "memory", "search", "--query", q, "--limit", "20"];
         } else {
-            aiMemoryListProc.command = [
-                "sh", "-c",
-                "\"$HOME/projects/ai-native-shell/scripts/sidr\" memory list --limit 25"
-            ];
+            aiMemoryListProc.command = [win.sidrScriptPath, "memory", "list", "--limit", "25"];
         }
         aiMemoryListProc.running = false;
         aiMemoryListProc.running = true;
@@ -618,13 +632,12 @@ FloatingWindow {
         if (txt === "" || win.aiMemoryBusy) return;
         win.aiMemoryBusy = true;
         aiMemoryActionProc.command = [
-            "sh", "-c",
-            "\"$HOME/projects/ai-native-shell/scripts/sidr\" memory add --content \"$1\" --category \"$2\"",
-            "sidr-mem-add",
-            txt,
-            win.aiNewMemoryCategory || "preference"
+            win.sidrScriptPath, "memory", "add",
+            "--content", txt,
+            "--category", win.aiNewMemoryCategory || "preference"
         ];
         win.aiNewMemoryText = "";
+        memAddInput.text = "";
         aiMemoryActionProc.running = false;
         aiMemoryActionProc.running = true;
     }
@@ -632,12 +645,7 @@ FloatingWindow {
     function deleteAiMemory(memId) {
         if (!memId || win.aiMemoryBusy) return;
         win.aiMemoryBusy = true;
-        aiMemoryActionProc.command = [
-            "sh", "-c",
-            "\"$HOME/projects/ai-native-shell/scripts/sidr\" memory delete --id \"$1\"",
-            "sidr-mem-del",
-            String(memId)
-        ];
+        aiMemoryActionProc.command = [win.sidrScriptPath, "memory", "delete", "--id", String(memId)];
         aiMemoryActionProc.running = false;
         aiMemoryActionProc.running = true;
     }
@@ -645,10 +653,7 @@ FloatingWindow {
     function clearAiMemories() {
         if (win.aiMemoryBusy) return;
         win.aiMemoryBusy = true;
-        aiMemoryActionProc.command = [
-            "sh", "-c",
-            "\"$HOME/projects/ai-native-shell/scripts/sidr\" memory delete --all"
-        ];
+        aiMemoryActionProc.command = [win.sidrScriptPath, "memory", "delete", "--all"];
         aiMemoryActionProc.running = false;
         aiMemoryActionProc.running = true;
     }
@@ -677,7 +682,7 @@ FloatingWindow {
 
     Process {
         id: aiSkillsListProc
-        command: ["sh", "-c", "\"$HOME/projects/ai-native-shell/scripts/sidr\" skills list --all"]
+        command: [win.sidrScriptPath, "skills", "list", "--all"]
         running: false
         stdout: StdioCollector {
             onStreamFinished: {
@@ -699,7 +704,7 @@ FloatingWindow {
 
     Process {
         id: aiMcpListProc
-        command: ["sh", "-c", "\"$HOME/projects/ai-native-shell/scripts/sidr\" mcp list"]
+        command: [win.sidrScriptPath, "mcp", "list"]
         running: false
         stdout: StdioCollector {
             onStreamFinished: {
@@ -742,6 +747,48 @@ FloatingWindow {
         onExited: win.aiIntegrationsBusy = false
     }
 
+    Process {
+        id: aiIntegrationToggleProc
+        property string targetKind: ""
+        property string _rawOut: ""
+        command: ["true"]
+        running: false
+        onRunningChanged: {
+            if (aiIntegrationToggleProc.running) {
+                aiIntegrationToggleProc._rawOut = "";
+            }
+        }
+        stdout: StdioCollector {
+            onStreamFinished: aiIntegrationToggleProc._rawOut = (text || "").trim()
+        }
+        onExited: function(code) {
+            win.aiIntegrationsBusy = false;
+            const raw = aiIntegrationToggleProc._rawOut;
+            aiIntegrationToggleProc._rawOut = "";
+            try {
+                const obj = JSON.parse(raw || "{}");
+                if (obj && (obj.error || obj.ok === false)) {
+                    const errStr = String(obj.error || obj.reason || "Integration update failed");
+                    if (aiIntegrationToggleProc.targetKind === "skill") {
+                        win.aiSkillsStatus = errStr;
+                    } else {
+                        win.aiMcpStatus = errStr;
+                    }
+                }
+            } catch (e) {
+                if (code !== 0) {
+                    const msg = "Integration update failed (exit " + code + ")";
+                    if (aiIntegrationToggleProc.targetKind === "skill") {
+                        win.aiSkillsStatus = msg;
+                    } else {
+                        win.aiMcpStatus = msg;
+                    }
+                }
+            }
+            win.loadAiIntegrations();
+        }
+    }
+
     function loadAiIntegrations() {
         win.aiIntegrationsBusy = true;
         aiSkillsListProc.running = false;
@@ -751,47 +798,40 @@ FloatingWindow {
     }
 
     function toggleSkillEnabled(skillName, currentlyEnabled) {
-        if (!skillName) return;
+        if (!skillName || win.aiIntegrationsBusy) return;
         const nextEnabled = !currentlyEnabled;
-        if (win.configStore) {
-            win.configStore.setSkillEnabled(skillName, nextEnabled);
-        }
-        aiMcpActionProc.command = [
-            "sh", "-c",
-            "\"$HOME/projects/ai-native-shell/scripts/sidr\" skills " + (nextEnabled ? "enable" : "disable") + " \"$1\"",
-            "sidr-skill-toggle",
+        win.aiIntegrationsBusy = true;
+        aiIntegrationToggleProc.targetKind = "skill";
+        aiIntegrationToggleProc.command = [
+            win.sidrScriptPath,
+            "skills",
+            nextEnabled ? "enable" : "disable",
             String(skillName)
         ];
-        aiMcpActionProc.running = false;
-        aiMcpActionProc.running = true;
+        aiIntegrationToggleProc.running = false;
+        aiIntegrationToggleProc.running = true;
     }
 
     function toggleMcpServerEnabled(serverName, currentlyEnabled) {
-        if (!serverName) return;
+        if (!serverName || win.aiIntegrationsBusy) return;
         const nextEnabled = !currentlyEnabled;
-        if (win.configStore) {
-            win.configStore.setMcpServerEnabled(serverName, nextEnabled);
-        }
-        aiMcpActionProc.command = [
-            "sh", "-c",
-            "\"$HOME/projects/ai-native-shell/scripts/sidr\" mcp " + (nextEnabled ? "enable" : "disable") + " \"$1\"",
-            "sidr-mcp-toggle",
+        win.aiIntegrationsBusy = true;
+        aiIntegrationToggleProc.targetKind = "mcp";
+        aiIntegrationToggleProc.command = [
+            win.sidrScriptPath,
+            "mcp",
+            nextEnabled ? "enable" : "disable",
             String(serverName)
         ];
-        aiMcpActionProc.running = false;
-        aiMcpActionProc.running = true;
+        aiIntegrationToggleProc.running = false;
+        aiIntegrationToggleProc.running = true;
     }
 
     function testMcpServer(serverName) {
         if (!serverName || win.aiIntegrationsBusy) return;
         win.aiIntegrationsBusy = true;
         win.aiMcpStatus = "Testing " + serverName + "...";
-        aiMcpActionProc.command = [
-            "sh", "-c",
-            "\"$HOME/projects/ai-native-shell/scripts/sidr\" mcp test \"$1\"",
-            "sidr-mcp-test",
-            String(serverName)
-        ];
+        aiMcpActionProc.command = [win.sidrScriptPath, "mcp", "test", String(serverName)];
         aiMcpActionProc.running = false;
         aiMcpActionProc.running = true;
     }
@@ -808,7 +848,7 @@ FloatingWindow {
 
     Process {
         id: aiRoutinesListProc
-        command: ["sh", "-c", "\"$HOME/projects/ai-native-shell/scripts/sidr\" routines list --all"]
+        command: [win.sidrScriptPath, "routines", "list", "--all"]
         running: false
         stdout: StdioCollector {
             onStreamFinished: {
@@ -830,23 +870,41 @@ FloatingWindow {
 
     Process {
         id: aiRoutinesActionProc
+        property string _rawOut: ""
         command: ["true"]
         running: false
-        stdout: StdioCollector {
-            onStreamFinished: {
-                win.aiRoutinesBusy = false;
-                try {
-                    const obj = JSON.parse((text || "").trim() || "{}");
-                    if (obj && obj.error) {
-                        win.aiRoutinesStatus = String(obj.error);
-                    } else if (obj && obj.summary) {
-                        win.aiRoutinesStatus = String(obj.summary);
-                    }
-                } catch (e) {}
-                win.loadAiRoutines();
+        onRunningChanged: {
+            if (aiRoutinesActionProc.running) {
+                aiRoutinesActionProc._rawOut = "";
             }
         }
-        onExited: win.aiRoutinesBusy = false
+        stdout: StdioCollector {
+            onStreamFinished: aiRoutinesActionProc._rawOut = (text || "").trim()
+        }
+        onExited: function(code) {
+            win.aiRoutinesBusy = false;
+            const raw = aiRoutinesActionProc._rawOut;
+            aiRoutinesActionProc._rawOut = "";
+            if (raw !== "") {
+                try {
+                    const obj = JSON.parse(raw);
+                    if (obj && (obj.error || obj.ok === false)) {
+                        win.aiRoutinesStatus = String(obj.error || obj.reason || "Routine action failed");
+                    } else if (obj && obj.summary) {
+                        win.aiRoutinesStatus = String(obj.summary);
+                    } else if (obj && obj.message) {
+                        win.aiRoutinesStatus = String(obj.message);
+                    } else {
+                        win.aiRoutinesStatus = "Routine action complete";
+                    }
+                } catch (e) {
+                    win.aiRoutinesStatus = code === 0 ? raw.slice(0, 120) : ("Routine action failed (exit " + code + ")");
+                }
+            } else if (code !== 0) {
+                win.aiRoutinesStatus = "Routine action failed (exit " + code + ")";
+            }
+            win.loadAiRoutines();
+        }
     }
 
     function loadAiRoutines() {
@@ -859,12 +917,7 @@ FloatingWindow {
         if (!routineName || win.aiRoutinesBusy) return;
         win.aiRoutinesBusy = true;
         const subCmd = currentlyEnabled ? "disable" : "enable";
-        aiRoutinesActionProc.command = [
-            "sh", "-c",
-            "\"$HOME/projects/ai-native-shell/scripts/sidr\" routines " + subCmd + " \"$1\"",
-            "sidr-rtn-toggle",
-            String(routineName)
-        ];
+        aiRoutinesActionProc.command = [win.sidrScriptPath, "routines", subCmd, String(routineName)];
         aiRoutinesActionProc.running = false;
         aiRoutinesActionProc.running = true;
     }
@@ -872,12 +925,7 @@ FloatingWindow {
     function removeRoutine(routineName) {
         if (!routineName || win.aiRoutinesBusy) return;
         win.aiRoutinesBusy = true;
-        aiRoutinesActionProc.command = [
-            "sh", "-c",
-            "\"$HOME/projects/ai-native-shell/scripts/sidr\" routines remove \"$1\"",
-            "sidr-rtn-rm",
-            String(routineName)
-        ];
+        aiRoutinesActionProc.command = [win.sidrScriptPath, "routines", "remove", String(routineName)];
         aiRoutinesActionProc.running = false;
         aiRoutinesActionProc.running = true;
     }
@@ -887,10 +935,11 @@ FloatingWindow {
         win.aiRoutinesBusy = true;
         win.aiRoutinesStatus = "Running " + routineName + "...";
         aiRoutinesActionProc.command = [
-            "sh", "-c",
-            "\"$HOME/projects/ai-native-shell/scripts/sidr\" routines run \"$1\" --no-notify >/dev/null",
-            "sidr-rtn-run",
-            String(routineName)
+            win.sidrScriptPath,
+            "routines",
+            "run",
+            String(routineName),
+            "--no-notify"
         ];
         aiRoutinesActionProc.running = false;
         aiRoutinesActionProc.running = true;
@@ -901,11 +950,9 @@ FloatingWindow {
         if (cleanMsg === "" || win.aiRoutinesBusy) return;
         win.aiRoutinesBusy = true;
         aiRoutinesActionProc.command = [
-            "sh", "-c",
-            "\"$HOME/projects/ai-native-shell/scripts/sidr\" routines remind --message \"$1\" --at \"$2\"",
-            "sidr-rtn-rem",
-            cleanMsg,
-            String(atExpr || "+15m").trim() || "+15m"
+            win.sidrScriptPath, "routines", "remind",
+            "--message", cleanMsg,
+            "--at", String(atExpr || "+15m").trim() || "+15m"
         ];
         aiRoutinesActionProc.running = false;
         aiRoutinesActionProc.running = true;
@@ -914,11 +961,23 @@ FloatingWindow {
     function setupMorningBriefing() {
         if (win.aiRoutinesBusy) return;
         win.aiRoutinesBusy = true;
+        win.aiRoutinesStatus = "Configuring Morning Briefing...";
+        const alreadyExists = (win.aiRoutinesList || []).some(function(r) {
+            return r && String(r.name || "") === "morning-briefing";
+        });
+        const cmdScript = alreadyExists
+            ? "sync_out=$(\"$1\" routines systemd-sync --enable 2>&1) || { printf '%s\\n' \"$sync_out\"; exit 1; }; "
+              + "notify-send \"Sidr AI\" \"Configured 0-RAM Morning Briefing & sidr-automation.timer\" >/dev/null 2>&1 || true; "
+              + "printf '%s\\n' \"$sync_out\""
+            : "add_out=$(\"$1\" routines add morning-briefing --kind morning_briefing --schedule-type daily --schedule 08:00 --prompt \"Daily Sidr briefing\" 2>&1) || { printf '%s\\n' \"$add_out\"; exit 1; }; "
+              + "sync_out=$(\"$1\" routines systemd-sync --enable 2>&1) || { printf '%s\\n' \"$sync_out\"; exit 1; }; "
+              + "notify-send \"Sidr AI\" \"Configured 0-RAM Morning Briefing & sidr-automation.timer\" >/dev/null 2>&1 || true; "
+              + "printf '%s\\n' \"$sync_out\"";
         aiRoutinesActionProc.command = [
             "sh", "-c",
-            "\"$HOME/projects/ai-native-shell/scripts/sidr\" routines add morning-briefing --kind morning_briefing --schedule-type daily --schedule 08:00 --prompt \"Daily Sidr briefing\" >/dev/null 2>&1 || true; "
-            + "\"$HOME/projects/ai-native-shell/scripts/sidr\" routines systemd-sync --enable && notify-send \"Sidr AI\" \"Configured 0-RAM Morning Briefing & sidr-automation.timer\"",
-            "sidr-brief-setup"
+            cmdScript,
+            "sidr-brief-setup",
+            win.sidrScriptPath
         ];
         aiRoutinesActionProc.running = false;
         aiRoutinesActionProc.running = true;
@@ -928,9 +987,8 @@ FloatingWindow {
         if (win.aiRoutinesBusy) return;
         win.aiRoutinesBusy = true;
         aiRoutinesActionProc.command = [
-            "sh", "-c",
-            "\"$HOME/projects/ai-native-shell/scripts/sidr\" routines systemd-sync " + (enableFlag ? "--enable" : "--disable"),
-            "sidr-sys-sync"
+            win.sidrScriptPath, "routines", "systemd-sync",
+            enableFlag ? "--enable" : "--disable"
         ];
         aiRoutinesActionProc.running = false;
         aiRoutinesActionProc.running = true;
@@ -938,7 +996,7 @@ FloatingWindow {
 
     Process {
         id: exeStatusProc
-        command: ["sh", "-c", "\"$HOME/projects/ai-native-shell/bin/hybrid-run\" --status"]
+        command: [win.hybridRunPath, "--status"]
         running: false
         stdout: StdioCollector {
             onStreamFinished: {
@@ -983,14 +1041,9 @@ FloatingWindow {
         win.exeBusy = true;
         win.exeStatusMsg = "Refreshing theme & links…";
         if (targetId && targetId !== "") {
-            exePruneProc.command = [
-                "sh", "-c",
-                "\"$HOME/projects/ai-native-shell/bin/hybrid-run\" --refresh \"$1\"",
-                "sidr-refresh",
-                String(targetId)
-            ];
+            exePruneProc.command = [win.hybridRunPath, "--refresh", String(targetId)];
         } else {
-            exePruneProc.command = ["sh", "-c", "\"$HOME/projects/ai-native-shell/bin/hybrid-run\" --refresh"];
+            exePruneProc.command = [win.hybridRunPath, "--refresh"];
         }
         exePruneProc.running = false;
         exePruneProc.running = true;
@@ -1001,14 +1054,9 @@ FloatingWindow {
         win.exeBusy = true;
         win.exeStatusMsg = "Pruning...";
         if (targetId && targetId !== "") {
-            exePruneProc.command = [
-                "sh", "-c",
-                "\"$HOME/projects/ai-native-shell/bin/hybrid-run\" --prune \"$1\"",
-                "sidr-prune",
-                String(targetId)
-            ];
+            exePruneProc.command = [win.hybridRunPath, "--prune", String(targetId)];
         } else {
-            exePruneProc.command = ["sh", "-c", "\"$HOME/projects/ai-native-shell/bin/hybrid-run\" --prune"];
+            exePruneProc.command = [win.hybridRunPath, "--prune"];
         }
         exePruneProc.running = false;
         exePruneProc.running = true;
@@ -1048,10 +1096,8 @@ FloatingWindow {
         win.exeBusy = true;
         win.exeStatusMsg = isRunning ? "Tearing down Tier-2 VM (0 MB RAM)…" : "Waking Tier-2 VM from hot snapshot…";
         exeVmActionProc.command = [
-            "sh", "-c",
-            isRunning
-                ? "\"$HOME/projects/ai-native-shell/bin/hybrid-run\" --vm-teardown"
-                : "\"$HOME/projects/ai-native-shell/bin/hybrid-run\" --vm-wake"
+            win.hybridRunPath,
+            isRunning ? "--vm-teardown" : "--vm-wake"
         ];
         exeVmActionProc.running = false;
         exeVmActionProc.running = true;
@@ -1061,7 +1107,7 @@ FloatingWindow {
         if (win.exeBusy) return;
         win.exeBusy = true;
         win.exeStatusMsg = "Scanning VM Start Menu apps…";
-        exeVmActionProc.command = ["sh", "-c", "\"$HOME/projects/ai-native-shell/bin/hybrid-run\" --vm-scan"];
+        exeVmActionProc.command = [win.hybridRunPath, "--vm-scan"];
         exeVmActionProc.running = false;
         exeVmActionProc.running = true;
     }
@@ -1077,18 +1123,7 @@ FloatingWindow {
             OLLAMA_HOST: win.aiOllamaHost.trim(),
             LLAMACPP_URL: win.aiLlamaCppUrl.trim()
         });
-        aiSecretsSaveProc.command = [
-            "python3", "-c",
-            "import json,os,sys; from pathlib import Path\n"
-            + "data=json.loads(sys.argv[1]); p=Path.home()/'.config'/'sidr'/'secrets.env'\n"
-            + "p.parent.mkdir(parents=True, exist_ok=True)\n"
-            + "lines=['# Sidr AI Provider Secrets & Local Endpoints (chmod 600)']\n"
-            + "for k,v in data.items():\n"
-            + "  if v: lines.append(f'{k}={json.dumps(v)}')\n"
-            + "tmp=p.with_suffix('.tmp'); tmp.write_text('\\n'.join(lines)+'\\n', encoding='utf-8')\n"
-            + "os.chmod(tmp, 0o600); os.replace(tmp, p)",
-            payload
-        ];
+        aiSecretsSaveProc.pendingPayload = payload;
         aiSecretsSaveProc.running = false;
         aiSecretsSaveProc.running = true;
     }
@@ -1125,7 +1160,7 @@ FloatingWindow {
                     win.profileBio = obj.bio || "";
                     win.profileAvatarPath = obj.avatarPath || "";
                     win._savedProfileAvatarPath = win.profileAvatarPath;
-                    win.profileAvatarUrl = win.profileAvatarPath !== "" ? ("file://" + win.profileAvatarPath) : "";
+                    win.profileAvatarUrl = win.profileAvatarPath !== "" ? ("file://" + win.profileAvatarPath + "?rev=" + win._avatarUrlRev) : "";
                     win._profileLoadedRev += 1;
                 } catch (e) {
                     console.error("Profile load parse error:", e);
@@ -1144,6 +1179,9 @@ FloatingWindow {
                 const avatarChanged = win.profileAvatarPath.trim() !== "" && win.profileAvatarPath.trim() !== win._savedProfileAvatarPath;
                 win._savedProfileAvatarPath = win.profileAvatarPath.trim();
                 win._avatarUrlRev += 1;
+                if (win.profileAvatarPath.trim() !== "") {
+                    win.profileAvatarUrl = "file://" + win.profileAvatarPath.trim() + "?rev=" + win._avatarUrlRev;
+                }
                 if (avatarChanged) {
                     win.syncAvatarToSddm(true);
                 } else {
@@ -1231,14 +1269,13 @@ FloatingWindow {
         win.profileSaveStatus = fromSave ? "Saved · Syncing SDDM avatar..." : "Syncing SDDM avatar...";
         sddmAvatarSyncProc.command = [
             "sh", "-c",
-            "SCRIPT=\"$HOME/projects/ai-native-shell/scripts/sync-sddm-avatar.sh\"; "
-            + "THEME=\"$HOME/projects/ai-native-shell/integrations/sddm/sidr\"; "
+            "SCRIPT=\"$2\"; THEME=\"$3\"; "
             + "if command -v pkexec >/dev/null 2>&1; then "
             + "pkexec \"$SCRIPT\" \"$USER\" \"$1\" \"$THEME\"; "
             + "elif sudo -n true 2>/dev/null; then "
             + "sudo -n \"$SCRIPT\" \"$USER\" \"$1\" \"$THEME\"; "
             + "else exit 1; fi",
-            "_", av
+            "_", av, win.syncSddmScriptPath, win.sddmThemePath
         ];
         sddmAvatarSyncProc.running = false;
         sddmAvatarSyncProc.running = true;
@@ -1293,7 +1330,6 @@ FloatingWindow {
         if (visible) {
             LockscreenCompat.Config.sidrConfigStore = win.configStore;
             LockscreenCompat.GlobalStates.sidrConfigStore = win.configStore;
-            win.loadProfileData();
         } else if (!visible && win.open) {
             win.hide();
         }
@@ -1352,6 +1388,7 @@ FloatingWindow {
                             sourceSize.width: 40
                             sourceSize.height: 40
                             source: "../../assets/icons/sidr-settings.svg"
+                            cache: false
                             fillMode: Image.PreserveAspectFit
                             smooth: true
                             mipmap: true
@@ -2196,7 +2233,7 @@ FloatingWindow {
 
                             // 2. GENERAL TAB
                             SettingsCard {
-                                visible: win.matchesSearch("general", "general time clock 24h audio volume cap confirm session")
+                                visible: win.matchesSearch("general", "general time clock 24h 24-hour audio volume cap confirm destructive session")
                                 title: "Time, Audio & Safety"
                                 subtitle: "General shell preferences persisted to config.json"
 
@@ -2240,7 +2277,7 @@ FloatingWindow {
 
                             // 3. BAR TAB
                             SettingsCard {
-                                visible: win.matchesSearch("bar", "bar top bottom style minimal liquid workspaces empty active title dynamic notch")
+                                visible: win.matchesSearch("bar", "bar panel top bottom style minimal liquid workspaces empty active title dynamic notch clock mpris")
                                 title: "Top Bar & Workspaces"
                                 subtitle: "Configure bar geometry, workspace visibility, and center notch"
 
@@ -2616,12 +2653,20 @@ FloatingWindow {
                                             leftPadding: 10
                                             rightPadding: 10
                                             text: win.configStore ? win.configStore.liveWallpaperPath : ""
-                                            placeholderText: "/home/hell/Videos/wallpaper.mp4"
+                                            placeholderText: (Quickshell.env("HOME") || "~") + "/Videos/wallpaper.mp4"
                                             placeholderTextColor: Tokens.overlay0
                                             color: Tokens.text
                                             font.family: Tokens.fontMono
                                             font.pixelSize: 11
                                             background: Item {}
+                                            Connections {
+                                                target: win.configStore
+                                                function onLiveWallpaperPathChanged() {
+                                                    if (!livePathField.activeFocus && win.configStore) {
+                                                        livePathField.text = win.configStore.liveWallpaperPath;
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
 
@@ -2689,6 +2734,14 @@ FloatingWindow {
                                             font.pixelSize: Tokens.fontSizeSm
                                             background: Item {}
                                             onAccepted: win.searchCity(citySearchField.text)
+                                            Connections {
+                                                target: win.configStore
+                                                function onWeatherLocationChanged() {
+                                                    if (!citySearchField.activeFocus && win.configStore) {
+                                                        citySearchField.text = win.configStore.weatherLocation;
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
 
@@ -2878,8 +2931,8 @@ FloatingWindow {
                                                     win.configStore.widgetEditMode = !win.configStore.widgetEditMode;
                                                 }
                                                 Quickshell.execDetached([
-                                                    "sh", "-c",
-                                                    "quickshell ipc -p \"$HOME/projects/ai-native-shell/shell/shell.qml\" call shell toggleWidgetEditMode"
+                                                    "quickshell", "ipc", "-p", win.shellQmlPath,
+                                                    "call", "shell", "toggleWidgetEditMode"
                                                 ]);
                                             }
                                         }
@@ -2918,8 +2971,8 @@ FloatingWindow {
                                                     win.configStore.resetDesktopLayout();
                                                 }
                                                 Quickshell.execDetached([
-                                                    "sh", "-c",
-                                                    "quickshell ipc -p \"$HOME/projects/ai-native-shell/shell/shell.qml\" call shell resetDesktopLayouts"
+                                                    "quickshell", "ipc", "-p", win.shellQmlPath,
+                                                    "call", "shell", "resetDesktopLayouts"
                                                 ]);
                                             }
                                         }
@@ -3105,7 +3158,7 @@ FloatingWindow {
 
                             // 6. INTERFACE TAB
                             SettingsCard {
-                                visible: win.matchesSearch("interface", "interface traffic lights close minimize maximize dock dodge icon size notifications timeout sound chime osd")
+                                visible: win.matchesSearch("interface", "interface traffic lights macos close minimize maximize dock auto-hide dodge icon size notifications timeout sound chime osd volume pipewire wifi network")
                                 title: "Window Controls, Dock & Feedback"
                                 subtitle: "Traffic-light chrome, dock geometry, and OSD timeouts"
 
@@ -3193,6 +3246,28 @@ FloatingWindow {
                                             win.configStore.osdEnabled = val;
                                             win.configStore.saveConfig();
                                         }
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: 34
+                                    radius: 10
+                                    color: wifiQuickMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+
+                                    Row {
+                                        anchors.centerIn: parent
+                                        spacing: 6
+                                        MonoIcon { anchors.verticalCenter: parent.verticalCenter; name: "wifi"; size: 14; color: Tokens.text }
+                                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Manage Wi-Fi..."; font.family: Tokens.fontSans; font.pixelSize: Tokens.fontSizeXs; font.weight: Font.Medium; color: Tokens.text }
+                                    }
+
+                                    MouseArea {
+                                        id: wifiQuickMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: win.wifiRequested()
                                     }
                                 }
                             }
@@ -3484,9 +3559,10 @@ FloatingWindow {
                                 id: shortcutsTab
                                 Layout.fillWidth: true
                                 visible: win.matchesSearch("shortcuts", "shortcuts keybinds hotkeys keys keyboard rebind edit delete add super shortcut")
+                                         || (win.searching && shortcutsTab.filteredShortcuts.length > 0)
                                 externalSearchQuery: win.searchQuery
                                 onVisibleChanged: {
-                                    if (visible && shortcutsTab.shortcuts.length === 0) {
+                                    if (visible && !win.searching && shortcutsTab.shortcuts.length === 0) {
                                         shortcutsTab.loadShortcuts();
                                     }
                                 }
@@ -3519,9 +3595,9 @@ FloatingWindow {
 
                             // 7. SERVICES & AI TAB
                             SettingsCard {
-                                visible: win.matchesSearch("ai", "services ai robot assistant ollama gemini anthropic openai memory privacy strictness approval schedule dock pill skills mcp integrations research documents searxng duckduckgo brave excluded automation routines reminders briefing timer timezone")
-                                title: "AI Robot & System Services"
-                                subtitle: "Zero-idle-RAM Pydantic AI V2 Dock Pill, provider routing, privacy & 4-tier approvals"
+                                visible: win.matchesSearch("ai", "services ai robot assistant mochi companion floating notch dock pill voice sfx live mode stt tts whisper piper computer use ocr screenshot input omniroute ollama llamacpp gemini anthropic openai openrouter provider model failover hooks strictness approval local-only privacy")
+                                title: "AI Robot, Voice & Companion"
+                                subtitle: "Zero-idle-RAM Pydantic AI V2 Dock Pill, voice, companion, routing & 4-tier approvals"
 
                                 SettingsToggleRow {
                                     label: "Right-Dock AI Robot Pill"
@@ -3531,6 +3607,92 @@ FloatingWindow {
                                     onToggled: function(val) {
                                         if (win.configStore) {
                                             win.configStore.aiDockPillEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Floating Desktop Mochi Companion"
+                                    description: "Show single floating Mochi avatar with click-through desktop mask & Cursor Ask Bar"
+                                    iconName: "robot"
+                                    checked: win.configStore ? win.configStore.aiCompanionFloating : false
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.aiCompanionFloating = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsSegmentedRow {
+                                    label: "Mochi Companion Size"
+                                    description: "Scale of the single Mochi mascot on the floating stage"
+                                    options: [
+                                        { label: "Default", value: "default" },
+                                        { label: "Compact", value: "compact" },
+                                        { label: "Cursor", value: "cursor" }
+                                    ]
+                                    currentValue: win.configStore ? win.configStore.aiCompanionSize : "default"
+                                    onSelected: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.aiCompanionSize = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsSegmentedRow {
+                                    label: "AI Island Presentation Style"
+                                    description: "Choose Dock Pill bottom card or top-notch drop/spread alignment"
+                                    options: [
+                                        { label: "Dock Pill", value: "dock_pill" },
+                                        { label: "Top Drop", value: "top_drop" },
+                                        { label: "Top Spread", value: "top_spread" }
+                                    ]
+                                    currentValue: win.configStore ? win.configStore.aiNotchStyle : "dock_pill"
+                                    onSelected: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.aiNotchStyle = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Lite Mode (12k Context Budget)"
+                                    description: "Cap assembled prompt context to 12,000 tokens for faster lightweight responses"
+                                    iconName: "zap"
+                                    checked: win.configStore ? win.configStore.aiLiteMode : false
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.aiLiteMode = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Voice Chime SFX"
+                                    description: "Enable procedural WAV voice chimes cleanly on listen/done states"
+                                    iconName: "volume"
+                                    checked: win.configStore ? win.configStore.voiceSfxEnabled : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.voiceSfxEnabled = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Voice Live Mode"
+                                    description: "Keep continuous hands-free voice session active while listening"
+                                    iconName: "mic"
+                                    checked: win.configStore ? win.configStore.voiceLiveMode : false
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.voiceLiveMode = val;
                                             win.configStore.saveConfig();
                                         }
                                     }
@@ -3876,10 +4038,21 @@ FloatingWindow {
                                             color: Tokens.text
                                             text: win.configStore ? win.configStore.aiModel : ""
                                             clip: true
-                                            onEditingFinished: {
+                                            function commitModel() {
                                                 if (win.configStore) {
-                                                    win.configStore.aiModel = text.trim();
+                                                    win.configStore.aiModel = aiModelInput.text.trim();
                                                     win.configStore.saveConfig();
+                                                }
+                                            }
+                                            onEditingFinished: commitModel()
+                                            Keys.onReturnPressed: commitModel()
+                                            Keys.onEnterPressed: commitModel()
+                                            Connections {
+                                                target: win.configStore
+                                                function onAiModelChanged() {
+                                                    if (!aiModelInput.activeFocus && win.configStore) {
+                                                        aiModelInput.text = win.configStore.aiModel;
+                                                    }
                                                 }
                                             }
 
@@ -3966,7 +4139,9 @@ FloatingWindow {
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: Quickshell.execDetached([
                                                 "sh", "-c",
-                                                "\"$HOME/projects/ai-native-shell/scripts/sidr\" hooks install >/dev/null && notify-send \"Sidr AI\" \"Installed Claude Code, Gemini CLI, OpenCode & Shell hooks\""
+                                                "\"$1\" hooks install >/dev/null && notify-send \"Sidr AI\" \"Installed Claude Code, Gemini CLI, OpenCode & Shell hooks\"",
+                                                "sidr-hooks",
+                                                win.sidrScriptPath
                                             ])
                                         }
                                     }
@@ -4360,22 +4535,19 @@ FloatingWindow {
                                                 elide: Text.ElideRight
                                             }
                                         }
+                                    }
+                                }
+                            }
 
-                                        Rectangle {
-                                            Layout.fillWidth: true
-                                            implicitHeight: memPanelCol.implicitHeight + 16
-                                            radius: 10
-                                            color: Tokens.glassRecessed
-                                            border.color: Tokens.borderSubtle
-                                            border.width: 1
+                            SettingsCard {
+                                visible: win.matchesSearch("ai", "ai persistent memory sqlite memory.db preference project decision profile task export import markdown")
+                                title: "Persistent Memory"
+                                subtitle: "Structured SQLite memory (memory.db) with conflict detection and Markdown export/import"
 
-                                            ColumnLayout {
-                                                id: memPanelCol
-                                                anchors.left: parent.left
-                                                anchors.right: parent.right
-                                                anchors.top: parent.top
-                                                anchors.margins: 8
-                                                spacing: 8
+                                ColumnLayout {
+                                    id: memPanelCol
+                                    Layout.fillWidth: true
+                                    spacing: 8
 
                                                 RowLayout {
                                                     Layout.fillWidth: true
@@ -4665,24 +4837,17 @@ FloatingWindow {
                                                     }
                                                 }
                                             }
-                                        }
+                                }
 
-                                        // Phase 7: Declarative Skills & MCP Servers Integrations
-                                        Rectangle {
-                                            Layout.fillWidth: true
-                                            implicitHeight: intPanelCol.implicitHeight + 16
-                                            radius: 10
-                                            color: Tokens.glassRecessed
-                                            border.color: Tokens.borderSubtle
-                                            border.width: 1
+                            SettingsCard {
+                                visible: win.matchesSearch("ai", "ai skills mcp integrations model context protocol servers tools")
+                                title: "Skills & MCP Integrations"
+                                subtitle: "Declarative SKILL.md instruction packs and Model Context Protocol (MCP) tool servers"
 
-                                            ColumnLayout {
-                                                id: intPanelCol
-                                                anchors.left: parent.left
-                                                anchors.right: parent.right
-                                                anchors.top: parent.top
-                                                anchors.margins: 8
-                                                spacing: 8
+                                ColumnLayout {
+                                    id: intPanelCol
+                                    Layout.fillWidth: true
+                                    spacing: 8
 
                                                 RowLayout {
                                                     Layout.fillWidth: true
@@ -4925,24 +5090,17 @@ FloatingWindow {
                                                     }
                                                 }
                                             }
-                                        }
+                                }
 
-                                        // Phase 8: Web Research & Document Intelligence
-                                        Rectangle {
-                                            Layout.fillWidth: true
-                                            implicitHeight: researchPanelCol.implicitHeight + 16
-                                            radius: 10
-                                            color: Tokens.glassRecessed
-                                            border.color: Tokens.borderSubtle
-                                            border.width: 1
+                            SettingsCard {
+                                visible: win.matchesSearch("ai", "ai research web search documents fts5 searxng duckduckgo brave excluded paths indexing")
+                                title: "Web Research & Document Intelligence"
+                                subtitle: "SSRF-safe web search/fetch providers and local SQLite FTS5 document indexing"
 
-                                            ColumnLayout {
-                                                id: researchPanelCol
-                                                anchors.left: parent.left
-                                                anchors.right: parent.right
-                                                anchors.top: parent.top
-                                                anchors.margins: 8
-                                                spacing: 8
+                                ColumnLayout {
+                                    id: researchPanelCol
+                                    Layout.fillWidth: true
+                                    spacing: 8
 
                                                 Text {
                                                     text: "Web Research & Document Intelligence"
@@ -5006,6 +5164,24 @@ FloatingWindow {
                                                             color: Tokens.text
                                                             clip: true
                                                             text: win.configStore ? win.configStore.researchSearxngUrl : ""
+                                                            function commitSearxUrl() {
+                                                                if (!win.configStore) return;
+                                                                if (win.configStore.setResearchSearxngUrl(searxUrlInput.text)) {
+                                                                    win.aiResearchUrlStatus = searxUrlInput.text.trim() === "" ? "Cleared SearXNG URL" : "Saved SearXNG URL";
+                                                                } else {
+                                                                    win.aiResearchUrlStatus = "Invalid URL: must start with http:// or https://";
+                                                                }
+                                                            }
+                                                            Keys.onReturnPressed: commitSearxUrl()
+                                                            Keys.onEnterPressed: commitSearxUrl()
+                                                            Connections {
+                                                                target: win.configStore
+                                                                function onResearchSearxngUrlChanged() {
+                                                                    if (!searxUrlInput.activeFocus && win.configStore) {
+                                                                        searxUrlInput.text = win.configStore.researchSearxngUrl;
+                                                                    }
+                                                                }
+                                                            }
 
                                                             Text {
                                                                 anchors.fill: parent
@@ -5037,13 +5213,17 @@ FloatingWindow {
                                                             anchors.fill: parent
                                                             hoverEnabled: true
                                                             cursorShape: Qt.PointingHandCursor
-                                                            onClicked: {
-                                                                if (win.configStore) {
-                                                                    win.configStore.setResearchSearxngUrl(searxUrlInput.text);
-                                                                }
-                                                            }
+                                                            onClicked: searxUrlInput.commitSearxUrl()
                                                         }
                                                     }
+                                                }
+
+                                                Text {
+                                                    visible: win.aiResearchUrlStatus !== ""
+                                                    text: win.aiResearchUrlStatus
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: 10
+                                                    color: win.aiResearchUrlStatus.indexOf("Invalid") === 0 ? Tokens.red : Tokens.subtext1
                                                 }
 
                                                 Text {
@@ -5176,24 +5356,17 @@ FloatingWindow {
                                                     }
                                                 }
                                             }
-                                        }
+                                }
 
-                                        // Phase 9: Routines, Reminders & Zero-RAM Automation
-                                        Rectangle {
-                                            Layout.fillWidth: true
-                                            implicitHeight: automationPanelCol.implicitHeight + 16
-                                            radius: 10
-                                            color: Tokens.glassRecessed
-                                            border.color: Tokens.borderSubtle
-                                            border.width: 1
+                            SettingsCard {
+                                visible: win.matchesSearch("ai", "ai automation routines reminders briefing timer systemd schedule timezone")
+                                title: "Routines, Reminders & Automation"
+                                subtitle: "Zero-idle-RAM scheduled routines, reminders, and systemd user timer sync"
 
-                                            ColumnLayout {
-                                                id: automationPanelCol
-                                                anchors.left: parent.left
-                                                anchors.right: parent.right
-                                                anchors.top: parent.top
-                                                anchors.margins: 8
-                                                spacing: 8
+                                ColumnLayout {
+                                    id: automationPanelCol
+                                    Layout.fillWidth: true
+                                    spacing: 8
 
                                                 RowLayout {
                                                     Layout.fillWidth: true
@@ -5294,11 +5467,23 @@ FloatingWindow {
                                                             color: Tokens.text
                                                             text: win.configStore ? win.configStore.automationTimezone : "local"
                                                             clip: true
-                                                            Keys.onReturnPressed: {
-                                                                if (win.configStore) win.configStore.setAutomationTimezone(autoTzInput.text);
+                                                            function commitTimezone() {
+                                                                if (!win.configStore) return;
+                                                                if (win.configStore.setAutomationTimezone(autoTzInput.text)) {
+                                                                    win.aiAutomationTzStatus = "Saved timezone: " + win.configStore.automationTimezone;
+                                                                } else {
+                                                                    win.aiAutomationTzStatus = "Invalid timezone (use 'local', 'UTC', or Area/City)";
+                                                                }
                                                             }
-                                                            Keys.onEnterPressed: {
-                                                                if (win.configStore) win.configStore.setAutomationTimezone(autoTzInput.text);
+                                                            Keys.onReturnPressed: commitTimezone()
+                                                            Keys.onEnterPressed: commitTimezone()
+                                                            Connections {
+                                                                target: win.configStore
+                                                                function onAutomationTimezoneChanged() {
+                                                                    if (!autoTzInput.activeFocus && win.configStore) {
+                                                                        autoTzInput.text = win.configStore.automationTimezone;
+                                                                    }
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -5321,11 +5506,17 @@ FloatingWindow {
                                                             anchors.fill: parent
                                                             hoverEnabled: true
                                                             cursorShape: Qt.PointingHandCursor
-                                                            onClicked: {
-                                                                if (win.configStore) win.configStore.setAutomationTimezone(autoTzInput.text);
-                                                            }
+                                                            onClicked: autoTzInput.commitTimezone()
                                                         }
                                                     }
+                                                }
+
+                                                Text {
+                                                    visible: win.aiAutomationTzStatus !== ""
+                                                    text: win.aiAutomationTzStatus
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: 10
+                                                    color: win.aiAutomationTzStatus.indexOf("Invalid") === 0 ? Tokens.red : Tokens.subtext1
                                                 }
 
                                                 RowLayout {
@@ -5516,61 +5707,6 @@ FloatingWindow {
                                                     }
                                                 }
                                             }
-                                        }
-                                    }
-                                }
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: Tokens.spaceSm
-
-                                    Rectangle {
-                                        Layout.fillWidth: true
-                                        implicitHeight: 34
-                                        radius: 10
-                                        color: wifiQuickMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
-
-                                        Row {
-                                            anchors.centerIn: parent
-                                            spacing: 6
-                                            MonoIcon { anchors.verticalCenter: parent.verticalCenter; name: "wifi"; size: 14; color: Tokens.text }
-                                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Manage Wi-Fi..."; font.family: Tokens.fontSans; font.pixelSize: Tokens.fontSizeXs; font.weight: Font.Medium; color: Tokens.text }
-                                        }
-
-                                        MouseArea {
-                                            id: wifiQuickMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                win.hide();
-                                                win.wifiRequested();
-                                            }
-                                        }
-                                    }
-
-                                    Rectangle {
-                                        Layout.fillWidth: true
-                                        implicitHeight: 34
-                                        radius: 10
-                                        color: clipClearMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
-
-                                        Row {
-                                            anchors.centerIn: parent
-                                            spacing: 6
-                                            MonoIcon { anchors.verticalCenter: parent.verticalCenter; name: "clipboard"; size: 14; color: Tokens.text }
-                                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Clear Clipboard History"; font.family: Tokens.fontSans; font.pixelSize: Tokens.fontSizeXs; font.weight: Font.Medium; color: Tokens.text }
-                                        }
-
-                                        MouseArea {
-                                            id: clipClearMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: Quickshell.execDetached(["sh", "-c", "python3 \"$HOME/.config/hypr/scripts/sidr-clipboard.py\" --clear; cliphist wipe && wl-copy -c && rm -rf \"$HOME/.cache/ai-native-shell/clip-videos\" \"$HOME/.cache/ai-native-shell/clip-thumbs\""])
-                                        }
-                                    }
-                                }
                             }
 
                             // 7.5 WINDOWS APPS (.EXE) TAB
@@ -5750,7 +5886,9 @@ FloatingWindow {
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: Quickshell.execDetached([
                                                 "kitty", "--title", "Sidr binfmt_misc Setup", "-e", "bash", "-c",
-                                                "bash \"$HOME/projects/ai-native-shell/scripts/setup-binfmt.sh\"; echo; read -n 1 -s -r -p 'Press any key to close...'"
+                                                "bash \"$1\"; echo; read -n 1 -s -r -p 'Press any key to close...'",
+                                                "sidr-binfmt",
+                                                win.setupBinfmtPath
                                             ])
                                         }
                                     }
@@ -6148,7 +6286,9 @@ FloatingWindow {
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: Quickshell.execDetached([
                                                 "kitty", "--title", "Sidr Tier-2 Nano-VM Setup", "-e", "bash", "-c",
-                                                "bash \"$HOME/projects/ai-native-shell/scripts/setup-winapps-vm.sh\" --install; echo; read -n 1 -s -r -p 'Press any key to close...'"
+                                                "bash \"$1\" --install; echo; read -n 1 -s -r -p 'Press any key to close...'",
+                                                "sidr-vm-setup",
+                                                win.setupVmPath
                                             ])
                                         }
                                     }
@@ -6157,7 +6297,7 @@ FloatingWindow {
 
                             // 8. ADVANCED TAB
                             SettingsCard {
-                                visible: win.matchesSearch("advanced", "advanced potato reduced motion reload quickshell hyprland reset defaults backup")
+                                visible: win.matchesSearch("advanced", "advanced accessibility animations potato reduced motion reload quickshell hyprland reset defaults backup")
                                 title: "Accessibility & System Actions"
                                 subtitle: "Motion accessibility, low-spec performance, live reloads, and safe config reset"
 
@@ -6213,8 +6353,13 @@ FloatingWindow {
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: {
-                                                win.hide();
-                                                Quickshell.reload(false);
+                                                Quickshell.execDetached([
+                                                    "sh",
+                                                    "-c",
+                                                    "setsid -f \"$1\" >/dev/null 2>&1",
+                                                    "reload-shell",
+                                                    win.reloadShellScriptPath
+                                                ]);
                                             }
                                         }
                                     }
@@ -6286,7 +6431,7 @@ FloatingWindow {
                             }
 
                             SettingsCard {
-                                visible: win.matchesSearch("advanced", "advanced doctor cache maintenance paths logs config audit")
+                                visible: win.matchesSearch("advanced", "advanced doctor cache preview thumbnails maintenance paths logs config audit")
                                 title: "Maintenance, Cache & Config Paths"
                                 subtitle: "Clear cached wallpaper thumbnails and inspect configuration locations"
 
@@ -6327,7 +6472,9 @@ FloatingWindow {
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: Quickshell.execDetached([
                                                 "kitty", "--title", "Sidr Doctor", "-e", "bash", "-c",
-                                                "bash \"$HOME/projects/ai-native-shell/scripts/doctor.sh\"; echo; read -n 1 -s -r -p 'Press any key to close...'"
+                                                "bash \"$1\"; echo; read -n 1 -s -r -p 'Press any key to close...'",
+                                                "sidr-doctor",
+                                                win.doctorScriptPath
                                             ])
                                         }
                                     }
@@ -6356,7 +6503,7 @@ FloatingWindow {
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: Quickshell.execDetached([
                                                 "sh", "-c",
-                                                "rm -rf \"$HOME/.cache/ai-native-shell/video-thumbs\" \"$HOME/.cache/ai-native-shell/spotlight-thumbs\" && notify-send \"Sidr\" \"Cleared preview caches\""
+                                                "rm -rf \"$HOME/.cache/ai-native-shell/wp-thumbs\" \"$HOME/.cache/ai-native-shell/thumbnails\" && notify-send \"Sidr\" \"Cleared preview caches\""
                                             ])
                                         }
                                     }
@@ -6381,6 +6528,42 @@ FloatingWindow {
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 4
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Layout.bottomMargin: 6
+                                        spacing: Tokens.spaceSm
+
+                                        Image {
+                                            Layout.preferredWidth: 32
+                                            Layout.preferredHeight: 32
+                                            sourceSize.width: 64
+                                            sourceSize.height: 64
+                                            source: "../../assets/icons/sidr.svg"
+                                            fillMode: Image.PreserveAspectFit
+                                            smooth: true
+                                            mipmap: true
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+
+                                            Text {
+                                                text: "Sidr Desktop Shell"
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: Tokens.fontSizeSm
+                                                font.weight: Font.Bold
+                                                color: Tokens.text
+                                            }
+                                            Text {
+                                                text: "AI-Native Wayland Liquid Glass Shell"
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: Tokens.fontSizeXs
+                                                color: Tokens.subtext0
+                                            }
+                                        }
+                                    }
 
                                     Text { text: "OS / Kernel: Garuda Linux (7.3.6-3-garuda)"; font.family: Tokens.fontSans; font.pixelSize: Tokens.fontSizeXs; color: Tokens.text }
                                     Text { text: "CPU / RAM: Intel Core i7-12700F (20 threads) · 31 GiB RAM"; font.family: Tokens.fontSans; font.pixelSize: Tokens.fontSizeXs; color: Tokens.subtext1 }

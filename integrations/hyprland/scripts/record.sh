@@ -196,7 +196,7 @@ launch_segment() {
     teardown_audio_mix
     STATE="idle"
     write_meta
-    notify-send "Screen Recording Failed" "Check $LOG_FILE for details."
+    notify-send -i sidr "Screen Recording Failed" "Check $LOG_FILE for details."
     return 1
   fi
   signal_waybar
@@ -213,7 +213,7 @@ finalize_session() {
   mapfile -t parts < <(find "$SESSION_DIR" -maxdepth 1 -name 'part_*.mp4' -size +0c | sort)
   if [ "${#parts[@]}" -eq 0 ]; then
     rm -rf "$SESSION_DIR"
-    notify-send "Screen Recording" "No video data captured."
+    notify-send -i sidr "Screen Recording" "No video data captured."
     return 0
   fi
 
@@ -239,13 +239,13 @@ finalize_session() {
     wl-copy --type video/mp4 < "$FINAL_FILE"
     rm -rf "$SESSION_DIR"
     rm -f "$FINAL_FILE"
-    notify-send "Screen Recording" "Recording copied to clipboard (not saved to folder)."
+    notify-send -i sidr "Screen Recording" "Recording copied to clipboard (not saved to folder)."
   elif [ -s "$FINAL_FILE" ]; then
     rm -rf "$SESSION_DIR"
-    notify-send "Screen Recording" "Saved to $FINAL_FILE"
+    notify-send -i sidr "Screen Recording" "Saved to $FINAL_FILE"
   else
     rm -rf "$SESSION_DIR"
-    notify-send "Screen Recording" "Recording failed to finalize."
+    notify-send -i sidr "Screen Recording" "Recording failed to finalize."
   fi
   signal_waybar
 }

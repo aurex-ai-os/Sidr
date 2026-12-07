@@ -32,6 +32,7 @@ PanelWindow {
             messages: [],
             toolLog: [],
             pendingApproval: null,
+            latestVisual: null,
             updatedAt: 0
         }
     })
@@ -42,7 +43,7 @@ PanelWindow {
     property string toastText: ""
     property string _pendingQuery: ""
 
-    // Coucou-inspired pointer tracking, hover quick-action tooltip, and sleep inactivity state
+    // Pointer tracking, hover quick-action tooltip, and sleep inactivity state
     property real pointerLookX: 0.0
     property real pointerLookY: 0.0
     property bool buddyAsleep: false
@@ -55,11 +56,44 @@ PanelWindow {
     property bool ctxClipboard: false
     property bool ctxSystemStatus: false
 
+    // Computer Use privacy indicator state
+    property bool computerUseActive: false
+    property string computerUseLabel: ""
+
+    // Phase 5 Voice HUD privacy indicator & push-to-talk state
+    property string voiceState: "idle" // "idle" | "listening" | "transcribing" | "speaking" | "interrupted"
+    readonly property bool voiceActive: aiWin.voiceState === "listening"
+                                        || aiWin.voiceState === "transcribing"
+                                        || aiWin.voiceState === "speaking"
+    readonly property bool voiceMuted: aiWin.configStore ? aiWin.configStore.voiceMuted : false
+
+    // Phase 6 Background Agents & Task Planner live status
+    property var backgroundTasks: ({})
+    property int _bgRev: 0
+    readonly property var activeBackgroundTasks: {
+        void(aiWin._bgRev);
+        const out = [];
+        const keys = Object.keys(aiWin.backgroundTasks || {});
+        for (let i = 0; i < keys.length; i++) {
+            const item = aiWin.backgroundTasks[keys[i]];
+            if (item && item.status !== "COMPLETED" && item.status !== "FAILED" && item.status !== "CANCELLED") {
+                out.push(item);
+            }
+        }
+        out.sort(function(a, b) {
+            return (b.updatedAt || 0) - (a.updatedAt || 0);
+        });
+        return out;
+    }
+    readonly property int activeBackgroundTaskCount: aiWin.activeBackgroundTasks.length
+    readonly property var primaryBackgroundTask: aiWin.activeBackgroundTasks.length > 0 ? aiWin.activeBackgroundTasks[0] : null
+
     // Provider discovery & selection
-    property var availableProviders: ["auto", "omniroute", "ollama", "gemini", "anthropic", "openai", "openrouter", "offline"]
+    property var availableProviders: ["auto", "omniroute", "ollama", "llamacpp", "gemini", "anthropic", "openai", "openrouter", "offline"]
     property string selectedProvider: aiWin.configStore ? aiWin.configStore.aiProvider : "auto"
     property string selectedModel: aiWin.configStore ? aiWin.configStore.aiModel : ""
     property var probedInfo: ({})
+    property string activeProviderStatus: ""
 
     readonly property bool dockEnabled: aiWin.configStore ? aiWin.configStore.dockEnabled : true
     readonly property bool aiPillEnabled: aiWin.configStore ? aiWin.configStore.aiDockPillEnabled : true
@@ -72,8 +106,10 @@ PanelWindow {
     readonly property int pillHeight: aiWin.iconPx + 24
 
     readonly property string homeDir: Quickshell.env("HOME") || "/home/hell"
-    readonly property string sidrBin: aiWin.homeDir + "/projects/ai-native-shell/scripts/sidr"
+    readonly property string sidrBin: Tokens.repoRoot + "/scripts/sidr"
     readonly property string scratchpadPath: aiWin.homeDir + "/.local/share/ai-native-shell/scratchpad.md"
+
+    signal screenAnnotationRequested(var payload)
 
     function _urgencyRank(sess) {
         if (!sess) return 99;
@@ -168,6 +204,7 @@ PanelWindow {
             messages: [],
             toolLog: [],
             pendingApproval: null,
+            latestVisual: null,
             updatedAt: Date.now()
         };
         next[sid] = Object.assign({}, prev, patch, { updatedAt: Date.now() });
@@ -216,6 +253,178 @@ PanelWindow {
         }
     }
 
+    function _handleBackgroundTaskEvent(eventType, ev) {
+        if (!ev || typeof ev !== "object") return false;
+        const t = String(eventType || "");
+        if (
+            t !== "agent.plan.created"
+            && t !== "agent.progress"
+            && t !== "agent.completed"
+            && t !== "agent.failed"
+            && t !== "agent.cancelled"
+        ) {
+            return false;
+        }
+        const tid = String(ev.task_id || "");
+        if (tid === "") return true;
+        const prev = (aiWin.backgroundTasks || {})[tid] || {
+            task_id: tid,
+            title: "Background Task",
+            status: "RUNNING",
+            specialist: "researcher",
+            completedSteps: 0,
+            totalSteps: 0,
+            stepTitle: "",
+            detail: "",
+            updatedAt: 0
+        };
+        let nextStatus = String(ev.status || prev.status || "RUNNING");
+        if (t === "agent.completed") nextStatus = "COMPLETED";
+        else if (t === "agent.failed") nextStatus = "FAILED";
+        else if (t === "agent.cancelled") nextStatus = "CANCELLED";
+
+        const nextEntry = {
+            task_id: tid,
+            title: String(ev.title || prev.title || "Task"),
+            status: nextStatus,
+            specialist: String(ev.specialist || prev.specialist || "researcher"),
+            completedSteps: Number(ev.completed_steps !== undefined ? ev.completed_steps : prev.completedSteps),
+            totalSteps: Number(ev.total_steps !== undefined ? ev.total_steps : prev.totalSteps),
+            stepTitle: String(ev.step_title || prev.stepTitle || ""),
+            detail: String(ev.detail || ev.summary || ev.error || ev.reason || ""),
+            updatedAt: Date.now()
+        };
+        const nextMap = Object.assign({}, aiWin.backgroundTasks || {});
+        nextMap[tid] = nextEntry;
+        aiWin.backgroundTasks = nextMap;
+        aiWin._bgRev++;
+
+        const cur = aiWin.sessions["sidr"] || {};
+        const nextLog = Array.isArray(cur.toolLog) ? cur.toolLog.slice(-6) : [];
+        if (t === "agent.plan.created") {
+            nextLog.push({ tool: "planner", summary: nextEntry.title + " (" + nextEntry.totalSteps + " steps)" });
+            aiWin._updateSession("sidr", {
+                state: ev.requires_approval ? "idle" : "tool",
+                tool: ev.requires_approval ? "" : "tasks",
+                summary: nextEntry.title,
+                toolLog: nextLog
+            });
+            if (ev.requires_approval) {
+                aiWin.showToast("Task plan awaiting approval: " + nextEntry.title);
+            }
+        } else if (t === "agent.progress") {
+            const progLbl = nextEntry.completedSteps + "/" + Math.max(1, nextEntry.totalSteps)
+                            + (nextEntry.stepTitle ? (" · " + nextEntry.stepTitle) : "");
+            aiWin._updateSession("sidr", { state: "tool", tool: nextEntry.specialist, summary: progLbl });
+        } else if (t === "agent.completed") {
+            nextLog.push({ tool: "tasks", summary: "Done: " + nextEntry.title });
+            aiWin._updateSession("sidr", { state: "done", tool: "", summary: nextEntry.detail || nextEntry.title, toolLog: nextLog });
+            aiWin.showToast("Task completed: " + nextEntry.title);
+        } else if (t === "agent.failed") {
+            aiWin.showToast("Task failed: " + String(ev.error || nextEntry.title));
+        } else if (t === "agent.cancelled") {
+            aiWin.showToast("Task cancelled: " + nextEntry.title);
+        }
+        return true;
+    }
+
+    function _handleAutomationEvent(eventType, ev) {
+        if (!ev || typeof ev !== "object") return false;
+        const t = String(eventType || "");
+        if (t !== "automation.triggered" && t !== "automation.completed" && t !== "automation.failed") {
+            return false;
+        }
+        const rName = String(ev.routine_name || ev.name || "Routine");
+        const rKind = String(ev.kind || "automation");
+        const cur = aiWin.sessions["sidr"] || {};
+        const nextLog = Array.isArray(cur.toolLog) ? cur.toolLog.slice(-6) : [];
+        if (t === "automation.triggered") {
+            const msg = String(ev.summary || ("Running " + rName));
+            nextLog.push({ tool: rKind, summary: msg });
+            aiWin._updateSession("sidr", {
+                state: "tool",
+                tool: rKind,
+                summary: msg,
+                toolLog: nextLog
+            });
+            aiWin.showToast("Routine triggered: " + rName);
+        } else if (t === "automation.completed") {
+            const msg = String(ev.summary || (rName + " completed"));
+            nextLog.push({ tool: rKind, summary: msg });
+            aiWin._updateSession("sidr", {
+                state: "done",
+                tool: "",
+                summary: msg,
+                toolLog: nextLog
+            });
+            doneResetTimer.targetSid = "sidr";
+            doneResetTimer.restart();
+            aiWin.showToast(msg);
+        } else if (t === "automation.failed") {
+            const errMsg = String(ev.error || ev.summary || ("Routine failed: " + rName));
+            nextLog.push({ tool: rKind, summary: "Failed: " + errMsg });
+            aiWin._updateSession("sidr", {
+                state: "error",
+                tool: "",
+                summary: errMsg,
+                toolLog: nextLog
+            });
+            doneResetTimer.targetSid = "sidr";
+            doneResetTimer.restart();
+            aiWin.showToast("Routine blocked/failed (" + rName + "): " + errMsg);
+        }
+        return true;
+    }
+
+    function _handleVisualRenderedEvent(eventType, ev) {
+        if (!ev || typeof ev !== "object") return false;
+        if (String(eventType || "") !== "visual.rendered") return false;
+        const vis = (ev.visual && typeof ev.visual === "object")
+                    ? ev.visual
+                    : {
+                        title: String(ev.title || "Visual Response"),
+                        summary: String(ev.summary || ""),
+                        alt_text: String(ev.alt_text || ev.title || "Visual Response"),
+                        fallback_markdown: String(ev.fallback_markdown || ev.summary || ""),
+                        theme_hint: "auto",
+                        blocks: []
+                    };
+        const cur = aiWin.sessions["sidr"] || {};
+        const nextLog = Array.isArray(cur.toolLog) ? cur.toolLog.slice(-6) : [];
+        nextLog.push({ tool: "visual", summary: String(vis.title || "Visual Card") });
+        aiWin._updateSession("sidr", {
+            latestVisual: vis,
+            toolLog: nextLog
+        });
+        aiWin.showToast("Visual ready: " + String(vis.title || "Card"));
+        return true;
+    }
+
+    function exportVisual(formatStr, payloadObj) {
+        if (!payloadObj || typeof payloadObj !== "object") return;
+        const fmt = String(formatStr || "markdown").toLowerCase();
+        if (fmt !== "markdown" && fmt !== "svg" && fmt !== "json") return;
+        const serialized = JSON.stringify(payloadObj);
+        visualExportProc.fmt = fmt;
+        visualExportProc.command = [
+            "sh", "-c",
+            "\"$HOME/projects/ai-native-shell/scripts/sidr\" visual export --json \"$1\" --format \"$2\" | wl-copy",
+            "sidr-vis-export",
+            serialized,
+            fmt
+        ];
+        visualExportProc.running = false;
+        visualExportProc.running = true;
+    }
+
+    function cancelBackgroundTask(taskId) {
+        const tid = String(taskId || (aiWin.primaryBackgroundTask ? aiWin.primaryBackgroundTask.task_id : ""));
+        if (tid === "" || bgTaskCancelProc.running) return;
+        bgTaskCancelProc.targetTaskId = tid;
+        bgTaskCancelProc.command = [aiWin.sidrBin, "tasks", "cancel", tid];
+        bgTaskCancelProc.running = true;
+    }
+
     function handleExternalAgentEvent(rawJsonOrObj) {
         let obj = rawJsonOrObj;
         if (typeof rawJsonOrObj === "string") {
@@ -226,11 +435,38 @@ PanelWindow {
             }
         }
         if (!obj || typeof obj !== "object") return;
+        const evType = String(obj.type || obj.event_type || "");
+        if (evType !== "" && aiWin._handleBackgroundTaskEvent(evType, obj)) {
+            if (obj.stopped !== true) return;
+        }
+        if (evType !== "" && aiWin._handleAutomationEvent(evType, obj)) {
+            if (obj.stopped !== true) return;
+        }
+        if (evType !== "" && aiWin._handleVisualRenderedEvent(evType, obj)) {
+            if (obj.stopped !== true) return;
+        }
+        if (evType === "screen.annotation" || evType === "screen.annotate" || evType === "screen.clear" || evType === "screen.pen") {
+            aiWin.screenAnnotationRequested(obj);
+            return;
+        }
         const st = String(obj.state || "idle").toLowerCase();
         const src = String(obj.source || "cli");
         const sid = String(obj.session || obj.source || "cli");
         const toolStr = String(obj.tool || "");
         const summaryStr = String(obj.summary || "");
+        if (obj.computer_use === true) {
+            aiWin.computerUseActive = true;
+            aiWin.computerUseLabel = toolStr || summaryStr || "Screen Active";
+        } else if (obj.computer_use === false || obj.stopped === true || st === "done" || st === "error") {
+            aiWin.computerUseActive = false;
+            aiWin.computerUseLabel = "";
+        }
+        if (typeof obj.voice_state === "string" && obj.voice_state !== "") {
+            const vs = String(obj.voice_state).toLowerCase();
+            aiWin.voiceState = (vs === "listening" || vs === "transcribing" || vs === "speaking") ? vs : "idle";
+        } else if (obj.stopped === true || st === "done" || st === "error") {
+            aiWin.voiceState = "idle";
+        }
         const existing = aiWin.sessions[sid];
         const nextLog = existing && Array.isArray(existing.toolLog) ? existing.toolLog.slice(-5) : [];
 
@@ -375,7 +611,8 @@ PanelWindow {
             streamingText: "",
             messages: nextMsgs,
             toolLog: [],
-            pendingApproval: null
+            pendingApproval: null,
+            latestVisual: null
         });
         aiWin._pendingQuery = raw;
 
@@ -463,7 +700,90 @@ PanelWindow {
             const cur = aiWin.sessions["sidr"] || {};
             if (t === "thinking") {
                 const sub = ev.provider ? (ev.provider + (ev.model ? (" · " + ev.model) : "")) : "";
+                aiWin.activeProviderStatus = sub;
                 aiWin._updateSession("sidr", { state: "thinking", summary: sub });
+            } else if (t === "provider_status") {
+                const sub = ev.provider ? (ev.provider + (ev.model ? (" · " + ev.model) : "")) : "";
+                const st = String(ev.status || "");
+                if (st === "active") {
+                    aiWin.activeProviderStatus = sub;
+                    aiWin._updateSession("sidr", { summary: sub });
+                } else if (st === "blocked" || st === "cooldown") {
+                    aiWin.showToast((ev.provider || "provider") + ": " + (ev.reason || st));
+                }
+            } else if (t === "failover") {
+                const toLbl = (ev.to_provider || "") + (ev.to_model ? (" · " + ev.to_model) : "");
+                const foMsg = (ev.from_provider || "") + " -> " + (ev.to_provider || "")
+                              + (ev.reason ? (" (" + ev.reason + ")") : "");
+                aiWin.activeProviderStatus = toLbl;
+                const nextLog = Array.isArray(cur.toolLog) ? cur.toolLog.slice(-6) : [];
+                nextLog.push({ tool: "failover", summary: foMsg });
+                aiWin._updateSession("sidr", { summary: toLbl, toolLog: nextLog });
+                aiWin.showToast("Failover: " + foMsg);
+            } else if (t === "memory_updated") {
+                const act = String(ev.action || "");
+                const nextLog = Array.isArray(cur.toolLog) ? cur.toolLog.slice(-6) : [];
+                if (act === "contradiction") {
+                    const warnTxt = String(ev.warning || ev.content || "Conflicting memory detected");
+                    nextLog.push({ tool: "memory", summary: "Conflict flagged: " + warnTxt.slice(0, 72) });
+                    aiWin._updateSession("sidr", { toolLog: nextLog });
+                    aiWin.showToast("Memory conflict flagged — review in Settings");
+                } else if (act === "rejected_secret") {
+                    aiWin.showToast("Blocked storing secret/credential in memory");
+                } else if (act === "added" || act === "merged") {
+                    const preview = String(ev.content || "").slice(0, 64);
+                    nextLog.push({ tool: "memory", summary: act + ": " + preview });
+                    aiWin._updateSession("sidr", { toolLog: nextLog });
+                }
+            } else if (t === "computer_use.active") {
+                aiWin.computerUseActive = true;
+                aiWin.computerUseLabel = String(ev.mode || ev.tool || "Screen");
+                const nextLog = Array.isArray(cur.toolLog) ? cur.toolLog.slice(-6) : [];
+                nextLog.push({ tool: ev.tool || "computer_use", summary: ev.summary || "Screen access active" });
+                aiWin._updateSession("sidr", {
+                    state: "tool",
+                    tool: String(ev.tool || "computer_use"),
+                    summary: String(ev.summary || "Computer Use active"),
+                    toolLog: nextLog
+                });
+            } else if (t === "computer_use.stopped") {
+                aiWin.computerUseActive = false;
+                aiWin.computerUseLabel = "";
+            } else if (t === "voice.listening") {
+                aiWin.voiceState = "listening";
+                aiWin._updateSession("sidr", { state: "tool", tool: "voice", summary: "Listening…" });
+            } else if (t === "voice.transcribing") {
+                aiWin.voiceState = "transcribing";
+                aiWin._updateSession("sidr", { state: "thinking", tool: "voice", summary: "Transcribing…" });
+            } else if (t === "voice.transcription") {
+                const spokenTxt = String(ev.text || "").trim();
+                if (ev.is_final && spokenTxt !== "") {
+                    const nextMsgs = Array.isArray(cur.messages) ? cur.messages.slice(-40) : [];
+                    nextMsgs.push({ role: "user", content: spokenTxt, provider: "", model: "" });
+                    aiWin._updateSession("sidr", { state: "thinking", messages: nextMsgs, summary: spokenTxt.slice(0, 60) });
+                }
+            } else if (t === "voice.speaking") {
+                aiWin.voiceState = "speaking";
+                aiWin._updateSession("sidr", { state: "tool", tool: "voice", summary: "Speaking reply…" });
+            } else if (t === "voice.interrupted") {
+                aiWin.voiceState = "idle";
+                aiWin._updateSession("sidr", { state: "idle", tool: "", summary: "Speech interrupted" });
+            } else if (t === "voice.error") {
+                aiWin.voiceState = "idle";
+                const vErr = String(ev.message || "Voice error");
+                aiWin.showToast(vErr);
+                aiWin._updateSession("sidr", { state: "error", tool: "", summary: vErr });
+                doneResetTimer.targetSid = "sidr";
+                doneResetTimer.restart();
+            } else if (aiWin._handleBackgroundTaskEvent(t, ev)) {
+                return;
+            } else if (aiWin._handleAutomationEvent(t, ev)) {
+                return;
+            } else if (aiWin._handleVisualRenderedEvent(t, ev)) {
+                return;
+            } else if (t === "screen.annotation" || t === "screen.annotate" || t === "screen.clear" || t === "screen.pen") {
+                aiWin.screenAnnotationRequested(ev);
+                return;
             } else if (t === "tool_call") {
                 const nextLog = Array.isArray(cur.toolLog) ? cur.toolLog.slice(-6) : [];
                 nextLog.push({ tool: ev.tool || "tool", summary: ev.summary || "" });
@@ -491,6 +811,9 @@ PanelWindow {
                 const nextStream = (cur.streamingText || "") + String(ev.text || "");
                 aiWin._updateSession("sidr", { streamingText: nextStream, responseText: nextStream });
             } else if (t === "error") {
+                aiWin.computerUseActive = false;
+                aiWin.computerUseLabel = "";
+                aiWin.voiceState = "idle";
                 const errTxt = (cur.streamingText ? (cur.streamingText + "\n") : "") + "[Error] " + String(ev.message || "Execution failed");
                 const nextMsgs = Array.isArray(cur.messages) ? cur.messages.slice(-40) : [];
                 nextMsgs.push({ role: "assistant", content: errTxt, provider: "", model: "" });
@@ -503,6 +826,9 @@ PanelWindow {
                 doneResetTimer.targetSid = "sidr";
                 doneResetTimer.restart();
             } else if (t === "done") {
+                aiWin.computerUseActive = false;
+                aiWin.computerUseLabel = "";
+                aiWin.voiceState = "idle";
                 const hasPend = !!cur.pendingApproval;
                 const finalResp = (cur.streamingText || "").trim() === "" && ev.text
                                   ? String(ev.text)
@@ -758,6 +1084,77 @@ PanelWindow {
         }
     }
 
+    Process {
+        id: emergencyStopProc
+        command: [aiWin.sidrBin, "stop", "--reason", "Emergency stop clicked from Dock AI Pill"]
+        running: false
+        onExited: function() {
+            aiWin.computerUseActive = false;
+            aiWin.computerUseLabel = "";
+            aiWin.voiceState = "idle";
+            aiWin._updateSession("sidr", {
+                state: "error",
+                tool: "",
+                summary: "Emergency stop active (`sidr stop --clear` to resume)"
+            });
+            aiWin.showToast("Emergency Stop triggered (`sidr stop`)");
+        }
+    }
+
+    Process {
+        id: voicePttProc
+        running: false
+        stdout: SplitParser {
+            onRead: function(data) {
+                aiWin._handleJsonLine(data);
+            }
+        }
+        onExited: function(code, status) {
+            aiWin.voiceState = "idle";
+        }
+    }
+
+    Process {
+        id: voiceStopProc
+        command: [aiWin.sidrBin, "voice", "stop"]
+        running: false
+        onExited: function() {
+            aiWin.voiceState = "idle";
+            aiWin._updateSession("sidr", { state: "idle", tool: "" });
+        }
+    }
+
+    Process {
+        id: visualExportProc
+        property string fmt: "markdown"
+        command: ["true"]
+        running: false
+        onExited: function(code) {
+            if (code === 0) {
+                aiWin.showToast("Copied visual as " + visualExportProc.fmt.toUpperCase());
+            } else {
+                aiWin.showToast("Visual export failed");
+            }
+        }
+    }
+
+    Process {
+        id: bgTaskCancelProc
+        property string targetTaskId: ""
+        running: false
+        onExited: function() {
+            const tid = bgTaskCancelProc.targetTaskId;
+            if (tid !== "" && (aiWin.backgroundTasks || {})[tid]) {
+                aiWin._handleBackgroundTaskEvent("agent.cancelled", {
+                    task_id: tid,
+                    title: aiWin.backgroundTasks[tid].title || "Task",
+                    reason: "Cancelled from Dock AI Pill"
+                });
+            }
+            bgTaskCancelProc.targetTaskId = "";
+        }
+    }
+
     // Bottom-edge hotspot when dock is dodging
     Item {
         id: aiEdgeHotspot
@@ -988,7 +1385,7 @@ PanelWindow {
 
                         // Compact monochrome tool badge ("Terminal" | "Edit" | "Search" | "Web")
                         Rectangle {
-                            visible: aiWin.buddyState === "tool" && collapsedBuddy.normalizedToolBadge !== ""
+                            visible: aiWin.buddyState === "tool" && collapsedBuddy.normalizedToolBadge !== "" && !aiWin.computerUseActive && !aiWin.voiceActive
                             implicitWidth: badgeCatTxt.implicitWidth + 10
                             implicitHeight: 16
                             radius: 5
@@ -1002,6 +1399,177 @@ PanelWindow {
                                 font.pixelSize: 9
                                 font.weight: Font.DemiBold
                                 color: collapsedBuddy.stateTint
+                            }
+                        }
+
+                        // Phase 6 Background Tasks Progress Badge & Quick Cancel
+                        Rectangle {
+                            id: bgTasksBadge
+                            visible: aiWin.activeBackgroundTaskCount > 0
+                            implicitWidth: bgTasksRow.implicitWidth + 10
+                            implicitHeight: 17
+                            radius: 6
+                            color: Qt.rgba(Tokens.accentMauve.r, Tokens.accentMauve.g, Tokens.accentMauve.b, 0.20)
+                            border.width: 1
+                            border.color: Qt.rgba(Tokens.accentMauve.r, Tokens.accentMauve.g, Tokens.accentMauve.b, 0.68)
+
+                            Row {
+                                id: bgTasksRow
+                                anchors.centerIn: parent
+                                spacing: 4
+
+                                Rectangle {
+                                    width: 6
+                                    height: 6
+                                    radius: 3
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: (aiWin.primaryBackgroundTask && aiWin.primaryBackgroundTask.status === "AWAITING_PLAN_APPROVAL")
+                                           ? Tokens.yellow
+                                           : Tokens.accentMauve
+                                }
+
+                                Text {
+                                    text: {
+                                        const pt = aiWin.primaryBackgroundTask;
+                                        const cnt = aiWin.activeBackgroundTaskCount;
+                                        const prog = pt ? (pt.completedSteps + "/" + Math.max(1, pt.totalSteps)) : "";
+                                        return "BG " + cnt + (prog !== "" ? (" · " + prog) : "") + " · Stop";
+                                    }
+                                    font.family: Tokens.fontMono
+                                    font.pixelSize: 9
+                                    font.weight: Font.Bold
+                                    color: Tokens.text
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onHoveredChanged: {
+                                    if (containsMouse) {
+                                        const pt = aiWin.primaryBackgroundTask;
+                                        aiWin.hoverTooltip = pt
+                                                             ? ("Cancel Task: " + pt.title + (pt.stepTitle ? (" — " + pt.stepTitle) : ""))
+                                                             : "Cancel Background Task";
+                                    } else if (aiWin.hoverTooltip.indexOf("Cancel Task:") === 0 || aiWin.hoverTooltip === "Cancel Background Task") {
+                                        aiWin.hoverTooltip = "";
+                                    }
+                                }
+                                onClicked: function(m) {
+                                    m.accepted = true;
+                                    aiWin.hoverTooltip = "";
+                                    aiWin.cancelBackgroundTask("");
+                                }
+                            }
+                        }
+
+                        // Voice Pipeline Privacy Badge & One-Click Interrupt
+                        Rectangle {
+                            id: voicePrivacyBadge
+                            visible: aiWin.voiceActive
+                            implicitWidth: voiceBadgeRow.implicitWidth + 10
+                            implicitHeight: 17
+                            radius: 6
+                            color: Qt.rgba(Tokens.accentBlue.r, Tokens.accentBlue.g, Tokens.accentBlue.b, 0.22)
+                            border.width: 1
+                            border.color: Qt.rgba(Tokens.accentBlue.r, Tokens.accentBlue.g, Tokens.accentBlue.b, 0.72)
+
+                            Row {
+                                id: voiceBadgeRow
+                                anchors.centerIn: parent
+                                spacing: 4
+
+                                Rectangle {
+                                    width: 6
+                                    height: 6
+                                    radius: 3
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: aiWin.voiceState === "speaking" ? Tokens.accentMauve : Tokens.green
+                                }
+
+                                Text {
+                                    text: {
+                                        if (aiWin.voiceState === "listening") return "Listening · Stop";
+                                        if (aiWin.voiceState === "transcribing") return "Transcribing · Stop";
+                                        if (aiWin.voiceState === "speaking") return "Speaking · Stop";
+                                        return "Voice";
+                                    }
+                                    font.family: Tokens.fontMono
+                                    font.pixelSize: 9
+                                    font.weight: Font.Bold
+                                    color: Tokens.text
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onHoveredChanged: {
+                                    if (containsMouse) {
+                                        aiWin.hoverTooltip = "Voice Active — Click to Interrupt";
+                                    } else if (aiWin.hoverTooltip === "Voice Active — Click to Interrupt") {
+                                        aiWin.hoverTooltip = "";
+                                    }
+                                }
+                                onClicked: function(m) {
+                                    m.accepted = true;
+                                    aiWin.hoverTooltip = "";
+                                    if (!voiceStopProc.running) voiceStopProc.running = true;
+                                }
+                            }
+                        }
+
+                        // Computer Use Privacy Indicator & One-Click Emergency Stop (`sidr stop`)
+                        Rectangle {
+                            id: cuPrivacyBadge
+                            visible: aiWin.computerUseActive
+                            implicitWidth: cuPrivacyRow.implicitWidth + 10
+                            implicitHeight: 17
+                            radius: 6
+                            color: Qt.rgba(Tokens.red.r, Tokens.red.g, Tokens.red.b, 0.20)
+                            border.width: 1
+                            border.color: Qt.rgba(Tokens.red.r, Tokens.red.g, Tokens.red.b, 0.72)
+
+                            Row {
+                                id: cuPrivacyRow
+                                anchors.centerIn: parent
+                                spacing: 4
+
+                                Rectangle {
+                                    width: 6
+                                    height: 6
+                                    radius: 3
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: Tokens.red
+                                }
+
+                                Text {
+                                    text: "CU · Stop"
+                                    font.family: Tokens.fontMono
+                                    font.pixelSize: 9
+                                    font.weight: Font.Bold
+                                    color: Tokens.red
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onHoveredChanged: {
+                                    if (containsMouse) {
+                                        aiWin.hoverTooltip = "Screen/Input Active — Emergency Stop";
+                                    } else if (aiWin.hoverTooltip === "Screen/Input Active — Emergency Stop") {
+                                        aiWin.hoverTooltip = "";
+                                    }
+                                }
+                                onClicked: function(m) {
+                                    m.accepted = true;
+                                    aiWin.hoverTooltip = "";
+                                    if (!emergencyStopProc.running) emergencyStopProc.running = true;
+                                }
                             }
                         }
                     }
@@ -1021,7 +1589,7 @@ PanelWindow {
                     }
                 }
 
-                // Coucou-inspired Hover Quick-Action Pill Toolbar (revealed smoothly under cursor)
+                // Hover Quick-Action Pill Toolbar (revealed smoothly under cursor)
                 RowLayout {
                     id: quickToolbar
                     readonly property bool showToolbar: aiHover.hovered && !aiWin.expanded && !aiWin.hasPendingApproval && aiWin.buddyState === "idle"
@@ -1055,9 +1623,10 @@ PanelWindow {
 
                     Repeater {
                         model: [
-                            { id: "ask",    glyph: "✦", tip: "Ask Sidr AI" },
-                            { id: "status", glyph: "♥", tip: "System Check" },
-                            { id: "clip",   glyph: "⎘", tip: "Inspect Clipboard" }
+                            { id: "ask",    glyph: "✦", iconName: "", tip: "Ask Sidr AI" },
+                            { id: "voice",  glyph: "",  iconName: aiWin.voiceMuted ? "mic-off" : "mic", tip: aiWin.voiceMuted ? "Mic Muted (Click to Unmute)" : "Push-to-Talk Voice" },
+                            { id: "status", glyph: "♥", iconName: "", tip: "System Check" },
+                            { id: "clip",   glyph: "⎘", iconName: "", tip: "Inspect Clipboard" }
                         ]
 
                         delegate: StyledRect {
@@ -1070,10 +1639,19 @@ PanelWindow {
                             hovered: qBtnMouse.containsMouse
 
                             Text {
+                                visible: qBtn.modelData.iconName === ""
                                 anchors.centerIn: parent
                                 text: qBtn.modelData.glyph
                                 font.family: Tokens.fontSans
                                 font.pixelSize: 12
+                                color: qBtnMouse.containsMouse ? Tokens.accentMauve : Tokens.subtext1
+                            }
+
+                            MonoIcon {
+                                visible: qBtn.modelData.iconName !== ""
+                                anchors.centerIn: parent
+                                name: qBtn.modelData.iconName
+                                size: 13
                                 color: qBtnMouse.containsMouse ? Tokens.accentMauve : Tokens.subtext1
                             }
 
@@ -1094,6 +1672,19 @@ PanelWindow {
                                     aiWin.hoverTooltip = "";
                                     if (qBtn.modelData.id === "ask") {
                                         aiWin.openWithPrompt("");
+                                    } else if (qBtn.modelData.id === "voice") {
+                                        if (aiWin.voiceMuted && aiWin.configStore) {
+                                            aiWin.configStore.voiceMuted = false;
+                                            aiWin.configStore.saveConfig();
+                                            aiWin.showToast("Microphone unmuted");
+                                            return;
+                                        }
+                                        if (aiWin.voiceActive) {
+                                            if (!voiceStopProc.running) voiceStopProc.running = true;
+                                        } else if (!voicePttProc.running) {
+                                            voicePttProc.command = [aiWin.sidrBin, "voice", "ptt", "--provider", aiWin.selectedProvider || "auto"];
+                                            voicePttProc.running = true;
+                                        }
                                     } else if (qBtn.modelData.id === "status") {
                                         aiWin.ctxSystemStatus = true;
                                         aiWin.openWithPrompt("system status diagnostics");
@@ -1139,8 +1730,8 @@ PanelWindow {
     }
 
 
-    // Coucou Obsidian Floating Island Expanded View
-    CoucouIslandPopup {
+    // Sidr Floating Island Expanded View
+    SidrIslandPopup {
         id: popupIsland
         aiWin: aiWin
         anchorHitArea: aiHitArea

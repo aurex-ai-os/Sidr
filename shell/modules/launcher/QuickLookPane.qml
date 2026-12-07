@@ -70,18 +70,25 @@ StyledRect {
             spacing: Tokens.spaceSm
 
             Rectangle {
+                id: qlHeaderIconBox
+                readonly property bool isSidrBrandIcon: {
+                    if (root.activeItem && root.activeItem.iconName === "sidr") return true;
+                    const src = root.activeItem && root.activeItem.iconSource ? String(root.activeItem.iconSource) : "";
+                    return src === "sidr" || src === "sidr-settings" || src === "sidr-store";
+                }
                 Layout.preferredWidth: 28
                 Layout.preferredHeight: 28
                 radius: 8
-                color: root.rgbaTint(Tokens.accentMauve, 0.16)
+                color: qlHeaderIconBox.isSidrBrandIcon ? "transparent" : root.rgbaTint(Tokens.accentMauve, 0.16)
                 border.color: root.rgbaTint(Tokens.accentMauve, 0.35)
-                border.width: 1
+                border.width: qlHeaderIconBox.isSidrBrandIcon ? 0 : 1
 
                 MonoIcon {
                     anchors.centerIn: parent
-                    size: 14
+                    size: qlHeaderIconBox.isSidrBrandIcon ? 26 : 14
                     color: Tokens.accentMauve
                     name: {
+                        if (qlHeaderIconBox.isSidrBrandIcon) return "sidr";
                         if (root.itemKind === "file") {
                             if (root.fileKind === "dir") return "folder";
                             if (root.fileKind === "image") return "image";
@@ -89,7 +96,7 @@ StyledRect {
                             return "search";
                         }
                         if (root.itemKind === "clipboard") return "clipboard";
-                        if (root.itemKind === "app") return "launcher";
+                        if (root.itemKind === "app") return "sidr";
                         if (root.itemKind === "setting") return "settings";
                         if (root.itemKind === "action") return "sparkles";
                         return "info";

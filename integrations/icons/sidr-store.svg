@@ -1,16 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <linearGradient id="bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#89B4FA"/>
-      <stop offset="55%" stop-color="#CBA6F7"/>
-      <stop offset="100%" stop-color="#94E2D5"/>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0D1322" />
+      <stop offset="50%" stop-color="#111C35" />
+      <stop offset="100%" stop-color="#070B14" />
+    </linearGradient>
+    <radialGradient id="glow" cx="35%" cy="25%" r="75%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.45" />
+      <stop offset="55%" stop-color="#2563EB" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#090D16" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.85" />
+      <stop offset="45%" stop-color="#38BDF8" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#1D4ED8" stop-opacity="0.7" />
+    </linearGradient>
+    <linearGradient id="leaf" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#BAE6FD" stop-opacity="0.95" />
+      <stop offset="55%" stop-color="#38BDF8" stop-opacity="0.75" />
+      <stop offset="100%" stop-color="#2563EB" stop-opacity="0.85" />
     </linearGradient>
   </defs>
-  <rect x="6" y="6" width="52" height="52" rx="14" fill="url(#bg)"/>
-  <path d="M23 23V19C23 14.03 27.03 10 32 10C36.97 10 41 14.03 41 19V23" stroke="#11111B" stroke-width="4" stroke-linecap="round"/>
-  <rect x="15" y="21" width="34" height="28" rx="7" fill="#11111B" fill-opacity="0.88"/>
-  <rect x="22" y="28" width="8" height="8" rx="2" fill="#89B4FA"/>
-  <rect x="34" y="28" width="8" height="8" rx="2" fill="#94E2D5"/>
-  <rect x="22" y="39" width="8" height="8" rx="2" fill="#CBA6F7"/>
-  <rect x="34" y="39" width="8" height="8" rx="2" fill="#FAB387"/>
+  
+  <rect x="28" y="28" width="456" height="456" rx="108" fill="url(#bg)" />
+  <rect x="28" y="28" width="456" height="456" rx="108" fill="url(#glow)" />
+  <rect x="31" y="31" width="450" height="450" rx="105" fill="none" stroke="url(#rim)" stroke-width="5" />
+  
+  <g fill="url(#leaf)" stroke="#E0F2FE" stroke-width="2.5" stroke-linejoin="round">
+    <polygon points="256,124 294,202 256,282 218,202" />
+    <polygon points="206,162 246,222 248,292 186,232" opacity="0.85" />
+    <polygon points="306,162 326,232 264,292 266,222" opacity="0.85" />
+    <polygon points="154,218 214,254 244,306 168,284" opacity="0.7" />
+    <polygon points="358,218 344,284 268,306 298,254" opacity="0.7" />
+    <polygon points="136,282 204,296 242,324 166,332" opacity="0.55" />
+    <polygon points="376,282 346,332 270,324 308,296" opacity="0.55" />
+  </g>
 </svg>

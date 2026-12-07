@@ -63,8 +63,7 @@ ColumnLayout {
     readonly property string cacheDir: (Quickshell.env("XDG_CACHE_HOME") || ((Quickshell.env("HOME") || "/home/hell") + "/.cache")) + "/ai-native-shell"
     readonly property string liveJsonPath: root.cacheDir + "/gamepad-live.json"
     readonly property string liveWatchPath: root.cacheDir + "/gamepad-live.watch"
-    readonly property string scriptPath: (Quickshell.env("HOME") || "/home/hell")
-                                         + "/projects/ai-native-shell/scripts/sidr-gamepad.py"
+    readonly property string scriptPath: Tokens.repoRoot + "/scripts/sidr-gamepad.py"
 
     function isKeyLive(logicalKey) {
         return !!(root.liveState && root.liveState.pressed && root.liveState.pressed[logicalKey]);
@@ -107,15 +106,19 @@ ColumnLayout {
         statusProc.running = true;
     }
 
+    property var _pendingSaveCfg: null
+    property string _pendingSaveMsg: ""
+
     function saveConfigObj(nextCfg, msg) {
         root.cfg = nextCfg;
-        saveProc.command = ["python3", root.scriptPath, "save-config", "--json", JSON.stringify(nextCfg)];
+        saveProc._rawOut = "";
         saveProc._toastMsg = msg || "Controller settings synced live";
+        saveProc.command = ["python3", root.scriptPath, "save-config", "--json", JSON.stringify(nextCfg)];
         saveProc.running = false;
         saveProc.running = true;
     }
 
-    function patchConfig(patch, msg) {
+    function patchConfig(patch, msg, debounce) {
         const nextCfg = Object.assign({}, root.cfg || {});
         const keys = Object.keys(patch || {});
         for (let i = 0; i < keys.length; i++) {
@@ -124,7 +127,15 @@ ColumnLayout {
         if (patch.active_preset === undefined && patch.enabled === undefined && patch.exclusive_grab === undefined) {
             nextCfg.active_preset = "custom";
         }
-        root.saveConfigObj(nextCfg, msg);
+        if (debounce) {
+            root.cfg = nextCfg;
+            root._pendingSaveCfg = nextCfg;
+            root._pendingSaveMsg = msg || "Controller settings synced live";
+            saveDebounceTimer.restart();
+        } else {
+            saveDebounceTimer.stop();
+            root.saveConfigObj(nextCfg, msg);
+        }
     }
 
     function applyPreset(presetId) {
@@ -202,7 +213,21 @@ ColumnLayout {
     }
 
     Timer {
-        interval: 40
+        id: saveDebounceTimer
+        interval: 150
+        repeat: false
+        onTriggered: {
+            if (root._pendingSaveCfg !== null) {
+                const cfgObj = root._pendingSaveCfg;
+                const msg = root._pendingSaveMsg;
+                root._pendingSaveCfg = null;
+                root.saveConfigObj(cfgObj, msg);
+            }
+        }
+    }
+
+    Timer {
+        interval: root.daemonRunning ? 80 : 500
         repeat: true
         running: root.tabVisible
         onTriggered: liveFile.reload()
@@ -265,26 +290,67 @@ ColumnLayout {
     Process {
         id: saveProc
         property string _toastMsg: ""
+        property string _rawOut: ""
         running: false
         stdout: StdioCollector {
-            onStreamFinished: {
-                root.busy = false;
-                root.showToast(saveProc._toastMsg, false);
-                root.loadStatus();
+            onStreamFinished: saveProc._rawOut = (text || "").trim()
+        }
+        onExited: function(code) {
+            root.busy = false;
+            const raw = saveProc._rawOut;
+            saveProc._rawOut = "";
+            let ok = (code === 0);
+            let errMsg = "";
+            if (raw !== "") {
+                try {
+                    const obj = JSON.parse(raw);
+                    if (obj && (obj.ok === false || obj.error)) {
+                        ok = false;
+                        errMsg = String(obj.error || obj.message || "Failed to save controller config");
+                    }
+                } catch (e) {}
             }
+            if (ok) {
+                root.showToast(saveProc._toastMsg, false);
+            } else {
+                root.showToast(errMsg || ("Save failed (exit " + code + ")"), true);
+            }
+            root.loadStatus();
         }
     }
 
     Process {
         id: actionProc
         property string _toastMsg: ""
+        property string _rawOut: ""
         running: false
+        onRunningChanged: {
+            if (actionProc.running) actionProc._rawOut = "";
+        }
         stdout: StdioCollector {
-            onStreamFinished: {
-                root.busy = false;
-                root.showToast(actionProc._toastMsg, false);
-                root.loadStatus();
+            onStreamFinished: actionProc._rawOut = (text || "").trim()
+        }
+        onExited: function(code) {
+            root.busy = false;
+            const raw = actionProc._rawOut;
+            actionProc._rawOut = "";
+            let ok = (code === 0);
+            let errMsg = "";
+            if (raw !== "") {
+                try {
+                    const obj = JSON.parse(raw);
+                    if (obj && (obj.ok === false || obj.error)) {
+                        ok = false;
+                        errMsg = String(obj.error || obj.message || "Controller action failed");
+                    }
+                } catch (e) {}
             }
+            if (ok) {
+                root.showToast(actionProc._toastMsg, false);
+            } else {
+                root.showToast(errMsg || ("Action failed (exit " + code + ")"), true);
+            }
+            root.loadStatus();
         }
     }
 
@@ -1090,7 +1156,7 @@ ColumnLayout {
             stepSize: 0.05
             decimals: 2
             suffix: "x"
-            onValueEdited: function(v) { root.patchConfig({ mouse_sensitivity: v }); }
+            onValueEdited: function(v) { root.patchConfig({ mouse_sensitivity: v }, "Updated look sensitivity", true); }
         }
 
         SettingsSliderRow {
@@ -1101,7 +1167,7 @@ ColumnLayout {
             to: 30
             stepSize: 1
             suffix: "%"
-            onValueEdited: function(v) { root.patchConfig({ left_deadzone: v / 100.0 }); }
+            onValueEdited: function(v) { root.patchConfig({ left_deadzone: v / 100.0 }, "Updated left deadzone", true); }
         }
 
         SettingsSliderRow {
@@ -1112,7 +1178,7 @@ ColumnLayout {
             to: 30
             stepSize: 1
             suffix: "%"
-            onValueEdited: function(v) { root.patchConfig({ right_deadzone: v / 100.0 }); }
+            onValueEdited: function(v) { root.patchConfig({ right_deadzone: v / 100.0 }, "Updated right deadzone", true); }
         }
 
         SettingsSliderRow {
@@ -1123,7 +1189,7 @@ ColumnLayout {
             to: 30
             stepSize: 1
             suffix: "%"
-            onValueEdited: function(v) { root.patchConfig({ trigger_threshold: v / 100.0 }); }
+            onValueEdited: function(v) { root.patchConfig({ trigger_threshold: v / 100.0 }, "Updated trigger threshold", true); }
         }
 
         SettingsSegmentedRow {
@@ -1174,6 +1240,13 @@ ColumnLayout {
             label: "Invert Right Stick Y"
             checked: !!root.cfg.invert_right_y
             onToggled: function(val) { root.patchConfig({ invert_right_y: val }); }
+        }
+
+        SettingsToggleRow {
+            label: "Rumble Passthrough"
+            description: "Forward force-feedback vibration from the virtual Xbox 360 pad to the physical controller"
+            checked: root.cfg.rumble_passthrough !== false
+            onToggled: function(val) { root.patchConfig({ rumble_passthrough: val }, "Updated rumble passthrough"); }
         }
     }
 

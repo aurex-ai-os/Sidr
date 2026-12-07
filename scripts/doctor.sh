@@ -526,6 +526,49 @@ run_audit() {
     report_ok "Windows App Launchers" "${win_app_count} registered desktop entries, ${win_icon_count} extracted icons"
 
     echo
+    echo "${C_BOLD}7. Sidr AI Runtime, Config & SQLite Databases (sidr doctor)${C_RESET}"
+    local sidr_py=""
+    if [[ -x "$REPO_ROOT/services/.venv/bin/python" ]]; then
+        sidr_py="$REPO_ROOT/services/.venv/bin/python"
+    elif command -v python3 >/dev/null 2>&1; then
+        sidr_py="$(command -v python3)"
+    fi
+
+    if [[ -n "$sidr_py" ]] && [[ -f "$REPO_ROOT/services/sidr_ai/observability/diagnostics.py" ]]; then
+        local ai_doc_json=""
+        if ai_doc_json="$(PYTHONPATH="$REPO_ROOT/services:$REPO_ROOT/services/src" "$sidr_py" -m sidr_ai.cli doctor 2>/dev/null)"; then
+            local ai_summary
+            ai_summary="$(
+                "$sidr_py" -c '
+import json, sys
+d = json.loads(sys.argv[1])
+cfg = d.get("config", {})
+sec = d.get("security", {})
+dbs = d.get("databases", {})
+init_cnt = sum(1 for v in dbs.values() if v.get("exists"))
+tot_kb = round(int(d.get("total_db_bytes", 0)) / 1024.0, 1)
+print(f"status={d.get(\"status\")}, config_valid={cfg.get(\"valid\")}, dbs_init={init_cnt}/4 ({tot_kb} KiB), stop={sec.get(\"emergency_stop\", {}).get(\"stopped\", False)}, pending={sec.get(\"pending_approvals\", 0)}")
+' "$ai_doc_json" 2>/dev/null || echo "healthy"
+            )"
+            report_ok "Sidr AI Runtime (doctor)" "$ai_summary"
+        else
+            # Keep scripts/doctor.sh non-blocking if optional AI dependencies are absent,
+            # while still flagging explicit config/database corruption when JSON returned.
+            if [[ -n "$ai_doc_json" ]] && "$sidr_py" -c 'import json,sys; d=json.loads(sys.argv[1]); sys.exit(0 if d.get("ok") else 1)' "$ai_doc_json" 2>/dev/null; then
+                report_ok "Sidr AI Runtime (doctor)" "healthy"
+            elif [[ -n "$ai_doc_json" ]]; then
+                local ai_err
+                ai_err="$("$sidr_py" -c 'import json,sys; d=json.loads(sys.argv[1]); issues=d.get("issues") or []; print("; ".join(issues) if issues else (d.get("config",{}).get("error") or d.get("status","degraded")))' "$ai_doc_json" 2>/dev/null || echo "degraded")"
+                report_warn "Sidr AI Runtime (doctor)" "Degraded: $ai_err"
+            else
+                report_warn "Sidr AI Runtime (doctor)" "Optional Python AI runtime dependencies unavailable in $sidr_py"
+            fi
+        fi
+    else
+        report_warn "Sidr AI Runtime (doctor)" "Python interpreter not found; skipping AI DB & config audit"
+    fi
+
+    echo
     printf "Summary: %s%d OK%s | %s%d WARN%s | %s%d FIX%s\n" \
         "$C_GREEN" "$PASS_COUNT" "$C_RESET" \
         "$C_YELLOW" "$WARN_COUNT" "$C_RESET" \

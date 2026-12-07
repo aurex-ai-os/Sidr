@@ -107,7 +107,7 @@ fi
 CLEAN_TEXT="$(printf '%s' "$TEXT" | python3 -c 'import sys; print(sys.stdin.read().strip(), end="")')"
 
 if [ -z "$CLEAN_TEXT" ]; then
-  notify-send "Grab Text" "No readable text detected in selection."
+  notify-send -i sidr "Grab Text" "No readable text detected in selection."
   exit 0
 fi
 
@@ -118,8 +118,8 @@ if [ "$DEST" = "save" ]; then
   TXT_FILE="$OUT_DIR/text_$(date +%Y%m%d_%H%M%S).txt"
   printf '%s\n' "$CLEAN_TEXT" > "$TXT_FILE"
   PREVIEW="$(printf '%s' "$CLEAN_TEXT" | tr '\n' ' ' | cut -c1-110)"
-  notify-send "Text Grabbed" "Saved to $TXT_FILE and copied: $PREVIEW"
+  notify-send -i sidr "Text Grabbed" "Saved to $TXT_FILE and copied: $PREVIEW"
 else
   PREVIEW="$(printf '%s' "$CLEAN_TEXT" | tr '\n' ' ' | cut -c1-110)"
-  notify-send "Text Copied" "$PREVIEW"
+  notify-send -i sidr "Text Copied" "$PREVIEW"
 fi

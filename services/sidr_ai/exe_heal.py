@@ -16,7 +16,13 @@ from ai_shell.config import ActionTier
 from .broker import SafetyBroker
 
 AGENT_STATE_PATH = Path.home() / ".local" / "share" / "sidr" / "agent-state.json"
-SHELL_QML_PATH = Path.home() / "projects" / "ai-native-shell" / "shell" / "shell.qml"
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_DEFAULT_SHELL_QML = _REPO_ROOT / "shell" / "shell.qml"
+SHELL_QML_PATH = (
+    _DEFAULT_SHELL_QML
+    if _DEFAULT_SHELL_QML.is_file()
+    else Path.home() / "projects" / "ai-native-shell" / "shell" / "shell.qml"
+)
 
 _MISSING_DLL_RE = re.compile(
     r"(?:import_dll\s+Library|Module\s+not\s+found|cannot\s+find)\s+([A-Za-z0-9_.-]+\.dll)",

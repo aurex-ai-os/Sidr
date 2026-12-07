@@ -4,6 +4,7 @@ import QtQuick
 import QtMultimedia
 import Quickshell
 import Quickshell.Io
+import "../../themes"
 import "./compat"
 
 Scope {
@@ -16,7 +17,7 @@ Scope {
         + "/sidr/lockscreen-wallpapers"
     readonly property string cacheDirectory: (Quickshell.env("XDG_CACHE_HOME") || home + "/.cache")
         + "/sidr/lockscreen-video"
-    readonly property string helper: decodeURIComponent(Qt.resolvedUrl("../../../scripts/lockscreen_wallpapers.py").toString().replace(/^file:\/\//, ""))
+    readonly property string helper: Tokens.repoRoot + "/scripts/lockscreen_wallpapers.py"
     readonly property int outputHeight: Math.max(0, ...Quickshell.screens.map(screen =>
         Math.min(screen.width, screen.height) * screen.devicePixelRatio))
     readonly property bool reduceForBlur: Config.customLockscreen.wallpaperBlur >= 50

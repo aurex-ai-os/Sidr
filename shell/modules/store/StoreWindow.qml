@@ -249,10 +249,14 @@ FloatingWindow {
 
                         Image {
                             source: "../../assets/icons/sidr-store.svg"
-                            sourceSize.width: 24
-                            sourceSize.height: 24
+                            cache: false
+                            sourceSize.width: 48
+                            sourceSize.height: 48
                             Layout.preferredWidth: 24
                             Layout.preferredHeight: 24
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                            mipmap: true
                         }
 
                         ColumnLayout {

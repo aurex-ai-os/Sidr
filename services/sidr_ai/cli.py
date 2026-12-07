@@ -35,8 +35,13 @@ from .events import build_screen_annotate_event, build_screen_clear_event, emit_
 from .exe_heal import emit_exe_diagnostic_event
 from .hooks import install_all_hooks
 from .mcp import McpManager
-from .memory import MEMORY_CATEGORIES, MemoryStore
-from .observability import collect_runtime_health
+from .memory import (
+    MEMORY_CATEGORIES,
+    MemoryStore,
+    export_encrypted_sync,
+    import_encrypted_sync,
+)
+from .observability import collect_runtime_health, create_diagnostic_bundle
 from .omniroute import (
     SIDR_DATA_DIR,
 )
@@ -60,8 +65,15 @@ from .research import (
     safe_fetch_url,
     search_web,
 )
-from .runtime import TaskManager, TaskPlanner
+from .runtime import (
+    SidrDaemonServer,
+    TaskManager,
+    TaskPlanner,
+    default_daemon_socket_path,
+    try_daemon_call,
+)
 from .security import extract_secrets_from_env_file
+from .security.secrets_store import export_secrets_map, store_secret, update_secrets_batch
 from .skills import (
     SkillLoader,
     install_skill,
@@ -87,11 +99,19 @@ from .voice import (
 from .webapp import handle_webapp_args, register_webapp_subparser
 
 AGENT_STATE_PATH = Path.home() / ".local" / "share" / "sidr" / "agent-state.json"
-SHELL_QML_PATH = Path.home() / "projects" / "ai-native-shell" / "shell" / "shell.qml"
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_DEFAULT_SHELL_QML = _REPO_ROOT / "shell" / "shell.qml"
+SHELL_QML_PATH = (
+    _DEFAULT_SHELL_QML
+    if _DEFAULT_SHELL_QML.is_file()
+    else Path.home() / "projects" / "ai-native-shell" / "shell" / "shell.qml"
+)
 
 
 def _dispatch_quickshell_event(payload: dict[str, Any]) -> bool:
     """Push agent state to live Quickshell IpcHandler if running (silent no-op otherwise)."""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return False
     shell_qml = SHELL_QML_PATH
     if not shell_qml.is_file():
         return False
@@ -139,6 +159,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
         context=ctx,
         conversation_id=getattr(args, "conversation", "") or "",
         failover_enabled=False if getattr(args, "no_failover", False) else None,
+        lite_mode=True if getattr(args, "lite", False) else None,
     )
     res = runner.run_turn(req, emit_stdout=True)
     return 0 if res.get("ok") else 1
@@ -643,6 +664,14 @@ def cmd_voice(args: argparse.Namespace) -> int:
     data_dir = Path(args.data_dir).expanduser() if getattr(args, "data_dir", "") else None
     act = args.voice_action
 
+    if act == "download-model":
+        from .voice import download_parakeet_model
+
+        tdir = Path(args.target_dir).expanduser() if getattr(args, "target_dir", "") else None
+        res_dl = download_parakeet_model(target_dir=tdir)
+        print(json.dumps(res_dl, ensure_ascii=False))
+        return 0 if res_dl.get("ok") else 1
+
     if act == "devices":
         env_info = discover_audio_devices()
         print(json.dumps({"ok": True, **env_info.to_dict()}, ensure_ascii=False))
@@ -870,6 +899,24 @@ def cmd_memory(args: argparse.Namespace) -> int:
             return 1
         print(json.dumps({"ok": True, **counts}, ensure_ascii=False))
         return 0
+
+    if act == "sync":
+        sync_op = args.sync_op
+        s_dir = Path(args.sync_dir or cfg.ai.sync_dir or "~/.local/share/sidr/sync").expanduser()
+        pw = str(getattr(args, "passphrase", "") or "").strip()
+        if not pw:
+            print(json.dumps({"ok": False, "error": "--passphrase is required"}))
+            return 1
+        if sync_op == "export":
+            res_exp = export_encrypted_sync(sync_dir=s_dir, passphrase=pw, data_dir=data_dir)
+            print(json.dumps(res_exp, ensure_ascii=False))
+            return 0
+        if sync_op == "import":
+            in_file = s_dir / "sidr-memory-sync.enc"
+            res_imp = import_encrypted_sync(sync_file=in_file, passphrase=pw, data_dir=data_dir)
+            print(json.dumps(res_imp, ensure_ascii=False))
+            return 0
+        return 1
 
     return 1
 
@@ -1935,6 +1982,12 @@ def cmd_dev(args: argparse.Namespace) -> int:
 def cmd_doctor(args: argparse.Namespace) -> int:
     cfg_path = Path(args.config).expanduser() if getattr(args, "config", "") else None
     data_dir = Path(args.data_dir).expanduser() if getattr(args, "data_dir", "") else None
+    bundle_opt = getattr(args, "bundle", None)
+    if bundle_opt is not None:
+        out_p = Path(bundle_opt).expanduser() if bundle_opt else None
+        packed = create_diagnostic_bundle(out_p, config_path=cfg_path, data_dir=data_dir)
+        print(json.dumps({"ok": True, "bundle": str(packed)}, ensure_ascii=False))
+        return 0
     health = collect_runtime_health(config_path=cfg_path, data_dir=data_dir)
     if getattr(args, "pretty", False):
         print(json.dumps(health, indent=2, ensure_ascii=False))
@@ -1963,6 +2016,139 @@ def cmd_omniroute(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_daemon(args: argparse.Namespace) -> int:
+    act = args.daemon_action
+    raw_sock = str(getattr(args, "socket", "") or "").strip()
+    sock_path = Path(raw_sock).expanduser() if raw_sock else default_daemon_socket_path()
+    raw_data = str(getattr(args, "data_dir", "") or "").strip()
+    data_dir = Path(raw_data).expanduser() if raw_data else None
+
+    if act == "status":
+        res = try_daemon_call("status", socket_path=sock_path, timeout_s=1.0)
+        if res is None:
+            print(json.dumps({"ok": True, "running": False, "socket": str(sock_path)}))
+            return 0
+        print(json.dumps({"running": True, **res}, ensure_ascii=False))
+        return 0 if res.get("ok") else 1
+
+    if act == "stop":
+        res = try_daemon_call("shutdown", socket_path=sock_path, timeout_s=2.0)
+        if res is None:
+            print(json.dumps({"ok": True, "stopped": False, "note": "Daemon not running."}))
+            return 0
+        print(json.dumps(res, ensure_ascii=False))
+        return 0 if res.get("ok") else 1
+
+    if act == "start":
+        existing = try_daemon_call("ping", socket_path=sock_path, timeout_s=0.5)
+        if existing and existing.get("ok"):
+            print(
+                json.dumps(
+                    {"ok": True, "already_running": True, "socket": str(sock_path), **existing}
+                )
+            )
+            return 0
+        ttl = getattr(args, "idle_ttl", None)
+        if getattr(args, "foreground", False):
+            srv = SidrDaemonServer(
+                socket_path=sock_path,
+                data_dir=data_dir,
+                idle_ttl_s=float(ttl) if ttl is not None else None,
+            )
+            srv.serve_forever()
+            return 0
+        cmd = [sys.executable, "-m", "sidr_ai", "daemon", "start", "--foreground"]
+        if raw_sock:
+            cmd.extend(["--socket", str(sock_path)])
+        if raw_data:
+            cmd.extend(["--data-dir", str(raw_data)])
+        if ttl is not None:
+            cmd.extend(["--idle-ttl", str(float(ttl))])
+        subprocess.Popen(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            pong = try_daemon_call("ping", socket_path=sock_path, timeout_s=0.3)
+            if pong and pong.get("ok"):
+                print(json.dumps({"ok": True, "socket": str(sock_path), **pong}))
+                return 0
+            time.sleep(0.05)
+        print(json.dumps({"ok": False, "error": "Daemon failed to respond on Unix socket."}))
+        return 1
+    return 1
+
+
+def cmd_feedback(args: argparse.Namespace) -> int:
+    rating = "bad" if getattr(args, "bad", False) else "good"
+    note = str(getattr(args, "note", "") or "").strip()
+    raw_data = str(getattr(args, "data_dir", "") or "").strip()
+    data_dir = Path(raw_data).expanduser() if raw_data else None
+    broker = SafetyBroker(data_dir=data_dir)
+    payload: dict[str, Any] = {
+        "kind": "turn_feedback",
+        "rating": rating,
+        "conversation_id": str(getattr(args, "conversation", "") or ""),
+        "provider": str(getattr(args, "provider", "") or ""),
+        "model": str(getattr(args, "model", "") or ""),
+        "note": note,
+    }
+    broker.append_audit(payload)
+    if note:
+        mem = MemoryStore(data_dir=data_dir)
+        mem.remember(
+            f"Response feedback ({rating}): {note}",
+            category="preference",
+        )
+    print(json.dumps({"ok": True, **payload}, ensure_ascii=False))
+    return 0
+
+
+def cmd_secrets(args: argparse.Namespace) -> int:
+    action = str(getattr(args, "secrets_action", "") or "")
+    raw_env = str(getattr(args, "env_file", "") or "").strip()
+    env_path = Path(raw_env).expanduser() if raw_env else None
+    if action == "get-json":
+        data = export_secrets_map(
+            env_path=env_path,
+            include_file_only=bool(getattr(args, "file_only", False)),
+        )
+        print(json.dumps(data, ensure_ascii=False))
+        return 0
+    if action == "set-batch":
+        raw_in = sys.stdin.readline()
+        try:
+            payload = json.loads(raw_in or "{}")
+        except json.JSONDecodeError as exc:
+            print(json.dumps({"ok": False, "error": f"Invalid JSON on stdin: {exc}"}))
+            return 1
+        if not isinstance(payload, dict):
+            print(json.dumps({"ok": False, "error": "Stdin payload must be a JSON object"}))
+            return 1
+        updates = {str(k): str(v or "") for k, v in payload.items()}
+        try:
+            backends = update_secrets_batch(updates, env_path=env_path)
+        except ValueError as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}))
+            return 1
+        print(json.dumps({"ok": True, "backends": backends}, ensure_ascii=False))
+        return 0
+    if action == "set":
+        key = str(getattr(args, "key", "") or "").strip()
+        raw_val = sys.stdin.readline().rstrip("\r\n")
+        try:
+            backend = store_secret(key, raw_val, env_path=env_path)
+        except ValueError as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}))
+            return 1
+        print(json.dumps({"ok": True, "key": key, "backend": backend}, ensure_ascii=False))
+        return 0
+    return 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sidr_ai", description="Sidr Zero-Idle-RAM AI CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1980,6 +2166,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--local-only",
         action="store_true",
         help="Force safety.local_only=True for this invocation",
+    )
+    p_ask.add_argument(
+        "--lite",
+        action="store_true",
+        help="Cap prompt context budget at 12k tokens for fast lightweight turns",
     )
 
     p_app = sub.add_parser("approve", help="Approve or deny a deferred Tier 1/2 tool request")
@@ -2027,16 +2218,40 @@ def build_parser() -> argparse.ArgumentParser:
     p_stop.add_argument("--reason", default="Emergency stop triggered via CLI")
     p_stop.add_argument("--data-dir", default="", help="Override Sidr data directory")
 
+    # Shared SUPPRESS-default parent parsers so flags work either before or after subcommands.
+    def _suppressed_parent(*flags: str) -> argparse.ArgumentParser:
+        p = argparse.ArgumentParser(add_help=False)
+        for fl in flags:
+            p.add_argument(fl, default=argparse.SUPPRESS)
+        return p
+
+    mem_common = _suppressed_parent("--data-dir")
+    voice_common = _suppressed_parent("--data-dir")
+    tasks_common = _suppressed_parent("--data-dir")
+    res_common = _suppressed_parent("--config", "--data-dir")
+    res_common.add_argument("--local-only", action="store_true", default=argparse.SUPPRESS)
+    docs_common = _suppressed_parent("--config", "--data-dir")
+    rtn_common = _suppressed_parent("--config", "--data-dir")
+    vis_common = _suppressed_parent("--config", "--data-dir")
+    dev_common = _suppressed_parent("--config", "--data-dir", "--project-root")
+    dev_common.add_argument(
+        "--strictness", default=argparse.SUPPRESS, choices=("balanced", "strict")
+    )
+
     p_mem = sub.add_parser("memory", help="Manage structured SQLite AI persistent memory")
     p_mem.add_argument("--data-dir", default="", help="Override Sidr data directory")
     mem_sub = p_mem.add_subparsers(dest="memory_action", required=True)
 
-    p_m_list = mem_sub.add_parser("list", help="List stored persistent memories")
+    p_m_list = mem_sub.add_parser(
+        "list", parents=[mem_common], help="List stored persistent memories"
+    )
     p_m_list.add_argument("--category", default="", choices=("", *MEMORY_CATEGORIES))
     p_m_list.add_argument("--project", default="")
     p_m_list.add_argument("--limit", type=int, default=100)
 
-    p_m_add = mem_sub.add_parser("add", help="Add a structured persistent memory")
+    p_m_add = mem_sub.add_parser(
+        "add", parents=[mem_common], help="Add a structured persistent memory"
+    )
     p_m_add.add_argument("text", nargs="?", default="", help="Memory text")
     p_m_add.add_argument("--content", default="", help="Memory text (flag form)")
     p_m_add.add_argument("--category", default="", choices=("", *MEMORY_CATEGORIES))
@@ -2045,14 +2260,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_m_add.add_argument("--importance", type=float, default=0.65)
     p_m_add.add_argument("--ttl-days", type=float, default=None)
 
-    p_m_search = mem_sub.add_parser("search", help="Hybrid search stored memories")
+    p_m_search = mem_sub.add_parser(
+        "search", parents=[mem_common], help="Hybrid search stored memories"
+    )
     p_m_search.add_argument("text", nargs="?", default="", help="Search query")
     p_m_search.add_argument("--query", default="", help="Search query (flag form)")
     p_m_search.add_argument("--category", default="", choices=("", *MEMORY_CATEGORIES))
     p_m_search.add_argument("--project", default="")
     p_m_search.add_argument("--limit", type=int, default=10)
 
-    p_m_del = mem_sub.add_parser("delete", help="Delete one or more stored memories")
+    p_m_del = mem_sub.add_parser(
+        "delete", parents=[mem_common], help="Delete one or more stored memories"
+    )
     p_m_del.add_argument("target_id", nargs="?", default="", help="Memory ID to delete")
     p_m_del.add_argument("--id", default="", help="Memory ID to delete (flag form)")
     p_m_del.add_argument("--query", default="", help="Delete matching memories")
@@ -2060,14 +2279,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_m_del.add_argument("--category", default="", choices=("", *MEMORY_CATEGORIES))
     p_m_del.add_argument("--all", action="store_true", help="Clear all matching memories")
 
-    p_m_exp = mem_sub.add_parser("export", help="Export SQLite memories to Markdown")
+    p_m_exp = mem_sub.add_parser(
+        "export", parents=[mem_common], help="Export SQLite memories to Markdown"
+    )
     p_m_exp.add_argument("path", nargs="?", default="", help="Optional output Markdown path")
     p_m_exp.add_argument("--output", default="", help="Optional output Markdown path")
 
-    p_m_imp = mem_sub.add_parser("import", help="Import Markdown memories into SQLite")
+    p_m_imp = mem_sub.add_parser(
+        "import", parents=[mem_common], help="Import Markdown memories into SQLite"
+    )
     p_m_imp.add_argument("path", nargs="?", default="", help="Markdown file path")
     p_m_imp.add_argument("--input", default="", help="Markdown file path (flag form)")
     p_m_imp.add_argument("--markdown", default="", help="Inline Markdown content")
+
+    p_m_sync = mem_sub.add_parser(
+        "sync", parents=[mem_common], help="Export/import AES-256-GCM encrypted memory bundles"
+    )
+    p_m_sync.add_argument("sync_op", choices=("export", "import"))
+    p_m_sync.add_argument("--sync-dir", default="")
+    p_m_sync.add_argument("--passphrase", required=True)
 
     p_sch = sub.add_parser(
         "schedule-template", help="Generate 0-RAM systemd --user timer + service"
@@ -2146,36 +2376,58 @@ def build_parser() -> argparse.ArgumentParser:
     p_voice = sub.add_parser("voice", help="Local-first voice pipeline (PipeWire/VAD/STT/TTS)")
     p_voice.add_argument("--data-dir", default="", help="Optional Sidr data directory")
     voice_sub = p_voice.add_subparsers(dest="voice_action", required=True)
-    voice_sub.add_parser("status", help="Show voice config, backends, mic mute & stop latch state")
-    voice_sub.add_parser("devices", help="List PipeWire/PulseAudio microphones & speakers")
-    p_v_ptt = voice_sub.add_parser("ptt", help="Run a single push-to-talk voice turn")
+    voice_sub.add_parser(
+        "status",
+        parents=[voice_common],
+        help="Show voice config, backends, mic mute & stop latch state",
+    )
+    voice_sub.add_parser(
+        "devices", parents=[voice_common], help="List PipeWire/PulseAudio microphones & speakers"
+    )
+    p_v_ptt = voice_sub.add_parser(
+        "ptt", parents=[voice_common], help="Run a single push-to-talk voice turn"
+    )
     p_v_ptt.add_argument("--provider", default="auto")
     p_v_ptt.add_argument("--model", default="")
     p_v_ptt.add_argument("--conversation", default="")
     p_v_ptt.add_argument("--text", default="", help="Optional transcript override instead of mic")
     p_v_ptt.add_argument("--max-frames", type=int, default=220)
     p_v_ptt.add_argument("--no-speak", action="store_true", help="Skip TTS reply playback")
-    p_v_say = voice_sub.add_parser("say", help="Speak text via policy-gated TTS")
+    p_v_say = voice_sub.add_parser(
+        "say", parents=[voice_common], help="Speak text via policy-gated TTS"
+    )
     p_v_say.add_argument("--text", required=True)
     p_v_say.add_argument("--voice", default="")
     p_v_say.add_argument("--speed", type=float, default=None)
-    voice_sub.add_parser("stop", help="Immediately interrupt active TTS/voice capture")
+    voice_sub.add_parser(
+        "stop", parents=[voice_common], help="Immediately interrupt active TTS/voice capture"
+    )
+    p_v_dl = voice_sub.add_parser(
+        "download-model",
+        parents=[voice_common],
+        help="Lazily download local ONNX Parakeet TDT speech recognition model files",
+    )
+    p_v_dl.add_argument("--target-dir", default="")
 
     p_tasks = sub.add_parser("tasks", help="Manage persistent background tasks & specialist agents")
     p_tasks.add_argument("--data-dir", default="", help="Override Sidr data directory")
     tasks_sub = p_tasks.add_subparsers(dest="tasks_action", required=True)
 
-    p_t_list = tasks_sub.add_parser("list", help="List persisted background tasks")
+    p_t_list = tasks_sub.add_parser(
+        "list", parents=[tasks_common], help="List persisted background tasks"
+    )
     p_t_list.add_argument("--status", default="")
     p_t_list.add_argument("--limit", type=int, default=50)
 
     p_t_show = tasks_sub.add_parser(
-        "show", help="Inspect a background task and its step checkpoints"
+        "show", parents=[tasks_common], help="Inspect a background task and its step checkpoints"
     )
     p_t_show.add_argument("task_id", nargs="?", default="", help="Task ID")
     p_t_show.add_argument("--id", default="", help="Task ID (flag form)")
 
-    p_t_run = tasks_sub.add_parser("run", help="Plan and run a background specialist task")
+    p_t_run = tasks_sub.add_parser(
+        "run", parents=[tasks_common], help="Plan and run a background specialist task"
+    )
     p_t_run.add_argument("goal_pos", nargs="?", default="", help="Task goal prompt")
     p_t_run.add_argument("--goal", default="", help="Task goal prompt (flag form)")
     p_t_run.add_argument("--title", default="")
@@ -2187,12 +2439,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_t_run.add_argument("--approve-plan", action="store_true")
     p_t_run.add_argument("--plan-only", action="store_true")
 
-    p_t_pause = tasks_sub.add_parser("pause", help="Pause an active background task")
+    p_t_pause = tasks_sub.add_parser(
+        "pause", parents=[tasks_common], help="Pause an active background task"
+    )
     p_t_pause.add_argument("task_id", nargs="?", default="")
     p_t_pause.add_argument("--id", default="")
     p_t_pause.add_argument("--reason", default="")
 
-    p_t_resume = tasks_sub.add_parser("resume", help="Resume a paused, waiting, or failed task")
+    p_t_resume = tasks_sub.add_parser(
+        "resume", parents=[tasks_common], help="Resume a paused, waiting, or failed task"
+    )
     p_t_resume.add_argument("task_id", nargs="?", default="")
     p_t_resume.add_argument("--id", default="")
     p_t_resume.add_argument("--approve-plan", action="store_true")
@@ -2203,12 +2459,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_t_resume.add_argument("--plan-only", action="store_true")
 
-    p_t_cancel = tasks_sub.add_parser("cancel", help="Cancel a task and clean up child processes")
+    p_t_cancel = tasks_sub.add_parser(
+        "cancel", parents=[tasks_common], help="Cancel a task and clean up child processes"
+    )
     p_t_cancel.add_argument("task_id", nargs="?", default="")
     p_t_cancel.add_argument("--id", default="")
     p_t_cancel.add_argument("--reason", default="Cancelled via CLI")
 
-    tasks_sub.add_parser("recover", help="Recover interrupted in-flight tasks from SQLite")
+    tasks_sub.add_parser(
+        "recover", parents=[tasks_common], help="Recover interrupted in-flight tasks from SQLite"
+    )
 
     p_skills = sub.add_parser("skills", help="Manage declarative SKILL.md instruction packs")
     skills_sub = p_skills.add_subparsers(dest="skills_action", required=True)
@@ -2292,13 +2552,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_res.add_argument("--local-only", action="store_true")
     res_sub = p_res.add_subparsers(dest="research_action", required=True)
 
-    p_r_q = res_sub.add_parser("query", help="Search the web with query expansion & dedup")
+    p_r_q = res_sub.add_parser(
+        "query", parents=[res_common], help="Search the web with query expansion & dedup"
+    )
     p_r_q.add_argument("text", nargs="?", default="")
     p_r_q.add_argument("--query", default="")
     p_r_q.add_argument("--provider", default="")
     p_r_q.add_argument("--limit", type=int, default=6)
 
-    p_r_f = res_sub.add_parser("fetch", help="Fetch URL safely and extract readable text")
+    p_r_f = res_sub.add_parser(
+        "fetch", parents=[res_common], help="Fetch URL safely and extract readable text"
+    )
     p_r_f.add_argument("target_url", nargs="?", default="")
     p_r_f.add_argument("--url", default="")
 
@@ -2307,23 +2571,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_docs.add_argument("--data-dir", default="")
     docs_sub = p_docs.add_subparsers(dest="docs_action", required=True)
 
-    p_d_idx = docs_sub.add_parser("index", help="Index local files/directories via PathPolicy")
+    p_d_idx = docs_sub.add_parser(
+        "index", parents=[docs_common], help="Index local files/directories via PathPolicy"
+    )
     p_d_idx.add_argument("target_path", nargs="?", default="")
     p_d_idx.add_argument("--path", default="")
     p_d_idx.add_argument("--collection", default="default")
     p_d_idx.add_argument("--force", action="store_true")
 
-    p_d_srch = docs_sub.add_parser("search", help="Search indexed document chunks")
+    p_d_srch = docs_sub.add_parser(
+        "search", parents=[docs_common], help="Search indexed document chunks"
+    )
     p_d_srch.add_argument("text", nargs="?", default="")
     p_d_srch.add_argument("--query", default="")
     p_d_srch.add_argument("--collection", default="")
     p_d_srch.add_argument("--limit", type=int, default=8)
 
-    p_d_list = docs_sub.add_parser("list", help="List indexed documents & FTS5 stats")
+    p_d_list = docs_sub.add_parser(
+        "list", parents=[docs_common], help="List indexed documents & FTS5 stats"
+    )
     p_d_list.add_argument("--collection", default="")
     p_d_list.add_argument("--limit", type=int, default=100)
 
-    p_d_rem = docs_sub.add_parser("remove", help="Remove an indexed document by ID or path")
+    p_d_rem = docs_sub.add_parser(
+        "remove", parents=[docs_common], help="Remove an indexed document by ID or path"
+    )
     p_d_rem.add_argument("target_id", nargs="?", default="")
     p_d_rem.add_argument("--target", default="")
 
@@ -2334,14 +2606,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_rtn.add_argument("--data-dir", default="")
     rtn_sub = p_rtn.add_subparsers(dest="routines_action", required=True)
 
-    p_rt_list = rtn_sub.add_parser("list", help="List persisted routines and reminders")
+    p_rt_list = rtn_sub.add_parser(
+        "list", parents=[rtn_common], help="List persisted routines and reminders"
+    )
     p_rt_list.add_argument(
         "--all", action="store_true", help="Include completed one-shot reminders"
     )
     p_rt_list.add_argument("--enabled-only", action="store_true")
     p_rt_list.add_argument("--kind", default="", choices=("", *VALID_ROUTINE_KINDS))
 
-    p_rt_add = rtn_sub.add_parser("add", help="Schedule a routine in automation.db")
+    p_rt_add = rtn_sub.add_parser(
+        "add", parents=[rtn_common], help="Schedule a routine in automation.db"
+    )
     p_rt_add.add_argument("name_pos", nargs="?", default="", help="Routine name")
     p_rt_add.add_argument("--name", default="", help="Routine name (flag form)")
     p_rt_add.add_argument("--kind", default="agent_prompt", choices=VALID_ROUTINE_KINDS)
@@ -2359,7 +2635,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_rt_add.add_argument("--one-shot", action="store_true")
     p_rt_add.add_argument("--disabled", action="store_true")
 
-    p_rt_rem = rtn_sub.add_parser("remind", help="Create a one-time scheduled reminder")
+    p_rt_rem = rtn_sub.add_parser(
+        "remind", parents=[rtn_common], help="Create a one-time scheduled reminder"
+    )
     p_rt_rem.add_argument("message_pos", nargs="?", default="", help="Reminder message")
     p_rt_rem.add_argument("--message", default="", help="Reminder message (flag form)")
     p_rt_rem.add_argument("--at", default="+15m", help="Relative (+15m, in 2h) or ISO timestamp")
@@ -2372,12 +2650,14 @@ def build_parser() -> argparse.ArgumentParser:
         ("disable", "Disable a routine"),
         ("remove", "Remove a routine"),
     ):
-        p_act = rtn_sub.add_parser(act_name, help=act_help)
+        p_act = rtn_sub.add_parser(act_name, parents=[rtn_common], help=act_help)
         p_act.add_argument("target", nargs="?", default="")
         p_act.add_argument("--name", default="")
         p_act.add_argument("--id", default="")
 
-    p_rt_run = rtn_sub.add_parser("run", help="Run a routine immediately through SafetyBroker")
+    p_rt_run = rtn_sub.add_parser(
+        "run", parents=[rtn_common], help="Run a routine immediately through SafetyBroker"
+    )
     p_rt_run.add_argument("target", nargs="?", default="")
     p_rt_run.add_argument("--name", default="")
     p_rt_run.add_argument("--id", default="")
@@ -2385,17 +2665,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_rt_run.add_argument("--no-notify", action="store_true")
 
     p_rt_tick = rtn_sub.add_parser(
-        "tick", help="Evaluate and run due scheduled/conditional routines"
+        "tick", parents=[rtn_common], help="Evaluate and run due scheduled/conditional routines"
     )
     p_rt_tick.add_argument("--now", type=float, default=None)
     p_rt_tick.add_argument("--no-notify", action="store_true")
 
-    p_rt_hist = rtn_sub.add_parser("history", help="Show routine execution history")
+    p_rt_hist = rtn_sub.add_parser(
+        "history", parents=[rtn_common], help="Show routine execution history"
+    )
     p_rt_hist.add_argument("--routine", default="")
     p_rt_hist.add_argument("--limit", type=int, default=50)
 
     p_rt_sys = rtn_sub.add_parser(
-        "systemd-sync", help="Generate/sync sidr-automation.timer/.service user units"
+        "systemd-sync",
+        parents=[rtn_common],
+        help="Generate/sync sidr-automation.timer/.service user units",
     )
     p_rt_sys.add_argument("--enable", action="store_true")
     p_rt_sys.add_argument("--disable", action="store_true")
@@ -2414,7 +2698,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("render", "Validate and render a visual payload or diagnostic preset"),
         ("export", "Export a visual payload to Markdown, SVG, or JSON"),
     ):
-        p_v = vis_sub.add_parser(vis_cmd, help=vis_help)
+        p_v = vis_sub.add_parser(vis_cmd, parents=[vis_common], help=vis_help)
         p_v.add_argument("--input", default="", help="Path to JSON visual payload")
         p_v.add_argument("--json", default="", help="Inline JSON visual payload")
         p_v.add_argument("--task-id", default="", help="Render task plan from tasks.db")
@@ -2438,27 +2722,37 @@ def build_parser() -> argparse.ArgumentParser:
     p_dev.add_argument("--strictness", default="balanced", choices=("balanced", "strict"))
     dev_sub = p_dev.add_subparsers(dest="dev_action", required=True)
 
-    dev_sub.add_parser("status", help="Inspect workspace metadata and git status")
+    dev_sub.add_parser(
+        "status", parents=[dev_common], help="Inspect workspace metadata and git status"
+    )
 
-    p_dv_diff = dev_sub.add_parser("diff", help="Inspect scrubbed repository unified diff")
+    p_dv_diff = dev_sub.add_parser(
+        "diff", parents=[dev_common], help="Inspect scrubbed repository unified diff"
+    )
     p_dv_diff.add_argument("--staged", action="store_true")
     p_dv_diff.add_argument("--base", default="")
     p_dv_diff.add_argument("--target", default="")
     p_dv_diff.add_argument("--path", dest="paths", action="append", default=[])
     p_dv_diff.add_argument("--max-chars", type=int, default=16000)
 
-    p_dv_test = dev_sub.add_parser("test", help="Run sandboxed test/lint/build command")
+    p_dv_test = dev_sub.add_parser(
+        "test", parents=[dev_common], help="Run sandboxed test/lint/build command"
+    )
     p_dv_test.add_argument("--kind", default="auto", choices=("auto", "test", "lint", "build"))
     p_dv_test.add_argument("--command", dest="command_str", default="")
     p_dv_test.add_argument("--timeout", type=float, default=30.0)
 
-    p_dv_rev = dev_sub.add_parser("review", help="Run structured local code review on diff")
+    p_dv_rev = dev_sub.add_parser(
+        "review", parents=[dev_common], help="Run structured local code review on diff"
+    )
     p_dv_rev.add_argument("--staged", action="store_true")
     p_dv_rev.add_argument("--base", default="")
     p_dv_rev.add_argument("--visual", action="store_true", help="Include VisualPayload checklist")
     p_dv_rev.add_argument("--emit", action="store_true", help="Emit visual.rendered JSONL + IPC")
 
-    p_dv_com = dev_sub.add_parser("commit", help="Preview and queue Tier 2 approval for git commit")
+    p_dv_com = dev_sub.add_parser(
+        "commit", parents=[dev_common], help="Preview and queue Tier 2 approval for git commit"
+    )
     p_dv_com.add_argument("-m", "--message", required=True, help="Commit message")
     p_dv_com.add_argument("--stage", action="append", default=[], help="Specific paths to stage")
     p_dv_com.add_argument("--all", action="store_true", help="Include all tracked modified files")
@@ -2475,6 +2769,51 @@ def build_parser() -> argparse.ArgumentParser:
     p_doc.add_argument("--config", default="")
     p_doc.add_argument("--data-dir", default="")
     p_doc.add_argument("--pretty", action="store_true", help="Pretty-print JSON diagnostics")
+    p_doc.add_argument(
+        "--bundle",
+        nargs="?",
+        const="",
+        default=None,
+        help="Write a secret-redacted .tar.gz support bundle to PATH (or default data dir)",
+    )
+
+    p_daemon = sub.add_parser(
+        "daemon",
+        help="Manage optional auto-idle Unix socket daemon for sub-15ms AI turns",
+    )
+    d_sub = p_daemon.add_subparsers(dest="daemon_action", required=True)
+    d_start = d_sub.add_parser("start", help="Start Unix socket daemon")
+    d_start.add_argument("--foreground", action="store_true")
+    d_start.add_argument("--socket", default="")
+    d_start.add_argument("--data-dir", default="")
+    d_start.add_argument("--idle-ttl", type=float, default=None)
+    d_stop = d_sub.add_parser("stop", help="Stop running daemon")
+    d_stop.add_argument("--socket", default="")
+    d_stat = d_sub.add_parser("status", help="Query daemon health")
+    d_stat.add_argument("--socket", default="")
+
+    p_fb = sub.add_parser("feedback", help="Record thumbs-up/down turn feedback for memory tuning")
+    fb_grp = p_fb.add_mutually_exclusive_group()
+    fb_grp.add_argument("--good", action="store_true")
+    fb_grp.add_argument("--bad", action="store_true")
+    p_fb.add_argument("--note", default="")
+    p_fb.add_argument("--conversation", default="")
+    p_fb.add_argument("--provider", default="")
+    p_fb.add_argument("--model", default="")
+    p_fb.add_argument("--data-dir", default="")
+
+    p_sec = sub.add_parser("secrets", help="Read or update provider secrets via stdin")
+    sec_sub = p_sec.add_subparsers(dest="secrets_action", required=True)
+    p_sec_get = sec_sub.add_parser("get-json", help="Export configured secrets/endpoints as JSON")
+    p_sec_get.add_argument("--env-file", default="")
+    p_sec_get.add_argument("--file-only", action="store_true")
+    p_sec_batch = sec_sub.add_parser("set-batch", help="Update multiple secrets from stdin JSON")
+    p_sec_batch.add_argument("--stdin", action="store_true", required=True)
+    p_sec_batch.add_argument("--env-file", default="")
+    p_sec_one = sec_sub.add_parser("set", help="Store a single secret read from stdin")
+    p_sec_one.add_argument("--key", required=True)
+    p_sec_one.add_argument("--stdin", action="store_true", required=True)
+    p_sec_one.add_argument("--env-file", default="")
 
     return parser
 
@@ -2530,6 +2869,12 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_dev(args)
     if args.command == "doctor":
         return cmd_doctor(args)
+    if args.command == "daemon":
+        return cmd_daemon(args)
+    if args.command == "feedback":
+        return cmd_feedback(args)
+    if args.command == "secrets":
+        return cmd_secrets(args)
     return 1
 
 
