@@ -188,6 +188,7 @@ run_audit() {
     NEEDS_EXE_MIME=false
     NEEDS_BINFMT=false
     NEEDS_PREFIX_REFRESH=false
+    NEEDS_GPU_RUNTIMES=false
     NEEDS_QUICKSHELL_REBUILD=false
 
     printf "%s%sSidr (ai-native-shell) Doctor — %s%s\n\n" "$C_BOLD" "$C_BLUE" "$DISTRO_NAME" "$C_RESET"
@@ -537,18 +538,32 @@ run_audit() {
         shopt -s nullglob
         for fp_file in "$HOME/.local/share/sidr/prefixes"/*/.sidr-fastpath.env; do
             total_fp=$((total_fp + 1))
-            if ! grep -q '^FASTPATH_SCHEMA=2$' "$fp_file" 2>/dev/null; then
+            if ! grep -q '^FASTPATH_SCHEMA=3$' "$fp_file" 2>/dev/null; then
                 stale_fp=$((stale_fp + 1))
             fi
         done
         shopt -u nullglob
         if (( total_fp > 0 )); then
             if (( stale_fp == 0 )); then
-                report_ok "Wine Fast-Path Schema" "${total_fp} prefix(es) on FASTPATH_SCHEMA=2"
+                report_ok "Wine Fast-Path Schema" "${total_fp} prefix(es) on FASTPATH_SCHEMA=3"
             else
                 NEEDS_PREFIX_REFRESH=true
                 report_fix "Wine Fast-Path Schema" "${stale_fp}/${total_fp} prefix(es) using stale .sidr-fastpath.env" "Run: ./scripts/doctor.sh --fix (or hybrid-run --refresh)"
             fi
+        fi
+
+        if [[ -f "$HOME/.local/share/sidr/dxvk/x64/d3d11.dll" || -d /usr/share/dxvk || -d /usr/share/wine/dxvk ]]; then
+            report_ok "Wine DXVK (D3D9-11)" "Available"
+        else
+            NEEDS_GPU_RUNTIMES=true
+            report_fix "Wine DXVK (D3D9-11)" "Missing DXVK (needed for Chromium/DirectX hardware rendering)" "Run: ./scripts/doctor.sh --fix (or hybrid-run --install-runtimes dxvk)"
+        fi
+
+        if [[ -f "$HOME/.local/share/sidr/vkd3d/x64/d3d12.dll" || -d /usr/share/vkd3d-proton || -d /usr/share/wine/vkd3d-proton ]]; then
+            report_ok "Wine VKD3D-Proton (D3D12)" "Available"
+        else
+            NEEDS_GPU_RUNTIMES=true
+            report_warn "Wine VKD3D-Proton (D3D12)" "Optional DX12 translation absent (run: hybrid-run --install-runtimes vkd3d)"
         fi
     fi
     if [[ -e /usr/local/bin/hybrid-run && ! -L /usr/local/bin/hybrid-run ]]; then
@@ -701,11 +716,19 @@ EOF
             fi
         fi
 
+        if $NEEDS_GPU_RUNTIMES && [[ -x "$REPO_ROOT/bin/hybrid-run" ]]; then
+            if $DRY_RUN; then
+                printf "  %s[DRY-RUN]%s %s/bin/hybrid-run --install-runtimes dxvk,vkd3d --yes-runtimes\n" "$C_DIM" "$C_RESET" "$REPO_ROOT"
+            elif prompt_yn "Download & install missing DXVK/VKD3D-Proton runtimes into ~/.local/share/sidr/? [Y/n]: " "true"; then
+                "$REPO_ROOT/bin/hybrid-run" --install-runtimes dxvk,vkd3d --yes-runtimes >/dev/null 2>&1 || true
+            fi
+        fi
+
         if $NEEDS_PREFIX_REFRESH && [[ -x "$REPO_ROOT/bin/hybrid-run" ]]; then
             if $DRY_RUN; then
                 printf "  %s[DRY-RUN]%s %s/bin/hybrid-run --refresh\n" "$C_DIM" "$C_RESET" "$REPO_ROOT"
             elif "$REPO_ROOT/bin/hybrid-run" --refresh >/dev/null 2>&1; then
-                printf "  %s[FIXED]%s Refreshed Wine fast-path schema (FASTPATH_SCHEMA=2, static TTF fonts, Java/JavaFX wined3d bypass)\n" "$C_GREEN" "$C_RESET"
+                printf "  %s[FIXED]%s Refreshed Wine fast-path schema (FASTPATH_SCHEMA=3, static TTF fonts, Chromium/Java flags)\n" "$C_GREEN" "$C_RESET"
             else
                 printf "  %s[WARN]%s hybrid-run --refresh failed\n" "$C_YELLOW" "$C_RESET"
             fi

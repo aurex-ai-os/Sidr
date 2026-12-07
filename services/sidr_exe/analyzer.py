@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import shutil
 import struct
@@ -141,6 +142,7 @@ class ExeAnalysis:
     has_jar_overlay: bool = False
     native_java_available: bool = False
     is_electron_asar: bool = False
+    is_chromium: bool = False
     is_7z_sfx: bool = False
     overlay_offset: int = 0
     overlay_size: int = 0
@@ -255,6 +257,49 @@ def _scan_chunks_for_markers(chunks: list[bytes]) -> tuple[str, str, bool, bool]
         if not is_electron and (b"app.asar" in chunk or b"Electron/" in chunk):
             is_electron = True
     return installer, java_kind, is_7z_sfx, is_electron
+
+
+_CHROMIUM_MARKERS = frozenset({
+    "libegl.dll",
+    "libglesv2.dll",
+    "chrome_elf.dll",
+    "opera_elf.dll",
+    "opera_browser.dll",
+    "libcef.dll",
+    "cef_sandbox.dll",
+    "opera.exe",
+    "chrome.exe",
+    "msedge.exe",
+    "brave.exe",
+    "electron.exe",
+})
+
+
+def _inspect_7z_sfx_members(path: Path) -> list[str]:
+    """Quickly list filenames inside a 7z SFX archive without extracting payload."""
+    sevenz = shutil.which("7z")
+    if not sevenz:
+        return []
+    import subprocess
+
+    try:
+        res = subprocess.run(
+            [sevenz, "l", "-ba", str(path)],
+            capture_output=True,
+            text=True,
+            timeout=2.5,
+            check=False,
+        )
+        if res.returncode != 0:
+            return []
+        names: list[str] = []
+        for ln in res.stdout.splitlines():
+            parts = ln.split()
+            if parts:
+                names.append(parts[-1].rsplit("/", 1)[-1].rsplit("\\", 1)[-1].lower())
+        return names
+    except Exception:
+        return []
 
 
 def analyze_exe(target: str | Path) -> ExeAnalysis:
@@ -437,6 +482,26 @@ def analyze_exe(target: str | Path) -> ExeAnalysis:
             res.is_installer = bool(installer)
             res.is_7z_sfx = is_7z_sfx
             res.is_electron_asar = is_electron or (p.parent / "resources" / "app.asar").is_file()
+
+            sfx_members = _inspect_7z_sfx_members(p) if is_7z_sfx else []
+            if "app.asar" in sfx_members or "electron.exe" in sfx_members:
+                res.is_electron_asar = True
+            sibling_low = set()
+            with contextlib.suppress(OSError):
+                sibling_low = {c.name.lower() for c in p.parent.iterdir()}
+            if (
+                (low_imports & _CHROMIUM_MARKERS)
+                or (sibling_low & _CHROMIUM_MARKERS)
+                or (set(sfx_members) & _CHROMIUM_MARKERS)
+                or res.is_electron_asar
+                or p.name.lower() in ("opera.exe", "chrome.exe", "msedge.exe", "brave.exe")
+            ):
+                res.is_chromium = True
+                res.needs_dxvk = True
+            if "d3d12.dll" in sfx_members or "d3d12core.dll" in sfx_members:
+                res.needs_vkd3d = True
+            if "mscoree.dll" in sfx_members:
+                res.needs_dotnet = True
 
             if overlay_head.startswith(b"PK\x03\x04"):
                 res.has_jar_overlay = True

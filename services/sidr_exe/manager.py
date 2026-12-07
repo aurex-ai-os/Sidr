@@ -22,12 +22,18 @@ from typing import Any
 from .analyzer import VERB_ESTIMATED_MB, ExeAnalysis, analyze_exe, extract_jar_overlay
 from .msix_unpacker import unpack_msix_to_prefix
 from .recipes import AppRecipe, match_app_recipe
+from .runtimes import (
+    assess_missing_runtimes,
+    install_runtime,
+    prompt_missing_runtime,
+    save_runtime_prompt_decision,
+)
 from .vm_manager import WinVmManager
 
 DEFAULT_DISK_CAP_MB = 1024
 MAX_DISK_CAP_MB = 8192
 FASTPATH_FILENAME = ".sidr-fastpath.env"
-FASTPATH_SCHEMA = "2"
+FASTPATH_SCHEMA = "3"
 WINED3D_JAVA_TOOL_OPTIONS = "-Dprism.order=sw -Dsun.java2d.d3d=false"
 BASE_DLL_OVERRIDES = "mscoree,mshtml,winemenubuilder.exe="
 DXVK_DLL_OVERRIDES = "mscoree,mshtml,winemenubuilder.exe=;d3d9,d3d10core,d3d11,dxgi=n,b"
@@ -44,7 +50,22 @@ SYSTEM_MONO_DIRS = (
     Path("/usr/share/wine/mono"),
     Path("/usr/share/wine-mono"),
     Path("/opt/wine/mono"),
+    Path.home() / ".local" / "share" / "sidr" / "mono",
 )
+
+
+def default_app_args_for_analysis(
+    analysis: ExeAnalysis,
+    *,
+    dxvk_active: bool = False,
+) -> list[str]:
+    """Return Wine-safe runtime flags (e.g. Chromium/Electron sandbox bypass)."""
+    if not (getattr(analysis, "is_chromium", False) or analysis.is_electron_asar):
+        return []
+    # --test-type suppresses the "unsupported command-line flag" infobar;
+    # --disable-gpu prevents white Speed Dial / Ctrl+Tab frames under Wine.
+    _ = dxvk_active
+    return ["--no-sandbox", "--test-type", "--disable-gpu"]
 
 
 def _has_local_runtime(dirs: tuple[Path, ...]) -> bool:
@@ -530,7 +551,9 @@ def slugify_app_id(exe_path: Path) -> str:
 
 
 _SKIP_INSTALLER_EXE_RE = re.compile(
-    r"(^unins|uninstall|vc_redist|vcredist|dxsetup|ndp\d|dotnetfx|crashpad|update|setup)",
+    r"(^unins|uninstall|vc_redist|vcredist|dxsetup|ndp\d|dotnetfx|crashpad|"
+    r"crashreporter|autoupdate|notification_helper|installer_helper|gx_splash|"
+    r"elevation_service|chrmstp|squirrel|update|setup)",
     re.IGNORECASE,
 )
 
@@ -1164,7 +1187,7 @@ class WinePrefixManager:
         """Symlink Wine & Linux system fonts into drive_c/windows/Fonts (0 MB overhead)."""
         fonts_dir = prefix_dir / "drive_c" / "windows" / "Fonts"
         marker = fonts_dir / ".sidr-fonts"
-        font_version = "4"
+        font_version = "6"
         if marker.is_file():
             with contextlib.suppress(OSError):
                 if marker.read_text(encoding="utf-8", errors="ignore").strip() == font_version:
@@ -1174,11 +1197,22 @@ class WinePrefixManager:
         with contextlib.suppress(OSError):
             os.chmod(fonts_dir, 0o755)
 
+        for stale_ttc in ("inter.ttc", "Inter.ttc"):
+            stale_path = fonts_dir / stale_ttc
+            if stale_path.is_symlink() or stale_path.is_file():
+                with contextlib.suppress(OSError):
+                    stale_path.unlink(missing_ok=True)
+
         def link_font(src: Path, dest_name: str | None = None) -> Path | None:
             if not src.is_file():
                 return None
             dst = fonts_dir / (dest_name or src.name)
-            if dst.exists() or dst.is_symlink():
+            if dst.is_symlink():
+                with contextlib.suppress(OSError):
+                    if dst.resolve() == src.resolve():
+                        return dst
+                    dst.unlink(missing_ok=True)
+            elif dst.exists():
                 return dst
             with contextlib.suppress(OSError):
                 dst.symlink_to(src)
@@ -1192,17 +1226,15 @@ class WinePrefixManager:
                     link_font(fp)
 
         search_dirs = font_search_dirs or (
-            Path("/usr/share/fonts/inter"),
+            Path.home() / ".local" / "share" / "sidr" / "corefonts",
             Path("/usr/share/fonts/liberation"),
             Path("/usr/share/fonts/TTF"),
             Path("/usr/share/fonts/noto"),
             Path("/usr/share/fonts/noto-cjk"),
-            Path("/usr/share/fonts/truetype/inter"),
             Path("/usr/share/fonts/truetype/liberation"),
             Path("/usr/share/fonts/truetype/liberation2"),
             Path("/usr/share/fonts/truetype/dejavu"),
             Path("/usr/share/fonts/truetype/noto"),
-            Path("/usr/share/fonts/rsms-inter-fonts"),
             Path("/usr/share/fonts/liberation-sans"),
             Path("/usr/share/fonts/liberation-serif"),
             Path("/usr/share/fonts/liberation-mono"),
@@ -1217,53 +1249,62 @@ class WinePrefixManager:
             if sdir.is_dir():
                 with contextlib.suppress(OSError):
                     for fp in sdir.iterdir():
-                        if (
-                            fp.suffix.lower() in (".ttf", ".ttc", ".otf")
-                            and fp.name not in available_fonts
-                        ):
-                            available_fonts[fp.name] = fp
+                        if fp.suffix.lower() in (".ttf", ".ttc", ".otf"):
+                            if fp.name not in available_fonts:
+                                available_fonts[fp.name] = fp
+                            low_n = fp.name.lower()
+                            if low_n not in available_fonts:
+                                available_fonts[low_n] = fp
 
         def find_font(*filenames: str) -> Path | None:
             for name in filenames:
                 if name in available_fonts:
                     return available_fonts[name]
+                if name.lower() in available_fonts:
+                    return available_fonts[name.lower()]
                 p = Path(name)
                 if p.is_absolute() and p.is_file():
                     return p
             return None
 
         font_aliases: list[tuple[str, tuple[str, ...]]] = [
-            ("arial.ttf", ("LiberationSans-Regular.ttf", "DejaVuSans.ttf")),
-            ("arialbd.ttf", ("LiberationSans-Bold.ttf", "DejaVuSans-Bold.ttf")),
-            ("ariali.ttf", ("LiberationSans-Italic.ttf",)),
-            ("arialbi.ttf", ("LiberationSans-BoldItalic.ttf",)),
-            ("times.ttf", ("LiberationSerif-Regular.ttf", "DejaVuSerif.ttf")),
-            ("timesbd.ttf", ("LiberationSerif-Bold.ttf", "DejaVuSerif-Bold.ttf")),
-            ("cour.ttf", ("LiberationMono-Regular.ttf", "DejaVuSansMono.ttf")),
-            ("courbd.ttf", ("LiberationMono-Bold.ttf", "DejaVuSansMono-Bold.ttf")),
+            ("arial.ttf", ("arial.ttf", "LiberationSans-Regular.ttf", "DejaVuSans.ttf")),
+            ("arialbd.ttf", ("arialbd.ttf", "LiberationSans-Bold.ttf", "DejaVuSans-Bold.ttf")),
+            ("ariali.ttf", ("ariali.ttf", "LiberationSans-Italic.ttf")),
+            ("arialbi.ttf", ("arialbi.ttf", "LiberationSans-BoldItalic.ttf")),
+            ("ariblk.ttf", ("ariblk.ttf", "LiberationSans-Bold.ttf")),
+            ("times.ttf", ("times.ttf", "LiberationSerif-Regular.ttf", "DejaVuSerif.ttf")),
+            ("timesbd.ttf", ("timesbd.ttf", "LiberationSerif-Bold.ttf", "DejaVuSerif-Bold.ttf")),
+            ("timesi.ttf", ("timesi.ttf", "LiberationSerif-Italic.ttf")),
+            ("timesbi.ttf", ("timesbi.ttf", "LiberationSerif-BoldItalic.ttf")),
+            ("cour.ttf", ("cour.ttf", "LiberationMono-Regular.ttf", "DejaVuSansMono.ttf")),
+            ("courbd.ttf", ("courbd.ttf", "LiberationMono-Bold.ttf", "DejaVuSansMono-Bold.ttf")),
+            ("trebuc.ttf", ("trebuc.ttf", "LiberationSans-Regular.ttf")),
+            ("trebucbd.ttf", ("trebucbd.ttf", "LiberationSans-Bold.ttf")),
+            ("georgia.ttf", ("georgia.ttf", "LiberationSerif-Regular.ttf")),
+            ("georgiab.ttf", ("georgiab.ttf", "LiberationSerif-Bold.ttf")),
             (
                 "segoeui.ttf",
                 (
+                    "arial.ttf",
                     "NotoSans-Regular.ttf",
                     "LiberationSans-Regular.ttf",
                     "DejaVuSans.ttf",
-                    "Inter-Regular.ttf",
                 ),
             ),
             (
                 "segoeuib.ttf",
                 (
+                    "arialbd.ttf",
                     "NotoSans-Bold.ttf",
                     "LiberationSans-Bold.ttf",
                     "DejaVuSans-Bold.ttf",
-                    "Inter-Bold.ttf",
                 ),
             ),
-            ("inter.ttc", ("Inter.ttc",)),
             ("seguisym.ttf", ("NotoSansSymbols2-Regular.ttf", "NotoSansSymbols-Regular.ttf")),
             ("segmdl2.ttf", ("NotoSansSymbols2-Regular.ttf", "NotoSansSymbols-Regular.ttf")),
-            ("verdana.ttf", ("DejaVuSans.ttf", "NotoSans-Regular.ttf")),
-            ("verdanab.ttf", ("DejaVuSans-Bold.ttf", "NotoSans-Bold.ttf")),
+            ("verdana.ttf", ("verdana.ttf", "DejaVuSans.ttf", "NotoSans-Regular.ttf")),
+            ("verdanab.ttf", ("verdanab.ttf", "DejaVuSans-Bold.ttf", "NotoSans-Bold.ttf")),
             ("calibri.ttf", ("LiberationSans-Regular.ttf", "NotoSans-Regular.ttf")),
             ("calibrib.ttf", ("LiberationSans-Bold.ttf", "NotoSans-Bold.ttf")),
         ]
@@ -1277,14 +1318,15 @@ class WinePrefixManager:
             ("LiberationSans-Regular.ttf", "Liberation Sans"),
             ("NotoSans-Regular.ttf", "Noto Sans"),
             ("DejaVuSans.ttf", "DejaVu Sans"),
-            ("Inter-Regular.ttf", "Inter"),
-            ("Inter.ttc", "Inter"),
         )
         ui_family = "Liberation Sans"
         for fname, family in crisp_candidates:
             if find_font(fname) is not None:
                 ui_family = family
                 break
+
+        has_real_arial = find_font("arial.ttf") is not None
+        has_real_verdana = find_font("verdana.ttf") is not None
 
         fallback_fonts: list[tuple[str, str]] = [
             ("NotoSans-Regular.ttf", "Noto Sans"),
@@ -1307,16 +1349,17 @@ class WinePrefixManager:
         sys_reg = prefix_dir / "system.reg"
         if sys_reg.is_file():
             with contextlib.suppress(OSError):
+                ui_reg_family = "Arial" if has_real_arial else ui_family
                 substitutes = {
                     "SidrFontLink": f'"{font_version}"',
-                    "Segoe UI": f'"{ui_family}"',
-                    "Tahoma": f'"{ui_family}"',
-                    "MS Shell Dlg": f'"{ui_family}"',
-                    "MS Shell Dlg 2": f'"{ui_family}"',
-                    "Microsoft Sans Serif": f'"{ui_family}"',
-                    "Arial": f'"{ui_family}"',
+                    "Segoe UI": f'"{ui_reg_family}"',
+                    "Tahoma": f'"{ui_reg_family}"',
+                    "MS Shell Dlg": f'"{ui_reg_family}"',
+                    "MS Shell Dlg 2": f'"{ui_reg_family}"',
+                    "Microsoft Sans Serif": '"Arial"' if has_real_arial else f'"{ui_family}"',
+                    "Arial": '"Arial"' if has_real_arial else f'"{ui_family}"',
                     "Calibri": f'"{ui_family}"',
-                    "Verdana": f'"{ui_family}"',
+                    "Verdana": '"Verdana"' if has_real_verdana else f'"{ui_family}"',
                 }
                 sections: dict[str, dict[str, str]] = {
                     "Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\FontSubstitutes": (
@@ -1638,11 +1681,13 @@ class WinePrefixManager:
         wine_arch: str = "win64",
         wine_debug: str = "-all",
         extra_overrides: str = "",
+        default_app_args: list[str] | None = None,
     ) -> Path:
         """Atomically write .sidr-fastpath.env inside prefix_dir for shell fast-path."""
         overrides = _effective_dll_overrides(
             dxvk=dxvk, vkd3d=vkd3d, extra_overrides=extra_overrides
         )
+        default_args_str = " ".join(default_app_args) if default_app_args else ""
         fields = {
             "WINEPREFIX": str(prefix_dir),
             "WINEARCH": wine_arch,
@@ -1657,6 +1702,7 @@ class WinePrefixManager:
             "SIDR_PREFIX_ID": prefix_dir.name,
             "FASTPATH_SCHEMA": FASTPATH_SCHEMA,
             "JAVA_TOOL_OPTIONS": "" if dxvk else WINED3D_JAVA_TOOL_OPTIONS,
+            "DEFAULT_APP_ARGS": default_args_str,
         }
         lines = [
             f"{k}={str(v).replace(chr(10), '').replace(chr(13), '')}"
@@ -1696,6 +1742,14 @@ class WinePrefixManager:
         meta = self._read_prefix_meta(prefix_dir)
         dxvk_active = bool(meta.get("dxvk", False))
         fields["JAVA_TOOL_OPTIONS"] = "" if dxvk_active else WINED3D_JAVA_TOOL_OPTIONS
+        if "DEFAULT_APP_ARGS" not in fields:
+            exe_str = fields.get("SIDR_EXE_PATH", "")
+            sidr_exe = Path(exe_str) if exe_str else None
+            if sidr_exe and sidr_exe.is_file():
+                dargs = default_app_args_for_analysis(
+                    analyze_exe(sidr_exe), dxvk_active=dxvk_active
+                )
+                fields["DEFAULT_APP_ARGS"] = " ".join(dargs)
         lines = [
             f"{k}={str(v).replace(chr(10), '').replace(chr(13), '')}"
             for k, v in fields.items()
@@ -1982,6 +2036,8 @@ class WinePrefixManager:
         for target_dir, src_str in pairs:
             if not src_str or not target_dir.is_dir():
                 continue
+            with contextlib.suppress(OSError):
+                os.chmod(target_dir, 0o755)
             src_dir = Path(src_str)
             for dll in dll_names:
                 src_dll = src_dir / dll
@@ -2316,6 +2372,71 @@ class WinePrefixManager:
         ]
         return _pick_primary_installed_exe(cands, target.stem)
 
+    def _ensure_missing_runtimes(
+        self,
+        analysis: ExeAnalysis,
+        *,
+        interactive: bool | None = None,
+        yes_runtimes: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Check for missing required runtimes and prompt user to download & install them."""
+        reqs = assess_missing_runtimes(
+            analysis,
+            self.get_status(),
+            data_dir=self.data_dir,
+        )
+        installed: list[dict[str, Any]] = []
+        for req in reqs:
+            accepted = (
+                True
+                if yes_runtimes
+                else prompt_missing_runtime(req, interactive=interactive)
+            )
+            if not accepted:
+                has_disp = bool(
+                    os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")
+                )
+                if interactive is not False and (sys.stdin.isatty() or has_disp):
+                    save_runtime_prompt_decision(self.data_dir, req.kind, "declined")
+                continue
+            save_runtime_prompt_decision(self.data_dir, req.kind, "accepted")
+            res = install_runtime(req.kind, data_dir=self.data_dir)
+            if res.get("ok"):
+                installed.append(res)
+                if req.kind in ("dxvk", "vkd3d") and (self.base_dir / "system.reg").is_file():
+                    with contextlib.suppress(Exception):
+                        self.refresh_prefixes(target_id="wine-base")
+        return installed
+
+    def install_runtimes_cli(
+        self, target: str = "all", *, auto_yes: bool = False
+    ) -> dict[str, Any]:
+        """Install DXVK, VKD3D-Proton, and/or Wine Mono into data_dir cleanly."""
+        norm = (target or "all").strip().lower()
+        requested = (
+            ["dxvk", "vkd3d", "mono"]
+            if norm in ("", "all")
+            else [p.strip() for p in norm.split(",") if p.strip()]
+        )
+        results: list[dict[str, Any]] = []
+        all_ok = True
+        for kind in requested:
+            if not auto_yes and sys.stdin.isatty():
+                sys.stderr.write(f"[hybrid-run] Download & install runtime '{kind}'? [Y/n]: ")
+                sys.stderr.flush()
+                ans = sys.stdin.readline().strip().lower()
+                if ans not in ("", "y", "yes"):
+                    results.append({"ok": False, "kind": kind, "skipped": True})
+                    continue
+            res = install_runtime(kind, data_dir=self.data_dir)
+            results.append(res)
+            if not res.get("ok"):
+                all_ok = False
+        if (self.base_dir / "system.reg").is_file():
+            with contextlib.suppress(Exception):
+                self.refresh_prefixes()
+        return {"ok": all_ok, "installed": results, "status": self.get_status()}
+
     def run_exe(
         self,
         exe_path: str | Path,
@@ -2332,6 +2453,8 @@ class WinePrefixManager:
         vm_profile: str | None = None,
         msix_unpack: bool | None = None,
         extract_only: bool = False,
+        runtime_prompt: bool | None = None,
+        yes_runtimes: bool = False,
         _post_install_scan: bool = True,
     ) -> dict[str, Any]:
         target = Path(os.path.expanduser(str(exe_path)))
@@ -2349,6 +2472,14 @@ class WinePrefixManager:
             return {"ok": False, "exit_code": 2, "error": f"Executable not found: {target}"}
 
         analysis = analyze_exe(target)
+        if runtime_prompt is not False and _post_install_scan:
+            installed_rts = self._ensure_missing_runtimes(
+                analysis,
+                interactive=runtime_prompt,
+                yes_runtimes=yes_runtimes,
+            )
+            if installed_rts:
+                analysis = analyze_exe(target)
         recipe = match_app_recipe(target, analysis.imports)
         use_iso = self.config.isolate_home if isolate_home is None else isolate_home
         use_heal = self.config.auto_heal_enabled if auto_heal is None else auto_heal
@@ -2531,7 +2662,18 @@ class WinePrefixManager:
                 self._emit_heal(str(target), 1, str(exc), wine_installed=True)
             return {"ok": False, "exit_code": 1, "error": str(exc)}
 
-        if extract_only and analysis.installer_type in ("inno", "nsis", "7z-sfx", "msi"):
+        auto_extract_chromium_sfx = (
+            analysis.installer_type == "7z-sfx"
+            and getattr(analysis, "is_chromium", False)
+            and _post_install_scan
+            and not force_wine
+        )
+        if (extract_only or auto_extract_chromium_sfx) and analysis.installer_type in (
+            "inno",
+            "nsis",
+            "7z-sfx",
+            "msi",
+        ):
             ext_exe = self._try_extract_installer(target, prefix_dir, analysis.installer_type)
             if ext_exe is not None:
                 app_title = ext_exe.stem.replace("_", " ").strip() or target.stem
@@ -2542,12 +2684,14 @@ class WinePrefixManager:
                 if auto_launch_installed:
                     inner_res = self.run_exe(
                         ext_exe,
+                        app_args,
                         prefix_id=str(meta["id"]),
                         dxvk=eff_dxvk,
                         isolate_home=use_iso,
                         auto_heal=use_heal,
                         force_wine=True,
                         auto_verbs=False,
+                        runtime_prompt=False,
                         _post_install_scan=False,
                     )
                     inner_res["installed_exe"] = str(ext_exe)
@@ -2565,17 +2709,23 @@ class WinePrefixManager:
 
         pre_exes = _snapshot_drive_c_exes(prefix_dir) if _post_install_scan else set()
         wine_target = self._prepare_launch_target(prefix_dir, target, isolate_home=use_iso)
+        dxvk_is_active = bool(meta.get("dxvk", False))
         env = self._base_env(
             prefix_dir,
-            dxvk=bool(meta.get("dxvk", False)),
+            dxvk=dxvk_is_active,
             vkd3d=bool(meta.get("vkd3d", False)),
             wine_arch=str(meta.get("arch") or eff_arch),
             extra_overrides=extra_overrides,
         )
+        default_flags = default_app_args_for_analysis(analysis, dxvk_active=dxvk_is_active)
+        merged_args = list(app_args or [])
+        for fl in default_flags:
+            if fl not in merged_args:
+                merged_args.append(fl)
         try:
             translated_args = self.translate_linux_path_args(
                 prefix_dir,
-                list(app_args or []),
+                merged_args,
                 exe_dir=target.parent,
                 env=env,
             )
@@ -2685,6 +2835,7 @@ class WinePrefixManager:
                     wine_arch=env.get("WINEARCH", "win64"),
                     wine_debug=env.get("WINEDEBUG", "-all"),
                     extra_overrides=extra_overrides,
+                    default_app_args=default_flags,
                 )
             )
 
@@ -2894,6 +3045,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="Pre-seed shared DXVK/VKD3D/vcrun2022/fonts into read-only wine-base",
     )
     p.add_argument(
+        "--install-runtimes",
+        nargs="?",
+        const="all",
+        default=None,
+        metavar="LIST",
+        help="Download & set up missing user-space Wine runtimes (dxvk, vkd3d, mono, or all)",
+    )
+    p.add_argument(
+        "--yes-runtimes",
+        action="store_true",
+        help="Auto-accept runtime download prompts without interactive confirmation",
+    )
+    p.add_argument(
+        "--no-runtime-prompt",
+        action="store_true",
+        help="Skip missing runtime download prompts before launching an .exe",
+    )
+    p.add_argument(
         "--extract",
         action="store_true",
         help="Extract installer (.exe/.msi) directly into prefix without running setup GUI",
@@ -2947,6 +3116,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.setup_runtimes:
         res = mgr.ensure_base_runtimes()
+        print(json.dumps(res, ensure_ascii=False))
+        return 0 if res.get("ok") else 1
+
+    if args.install_runtimes is not None:
+        res = mgr.install_runtimes_cli(
+            args.install_runtimes,
+            auto_yes=bool(args.yes_runtimes),
+        )
         print(json.dumps(res, ensure_ascii=False))
         return 0 if res.get("ok") else 1
 
@@ -3005,6 +3182,8 @@ def main(argv: list[str] | None = None) -> int:
         engine=args.engine,
         vm_profile=args.profile,
         extract_only=bool(args.extract),
+        runtime_prompt=False if args.no_runtime_prompt else None,
+        yes_runtimes=bool(args.yes_runtimes),
     )
     if not res.get("ok") and res.get("error"):
         sys.stderr.write(f"[hybrid-run] {res['error']}\n")

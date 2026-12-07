@@ -1033,9 +1033,12 @@ configure_exe_handlers() {
             info "[DRY-RUN] $REPO_ROOT/scripts/setup-binfmt.sh --install (registers :sidr-exe:M::MZ::/usr/local/bin/hybrid-run:)"
         fi
         if [[ -f "$HOME/.local/share/sidr/wine-base/system.reg" ]] || [[ -n "$(ls -A "$HOME/.local/share/sidr/prefixes" 2>/dev/null)" ]]; then
-            info "[DRY-RUN] $REPO_ROOT/bin/hybrid-run --refresh (update static TTF fonts, FASTPATH_SCHEMA=2, and Java/JavaFX wined3d bypass)"
+            info "[DRY-RUN] $REPO_ROOT/bin/hybrid-run --refresh (update static TTF fonts, FASTPATH_SCHEMA=3, Chromium/Java flags)"
         elif [[ "$INSTALL_WINE" == "true" ]]; then
             info "[DRY-RUN] $REPO_ROOT/bin/hybrid-run --setup-runtimes (pre-seed read-only wine-base with static fonts & runtimes)"
+        fi
+        if [[ "$INSTALL_WINE" == "true" ]] && [[ ! -f "$HOME/.local/share/sidr/dxvk/x64/d3d11.dll" || ! -f "$HOME/.local/share/sidr/vkd3d/x64/d3d12.dll" ]]; then
+            info "[DRY-RUN] $REPO_ROOT/bin/hybrid-run --install-runtimes dxvk,vkd3d --yes-runtimes (download DXVK/VKD3D-Proton into ~/.local/share/sidr/)"
         fi
         return 0
     fi
@@ -1073,6 +1076,23 @@ EOF
     fi
 
     if [[ -x "$REPO_ROOT/bin/hybrid-run" ]] && (command -v wine >/dev/null 2>&1 || command -v wine64 >/dev/null 2>&1); then
+        if [[ "$INSTALL_WINE" == "true" ]] && [[ ! -f "$HOME/.local/share/sidr/dxvk/x64/d3d11.dll" || ! -f "$HOME/.local/share/sidr/vkd3d/x64/d3d12.dll" ]]; then
+            local -a missing_rts=()
+            [[ ! -f "$HOME/.local/share/sidr/dxvk/x64/d3d11.dll" && ! -d /usr/share/dxvk ]] && missing_rts+=("dxvk")
+            [[ ! -f "$HOME/.local/share/sidr/vkd3d/x64/d3d12.dll" && ! -d /usr/share/vkd3d-proton ]] && missing_rts+=("vkd3d")
+            if (( ${#missing_rts[@]} > 0 )); then
+                local rt_csv
+                rt_csv="$(IFS=,; echo "${missing_rts[*]}")"
+                if $AUTO_YES || [[ "$INSTALL_WINE" == "true" && ! -t 0 ]] || _prompt_yn "${C_BOLD}Vulkan Direct3D Runtimes:${C_RESET} Download & set up missing (${rt_csv}) into ~/.local/share/sidr/? [Y/n]: " "true"; then
+                    if "$REPO_ROOT/bin/hybrid-run" --install-runtimes "$rt_csv" --yes-runtimes >/dev/null 2>&1; then
+                        ok "Installed Vulkan Direct3D runtime(s): ${rt_csv}"
+                    else
+                        warn "Optional runtime download (${rt_csv}) failed; hybrid-run will prompt on demand."
+                    fi
+                fi
+            fi
+        fi
+
         local sidr_base_reg="$HOME/.local/share/sidr/wine-base/system.reg"
         local has_prefixes=false
         if [[ -d "$HOME/.local/share/sidr/prefixes" ]] && [[ -n "$(ls -A "$HOME/.local/share/sidr/prefixes" 2>/dev/null)" ]]; then
@@ -1080,7 +1100,7 @@ EOF
         fi
         if [[ -f "$sidr_base_reg" ]] || $has_prefixes; then
             if "$REPO_ROOT/bin/hybrid-run" --refresh >/dev/null 2>&1; then
-                ok "Refreshed Sidr Wine base & prefixes (static TTF fonts, FASTPATH_SCHEMA=2, Java/JavaFX wined3d bypass)."
+                ok "Refreshed Sidr Wine base & prefixes (static TTF fonts, FASTPATH_SCHEMA=3, Chromium/Java flags)."
             else
                 warn "hybrid-run --refresh failed; run 'hybrid-run --refresh' manually if needed."
             fi

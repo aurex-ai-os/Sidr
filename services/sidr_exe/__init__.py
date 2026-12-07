@@ -15,6 +15,12 @@ from .manager import (
     is_binfmt_registered,
 )
 from .msix_unpacker import MsixUnpackResult, detect_msix_stub, unpack_msix_to_prefix
+from .runtimes import (
+    RuntimeRequirement,
+    assess_missing_runtimes,
+    install_runtime,
+    prompt_missing_runtime,
+)
 from .vm_manager import (
     VmResourceProfile,
     WinVmManager,
@@ -27,10 +33,12 @@ __all__ = [
     "FASTPATH_FILENAME",
     "ExeAnalysis",
     "MsixUnpackResult",
+    "RuntimeRequirement",
     "VmResourceProfile",
     "WinVmManager",
     "WinePrefixManager",
     "analyze_exe",
+    "assess_missing_runtimes",
     "compute_exe_mtime",
     "compute_theme_hash",
     "compute_vm_profile",
@@ -39,7 +47,9 @@ __all__ = [
     "detect_vulkan",
     "extract_jar_overlay",
     "find_wine_bin",
+    "install_runtime",
     "is_binfmt_registered",
     "map_linux_path_to_vm",
+    "prompt_missing_runtime",
     "unpack_msix_to_prefix",
 ]

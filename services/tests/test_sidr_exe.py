@@ -496,14 +496,14 @@ def test_provision_fonts_symlinks_and_systemlink(tmp_path: Path) -> None:
     WinePrefixManager.provision_fonts(prefix_dir, font_search_dirs=(sys_fonts,))
 
     fonts_dir = prefix_dir / "drive_c" / "windows" / "Fonts"
-    assert (fonts_dir / ".sidr-fonts").read_text(encoding="utf-8").strip() == "4"
+    assert (fonts_dir / ".sidr-fonts").read_text(encoding="utf-8").strip() == "6"
     assert (fonts_dir / "arial.ttf").is_symlink()
-    assert (fonts_dir / "inter.ttc").is_symlink()
+    assert not (fonts_dir / "inter.ttc").exists()
     assert (fonts_dir / "seguisym.ttf").is_symlink()
     assert (fonts_dir / "NotoSansDevanagari-Regular.ttf").is_symlink()
 
     reg_txt = sys_reg.read_text(encoding="utf-8")
-    assert '"SidrFontLink"="4"' in reg_txt
+    assert '"SidrFontLink"="6"' in reg_txt
     assert '"Segoe UI"="Liberation Sans"' in reg_txt
     assert '"MS Shell Dlg"="Liberation Sans"' in reg_txt
     assert '"Segoe UI (TrueType)"="segoeui.ttf"' in reg_txt
@@ -1415,7 +1415,7 @@ def test_prune_cleans_unreadable_dirs_and_nonzero_exit_never_prunes(
     )
     assert applied == []
 
-    # WineD3D fastpath env includes FASTPATH_SCHEMA=2 and JavaFX/Java2D software fallback
+    # WineD3D fastpath env includes FASTPATH_SCHEMA=3 and JavaFX/Java2D software fallback
     fp_dir = mgr.prefixes_dir / "fp-test"
     fp_dir.mkdir(parents=True)
     fp = mgr.write_fastpath_env(
@@ -1427,8 +1427,106 @@ def test_prune_cleans_unreadable_dirs_and_nonzero_exit_never_prunes(
         dxvk=False,
     )
     fp_txt = fp.read_text(encoding="utf-8")
-    assert "FASTPATH_SCHEMA=2" in fp_txt
+    assert "FASTPATH_SCHEMA=3" in fp_txt
     assert "JAVA_TOOL_OPTIONS=-Dprism.order=sw -Dsun.java2d.d3d=false" in fp_txt
+
+
+def test_chromium_sfx_helper_skip_runtime_prompt_and_installer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+    import tarfile
+    import urllib.request
+
+    from sidr_exe.analyzer import ExeAnalysis
+    from sidr_exe.manager import _SKIP_INSTALLER_EXE_RE, default_app_args_for_analysis
+    from sidr_exe.runtimes import (
+        assess_missing_runtimes,
+        install_runtime,
+        save_runtime_prompt_decision,
+    )
+
+    assert _SKIP_INSTALLER_EXE_RE.search("opera_crashreporter.exe") is not None
+    assert _SKIP_INSTALLER_EXE_RE.search("opera_autoupdate.exe") is not None
+    assert _SKIP_INSTALLER_EXE_RE.search("notification_helper.exe") is not None
+    assert _SKIP_INSTALLER_EXE_RE.search("opera.exe") is None
+
+    chrom_analysis = ExeAnalysis(path="/tmp/opera.exe", is_chromium=True, needs_dxvk=True)
+    args_dxvk = default_app_args_for_analysis(chrom_analysis, dxvk_active=True)
+    assert "--no-sandbox" in args_dxvk
+    assert "--test-type" in args_dxvk
+    assert "--disable-gpu" in args_dxvk
+    assert "--disable-gpu-sandbox" not in args_dxvk
+
+    data_dir = tmp_path / "sidr-rt"
+    reqs = assess_missing_runtimes(
+        ExeAnalysis(path="/tmp/app.exe", is_chromium=True, needs_dxvk=True, needs_vkd3d=True),
+        {
+            "wine_installed": True,
+            "vulkan_available": True,
+            "dxvk_enabled": True,
+            "dxvk_available": False,
+            "vkd3d_available": False,
+            "mono_available": True,
+        },
+        data_dir=data_dir,
+    )
+    assert {r.kind for r in reqs} >= {"dxvk", "vkd3d"}
+
+    save_runtime_prompt_decision(data_dir, "dxvk", "declined")
+    reqs_after = assess_missing_runtimes(
+        ExeAnalysis(path="/tmp/app.exe", is_chromium=True, needs_dxvk=True),
+        {
+            "wine_installed": True,
+            "vulkan_available": True,
+            "dxvk_enabled": True,
+            "dxvk_available": False,
+            "vkd3d_available": True,
+            "mono_available": True,
+        },
+        data_dir=data_dir,
+    )
+    assert all(r.kind != "dxvk" for r in reqs_after)
+
+    # Test safe local tarball extraction for install_runtime("dxvk")
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        for rel in ("dxvk-9.9/x64/d3d11.dll", "dxvk-9.9/x32/d3d11.dll"):
+            info = tarfile.TarInfo(rel)
+            payload = b"MZfake"
+            info.size = len(payload)
+            tf.addfile(info, io.BytesIO(payload))
+    archive_bytes = buf.getvalue()
+
+    class _Resp:
+        def __init__(self, body: bytes) -> None:
+            self._bio = io.BytesIO(body)
+
+        def read(self, n: int = -1) -> bytes:
+            return self._bio.read(n)
+
+        def __enter__(self) -> _Resp:
+            return self
+
+        def __exit__(self, *args: object) -> bool:
+            return False
+
+    def _fake_open(req: object, timeout: float = 10.0) -> _Resp:
+        url = getattr(req, "full_url", str(req))
+        if "api.github.com" in url:
+            meta = (
+                '{"tag_name":"v9.9","assets":[{"name":"dxvk-9.9.tar.gz",'
+                '"browser_download_url":"https://example.invalid/dxvk-9.9.tar.gz"}]}'
+            )
+            return _Resp(meta.encode("utf-8"))
+        return _Resp(archive_bytes)
+
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_open)
+    res = install_runtime("dxvk", data_dir=data_dir)
+    assert res["ok"] is True
+    assert (data_dir / "dxvk" / "x64" / "d3d11.dll").is_file()
+    assert (data_dir / "dxvk" / "x32" / "d3d11.dll").is_file()
+
 
 
 

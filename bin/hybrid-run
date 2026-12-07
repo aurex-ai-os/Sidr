@@ -132,6 +132,7 @@ if $FASTPATH_ELIGIBLE && [[ -n "$TARGET_EXE" ]]; then
         FP_EXE_PATH=""
         FP_SCHEMA=""
         FP_JAVA_TOOL_OPTIONS=""
+        FP_DEFAULT_ARGS=""
 
         while IFS='=' read -r k v; do
             case "$k" in
@@ -147,6 +148,7 @@ if $FASTPATH_ELIGIBLE && [[ -n "$TARGET_EXE" ]]; then
                 SIDR_EXE_PATH) FP_EXE_PATH="$v" ;;
                 FASTPATH_SCHEMA) FP_SCHEMA="$v" ;;
                 JAVA_TOOL_OPTIONS) FP_JAVA_TOOL_OPTIONS="$v" ;;
+                DEFAULT_APP_ARGS) FP_DEFAULT_ARGS="$v" ;;
             esac
         done < "$FASTPATH_ENV"
 
@@ -156,7 +158,7 @@ if $FASTPATH_ELIGIBLE && [[ -n "$TARGET_EXE" ]]; then
         if [[ -n "$FP_WINEPREFIX" && -d "$FP_WINEPREFIX" \
             && -n "$FP_WINE_BIN" && -x "$FP_WINE_BIN" \
             && -n "$FP_WINE_TARGET" \
-            && "$FP_SCHEMA" == "2" \
+            && "$FP_SCHEMA" == "3" \
             && "$FP_EXE_MTIME" == "$CUR_MTIME" \
             && "$FP_THEME_HASH" == "$CUR_THEME_HASH" \
             && "$FP_EXE_PATH" == "$TARGET_EXE" ]]; then
@@ -168,13 +170,30 @@ if $FASTPATH_ELIGIBLE && [[ -n "$TARGET_EXE" ]]; then
                 export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }$FP_JAVA_TOOL_OPTIONS"
             fi
 
+            LAUNCH_ARGS=("${APP_ARGS[@]}")
+            if [[ -n "$FP_DEFAULT_ARGS" ]]; then
+                read -r -a _fp_defaults <<< "$FP_DEFAULT_ARGS"
+                for darg in "${_fp_defaults[@]}"; do
+                    seen=false
+                    for uarg in "${LAUNCH_ARGS[@]}"; do
+                        if [[ "$uarg" == "$darg" ]]; then
+                            seen=true
+                            break
+                        fi
+                    done
+                    if ! $seen; then
+                        LAUNCH_ARGS+=("$darg")
+                    fi
+                done
+            fi
+
             # 15-second wineserver linger window -> returns to 0 MB idle RAM afterward
             if [[ -n "$FP_WINESERVER_BIN" && -x "$FP_WINESERVER_BIN" ]]; then
                 "$FP_WINESERVER_BIN" -p15 >/dev/null 2>&1 || true
             fi
 
             set +e
-            "$FP_WINE_BIN" "$FP_WINE_TARGET" "${APP_ARGS[@]}"
+            "$FP_WINE_BIN" "$FP_WINE_TARGET" "${LAUNCH_ARGS[@]}"
             rc=$?
             set -e
             if (( rc == 0 )); then
