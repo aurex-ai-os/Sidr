@@ -2,6 +2,29 @@
 
 All notable changes to **Sidr (`ai-native-shell`)** are documented in this file using the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) specification.
 
+## [0.4.0] — 2026-12-07 (AI Companion, Sidr Store & Deterministic Windows `.exe` Hardening)
+
+### Added
+- **Living AI Companion, Visual Canvases & Hybrid AI Subsystem**:
+  - Added Desktop Mochi Stage (`SidrCompanionStage`), Cursor Ask Bar (`Super + Ctrl + A`), 9-tab Companion Panel (`Super + Alt + A`), Game Mode AI Sidebar (`Super + Shift + G`), Screen Annotation Overlay (`Super + Ctrl + D`), `AgentCornerOverlay`, `RemindersOverlay`, `OnboardingWizard`, and 8 interactive Visual Canvases (`VisualResponseCard`).
+  - Modularized AI providers & failover, SQLite FTS5 memory & Brain Sync, local Voice pipeline (PipeWire/Parakeet/Whisper/Vosk/Piper), AT-SPI + Zen grounded computer use, recoverable background agents, `systemd --user` routines, SSRF-hardened web research & document indexing, `SKILL.md` skills, `stdio`/HTTP+SSE MCP client, `bwrap` developer workspace, and Unix socket daemon.
+- **Unified Sidr Store (`Super + Ctrl + S`), Web Apps & Tiered Windows `.exe` Engine (`services/sidr_store/`, `services/sidr_exe/`)**:
+  - Built Liquid Glass Bento Store aggregating Native Linux (`pacman`/`paru`/`yay`, `flatpak`), Windows `.exe`/MSIX/Nano-VM (`hybrid-run`), and Web Apps (`sidr-webapp`).
+  - Added Phase 1 Windows compatibility recipes (`recipes.py` for Microsoft Office, WebView2, Adobe Creative Cloud/Photoshop/Acrobat), MSIX VFS mapping + `VCLibs` runtime bridging + `.appinstaller` HTTP/HTTPS fetch (`msix_unpacker.py`), `7z` SFX archive extraction fallback, and `hybrid-run --setup-runtimes` shared read-only `wine-base` pre-seeding.
+- **Installer & Doctor Windows Compatibility Integration (`install.sh`, `scripts/doctor.sh`)**:
+  - Added `7z` (`7zip`/`p7zip-plugins`/`p7zip-full`/`p7zip`) and static TrueType fonts (`ttf-liberation` / `liberation-sans-fonts` / `fonts-liberation2` / `liberation-fonts` / `liberation-fonts-ttf` / `liberation_ttf`) to `--with-wine` dependency checks across supported distros.
+  - Wired `configure_exe_handlers` in `install.sh` to automatically run `hybrid-run --refresh` on existing Wine prefixes/base (or `hybrid-run --setup-runtimes` for fresh `--with-wine` installs), and added static TTF + `7z` + `FASTPATH_SCHEMA=2` checks and auto-repair to `scripts/doctor.sh --fix`.
+
+### Changed & Fixed
+- **JavaFX, Swing & Wine Font Reliability**:
+  - Provisioned static TrueType fonts (`font_version = "4"`, `Liberation Sans` / `Noto Sans`) instead of variable `Inter.ttc` aliases, eliminating JavaFX `LogicalFont.getDefaultAAMode` `NullPointerException`s across Wine prefixes.
+  - Exported `JAVA_TOOL_OPTIONS="-Dprism.order=sw -Dsun.java2d.d3d=false"` in both `_base_env` / `.sidr-fastpath.env` (`manager.py`) and `bin/hybrid-run` whenever DXVK is inactive, eliminating JavaFX `prism_d3d` `exit code 3` crashes and Swing/Java2D blank white windows under `wined3d` (verified live on `TLauncher 2.9382`).
+  - Versioned fast-path caches with `FASTPATH_SCHEMA=2` so older prefixes automatically refresh on next launch without manual intervention.
+- **Non-Destructive Crash Handling & Fast Startup**:
+  - Added `"gdiplus"` to `skip_heavy_auto` in `services/sidr_exe/manager.py` so prefixes use Wine's built-in `gdiplus.dll` instead of stalling 180s downloading 1.44 GB of Windows 7 SP1 (`KB976932-X86`/`X64`).
+  - Changed `services/sidr_ai/exe_heal.py` generic `nonzero_exit` recommendations from destructive `--prune` to `--no-dxvk --refresh --prefix <id> <exe>`.
+  - Fixed `_make_tree_writable` in `services/sidr_exe/manager.py` to include `stat.S_IRUSR` so `0300` directories clean up properly on explicit `--prune`, and removed two unused `# type: ignore[return-value]` comments for clean `mypy --strict`.
+
 ## [0.3.5] — 2026-11-29 (Phase 3.5A–3.5D Release Prep)
 
 ### Added

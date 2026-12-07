@@ -92,7 +92,7 @@ Modifiers:
   --no-hermes     Skip Hermes AI agent installation
   --with-zen      Include Zen browser installation and set as default without prompting
   --no-zen        Skip Zen browser installation
-  --with-wine     Include optional Windows (.exe) tools (wine, winetricks, wtype)
+  --with-wine     Include optional Windows (.exe) tools (wine, winetricks, wine-gecko, 7z, ttf-liberation, wtype)
   --no-wine       Skip optional Windows (.exe) tools
   --silent-boot   Configure zero-boot-menu silent boot (Plymouth sidr theme, timeout 0, silent kargs)
   --yes, -y       Non-interactive mode (auto-accept required deps & defaults; keeps wine optional unless --with-wine)
@@ -311,6 +311,7 @@ audit_dependencies() {
         "wine|wine wine64"
         "winetricks|winetricks"
         "wtype|wtype"
+        "7z|7z"
     )
     for entry in "${wine_checks[@]}"; do
         label="${entry%%|*}"
@@ -323,6 +324,26 @@ audit_dependencies() {
             MISSING_WINE_TOOLS+=("$label")
         fi
     done
+
+    local has_static_ttf=false font_cand
+    for font_cand in \
+        /usr/share/fonts/liberation/LiberationSans-Regular.ttf \
+        /usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf \
+        /usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf \
+        /usr/share/fonts/noto/NotoSans-Regular.ttf \
+        /usr/share/fonts/truetype/noto/NotoSans-Regular.ttf \
+        /run/current-system/sw/share/X11/fonts/LiberationSans-Regular.ttf; do
+        if [[ -f "$font_cand" ]]; then
+            has_static_ttf=true
+            break
+        fi
+    done
+    if $has_static_ttf; then
+        ok "Optional (.exe): static TrueType fonts (Liberation/Noto)"
+    else
+        info "Optional (.exe) not present: ttf-liberation (static TrueType fonts for Wine/JavaFX)"
+        MISSING_WINE_TOOLS+=("ttf-liberation")
+    fi
 
     case "$DISTRO_FAMILY" in
         arch|fedora|opensuse|void)
@@ -379,10 +400,12 @@ _map_tool_to_pkg() {
         arch:brightnessctl) echo "brightnessctl" ;;
         arch:playerctl)     echo "playerctl" ;;
         arch:pipewire)      echo "pipewire wireplumber" ;;
-        arch:wine)          echo "wine" ;;
-        arch:wine-gecko)    echo "wine-gecko" ;;
-        arch:winetricks)    echo "winetricks" ;;
-        arch:wtype)         echo "wtype" ;;
+        arch:wine)           echo "wine" ;;
+        arch:wine-gecko)     echo "wine-gecko" ;;
+        arch:winetricks)     echo "winetricks" ;;
+        arch:wtype)          echo "wtype" ;;
+        arch:7z)             echo "7zip" ;;
+        arch:ttf-liberation) echo "ttf-liberation" ;;
 
         fedora:quickshell)    echo "quickshell" ;;
         fedora:hyprland)      echo "hyprland" ;;
@@ -397,10 +420,12 @@ _map_tool_to_pkg() {
         fedora:brightnessctl) echo "brightnessctl" ;;
         fedora:playerctl)     echo "playerctl" ;;
         fedora:pipewire)      echo "pipewire wireplumber pipewire-utils" ;;
-        fedora:wine)          echo "wine" ;;
-        fedora:wine-gecko)    echo "mingw32-wine-gecko mingw64-wine-gecko" ;;
-        fedora:winetricks)    echo "winetricks" ;;
-        fedora:wtype)         echo "wtype" ;;
+        fedora:wine)           echo "wine" ;;
+        fedora:wine-gecko)     echo "mingw32-wine-gecko mingw64-wine-gecko" ;;
+        fedora:winetricks)     echo "winetricks" ;;
+        fedora:wtype)          echo "wtype" ;;
+        fedora:7z)             echo "p7zip-plugins" ;;
+        fedora:ttf-liberation) echo "liberation-sans-fonts" ;;
 
         ubuntu:quickshell|debian:quickshell)       echo "quickshell" ;;
         ubuntu:hyprland|debian:hyprland)           echo "hyprland" ;;
@@ -418,6 +443,8 @@ _map_tool_to_pkg() {
         ubuntu:wine|debian:wine)                   echo "wine" ;;
         ubuntu:winetricks|debian:winetricks)       echo "winetricks" ;;
         ubuntu:wtype|debian:wtype)                 echo "wtype" ;;
+        ubuntu:7z|debian:7z)                       echo "p7zip-full" ;;
+        ubuntu:ttf-liberation|debian:ttf-liberation) echo "fonts-liberation2" ;;
 
         opensuse:quickshell)    echo "quickshell" ;;
         opensuse:hyprland)      echo "hyprland" ;;
@@ -432,10 +459,12 @@ _map_tool_to_pkg() {
         opensuse:brightnessctl) echo "brightnessctl" ;;
         opensuse:playerctl)     echo "playerctl" ;;
         opensuse:pipewire)      echo "pipewire wireplumber" ;;
-        opensuse:wine)          echo "wine" ;;
-        opensuse:wine-gecko)    echo "wine-gecko" ;;
-        opensuse:winetricks)    echo "winetricks" ;;
-        opensuse:wtype)         echo "wtype" ;;
+        opensuse:wine)           echo "wine" ;;
+        opensuse:wine-gecko)     echo "wine-gecko" ;;
+        opensuse:winetricks)     echo "winetricks" ;;
+        opensuse:wtype)          echo "wtype" ;;
+        opensuse:7z)             echo "7zip" ;;
+        opensuse:ttf-liberation) echo "liberation-fonts" ;;
 
         nixos:quickshell)    echo "quickshell" ;;
         nixos:hyprland)      echo "hyprland" ;;
@@ -450,9 +479,11 @@ _map_tool_to_pkg() {
         nixos:brightnessctl) echo "brightnessctl" ;;
         nixos:playerctl)     echo "playerctl" ;;
         nixos:pipewire)      echo "pipewire wireplumber" ;;
-        nixos:wine)          echo "wineWowPackages.stable" ;;
-        nixos:winetricks)    echo "winetricks" ;;
-        nixos:wtype)         echo "wtype" ;;
+        nixos:wine)           echo "wineWowPackages.stable" ;;
+        nixos:winetricks)     echo "winetricks" ;;
+        nixos:wtype)          echo "wtype" ;;
+        nixos:7z)             echo "p7zip" ;;
+        nixos:ttf-liberation) echo "liberation_ttf" ;;
 
         void:hyprland)      echo "hyprland" ;;
         void:python3)       echo "python3" ;;
@@ -466,10 +497,12 @@ _map_tool_to_pkg() {
         void:brightnessctl) echo "brightnessctl" ;;
         void:playerctl)     echo "playerctl" ;;
         void:pipewire)      echo "pipewire wireplumber" ;;
-        void:wine)          echo "wine" ;;
-        void:wine-gecko)    echo "wine-gecko" ;;
-        void:winetricks)    echo "winetricks" ;;
-        void:wtype)         echo "wtype" ;;
+        void:wine)           echo "wine" ;;
+        void:wine-gecko)     echo "wine-gecko" ;;
+        void:winetricks)     echo "winetricks" ;;
+        void:wtype)          echo "wtype" ;;
+        void:7z)             echo "7zip" ;;
+        void:ttf-liberation) echo "liberation-fonts-ttf" ;;
     esac
 }
 
@@ -488,7 +521,7 @@ prompt_wine_choice() {
         info "Keeping lean base footprint: skipping optional Windows (.exe) tools (${MISSING_WINE_TOOLS[*]}). Pass --with-wine to include."
         return 0
     fi
-    if _prompt_yn "${C_BOLD}Optional Windows (.exe) Layer:${C_RESET} Install missing wine/winetricks/wine-gecko/wtype (${MISSING_WINE_TOOLS[*]})? [y/N]: " "false"; then
+    if _prompt_yn "${C_BOLD}Optional Windows (.exe) Layer:${C_RESET} Install missing wine/winetricks/wine-gecko/7z/ttf-liberation/wtype (${MISSING_WINE_TOOLS[*]})? [y/N]: " "false"; then
         INSTALL_WINE="true"
         ok "Optional Windows (.exe) tools selected."
     else
@@ -999,6 +1032,11 @@ configure_exe_handlers() {
         if [[ -x "$REPO_ROOT/scripts/setup-binfmt.sh" ]]; then
             info "[DRY-RUN] $REPO_ROOT/scripts/setup-binfmt.sh --install (registers :sidr-exe:M::MZ::/usr/local/bin/hybrid-run:)"
         fi
+        if [[ -f "$HOME/.local/share/sidr/wine-base/system.reg" ]] || [[ -n "$(ls -A "$HOME/.local/share/sidr/prefixes" 2>/dev/null)" ]]; then
+            info "[DRY-RUN] $REPO_ROOT/bin/hybrid-run --refresh (update static TTF fonts, FASTPATH_SCHEMA=2, and Java/JavaFX wined3d bypass)"
+        elif [[ "$INSTALL_WINE" == "true" ]]; then
+            info "[DRY-RUN] $REPO_ROOT/bin/hybrid-run --setup-runtimes (pre-seed read-only wine-base with static fonts & runtimes)"
+        fi
         return 0
     fi
 
@@ -1031,6 +1069,28 @@ EOF
             "$REPO_ROOT/scripts/setup-binfmt.sh" --install || warn "setup-binfmt.sh --install failed; run manually later."
         else
             info "Skipped binfmt_misc registration (run anytime: ./scripts/setup-binfmt.sh --install)."
+        fi
+    fi
+
+    if [[ -x "$REPO_ROOT/bin/hybrid-run" ]] && (command -v wine >/dev/null 2>&1 || command -v wine64 >/dev/null 2>&1); then
+        local sidr_base_reg="$HOME/.local/share/sidr/wine-base/system.reg"
+        local has_prefixes=false
+        if [[ -d "$HOME/.local/share/sidr/prefixes" ]] && [[ -n "$(ls -A "$HOME/.local/share/sidr/prefixes" 2>/dev/null)" ]]; then
+            has_prefixes=true
+        fi
+        if [[ -f "$sidr_base_reg" ]] || $has_prefixes; then
+            if "$REPO_ROOT/bin/hybrid-run" --refresh >/dev/null 2>&1; then
+                ok "Refreshed Sidr Wine base & prefixes (static TTF fonts, FASTPATH_SCHEMA=2, Java/JavaFX wined3d bypass)."
+            else
+                warn "hybrid-run --refresh failed; run 'hybrid-run --refresh' manually if needed."
+            fi
+        elif [[ "$INSTALL_WINE" == "true" ]]; then
+            info "Pre-seeding shared read-only Sidr wine-base (static TTF fonts & base runtimes)..."
+            if "$REPO_ROOT/bin/hybrid-run" --setup-runtimes >/dev/null 2>&1; then
+                ok "Pre-seeded read-only Sidr wine-base."
+            else
+                warn "hybrid-run --setup-runtimes skipped (wine-base will provision automatically on first .exe launch)."
+            fi
         fi
     fi
 }

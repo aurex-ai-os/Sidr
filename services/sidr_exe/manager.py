@@ -494,7 +494,7 @@ def detect_dxvk_dirs() -> dict[str, str]:
         Path("/usr/lib/dxvk"),
         Path("/usr/share/wine/dxvk"),
     ]
-    return _detect_d3d_layer_dirs(candidates, ("d3d11.dll", "dxgi.dll"))  # type: ignore[return-value]
+    return _detect_d3d_layer_dirs(candidates, ("d3d11.dll", "dxgi.dll"))
 
 
 def detect_vkd3d_dirs() -> dict[str, str]:
@@ -504,7 +504,7 @@ def detect_vkd3d_dirs() -> dict[str, str]:
         Path("/usr/lib/vkd3d-proton"),
         Path("/usr/share/wine/vkd3d-proton"),
     ]
-    return _detect_d3d_layer_dirs(candidates, ("d3d12.dll", "d3d12core.dll"))  # type: ignore[return-value]
+    return _detect_d3d_layer_dirs(candidates, ("d3d12.dll", "d3d12core.dll"))
 
 
 def detect_mono_dirs() -> dict[str, Any]:

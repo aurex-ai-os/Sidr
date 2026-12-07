@@ -8,7 +8,7 @@
   <img alt="Hyprland" src="https://img.shields.io/badge/Compositor-Hyprland-58a6ff?style=flat-square&logo=linux&logoColor=white" />
   <img alt="Quickshell" src="https://img.shields.io/badge/Shell-Quickshell%20Qt6-a371f7?style=flat-square" />
   <img alt="Safety Broker" src="https://img.shields.io/badge/AI%20Safety-4--Tier%20%2B%20HMAC%20Digest-3fb950?style=flat-square" />
-  <img alt="Checks" src="https://img.shields.io/badge/Python%20Tests-195%20Passing-3fb950?style=flat-square" />
+  <img alt="Checks" src="https://img.shields.io/badge/Python%20Tests-196%20Passing-3fb950?style=flat-square" />
   <img alt="Ruff" src="https://img.shields.io/badge/Ruff-Clean-3fb950?style=flat-square" />
 </p>
 
@@ -29,7 +29,7 @@
   - Local-first Voice pipeline (PipeWire capture, CPU VAD + barge-in, **Parakeet / Whisper / Vosk STT**, **Piper TTS**, spatial SFX feedback), **AT-SPI accessibility-tree grounding** + **Zen Browser tab awareness** + verified input control, recoverable **12-state background agents** (`Manager`, `Researcher`, `Coder`, `Organizer`), scheduled **`systemd --user` routines/commitments/focus mode**, **SSRF-safe Web Research & SQLite FTS5 Document Indexing**, **Declarative `SKILL.md` packs**, **Hardened `stdio` & HTTP/SSE MCP client**, and **Scoped Developer Workspace (`sidr dev`)** with `bwrap`-sandboxed test runs and diff reviews.
 - **Unified Bento Sidr Store (`Super + Ctrl + S`), Web Apps & Tiered Windows `.exe` Engine**:
   - Liquid Glass Bento App Store (`StoreWindow`, `StoreAppCard`, `StoreDetailDrawer`) searching and installing **Native Linux (`pacman`/`paru`/`yay`, `flatpak`)**, **Windows `.exe`/MSIX/Nano-VM (`hybrid-run`)**, and **Desktop Web Apps (`sidr-webapp`)** in one place.
-  - Multi-tier Windows compatibility (`services/sidr_exe/`): **Tier-1 shell fast-path** Wine prefixes with CoW cloning & automatic DLL auto-heal recipes, **Tier-1.5 Zero-VM MSIX unpacker**, and **Tier-2 Hot-Snapshot Seamless Nano-VM** (`virsh` + `virtiofs` + `xfreerdp3` RemoteApp).
+  - Multi-tier Windows compatibility (`services/sidr_exe/`): **Tier-1 shell fast-path** (`FASTPATH_SCHEMA=2`) with CoW cloning, static TrueType fonts (`Liberation Sans` / `Noto Sans`, preventing JavaFX `LogicalFont` NPEs), automatic JavaFX/Swing `wined3d` D3D bypass (`-Dprism.order=sw -Dsun.java2d.d3d=false`), MS/Adobe recipes, `7z` SFX extraction fallback, and non-destructive auto-heal; **Tier-1.5 Zero-VM MSIX unpacker** (VFS mapping + `VCLibs` bridging + `.appinstaller` fetch); and **Tier-2 Hot-Snapshot Seamless Nano-VM** (`virsh` + `virtiofs` + `xfreerdp3` RemoteApp).
 - **Boot Experience & Shell Stability Fixes**:
   - Silent Plymouth `#070B14` boot splash + GPU-accelerated cursive `BootSplash` reveal (`0 MB` after unload) + custom **SDDM Qt6 Greeter** (`integrations/sddm/sidr/`).
   - Fixed **empty notification action buttons** (`NotificationActionButtons.qml`) so unlabeled `"default"` actions (e.g., Kitty) render as `"Open"` and blank spacer actions are hidden cleanly.
@@ -75,8 +75,8 @@
 - **Sidr Store (`Super + Ctrl + S`)**: Unified Bento store browsing and installing Native Linux packages (`pacman`/`paru`/`yay`, `flatpak`), Windows `.exe`/MSIX packages, and Web Apps from one UI (`sidr store`) with `Loader`-gated zero-idle memory usage.
 - **Sidr Web Apps (`bin/sidr-webapp`, `bin/sidr-launch-webapp`)**: One-command site-to-desktop installation (`sidr webapp install whatsapp|figma.com|https://...`) with Chromium `--app=` / Zen & Firefox integration and `.desktop` generation.
 - **Windows Apps Compatibility (`bin/hybrid-run`, `services/sidr_exe/`)**:
-  - *Tier 1 (Shell Fast-Path)*: CoW Wine prefixes (`<= 1024 MB` quota + LRU pruning), static PE/Inno/NSIS/Launch4j analysis (`recipes.py` + DLL mapping), HiDPI/dark-theme registry sync, `.sidr-fastpath.env` Python bypass, and automatic DLL self-healing (`exe_heal.py`).
-  - *Tier 1.5 (Zero-VM MSIX)*: Direct extraction and Wine launch for `.msix`/`.appx`/`.msixbundle` packages.
+  - *Tier 1 (Shell Fast-Path)*: CoW Wine prefixes (`<= 1024 MB` quota + LRU pruning), static PE/Inno/NSIS/Launch4j/7z-SFX analysis (`recipes.py` for Office/WebView2/Adobe CC/Acrobat + DLL mapping), static TrueType system fonts (`Liberation Sans` / `Noto Sans`), automatic JavaFX/Java2D `wined3d` bypass (`-Dprism.order=sw -Dsun.java2d.d3d=false`), HiDPI/dark-theme registry sync, `.sidr-fastpath.env` schema-versioned (`FASTPATH_SCHEMA=2`) Python bypass, `hybrid-run --setup-runtimes` base pre-seeding, and non-destructive self-healing (`exe_heal.py`).
+  - *Tier 1.5 (Zero-VM MSIX)*: Direct extraction, VFS path mapping, `VCLibs` runtime bridging, HTTP/HTTPS `.appinstaller` fetch, and Wine launch for `.msix`/`.appx`/`.msixbundle` packages.
   - *Tier 2 (Seamless Nano-VM)*: Auto-scaled KVM/QEMU + libvirt hot-snapshot Windows engine with `virtiofs` folder sharing, `xfreerdp3` RemoteApp streaming, and `virsh destroy` zero-idle RAM teardown.
 
 ---
@@ -120,7 +120,7 @@ cd Sidr
 ./install.sh
 ```
 
-Useful installer flags: `--deps-only`, `--config-only`, `--sddm-only`, `--silent-boot`, `--no-deps`, `--with-sddm`, `--no-sddm`, `--with-wine`, `--no-wine`, `--with-hermes`, `--no-hermes`, `--with-zen`, `--no-zen`, `--dry-run`, `--yes` / `-y`, `--uninstall`. (`./install.sh` audits required tools `[Y/n]` separately from optional Windows `.exe` `wine` support `[y/N]` to keep the base footprint lean.)  
+Useful installer flags: `--deps-only`, `--config-only`, `--sddm-only`, `--silent-boot`, `--no-deps`, `--with-sddm`, `--no-sddm`, `--with-wine`, `--no-wine`, `--with-hermes`, `--no-hermes`, `--with-zen`, `--no-zen`, `--dry-run`, `--yes` / `-y`, `--uninstall`. (`./install.sh` audits required tools `[Y/n]` separately from optional Windows `.exe` `wine`/`wine-gecko`/`winetricks`/`7z`/`ttf-liberation`/`wtype` support `[y/N]` to keep the base footprint lean, and automatically runs `hybrid-run --refresh` or `--setup-runtimes` when Wine is enabled.)  
 *(Note: Tested live on Garuda Linux; Arch/Fedora/Ubuntu/Debian/openSUSE/Void/NixOS branches have static syntax checks only — see [docs/INSTALLATION_TESTING.md](docs/INSTALLATION_TESTING.md).)*
 
 ### Launch or Reload Inside Hyprland

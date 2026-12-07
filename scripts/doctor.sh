@@ -94,6 +94,16 @@ map_pkg() {
         opensuse:breeze-icons) echo "breeze5-icons" ;;
         nixos:breeze-icons) echo "kdePackages.breeze-icons" ;;
         fedora:wine-gecko)                echo "mingw32-wine-gecko mingw64-wine-gecko" ;;
+        arch:7z|opensuse:7z|void:7z)      echo "7zip" ;;
+        fedora:7z)                        echo "p7zip-plugins" ;;
+        ubuntu:7z|debian:7z)              echo "p7zip-full" ;;
+        nixos:7z)                         echo "p7zip" ;;
+        arch:ttf-liberation)              echo "ttf-liberation" ;;
+        fedora:ttf-liberation)            echo "liberation-sans-fonts" ;;
+        ubuntu:ttf-liberation|debian:ttf-liberation) echo "fonts-liberation2" ;;
+        opensuse:ttf-liberation)          echo "liberation-fonts" ;;
+        void:ttf-liberation)              echo "liberation-fonts-ttf" ;;
+        nixos:ttf-liberation)             echo "liberation_ttf" ;;
         *)                                echo "$pkg" ;;
     esac
 }
@@ -177,6 +187,7 @@ run_audit() {
     NEEDS_HYPR_SOURCE=false
     NEEDS_EXE_MIME=false
     NEEDS_BINFMT=false
+    NEEDS_PREFIX_REFRESH=false
     NEEDS_QUICKSHELL_REBUILD=false
 
     printf "%s%sSidr (ai-native-shell) Doctor — %s%s\n\n" "$C_BOLD" "$C_BLUE" "$DISTRO_NAME" "$C_RESET"
@@ -453,6 +464,7 @@ run_audit() {
     echo "${C_BOLD}6. Windows Apps (.exe) Compatibility Layer (Optional)${C_RESET}"
     check_bin "Wine Runtime"       "wine"         "wine"          false
     check_bin "Winetricks"         "winetricks"   "winetricks"    false
+    check_bin "Archive Extractor"  "7z"           "7z"            false
     check_bin "Vulkan Info"        "vulkaninfo"   "vulkan-tools"  false
     if [[ -x "$REPO_ROOT/bin/hybrid-run" ]] && [[ -L "$HOME/.local/bin/hybrid-run" && -x "$HOME/.local/bin/hybrid-run" ]]; then
         report_ok "hybrid-run" "$HOME/.local/bin/hybrid-run -> $REPO_ROOT/bin/hybrid-run"
@@ -499,6 +511,44 @@ run_audit() {
         else
             NEEDS_EXE_MIME=true
             report_fix "XDG .exe MIME Handler" "sidr-hybrid-run.desktop missing, outdated, or not default" "Run: ./scripts/doctor.sh --fix"
+        fi
+
+        local ttf_found="" font_cand
+        for font_cand in \
+            /usr/share/fonts/liberation/LiberationSans-Regular.ttf \
+            /usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf \
+            /usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf \
+            /usr/share/fonts/noto/NotoSans-Regular.ttf \
+            /usr/share/fonts/truetype/noto/NotoSans-Regular.ttf \
+            /run/current-system/sw/share/X11/fonts/LiberationSans-Regular.ttf; do
+            if [[ -f "$font_cand" ]]; then
+                ttf_found="$font_cand"
+                break
+            fi
+        done
+        if [[ -n "$ttf_found" ]]; then
+            report_ok "Wine Static TTF Fonts" "$ttf_found"
+        else
+            add_missing_pkg "ttf-liberation"
+            report_fix "Wine Static TTF Fonts" "Missing Liberation/Noto static TTF fonts (risk of JavaFX LogicalFont NPE)" "$(fix_cmd_for ttf-liberation)"
+        fi
+
+        local fp_file stale_fp=0 total_fp=0
+        shopt -s nullglob
+        for fp_file in "$HOME/.local/share/sidr/prefixes"/*/.sidr-fastpath.env; do
+            total_fp=$((total_fp + 1))
+            if ! grep -q '^FASTPATH_SCHEMA=2$' "$fp_file" 2>/dev/null; then
+                stale_fp=$((stale_fp + 1))
+            fi
+        done
+        shopt -u nullglob
+        if (( total_fp > 0 )); then
+            if (( stale_fp == 0 )); then
+                report_ok "Wine Fast-Path Schema" "${total_fp} prefix(es) on FASTPATH_SCHEMA=2"
+            else
+                NEEDS_PREFIX_REFRESH=true
+                report_fix "Wine Fast-Path Schema" "${stale_fp}/${total_fp} prefix(es) using stale .sidr-fastpath.env" "Run: ./scripts/doctor.sh --fix (or hybrid-run --refresh)"
+            fi
         fi
     fi
     if [[ -e /usr/local/bin/hybrid-run && ! -L /usr/local/bin/hybrid-run ]]; then
@@ -648,6 +698,16 @@ EOF
                 printf "  %s[DRY-RUN]%s Offer/run %s/scripts/setup-binfmt.sh --install\n" "$C_DIM" "$C_RESET" "$REPO_ROOT"
             elif prompt_yn "Register MZ magic bytes via ./scripts/setup-binfmt.sh --install (sudo)? [y/N]: " "false"; then
                 "$REPO_ROOT/scripts/setup-binfmt.sh" --install || true
+            fi
+        fi
+
+        if $NEEDS_PREFIX_REFRESH && [[ -x "$REPO_ROOT/bin/hybrid-run" ]]; then
+            if $DRY_RUN; then
+                printf "  %s[DRY-RUN]%s %s/bin/hybrid-run --refresh\n" "$C_DIM" "$C_RESET" "$REPO_ROOT"
+            elif "$REPO_ROOT/bin/hybrid-run" --refresh >/dev/null 2>&1; then
+                printf "  %s[FIXED]%s Refreshed Wine fast-path schema (FASTPATH_SCHEMA=2, static TTF fonts, Java/JavaFX wined3d bypass)\n" "$C_GREEN" "$C_RESET"
+            else
+                printf "  %s[WARN]%s hybrid-run --refresh failed\n" "$C_YELLOW" "$C_RESET"
             fi
         fi
     fi
