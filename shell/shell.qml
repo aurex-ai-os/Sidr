@@ -138,6 +138,30 @@ ShellRoot {
 
     Binding {
         target: Tokens
+        property: "appearanceMode"
+        value: cfgStore.appearanceMode
+    }
+
+    Binding {
+        target: Tokens
+        property: "accentColor"
+        value: cfgStore.themeAccentColor
+    }
+
+    Binding {
+        target: Tokens
+        property: "paletteOverrides"
+        value: cfgStore.themePaletteOverrides
+    }
+
+    Binding {
+        target: Tokens
+        property: "wallpaperColorSync"
+        value: cfgStore.themeWallpaperSync
+    }
+
+    Binding {
+        target: Tokens
         property: "glassOpacity"
         value: cfgStore.glassOpacity
     }

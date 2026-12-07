@@ -168,7 +168,7 @@ Item {
                         implicitWidth: 20
                         implicitHeight: 18
                         radius: 6
-                        color: sizePill.active ? Tokens.accentBlue : (sizeM.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.06))
+                        color: sizePill.active ? Tokens.accentBlue : (sizeM.containsMouse ? Tokens.hover : Tokens.hover)
 
                         Text {
                             anchors.centerIn: parent
@@ -200,7 +200,7 @@ Item {
                     implicitWidth: 18
                     implicitHeight: 18
                     radius: 9
-                    color: closeM.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.32) : Qt.rgba(1, 1, 1, 0.08)
+                    color: closeM.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.32) : Tokens.hover
 
                     Text {
                         anchors.centerIn: parent
@@ -208,7 +208,7 @@ Item {
                         font.family: Tokens.fontSans
                         font.pixelSize: 12
                         font.weight: Font.Bold
-                        color: closeM.containsMouse ? "#FCA5A5" : Tokens.subtext1
+                        color: closeM.containsMouse ? Tokens.danger : Tokens.subtext1
                     }
 
                     MouseArea {
@@ -231,7 +231,7 @@ Item {
             anchors.bottom: parent.bottom
             anchors.margins: 2
             z: 22
-            color: resizeArea.containsMouse || resizeArea.pressed ? Tokens.accentMauve : Qt.rgba(1, 1, 1, 0.18)
+            color: resizeArea.containsMouse || resizeArea.pressed ? Tokens.accentMauve : Tokens.hover
             border.width: 1
             border.color: Tokens.rimHighlight
 

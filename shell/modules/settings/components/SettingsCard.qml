@@ -12,9 +12,12 @@ Rectangle {
     Layout.fillWidth: true
     implicitHeight: innerCol.implicitHeight + (headerCol.visible ? headerCol.implicitHeight + Tokens.spaceSm : 0) + Tokens.spaceMd * 2
     radius: 16
-    color: "#141518"
-    border.color: Qt.rgba(1, 1, 1, 0.065)
+    color: Tokens.surface
+    border.color: Tokens.border
     border.width: 1
+
+    Behavior on color { ColorAnimation { duration: Tokens.animTheme } }
+    Behavior on border.color { ColorAnimation { duration: Tokens.animTheme } }
 
     ColumnLayout {
         anchors.fill: parent
@@ -33,7 +36,7 @@ Rectangle {
                 font.family: Tokens.fontSans
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
-                color: "#F5F6F8"
+                color: Tokens.textPrimary
             }
 
             Text {
@@ -41,7 +44,7 @@ Rectangle {
                 text: card.subtitle
                 font.family: Tokens.fontSans
                 font.pixelSize: Tokens.fontSizeXs
-                color: "#8E939C"
+                color: Tokens.textSecondary
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }

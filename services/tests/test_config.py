@@ -12,6 +12,7 @@ from ai_shell.config import (
     ConfigValidationError,
     ShellConfig,
     load_config,
+    save_config,
     save_default_config,
 )
 
@@ -119,6 +120,94 @@ def test_rejects_unknown_keys() -> None:
 def test_rejects_invalid_hex_color() -> None:
     with pytest.raises(ConfigValidationError, match="accent_color"):
         ShellConfig.from_dict({"theme": {"accent_color": "mauve"}})
+
+
+def test_theme_appearance_preferences_round_trip() -> None:
+    cfg = ShellConfig.from_dict(
+        {
+            "theme": {
+                "preset": "ocean-blue",
+                "appearance_mode": "light",
+                "accent_color": "#3478F6",
+                "palette_overrides": {"surface": "#FFFFFF", "textPrimary": "#16263A"},
+                "wallpaper_sync": True,
+                "sync_gtk_qt": True,
+                "sync_hyprland_border": False,
+                "user_presets": [
+                    {
+                        "name": "My Ocean",
+                        "preset": "ocean-blue",
+                        "appearance_mode": "dark",
+                        "accent_color": "#12ABEF",
+                        "palette_overrides": {"accent": "#12ABEF"},
+                    }
+                ],
+            }
+        }
+    )
+
+    theme = ShellConfig.from_dict(cfg.to_dict()).theme
+    assert theme.preset == "ocean-blue"
+    assert theme.appearance_mode == "light"
+    assert theme.palette_overrides["surface"] == "#FFFFFF"
+    assert theme.wallpaper_sync is True
+    assert theme.sync_gtk_qt is True
+    assert theme.user_presets[0]["name"] == "My Ocean"
+
+
+def test_theme_appearance_preferences_survive_file_persistence(tmp_path: Path) -> None:
+    path = tmp_path / "config.json"
+    cfg = ShellConfig.from_dict(
+        {
+            "theme": {
+                "preset": "lavender-light",
+                "appearance_mode": "dark",
+                "accent_color": "#BE78E8",
+                "palette_overrides": {"surface": "#171321"},
+                "wallpaper_sync": True,
+                "sync_gtk_qt": True,
+                "sync_hyprland_border": True,
+                "user_presets": [
+                    {
+                        "name": "My Lavender",
+                        "preset": "lavender-light",
+                        "appearance_mode": "light",
+                        "accent_color": "#BE78E8",
+                        "palette_overrides": {"accent": "#BE78E8"},
+                    }
+                ],
+            }
+        }
+    )
+
+    save_config(cfg, path)
+    restored = load_config(path)
+
+    assert restored.theme.preset == "lavender-light"
+    assert restored.theme.appearance_mode == "dark"
+    assert restored.theme.accent_color == "#BE78E8"
+    assert restored.theme.palette_overrides == {"surface": "#171321"}
+    assert restored.theme.wallpaper_sync is True
+    assert restored.theme.sync_gtk_qt is True
+    assert restored.theme.sync_hyprland_border is True
+    assert restored.theme.user_presets[0]["name"] == "My Lavender"
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("appearance_mode", "sepia", "appearance_mode"),
+        ("palette_overrides", {"unknown": "#FFFFFF"}, "Unknown theme palette token"),
+        ("palette_overrides", {"accent": "blue"}, "palette_overrides.accent"),
+        ("wallpaper_sync", "yes", "sync preferences"),
+        ("user_presets", [{"name": "", "preset": "midnight", "accent_color": "#123456"}], "name"),
+    ],
+)
+def test_rejects_invalid_theme_appearance_fields(
+    field: str, value: object, message: str
+) -> None:
+    with pytest.raises(ConfigValidationError, match=message):
+        ShellConfig.from_dict({"theme": {field: value}})
 
 
 def test_rejects_tier3_autonomous_execution() -> None:

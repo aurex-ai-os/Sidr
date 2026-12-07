@@ -1973,7 +1973,7 @@ PanelWindow {
                     Layout.preferredHeight: 50
                     radius: 25
                     color: launcher.rgbaTint(Tokens.base, 0.44)
-                    border.color: Qt.rgba(1, 1, 1, 0.20)
+                    border.color: Tokens.border
                     border.width: 1
 
                     MouseArea {
@@ -1991,7 +1991,7 @@ PanelWindow {
                         radius: 24
                         color: "transparent"
                         gradient: Gradient {
-                            GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.09) }
+                            GradientStop { position: 0.0; color: Tokens.hover }
                             GradientStop { position: 0.25; color: "transparent" }
                         }
                     }
@@ -2121,7 +2121,7 @@ PanelWindow {
                                 }
                                 font.family: Tokens.fontSans
                                 font.pixelSize: Tokens.fontSizeLg
-                                color: Qt.rgba(1, 1, 1, 0.52)
+                                color: Tokens.hover
                                 elide: Text.ElideRight
                             }
 
@@ -2340,7 +2340,7 @@ PanelWindow {
                             implicitWidth: 28
                             implicitHeight: 28
                             radius: 14
-                            color: launcher.quickLookOpen ? Tokens.accentMauve : (qlBtnMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08))
+                            color: launcher.quickLookOpen ? Tokens.accentMauve : (qlBtnMouse.containsMouse ? Tokens.hover : Tokens.hover)
 
                             MonoIcon {
                                 anchors.centerIn: parent
@@ -2381,7 +2381,7 @@ PanelWindow {
                         color: modeOrb.activeOrb
                                ? launcher.rgbaTint(Tokens.accentMauve, 0.85)
                                : (orbMouse.containsMouse ? launcher.rgbaTint(Tokens.surface1, 0.56) : launcher.rgbaTint(Tokens.base, 0.44))
-                        border.color: modeOrb.activeOrb ? Qt.rgba(1, 1, 1, 0.40) : Qt.rgba(1, 1, 1, 0.20)
+                        border.color: modeOrb.activeOrb ? Tokens.border : Tokens.border
                         border.width: 1
 
                         Behavior on color { ColorAnimation { duration: Tokens.animFast } }
@@ -2390,7 +2390,7 @@ PanelWindow {
                             anchors.centerIn: parent
                             name: modeOrb.modelData.icon
                             size: 18
-                            color: modeOrb.activeOrb ? Tokens.accentText : Qt.rgba(1, 1, 1, 0.88)
+                            color: modeOrb.activeOrb ? Tokens.accentText : Tokens.hover
                         }
 
                         ToolTip.visible: orbMouse.containsMouse
@@ -2444,7 +2444,7 @@ PanelWindow {
                 opacity: launcher.expanded ? 1.0 : 0.0
                 radius: 20
                 color: launcher.rgbaTint(Tokens.base, 0.50)
-                border.color: Qt.rgba(1, 1, 1, 0.18)
+                border.color: Tokens.border
                 border.width: 1
                 clip: true
 
@@ -2479,7 +2479,7 @@ PanelWindow {
                                 implicitHeight: 24
                                 implicitWidth: catLbl.implicitWidth + 16
                                 radius: 12
-                                color: catPill.selected ? Tokens.accentMauve : (catM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.07))
+                                color: catPill.selected ? Tokens.accentMauve : (catM.containsMouse ? Tokens.hover : Tokens.hover)
 
                                 Text {
                                     id: catLbl
@@ -2526,7 +2526,7 @@ PanelWindow {
                                 implicitHeight: 24
                                 implicitWidth: sortLbl.implicitWidth + 16
                                 radius: 12
-                                color: sortPill.selected ? Tokens.accentBlue : (sortM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.07))
+                                color: sortPill.selected ? Tokens.accentBlue : (sortM.containsMouse ? Tokens.hover : Tokens.hover)
 
                                 Text {
                                     id: sortLbl
@@ -2560,7 +2560,7 @@ PanelWindow {
                                 implicitHeight: 24
                                 implicitWidth: clipCatLbl.implicitWidth + 16
                                 radius: 12
-                                color: clipCatPill.selected ? Tokens.accentMauve : (clipCatM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.07))
+                                color: clipCatPill.selected ? Tokens.accentMauve : (clipCatM.containsMouse ? Tokens.hover : Tokens.hover)
 
                                 Text {
                                     id: clipCatLbl
@@ -2595,7 +2595,7 @@ PanelWindow {
                                 implicitHeight: 24
                                 implicitWidth: emojiCatLbl.implicitWidth + 12
                                 radius: 12
-                                color: emojiCatPill.selected ? Tokens.yellow : (emojiCatM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.07))
+                                color: emojiCatPill.selected ? Tokens.yellow : (emojiCatM.containsMouse ? Tokens.hover : Tokens.hover)
 
                                 Text {
                                     id: emojiCatLbl
@@ -2753,11 +2753,11 @@ PanelWindow {
                                         height: delegateWrap.rowHeight
                                         radius: 12
                                         color: delegateWrap.isSelected
-                                               ? (delegateWrap.isHeroRow ? launcher.rgbaTint(Tokens.accentMauve, 0.25) : Qt.rgba(1, 1, 1, 0.13))
+                                               ? (delegateWrap.isHeroRow ? launcher.rgbaTint(Tokens.accentMauve, 0.25) : Tokens.hover)
                                                : (delegateWrap.isHeroRow ? launcher.rgbaTint(Tokens.accentMauve, 0.12) : "transparent")
                                         border.color: delegateWrap.isHeroRow
                                                       ? launcher.rgbaTint(Tokens.accentMauve, delegateWrap.isSelected ? 0.55 : 0.28)
-                                                      : (delegateWrap.isSelected ? Qt.rgba(1, 1, 1, 0.16) : "transparent")
+                                                      : (delegateWrap.isSelected ? Tokens.hover : "transparent")
                                         border.width: 1
 
                                         MouseArea {
@@ -2911,8 +2911,8 @@ PanelWindow {
                                                 implicitHeight: 22
                                                 implicitWidth: renamePillRow.implicitWidth + 12
                                                 radius: 6
-                                                color: renamePillMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
-                                                border.color: Qt.rgba(1, 1, 1, 0.18)
+                                                color: renamePillMouse.containsMouse ? Tokens.hover : Tokens.hover
+                                                border.color: Tokens.border
                                                 border.width: 1
 
                                                 RowLayout {
@@ -2996,8 +2996,8 @@ PanelWindow {
                                                 implicitHeight: 22
                                                 implicitWidth: 22
                                                 radius: 6
-                                                color: removeClipMouse.containsMouse ? launcher.rgbaTint(Tokens.red, 0.28) : Qt.rgba(1, 1, 1, 0.06)
-                                                border.color: removeClipMouse.containsMouse ? launcher.rgbaTint(Tokens.red, 0.45) : Qt.rgba(1, 1, 1, 0.14)
+                                                color: removeClipMouse.containsMouse ? launcher.rgbaTint(Tokens.red, 0.28) : Tokens.hover
+                                                border.color: removeClipMouse.containsMouse ? launcher.rgbaTint(Tokens.red, 0.45) : Tokens.border
                                                 border.width: 1
 
                                                 MonoIcon {
@@ -3083,10 +3083,10 @@ PanelWindow {
                                         radius: 12
                                         color: emojiCell.isSelected
                                                ? launcher.rgbaTint(Tokens.yellow, 0.22)
-                                               : (emojiCellMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : "transparent")
+                                               : (emojiCellMouse.containsMouse ? Tokens.hover : "transparent")
                                         border.color: emojiCell.isSelected
                                                       ? launcher.rgbaTint(Tokens.yellow, 0.65)
-                                                      : (emojiCellMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : "transparent")
+                                                      : (emojiCellMouse.containsMouse ? Tokens.hover : "transparent")
                                         border.width: 1
                                         scale: emojiCell.isSelected ? 1.06 : 1.0
 

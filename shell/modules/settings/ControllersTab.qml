@@ -380,7 +380,7 @@ ColumnLayout {
                         width: 7
                         height: 7
                         radius: 3.5
-                        color: root.daemonRunning ? "#34D399" : "#F5A524"
+                        color: root.daemonRunning ? Tokens.success : Tokens.warning
                     }
 
                     Text {
@@ -390,7 +390,7 @@ ColumnLayout {
                         font.family: Tokens.fontSans
                         font.pixelSize: Tokens.fontSizeXs
                         font.weight: Font.DemiBold
-                        color: root.daemonRunning ? "#34D399" : "#F5A524"
+                        color: root.daemonRunning ? Tokens.success : Tokens.warning
                     }
                 }
             }
@@ -418,8 +418,8 @@ ColumnLayout {
                 implicitHeight: 28
                 implicitWidth: scanRow.implicitWidth + 14
                 radius: 9
-                color: scanM.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.07)
-                border.color: Qt.rgba(1, 1, 1, 0.08)
+                color: scanM.containsMouse ? Tokens.hover : Tokens.hover
+                border.color: Tokens.border
                 border.width: 1
 
                 RowLayout {
@@ -443,8 +443,8 @@ ColumnLayout {
                 implicitHeight: 28
                 implicitWidth: resyncRow.implicitWidth + 14
                 radius: 9
-                color: resyncM.containsMouse ? Tokens.accentMauve : Qt.rgba(1, 1, 1, 0.08)
-                border.color: Qt.rgba(1, 1, 1, 0.10)
+                color: resyncM.containsMouse ? Tokens.accentMauve : Tokens.hover
+                border.color: Tokens.border
                 border.width: 1
 
                 RowLayout {
@@ -496,8 +496,8 @@ ColumnLayout {
             Layout.fillWidth: true
             implicitHeight: devicesCol.implicitHeight + 16
             radius: 12
-            color: "#0E1014"
-            border.color: Qt.rgba(1, 1, 1, 0.06)
+            color: Tokens.background
+            border.color: Tokens.border
             border.width: 1
 
             ColumnLayout {
@@ -528,8 +528,8 @@ ColumnLayout {
                         Layout.fillWidth: true
                         implicitHeight: devInner.implicitHeight + 12
                         radius: 10
-                        color: Qt.rgba(1, 1, 1, 0.04)
-                        border.color: Qt.rgba(1, 1, 1, 0.07)
+                        color: Tokens.hover
+                        border.color: Tokens.border
                         border.width: 1
 
                         RowLayout {
@@ -542,7 +542,7 @@ ColumnLayout {
                                 Layout.preferredWidth: 32
                                 Layout.preferredHeight: 32
                                 radius: 9
-                                color: Qt.rgba(0.79, 0.65, 0.97, 0.16)
+                                color: Tokens.selection
 
                                 MonoIcon {
                                     anchors.centerIn: parent
@@ -590,7 +590,7 @@ ColumnLayout {
                                     font.family: Tokens.fontSans
                                     font.pixelSize: 10
                                     font.weight: Font.DemiBold
-                                    color: "#34D399"
+                                    color: Tokens.success
                                 }
                             }
                         }
@@ -610,8 +610,8 @@ ColumnLayout {
             Layout.fillWidth: true
             implicitHeight: 276
             radius: 16
-            color: "#0C0E12"
-            border.color: Qt.rgba(1, 1, 1, 0.08)
+            color: Tokens.background
+            border.color: Tokens.border
             border.width: 1
             clip: true
 
@@ -621,7 +621,7 @@ ColumnLayout {
                 width: 440
                 height: 220
                 radius: 110
-                color: Qt.rgba(0.79, 0.65, 0.97, 0.04)
+                color: Tokens.accentSubtle
             }
 
             // Center Controller Silhouette Container (fixed 520x230 scaled cleanly)
@@ -640,8 +640,8 @@ ColumnLayout {
                     width: Math.min(440, padStage.width - 20)
                     height: 158
                     radius: 52
-                    color: "#151820"
-                    border.color: Qt.rgba(1, 1, 1, 0.10)
+                    color: Tokens.surface
+                    border.color: Tokens.border
                     border.width: 1.5
                 }
 
@@ -658,8 +658,8 @@ ColumnLayout {
                         readonly property bool active: root.isKeyLive("LT") || Number(root.liveState.lt || 0) > 0.08
                         readonly property real level: root.isKeyLive("LT") ? 1.0 : Number(root.liveState.lt || 0)
                         x: 0; y: 0; width: 56; height: 22; radius: 7
-                        color: active ? Tokens.accentMauve : (ltClick.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "#1B1F2A")
-                        border.color: active ? "#FFFFFF" : (root.editingLogicalKey === "LT" ? Tokens.accentMauve : Qt.rgba(1, 1, 1, 0.14))
+                        color: active ? Tokens.accentMauve : (ltClick.containsMouse ? Tokens.hover : Tokens.surfaceElevated)
+                        border.color: active ? Tokens.accent : (root.editingLogicalKey === "LT" ? Tokens.accentMauve : Tokens.border)
                         border.width: 1
                         clip: true
 
@@ -686,8 +686,8 @@ ColumnLayout {
                         id: lbBtn
                         readonly property bool active: root.isKeyLive("LB")
                         x: 62; y: 0; width: 56; height: 22; radius: 7
-                        color: active ? Tokens.accentMauve : (lbClick.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "#1B1F2A")
-                        border.color: active ? "#FFFFFF" : (root.editingLogicalKey === "LB" ? Tokens.accentMauve : Qt.rgba(1, 1, 1, 0.14))
+                        color: active ? Tokens.accentMauve : (lbClick.containsMouse ? Tokens.hover : Tokens.surfaceElevated)
+                        border.color: active ? Tokens.accent : (root.editingLogicalKey === "LB" ? Tokens.accentMauve : Tokens.border)
                         border.width: 1
                         scale: active ? 1.08 : 1.0
                         Behavior on scale { NumberAnimation { duration: 70 } }
@@ -715,8 +715,8 @@ ColumnLayout {
                         id: rbBtn
                         readonly property bool active: root.isKeyLive("RB")
                         x: 0; y: 0; width: 56; height: 22; radius: 7
-                        color: active ? Tokens.accentMauve : (rbClick.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "#1B1F2A")
-                        border.color: active ? "#FFFFFF" : (root.editingLogicalKey === "RB" ? Tokens.accentMauve : Qt.rgba(1, 1, 1, 0.14))
+                        color: active ? Tokens.accentMauve : (rbClick.containsMouse ? Tokens.hover : Tokens.surfaceElevated)
+                        border.color: active ? Tokens.accent : (root.editingLogicalKey === "RB" ? Tokens.accentMauve : Tokens.border)
                         border.width: 1
                         scale: active ? 1.08 : 1.0
                         Behavior on scale { NumberAnimation { duration: 70 } }
@@ -737,8 +737,8 @@ ColumnLayout {
                         readonly property bool active: root.isKeyLive("RT") || Number(root.liveState.rt || 0) > 0.08
                         readonly property real level: root.isKeyLive("RT") ? 1.0 : Number(root.liveState.rt || 0)
                         x: 62; y: 0; width: 56; height: 22; radius: 7
-                        color: active ? Tokens.accentMauve : (rtClick.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "#1B1F2A")
-                        border.color: active ? "#FFFFFF" : (root.editingLogicalKey === "RT" ? Tokens.accentMauve : Qt.rgba(1, 1, 1, 0.14))
+                        color: active ? Tokens.accentMauve : (rtClick.containsMouse ? Tokens.hover : Tokens.surfaceElevated)
+                        border.color: active ? Tokens.accent : (root.editingLogicalKey === "RT" ? Tokens.accentMauve : Tokens.border)
                         border.width: 1
                         clip: true
 
@@ -785,8 +785,8 @@ ColumnLayout {
                             width: 28
                             height: 28
                             radius: 7
-                            color: active ? "#34D399" : (dpMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "#1F2330")
-                            border.color: active ? "#FFFFFF" : (root.editingLogicalKey === dpBtn.modelData.key ? Tokens.accentMauve : Qt.rgba(1, 1, 1, 0.12))
+                            color: active ? Tokens.success : (dpMouse.containsMouse ? Tokens.hover : Tokens.surfaceElevated)
+                            border.color: active ? Tokens.success : (root.editingLogicalKey === dpBtn.modelData.key ? Tokens.accentMauve : Tokens.border)
                             border.width: 1
                             scale: active ? 1.12 : 1.0
                             Behavior on scale { NumberAnimation { duration: 60 } }
@@ -795,7 +795,7 @@ ColumnLayout {
                                 anchors.centerIn: parent
                                 text: dpBtn.modelData.lbl
                                 font.pixelSize: 11
-                                color: dpBtn.active ? "#0B0C0E" : Tokens.text
+                                color: dpBtn.active ? Tokens.accentForeground : Tokens.text
                             }
                             MouseArea {
                                 id: dpMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -806,7 +806,7 @@ ColumnLayout {
 
                     Rectangle {
                         x: 27; y: 27; width: 28; height: 28; radius: 4
-                        color: "#1B1F2A"
+                        color: Tokens.surfaceElevated
                     }
                 }
 
@@ -830,8 +830,8 @@ ColumnLayout {
                             width: modelData.key === "Guide" ? 34 : 36
                             height: 22
                             radius: 11
-                            color: active ? Tokens.yellow : (ctrM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "#1F2330")
-                            border.color: active ? "#FFFFFF" : (root.editingLogicalKey === ctrBtn.modelData.key ? Tokens.accentMauve : Qt.rgba(1, 1, 1, 0.14))
+                            color: active ? Tokens.yellow : (ctrM.containsMouse ? Tokens.hover : Tokens.surfaceElevated)
+                            border.color: active ? Tokens.accent : (root.editingLogicalKey === ctrBtn.modelData.key ? Tokens.accentMauve : Tokens.border)
                             border.width: 1
                             scale: active ? 1.12 : 1.0
                             Behavior on scale { NumberAnimation { duration: 60 } }
@@ -842,7 +842,7 @@ ColumnLayout {
                                 font.family: Tokens.fontMono
                                 font.pixelSize: 9
                                 font.weight: Font.Bold
-                                color: ctrBtn.active ? "#0B0C0E" : Tokens.subtext1
+                                color: ctrBtn.active ? Tokens.accentForeground : Tokens.subtext1
                             }
 
                             MouseArea {
@@ -879,7 +879,7 @@ ColumnLayout {
                             radius: 16
                             color: active
                                    ? faceBtn.modelData.tint
-                                   : (faceM.containsMouse ? Qt.rgba(1, 1, 1, 0.15) : "#1F2330")
+                                   : (faceM.containsMouse ? Tokens.hover : "#1F2330")
                             border.color: active
                                           ? "#FFFFFF"
                                           : (root.editingLogicalKey === faceBtn.modelData.key ? Tokens.accentMauve : faceBtn.modelData.tint)
@@ -894,13 +894,13 @@ ColumnLayout {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: faceBtn.modelData.num
                                     font.family: Tokens.fontSans; font.pixelSize: 10; font.weight: Font.Bold
-                                    color: faceBtn.active ? "#0B0C0E" : faceBtn.modelData.tint
+                                    color: faceBtn.active ? Tokens.accentForeground : faceBtn.modelData.tint
                                 }
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: root.shortTarget(faceBtn.modelData.key)
                                     font.family: Tokens.fontMono; font.pixelSize: 8; font.weight: Font.Bold
-                                    color: faceBtn.active ? "#0B0C0E" : Tokens.subtext0
+                                    color: faceBtn.active ? Tokens.accentForeground : Tokens.subtext0
                                 }
                             }
 
@@ -926,8 +926,8 @@ ColumnLayout {
                         readonly property real stickY: Number(root.liveState.ly || 0)
                         width: 64; height: 64; radius: 32
                         anchors.horizontalCenter: parent.horizontalCenter
-                        color: "#0E1016"
-                        border.color: l3Active ? "#34D399" : Qt.rgba(1, 1, 1, 0.16)
+                        color: Tokens.background
+                        border.color: l3Active ? Tokens.success : Tokens.border
                         border.width: l3Active ? 2 : 1
 
                         // Live Deadzone Ring
@@ -937,7 +937,7 @@ ColumnLayout {
                             height: width
                             radius: width / 2
                             color: "transparent"
-                            border.color: Qt.rgba(0.79, 0.65, 0.97, 0.35)
+                            border.color: Tokens.accentBorder
                             border.width: 1
                         }
 
@@ -949,7 +949,7 @@ ColumnLayout {
                             width: 22; height: 22; radius: 11
                             color: (Math.abs(lsRing.stickX) > 0.02 || Math.abs(lsRing.stickY) > 0.02 || lsRing.l3Active)
                                    ? Tokens.accentMauve : "#2A3040"
-                            border.color: "#FFFFFF"
+                            border.color: Tokens.border
                             border.width: 1
                         }
 
@@ -964,7 +964,7 @@ ColumnLayout {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: "L3 (" + Number(root.liveState.lx || 0).toFixed(2) + ", " + Number(root.liveState.ly || 0).toFixed(2) + ")"
                         font.family: Tokens.fontMono; font.pixelSize: 9
-                        color: root.isKeyLive("L3") ? "#34D399" : Tokens.subtext0
+                        color: root.isKeyLive("L3") ? Tokens.success : Tokens.subtext0
                     }
                 }
 
@@ -982,8 +982,8 @@ ColumnLayout {
                         readonly property real stickY: Number(root.liveState.ry || 0)
                         width: 64; height: 64; radius: 32
                         anchors.horizontalCenter: parent.horizontalCenter
-                        color: "#0E1016"
-                        border.color: r3Active ? "#34D399" : Qt.rgba(1, 1, 1, 0.16)
+                        color: Tokens.background
+                        border.color: r3Active ? Tokens.success : Tokens.border
                         border.width: r3Active ? 2 : 1
 
                         // Live Deadzone Ring
@@ -993,7 +993,7 @@ ColumnLayout {
                             height: width
                             radius: width / 2
                             color: "transparent"
-                            border.color: Qt.rgba(0.79, 0.65, 0.97, 0.35)
+                            border.color: Tokens.accentBorder
                             border.width: 1
                         }
 
@@ -1005,7 +1005,7 @@ ColumnLayout {
                             width: 22; height: 22; radius: 11
                             color: (Math.abs(rsRing.stickX) > 0.02 || Math.abs(rsRing.stickY) > 0.02 || rsRing.r3Active)
                                    ? Tokens.accentMauve : "#2A3040"
-                            border.color: "#FFFFFF"
+                            border.color: Tokens.border
                             border.width: 1
                         }
 
@@ -1020,7 +1020,7 @@ ColumnLayout {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: "R3 (" + Number(root.liveState.rx || 0).toFixed(2) + ", " + Number(root.liveState.ry || 0).toFixed(2) + ")"
                         font.family: Tokens.fontMono; font.pixelSize: 9
-                        color: root.isKeyLive("R3") ? "#34D399" : Tokens.subtext0
+                        color: root.isKeyLive("R3") ? Tokens.success : Tokens.subtext0
                     }
                 }
             }
@@ -1031,7 +1031,7 @@ ColumnLayout {
                 anchors.margins: 8
                 height: 24
                 radius: 8
-                color: Qt.rgba(1, 1, 1, 0.045)
+                color: Tokens.hover
 
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
@@ -1041,7 +1041,7 @@ ColumnLayout {
                               ? ("Last Input: " + root.liveState.last_event)
                               : "Waiting for button/stick input… (Keep ANALOG LED ON for independent R-Joystick)"
                         font.family: Tokens.fontMono; font.pixelSize: 10
-                        color: (root.liveState.last_event && root.liveState.last_event !== "") ? "#34D399" : Tokens.subtext0
+                        color: (root.liveState.last_event && root.liveState.last_event !== "") ? Tokens.success : Tokens.subtext0
                         elide: Text.ElideRight
                     }
                 }
@@ -1072,11 +1072,11 @@ ColumnLayout {
                     implicitHeight: presetCol.implicitHeight + 16
                     radius: 12
                     color: presetCard.active
-                           ? Qt.rgba(0.79, 0.65, 0.97, 0.16)
-                           : (presetMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.035))
+                           ? Tokens.selection
+                           : (presetMouse.containsMouse ? Tokens.hover : Tokens.hover)
                     border.color: presetCard.active
                                   ? Tokens.accentMauve
-                                  : Qt.rgba(1, 1, 1, 0.08)
+                                  : Tokens.hover
                     border.width: 1
 
                     Behavior on color { ColorAnimation { duration: Tokens.animFast } }
@@ -1272,8 +1272,8 @@ ColumnLayout {
                 implicitHeight: 26
                 implicitWidth: resetKeysTxt.implicitWidth + 14
                 radius: 8
-                color: resetKeysM.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.22) : Qt.rgba(1, 1, 1, 0.06)
-                border.color: Qt.rgba(1, 1, 1, 0.08)
+                color: resetKeysM.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.22) : Tokens.hover
+                border.color: Tokens.border
                 border.width: 1
 
                 Text {
@@ -1304,7 +1304,7 @@ ColumnLayout {
             Layout.fillWidth: true
             implicitHeight: pickerFlow.implicitHeight + 20
             radius: 12
-            color: "#0E1014"
+            color: Tokens.background
             border.color: Tokens.accentMauve
             border.width: 1
 
@@ -1327,7 +1327,7 @@ ColumnLayout {
                         implicitWidth: 24
                         implicitHeight: 24
                         radius: 7
-                        color: closePickM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
+                        color: closePickM.containsMouse ? Tokens.hover : Tokens.hover
                         MonoIcon { anchors.centerIn: parent; name: "close"; size: 11; color: Tokens.text }
                         MouseArea {
                             id: closePickM
@@ -1360,7 +1360,7 @@ ColumnLayout {
                             radius: 8
                             color: actChip.selected
                                    ? Tokens.accentMauve
-                                   : (actM.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.06))
+                                   : (actM.containsMouse ? Tokens.hover : Tokens.hover)
 
                             Text {
                                 id: actTxt
@@ -1413,11 +1413,11 @@ ColumnLayout {
                     implicitHeight: 36
                     radius: 10
                     color: btnRow.isEditing
-                           ? Qt.rgba(0.79, 0.65, 0.97, 0.16)
-                           : (btnRowM.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.035))
+                           ? Tokens.selection
+                           : (btnRowM.containsMouse ? Tokens.hover : Tokens.hover)
                     border.color: btnRow.isEditing
                                   ? Tokens.accentMauve
-                                  : (btnRow.isModified ? Qt.rgba(0.54, 0.71, 0.98, 0.40) : Qt.rgba(1, 1, 1, 0.07))
+                                  : (btnRow.isModified ? Qt.rgba(0.54, 0.71, 0.98, 0.40) : Tokens.hover)
                     border.width: 1
 
                     RowLayout {
@@ -1440,7 +1440,7 @@ ColumnLayout {
                             implicitHeight: 22
                             implicitWidth: targetLbl.implicitWidth + 12
                             radius: 7
-                            color: btnRow.isModified ? Qt.rgba(0.54, 0.71, 0.98, 0.18) : Qt.rgba(1, 1, 1, 0.07)
+                            color: btnRow.isModified ? Qt.rgba(0.54, 0.71, 0.98, 0.18) : Tokens.hover
 
                             Text {
                                 id: targetLbl

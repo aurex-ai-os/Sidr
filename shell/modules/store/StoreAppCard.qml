@@ -42,7 +42,7 @@ StyledRect {
     radius: Tokens.radiusLg
     implicitHeight: 158
     border.width: card.selected ? 1.5 : 1
-    border.color: card.selected ? Tokens.accentBlue : Qt.rgba(1, 1, 1, 0.08)
+    border.color: card.selected ? Tokens.accentBlue : Tokens.border
 
     MouseArea {
         id: cardMouse

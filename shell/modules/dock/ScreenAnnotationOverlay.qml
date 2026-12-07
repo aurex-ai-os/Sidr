@@ -384,7 +384,7 @@ PanelWindow {
                         radius: 6
                         color: annItem.accentClr
                         border.width: 2
-                        border.color: "#FFFFFF"
+                        border.color: Tokens.textPrimary
                     }
                 }
 
@@ -417,7 +417,7 @@ PanelWindow {
                         radius: 6
                         color: annItem.accentClr
                         border.width: 2
-                        border.color: "#FFFFFF"
+                        border.color: Tokens.textPrimary
                     }
                 }
 

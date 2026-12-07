@@ -2,6 +2,25 @@
 
 All notable changes to **Sidr (`ai-native-shell`)** are documented in this file using the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) specification.
 
+## [Unreleased] — 2026-12-07
+
+### Added
+- **Global Appearance & Theme Customization**:
+  - Added reactive light, dark, and automatic appearance modes; ten light/dark preset palettes; twelve accent swatches; custom HEX colors; semantic UI tokens; live preview; and reset controls.
+  - Added saved, renameable user themes with JSON import/export, palette overrides, persistent preferences, and optional wallpaper-derived accent colors.
+  - Added opt-in GTK/Qt palette and Hyprland border synchronization that preserves user configuration, plus a documented manual persistence and multi-monitor smoke procedure (`docs/APPEARANCE_SMOKE_TEST.md`).
+- **Unified Wallpaper Library**:
+  - Rooted wallpaper browsing in `~/Pictures/Wallpaper`; static images, video loops, and animated GIF/APNG items appear in one gallery with Static or Live tags.
+- **Windows Layered-Window Rendering Route**:
+  - Added managed-prefix detection for Wine's layered-window-capable Wayland driver and prefer `wayland,x11` when the Wayland socket, Wine 11.11+, and matching drivers are available. Explicit prefix driver settings remain respected; fast-path schema is now 4.
+  - Added a Win32 layered-alpha visual probe and Opera verification steps in `docs/WINDOWS_TRANSPARENCY.md`; the document records that desktop smoke testing is still required and that the VM path is unchanged.
+
+### Changed
+- Updated shared shell components to consume semantic appearance tokens and reorganized Settings around the appearance and system controls.
+- Updated the installer so `--yes` no longer opts into changing the primary display manager; SDDM requires `--with-sddm` or `--sddm-only`. Debian-family apt installs temporarily block package-triggered service starts when SDDM is explicitly selected, preserve an existing `policy-rc.d`, and restore the temporary guard afterward.
+- Back up an existing Sidr SDDM configuration before replacing it and restore it during uninstall.
+- Updated the README for the appearance system, Wine Wayland routing, wallpaper library, and explicit SDDM opt-in.
+
 ## [0.4.0] — 2026-12-07 (AI Companion, Sidr Store & Deterministic Windows `.exe` Hardening)
 
 ### Added

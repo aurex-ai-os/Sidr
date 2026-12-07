@@ -15,7 +15,43 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 logger = logging.getLogger(__name__)
 
 _HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
-_VALID_THEME_PRESETS = frozenset({"mokka", "ryoku-noir", "nord-slate"})
+_VALID_THEME_PRESETS = frozenset(
+    {
+        "ocean-blue",
+        "royal-purple",
+        "emerald",
+        "rose",
+        "amber",
+        "graphite",
+        "arctic-white",
+        "midnight",
+        "sunset",
+        "lavender-light",
+        # Kept for configs written by older Sidr versions.
+        "mokka",
+        "ryoku-noir",
+        "nord-slate",
+    }
+)
+_VALID_APPEARANCE_MODES = frozenset({"auto", "light", "dark"})
+_THEME_PALETTE_KEYS = frozenset(
+    {
+        "background",
+        "surface",
+        "surfaceElevated",
+        "textPrimary",
+        "textSecondary",
+        "accent",
+        "accentHover",
+        "accentForeground",
+        "border",
+        "success",
+        "warning",
+        "danger",
+        "selection",
+        "hover",
+    }
+)
 _VALID_BAR_STYLES = frozenset({"minimal-pills", "liquid"})
 _VALID_BAR_POSITIONS = frozenset({"top", "bottom"})
 _VALID_CLOCK_POSITIONS = frozenset({"top-left", "top-center", "top-right"})
@@ -50,6 +86,12 @@ class ThemeConfig:
     name: str = "catppuccin-mocha-mokka"
     preset: str = "mokka"
     accent_color: str = "#cba6f7"
+    appearance_mode: str = "auto"
+    palette_overrides: dict[str, str] = field(default_factory=dict)
+    wallpaper_sync: bool = False
+    sync_gtk_qt: bool = False
+    sync_hyprland_border: bool = False
+    user_presets: list[dict[str, Any]] = field(default_factory=list)
     font_sans: str = "Inter"
     font_mono: str = "JetBrainsMono Nerd Font"
     reduced_motion: bool = False
@@ -74,6 +116,51 @@ class ThemeConfig:
             raise ConfigValidationError(
                 f"theme.accent_color must be #RRGGBB or #RRGGBBAA, got {self.accent_color!r}"
             )
+        if self.appearance_mode not in _VALID_APPEARANCE_MODES:
+            raise ConfigValidationError(
+                "theme.appearance_mode must be auto, light, or dark"
+            )
+        if not isinstance(self.palette_overrides, dict):
+            raise ConfigValidationError("theme.palette_overrides must be an object")
+        for key, value in self.palette_overrides.items():
+            if key not in _THEME_PALETTE_KEYS:
+                raise ConfigValidationError(f"Unknown theme palette token: {key}")
+            if not isinstance(value, str) or not _HEX_COLOR_RE.match(value):
+                raise ConfigValidationError(
+                    f"theme.palette_overrides.{key} must be a #RRGGBB or #RRGGBBAA color"
+                )
+        for flag in (self.wallpaper_sync, self.sync_gtk_qt, self.sync_hyprland_border):
+            if not isinstance(flag, bool):
+                raise ConfigValidationError("theme sync preferences must be booleans")
+        if not isinstance(self.user_presets, list) or len(self.user_presets) > 24:
+            raise ConfigValidationError("theme.user_presets must be a list of at most 24 themes")
+        for index, entry in enumerate(self.user_presets):
+            if not isinstance(entry, dict):
+                raise ConfigValidationError(f"theme.user_presets[{index}] must be an object")
+            if not isinstance(entry.get("name"), str) or not entry["name"].strip():
+                raise ConfigValidationError(f"theme.user_presets[{index}].name must not be empty")
+            if entry.get("preset") not in _VALID_THEME_PRESETS:
+                raise ConfigValidationError(f"theme.user_presets[{index}].preset is invalid")
+            accent = entry.get("accent_color")
+            if not isinstance(accent, str) or not _HEX_COLOR_RE.match(accent):
+                raise ConfigValidationError(f"theme.user_presets[{index}].accent_color is invalid")
+            mode = entry.get("appearance_mode", "auto")
+            if mode not in _VALID_APPEARANCE_MODES:
+                raise ConfigValidationError(
+                    f"theme.user_presets[{index}].appearance_mode is invalid"
+                )
+            overrides = entry.get("palette_overrides", {})
+            if not isinstance(overrides, dict):
+                raise ConfigValidationError(
+                    f"theme.user_presets[{index}].palette_overrides must be an object"
+                )
+            for key, color in overrides.items():
+                if key not in _THEME_PALETTE_KEYS:
+                    raise ConfigValidationError(f"Unknown saved theme palette token: {key}")
+                if not isinstance(color, str) or not _HEX_COLOR_RE.match(color):
+                    raise ConfigValidationError(
+                        f"theme.user_presets[{index}].palette_overrides.{key} is invalid"
+                    )
         if not self.font_sans.strip() or not self.font_mono.strip():
             raise ConfigValidationError("theme fonts must not be empty")
         if not isinstance(self.reduced_motion, bool):

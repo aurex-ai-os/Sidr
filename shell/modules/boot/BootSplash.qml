@@ -4,6 +4,7 @@ import QtQuick.Shapes
 import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
+import "../../themes"
 
 PanelWindow {
     id: bootWin
@@ -68,7 +69,7 @@ PanelWindow {
         // Pure obsidian backdrop matching early Plymouth splash
         Rectangle {
             anchors.fill: parent
-            color: "#070B14"
+            color: Tokens.background
         }
 
         // Subtle radial sapphire ambient bloom behind the wordmark
@@ -79,9 +80,9 @@ PanelWindow {
             radius: width * 0.5
             opacity: bootWin.haloOpacity
             gradient: Gradient {
-                GradientStop { position: 0.0; color: "#4838BDF8" }
-                GradientStop { position: 0.45; color: "#1E2563EB" }
-                GradientStop { position: 1.0; color: "#00070B14" }
+                GradientStop { position: 0.0; color: Qt.rgba(Tokens.accent.r, Tokens.accent.g, Tokens.accent.b, 0.28) }
+                GradientStop { position: 0.45; color: Qt.rgba(Tokens.accent.r, Tokens.accent.g, Tokens.accent.b, 0.12) }
+                GradientStop { position: 1.0; color: Qt.rgba(Tokens.background.r, Tokens.background.g, Tokens.background.b, 0.0) }
             }
         }
 
@@ -141,9 +142,9 @@ PanelWindow {
                 anchors.fill: parent
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0; color: "#38BDF8" }
-                    GradientStop { position: 0.55; color: "#7DD3FC" }
-                    GradientStop { position: 1.0; color: "#E0F2FE" }
+                    GradientStop { position: 0.0; color: Tokens.accent }
+                    GradientStop { position: 0.55; color: Tokens.accentHover }
+                    GradientStop { position: 1.0; color: Tokens.textPrimary }
                 }
                 layer.enabled: true
                 layer.smooth: true

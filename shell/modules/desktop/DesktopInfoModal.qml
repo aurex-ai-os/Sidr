@@ -62,7 +62,7 @@ StyledRect {
                 implicitWidth: 24
                 implicitHeight: 24
                 radius: 12
-                color: clsInfoM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
+                color: clsInfoM.containsMouse ? Tokens.hover : Tokens.hover
 
                 Text {
                     anchors.centerIn: parent
@@ -156,7 +156,7 @@ StyledRect {
                 Layout.fillWidth: true
                 implicitHeight: 30
                 radius: 10
-                color: Qt.rgba(1, 1, 1, 0.08)
+                color: Tokens.hover
                 border.width: 1
                 border.color: Tokens.rimHighlight
                 Text {
@@ -179,7 +179,7 @@ StyledRect {
                 Layout.fillWidth: true
                 implicitHeight: 30
                 radius: 10
-                color: Qt.rgba(1, 1, 1, 0.08)
+                color: Tokens.hover
                 border.width: 1
                 border.color: Tokens.rimHighlight
                 Text {

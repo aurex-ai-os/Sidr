@@ -33,6 +33,7 @@ SKIP_DEPS=false
 AUTO_YES=false
 DRY_RUN=false
 SUDO_KEEPALIVE_PID=""
+SDDM_POLICY_RC_D_CREATED=false
 DISTRO_FAMILY="unknown"
 DISTRO_ID="unknown"
 DISTRO_VERSION_ID=""
@@ -65,7 +66,17 @@ step_banner() {
     printf "\n%s%s==> %s%s\n" "$C_BOLD" "$C_MAUVE" "$*" "$C_RESET"
 }
 
+cleanup_sddm_policy_guard() {
+    if $SDDM_POLICY_RC_D_CREATED; then
+        # Remove only the temporary guard created by this installer; never touch
+        # an administrator's pre-existing policy-rc.d.
+        sudo sh -c 'if grep -q "sidr-installer-temporary-policy-rc-d" /usr/sbin/policy-rc.d 2>/dev/null; then rm -f /usr/sbin/policy-rc.d; fi' 2>/dev/null || true
+        SDDM_POLICY_RC_D_CREATED=false
+    fi
+}
+
 cleanup() {
+    cleanup_sddm_policy_guard
     if [[ -n "$SUDO_KEEPALIVE_PID" ]] && kill -0 "$SUDO_KEEPALIVE_PID" 2>/dev/null; then
         kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true
     fi
@@ -95,7 +106,7 @@ Modifiers:
   --with-wine     Include optional Windows (.exe) tools (wine, winetricks, wine-gecko, 7z, ttf-liberation, wtype)
   --no-wine       Skip optional Windows (.exe) tools
   --silent-boot   Configure zero-boot-menu silent boot (Plymouth sidr theme, timeout 0, silent kargs)
-  --yes, -y       Non-interactive mode (auto-accept required deps & defaults; keeps wine optional unless --with-wine)
+  --yes, -y       Non-interactive mode (auto-accept required deps; optional SDDM still requires --with-sddm)
   --dry-run       Preview every step and command without making changes
   -h, --help      Show this help message and exit
 EOF
@@ -174,6 +185,49 @@ run_with_retry() {
             *)       err "Aborted by user."; exit 1 ;;
         esac
     done
+}
+
+# Debian-family package maintainer scripts may start a newly installed display
+# manager immediately. When SDDM was explicitly requested, temporarily deny
+# service starts during apt installs so the current graphical session remains
+# in control. Preserve any administrator-provided policy-rc.d.
+apt_install_safely() {
+    local desc="$1"
+    shift
+    if [[ "$INSTALL_SDDM" != "true" ]] || $DRY_RUN; then
+        run_with_retry "$desc" "$@"
+        return $?
+    fi
+
+    ensure_sudo
+    if sudo test -e /usr/sbin/policy-rc.d; then
+        warn "Existing /usr/sbin/policy-rc.d found; preserving it during package install."
+        run_with_retry "$desc" "$@"
+        return $?
+    fi
+
+    if ! sudo sh -c 'set -C; umask 022; cat > /usr/sbin/policy-rc.d' <<'EOF'
+#!/bin/sh
+# sidr-installer-temporary-policy-rc-d
+exit 101
+EOF
+    then
+        warn "Could not install temporary service-start guard; proceeding with package manager defaults."
+        run_with_retry "$desc" "$@"
+        return $?
+    fi
+    SDDM_POLICY_RC_D_CREATED=true
+    if ! sudo chmod 755 /usr/sbin/policy-rc.d; then
+        cleanup_sddm_policy_guard
+        warn "Could not activate temporary service-start guard; proceeding with package manager defaults."
+        run_with_retry "$desc" "$@"
+        return $?
+    fi
+
+    local status=0
+    run_with_retry "$desc" "$@" || status=$?
+    cleanup_sddm_policy_guard
+    return "$status"
 }
 
 ensure_sudo() {
@@ -746,7 +800,7 @@ install_deps() {
                 run_with_retry "add PPA danklinux" sudo add-apt-repository -y ppa:avengemedia/danklinux
             fi
             run_with_retry "apt update" sudo apt-get update
-            run_with_retry "apt batched install" sudo apt-get install "${apt_flags[@]}" "${all_pkgs[@]}"
+            apt_install_safely "apt batched install" sudo apt-get install "${apt_flags[@]}" "${all_pkgs[@]}"
             ;;
         debian)
             ensure_sudo
@@ -770,7 +824,7 @@ install_deps() {
                 fi
             fi
             run_with_retry "apt update" sudo apt-get update
-            run_with_retry "apt batched install" sudo apt-get install "${apt_flags[@]}" "${all_pkgs[@]}"
+            apt_install_safely "apt batched install" sudo apt-get install "${apt_flags[@]}" "${all_pkgs[@]}"
             ;;
         opensuse)
             ensure_sudo
@@ -1146,7 +1200,7 @@ install_sddm() {
             ubuntu|debian)
                 local apt_flags=()
                 $AUTO_YES && apt_flags+=(-y)
-                run_with_retry "install sddm" sudo apt-get install "${apt_flags[@]}" sddm
+                apt_install_safely "install sddm" sudo apt-get install "${apt_flags[@]}" sddm
                 ;;
             opensuse)
                 run_with_retry "install sddm" sudo zypper --non-interactive install -y sddm-qt6
@@ -1199,6 +1253,10 @@ install_sddm() {
         fi
         sudo chmod -R a+rX "$sddm_theme_dst"
 
+        if sudo test -e "$sddm_conf_file" && ! sudo test -e "$sddm_conf_file.sidr-backup"; then
+            sudo cp -a "$sddm_conf_file" "$sddm_conf_file.sidr-backup"
+            info "Backed up existing SDDM configuration to $sddm_conf_file.sidr-backup"
+        fi
         sudo tee "$sddm_conf_file" >/dev/null <<'EOF'
 # Sidr (ai-native-shell) — Primary SDDM Greeter Configuration
 [Theme]
@@ -1292,7 +1350,12 @@ p.write_text(txt, encoding="utf-8")
 
     if [[ -e "/etc/sddm.conf.d/10-sidr.conf" || -d "/usr/share/sddm/themes/sidr" ]]; then
         ensure_sudo
-        run_cmd sudo rm -f /etc/sddm.conf.d/10-sidr.conf
+        if sudo test -e /etc/sddm.conf.d/10-sidr.conf.sidr-backup; then
+            run_cmd sudo rm -f /etc/sddm.conf.d/10-sidr.conf
+            run_cmd sudo mv /etc/sddm.conf.d/10-sidr.conf.sidr-backup /etc/sddm.conf.d/10-sidr.conf
+        else
+            run_cmd sudo rm -f /etc/sddm.conf.d/10-sidr.conf
+        fi
         run_cmd sudo rm -rf /usr/share/sddm/themes/sidr
         if [[ -f "$DATA_DIR/previous-dm.txt" ]]; then
             local prev_dm
@@ -1704,8 +1767,8 @@ prompt_sddm_choice() {
     fi
 
     if $AUTO_YES; then
-        INSTALL_SDDM="true"
-        info "Non-interactive (--yes): including Sidr SDDM login theme & primary DM setup."
+        INSTALL_SDDM="false"
+        info "Non-interactive (--yes): skipping optional SDDM setup; use --with-sddm or --sddm-only to opt in."
         return 0
     fi
 

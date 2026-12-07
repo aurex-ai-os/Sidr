@@ -188,7 +188,7 @@ ColumnLayout {
 
         Rectangle {
             Layout.preferredWidth: askAiRow.implicitWidth + 24
-            color: askAiMouse.containsMouse ? "#FFFFFF" : "#F5F6F8"
+            color: askAiMouse.containsMouse ? Tokens.accentHover : Tokens.accent
             implicitHeight: 34
             radius: 17
 
@@ -201,7 +201,7 @@ ColumnLayout {
                     anchors.verticalCenter: parent.verticalCenter
                     name: "sparkles"
                     size: 13
-                    color: "#0B0C0E"
+                    color: Tokens.accentForeground
                 }
 
                 Text {
@@ -210,7 +210,7 @@ ColumnLayout {
                     font.family: Tokens.fontSans
                     font.pixelSize: Tokens.fontSizeXs
                     font.weight: Font.DemiBold
-                    color: "#0B0C0E"
+                    color: Tokens.accentForeground
                 }
             }
 

@@ -483,7 +483,7 @@ FloatingWindow {
                         GradientStop { position: 0.55; color: Qt.rgba(0.796, 0.651, 0.969, 0.20) }
                         GradientStop { position: 1.0; color: Qt.rgba(0.580, 0.886, 0.835, 0.18) }
                     }
-                    border.color: Qt.rgba(1, 1, 1, 0.10)
+                    border.color: Tokens.border
                     border.width: 1
 
                     RowLayout {
@@ -613,7 +613,7 @@ FloatingWindow {
                     implicitHeight: 34
                     radius: 10
                     color: Tokens.surface0
-                    border.color: Qt.rgba(1, 1, 1, 0.08)
+                    border.color: Tokens.border
                     border.width: 1
 
                     RowLayout {

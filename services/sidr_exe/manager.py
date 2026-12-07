@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import functools
 import hashlib
 import json
 import os
@@ -33,7 +34,7 @@ from .vm_manager import WinVmManager
 DEFAULT_DISK_CAP_MB = 1024
 MAX_DISK_CAP_MB = 8192
 FASTPATH_FILENAME = ".sidr-fastpath.env"
-FASTPATH_SCHEMA = "3"
+FASTPATH_SCHEMA = "4"
 WINED3D_JAVA_TOOL_OPTIONS = "-Dprism.order=sw -Dsun.java2d.d3d=false"
 BASE_DLL_OVERRIDES = "mscoree,mshtml,winemenubuilder.exe="
 DXVK_DLL_OVERRIDES = "mscoree,mshtml,winemenubuilder.exe=;d3d9,d3d10core,d3d11,dxgi=n,b"
@@ -428,6 +429,118 @@ def _upsert_wine_reg_sections(reg_path: Path, sections: dict[str, dict[str, str]
                 out.append(f'"{k}"={v}')
 
     reg_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+def _wine_registry_has_graphics_override(reg_path: Path) -> bool:
+    """Return whether the prefix explicitly selects Wine graphics drivers."""
+    if not reg_path.is_file():
+        return False
+    in_drivers = False
+    target = "software\\\\wine\\\\drivers"
+    for line in reg_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and "]" in stripped:
+            in_drivers = stripped[1 : stripped.index("]")].lower() == target
+        elif in_drivers and stripped.lower().startswith('"graphics"='):
+            return True
+    return False
+
+
+def _wayland_display_socket(env: dict[str, str]) -> bool:
+    """Check that the current Wayland display socket exists before preferring it."""
+    display = env.get("WAYLAND_DISPLAY", "").strip()
+    if not display:
+        return False
+    path = Path(display)
+    if not path.is_absolute():
+        runtime_dir = env.get("XDG_RUNTIME_DIR", "").strip()
+        if not runtime_dir:
+            return False
+        path = Path(runtime_dir) / path
+    return path.exists()
+
+
+@functools.lru_cache(maxsize=8)
+def _wine_version_supports_layered_wayland(wine_bin: str) -> bool:
+    """Wine 11.11 added layered-window support to winewayland.drv."""
+    try:
+        result = subprocess.run(
+            [wine_bin, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=3.0,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    version = re.search(r"wine-(\d+)\.(\d+)", result.stdout + result.stderr, re.I)
+    if not version:
+        return False
+    return (int(version.group(1)), int(version.group(2))) >= (11, 11)
+
+
+def _wine_wayland_driver_available(arch: str) -> bool:
+    """Check the Wine install has layered Wayland drivers for the prefix's bitness."""
+    lib_roots = (
+        Path("/usr/lib/wine"),
+        Path("/usr/lib64/wine"),
+        Path("/usr/lib32/wine"),
+        Path("/usr/lib/x86_64-linux-gnu/wine"),
+        Path("/usr/lib/i386-linux-gnu/wine"),
+        Path("/usr/local/lib/wine"),
+    )
+    needed = ("i386-windows",) if arch == "win32" else (
+        "x86_64-windows", "i386-windows"
+    )
+    return all(
+        any((root / subdir / "winewayland.drv").is_file() for root in lib_roots)
+        for subdir in needed
+    )
+
+
+def _ensure_wayland_graphics_preferred(
+    prefix_dir: Path,
+    *,
+    env: dict[str, str] | None = None,
+    wine_bin: str | None = None,
+) -> bool:
+    """Prefer Wine's native Wayland driver for layered surfaces when it is supported.
+
+    Existing per-prefix Graphics selections and an explicit SIDR_WINE_GRAPHICS_DRIVER=x11
+    override are respected. The driver list keeps X11 as Wine's fallback.
+    """
+    process_env = os.environ if env is None else env
+    driver_override = process_env.get("SIDR_WINE_GRAPHICS_DRIVER", "").strip().lower()
+    target = prefix_dir / "user.reg"
+    if driver_override == "x11":
+        _upsert_wine_reg_sections(
+            target,
+            {"Software\\\\Wine\\\\Drivers": {"Graphics": '"x11"'}},
+        )
+        return True
+    if not _wayland_display_socket(dict(process_env)):
+        return False
+    if _wine_registry_has_graphics_override(target):
+        return False
+    arch = "win32" if prefix_dir.name.endswith("32") else "win64"
+    meta_path = prefix_dir / META_FILENAME
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if meta.get("arch") == "win32":
+                arch = "win32"
+        except (OSError, ValueError):
+            pass
+    wine = wine_bin or find_wine_bin()
+    if not wine or not _wine_version_supports_layered_wayland(wine):
+        return False
+    if not _wine_wayland_driver_available(arch):
+        return False
+    _upsert_wine_reg_sections(
+        target,
+        {"Software\\\\Wine\\\\Drivers": {"Graphics": '"wayland,x11"'}},
+    )
+    return True
 
 
 def _is_sensitive_dot_path(candidate: Path, home_dir: Path | None = None) -> bool:
@@ -1624,6 +1737,7 @@ class WinePrefixManager:
     ) -> dict[str, Any]:
         """Refresh fonts, theme colors, ClearType/HiDPI DPI, XDG links, and L:\\ on a prefix."""
         use_iso = self.config.isolate_home if isolate_home is None else isolate_home
+        _ensure_wayland_graphics_preferred(prefix_dir)
         self.provision_fonts(prefix_dir)
         mode, dpi = self.sync_theme_and_dpi(
             prefix_dir, theme_mode=theme_mode, log_pixels=log_pixels

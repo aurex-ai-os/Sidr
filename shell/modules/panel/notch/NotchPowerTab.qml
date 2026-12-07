@@ -125,10 +125,10 @@ RowLayout {
         Layout.preferredWidth: 214
         Layout.fillHeight: true
         radius: 16
-        color: "#15171D"
+        color: Tokens.surface
         border.color: root.pendingAction !== ""
                       ? Qt.rgba(0.953, 0.545, 0.659, 0.45)
-                      : Qt.rgba(1, 1, 1, 0.08)
+                      : Tokens.hover
         border.width: 1
 
         MouseArea {
@@ -193,7 +193,7 @@ RowLayout {
                 font.family: Tokens.fontSans
                 font.pixelSize: 13
                 font.weight: Font.Bold
-                color: root.pendingAction !== "" ? Tokens.yellow : "#F5F6F8"
+                color: root.pendingAction !== "" ? Tokens.yellow : Tokens.textPrimary
             }
 
             Text {
@@ -204,7 +204,7 @@ RowLayout {
                 text: root.statusSubtitle
                 font.family: Tokens.fontSans
                 font.pixelSize: 11
-                color: "#9AA1AC"
+                color: Tokens.textSecondary
             }
         }
     }
@@ -242,7 +242,7 @@ RowLayout {
                               ? actionCard.modelData.tone
                               : (actionCard.isHovered
                                  ? Qt.rgba(Qt.color(actionCard.modelData.tone).r, Qt.color(actionCard.modelData.tone).g, Qt.color(actionCard.modelData.tone).b, 0.50)
-                                 : Qt.rgba(1, 1, 1, 0.07))
+                                 : Tokens.hover)
 
                 Behavior on color {
                     enabled: !Tokens.reducedMotion
@@ -295,7 +295,7 @@ RowLayout {
                                 font.family: Tokens.fontSans
                                 font.pixelSize: 10
                                 font.weight: Font.Bold
-                                color: "#11111B"
+                                color: Tokens.surface
                             }
                         }
                     }
@@ -310,7 +310,7 @@ RowLayout {
                         font.family: Tokens.fontSans
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
-                        color: actionCard.modelData.danger ? "#f5c2e7" : "#F5F6F8"
+                        color: actionCard.modelData.danger ? Tokens.danger : Tokens.textPrimary
                     }
 
                     Text {
@@ -319,7 +319,7 @@ RowLayout {
                         elide: Text.ElideRight
                         font.family: Tokens.fontSans
                         font.pixelSize: 11
-                        color: "#9AA1AC"
+                        color: Tokens.textSecondary
                     }
                 }
 

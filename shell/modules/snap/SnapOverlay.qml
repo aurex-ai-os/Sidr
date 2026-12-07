@@ -633,9 +633,9 @@ Item {
         required property var nextZones
 
         radius: 5
-        color: zoneMouse.containsMouse ? Tokens.accentMauve : "#28ffffff"
+        color: zoneMouse.containsMouse ? Tokens.accentMauve : Tokens.selection
         border.width: 1
-        border.color: zoneMouse.containsMouse ? Tokens.accentText : "#33ffffff"
+        border.color: zoneMouse.containsMouse ? Tokens.accentText : Tokens.border
 
         Behavior on color { ColorAnimation { duration: Tokens.animFast } }
 
@@ -838,7 +838,9 @@ Item {
                                                 radius: 6
                                                 implicitHeight: 18
                                                 implicitWidth: wsBadgeTxt.implicitWidth + 10
-                                                color: assistSlot.modelData.minimized ? "#2af9e2af" : "#26cba6f7"
+                                                color: assistSlot.modelData.minimized
+                                                       ? Qt.rgba(Tokens.warning.r, Tokens.warning.g, Tokens.warning.b, 0.16)
+                                                       : Tokens.selection
 
                                                 Text {
                                                     id: wsBadgeTxt

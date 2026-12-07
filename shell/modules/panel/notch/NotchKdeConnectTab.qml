@@ -26,8 +26,8 @@ ColumnLayout {
             Layout.fillWidth: true
             implicitHeight: 34
             radius: 12
-            color: "#141518"
-            border.color: Qt.rgba(1, 1, 1, 0.06)
+            color: Tokens.surface
+            border.color: Tokens.border
             border.width: 1
 
             RowLayout {
@@ -41,8 +41,8 @@ ColumnLayout {
                     height: 8
                     radius: 4
                     color: (root.dev && root.dev.reachable)
-                           ? "#34D399"
-                           : (root.daemonRunning ? "#F5A524" : "#8E939C")
+                           ? Tokens.success
+                           : (root.daemonRunning ? Tokens.warning : Tokens.textSecondary)
                 }
 
                 Text {
@@ -58,7 +58,7 @@ ColumnLayout {
                     font.family: Tokens.fontSans
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
-                    color: "#F5F6F8"
+                    color: Tokens.textPrimary
                 }
 
                 Rectangle {
@@ -66,7 +66,7 @@ ColumnLayout {
                     implicitHeight: 20
                     implicitWidth: batLabel.implicitWidth + 12
                     radius: 10
-                    color: Qt.rgba(1, 1, 1, 0.08)
+                    color: Tokens.hover
 
                     Text {
                         id: batLabel
@@ -76,7 +76,7 @@ ColumnLayout {
                         font.pixelSize: 10
                         font.weight: Font.Bold
                         font.features: ({ "tnum": 1 })
-                        color: (root.dev && root.dev.battery <= 20 && !root.dev.charging) ? Tokens.red : "#F5F6F8"
+                        color: (root.dev && root.dev.battery <= 20 && !root.dev.charging) ? Tokens.red : Tokens.textPrimary
                     }
                 }
             }
@@ -86,15 +86,15 @@ ColumnLayout {
             implicitWidth: 34
             implicitHeight: 34
             radius: 12
-            color: refreshMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.11) : "#141518"
-            border.color: Qt.rgba(1, 1, 1, 0.06)
+            color: refreshMouse.containsMouse ? Tokens.hover : Tokens.surface
+            border.color: Tokens.border
             border.width: 1
 
             MonoIcon {
                 anchors.centerIn: parent
                 name: "refresh"
                 size: 14
-                color: "#F5F6F8"
+                color: Tokens.textPrimary
 
                 RotationAnimator on rotation {
                     running: !!(root.service && root.service.scanning) && !Tokens.reducedMotion
@@ -120,15 +120,15 @@ ColumnLayout {
             implicitWidth: 34
             implicitHeight: 34
             radius: 12
-            color: appMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.11) : "#141518"
-            border.color: Qt.rgba(1, 1, 1, 0.06)
+            color: appMouse.containsMouse ? Tokens.hover : Tokens.surface
+            border.color: Tokens.border
             border.width: 1
 
             MonoIcon {
                 anchors.centerIn: parent
                 name: "settings"
                 size: 14
-                color: "#F5F6F8"
+                color: Tokens.textPrimary
             }
 
             MouseArea {
@@ -162,9 +162,9 @@ ColumnLayout {
                 implicitHeight: 28
                 radius: 14
                 color: devChip.selected
-                       ? "#F5F6F8"
-                       : (devChipMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.11) : "#141518")
-                border.color: devChip.selected ? "transparent" : Qt.rgba(1, 1, 1, 0.06)
+                       ? Tokens.accent
+                       : (devChipMouse.containsMouse ? Tokens.hover : Tokens.surface)
+                border.color: devChip.selected ? "transparent" : Tokens.border
                 border.width: 1
 
                 Text {
@@ -176,7 +176,7 @@ ColumnLayout {
                     font.family: Tokens.fontSans
                     font.pixelSize: 11
                     font.weight: Font.DemiBold
-                    color: devChip.selected ? "#0B0C0E" : "#F5F6F8"
+                    color: devChip.selected ? Tokens.accentForeground : Tokens.textPrimary
                 }
 
                 MouseArea {
@@ -198,8 +198,8 @@ ColumnLayout {
         Layout.fillHeight: true
         visible: !root.daemonRunning || root.pairedDevices.length === 0 || (root.dev !== null && !root.dev.reachable)
         radius: 16
-        color: "#141518"
-        border.color: Qt.rgba(1, 1, 1, 0.06)
+        color: Tokens.surface
+        border.color: Tokens.border
         border.width: 1
 
         ColumnLayout {
@@ -211,7 +211,7 @@ ColumnLayout {
                 Layout.alignment: Qt.AlignHCenter
                 name: "kdeconnect"
                 size: 28
-                color: "#F5F6F8"
+                color: Tokens.textPrimary
                 opacity: 0.75
             }
 
@@ -227,7 +227,7 @@ ColumnLayout {
                 }
                 font.family: Tokens.fontSans
                 font.pixelSize: 12
-                color: "#8E939C"
+                color: Tokens.textSecondary
             }
 
             Rectangle {
@@ -236,7 +236,7 @@ ColumnLayout {
                 implicitHeight: 32
                 implicitWidth: ctaTxt.implicitWidth + 28
                 radius: 16
-                color: ctaMouse.containsMouse ? "#FFFFFF" : "#F5F6F8"
+                color: ctaMouse.containsMouse ? Tokens.accentHover : Tokens.accent
 
                 Text {
                     id: ctaTxt
@@ -247,7 +247,7 @@ ColumnLayout {
                     font.family: Tokens.fontSans
                     font.pixelSize: 12
                     font.weight: Font.Bold
-                    color: "#0B0C0E"
+                    color: Tokens.accentForeground
                 }
 
                 MouseArea {
@@ -295,8 +295,8 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 radius: 14
-                color: actMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.09) : "#141518"
-                border.color: actMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
+                color: actMouse.containsMouse ? Tokens.hover : Tokens.surface
+                border.color: actMouse.containsMouse ? Tokens.border : Tokens.border
                 border.width: 1
 
                 Behavior on color {
@@ -318,7 +318,7 @@ ColumnLayout {
                         font.family: Tokens.fontSans
                         font.pixelSize: 13
                         font.weight: Font.Bold
-                        color: "#F5F6F8"
+                        color: Tokens.textPrimary
                     }
 
                     Text {
@@ -327,7 +327,7 @@ ColumnLayout {
                         text: actCard.modelData.sub
                         font.family: Tokens.fontSans
                         font.pixelSize: 11
-                        color: "#8E939C"
+                        color: Tokens.textSecondary
                     }
                 }
 
@@ -361,7 +361,7 @@ ColumnLayout {
         text: root.service ? root.service.statusMessage : ""
         font.family: Tokens.fontSans
         font.pixelSize: 11
-        color: (root.service && root.service.statusIsError) ? Tokens.red : "#34D399"
+        color: (root.service && root.service.statusIsError) ? Tokens.red : Tokens.success
         horizontalAlignment: Text.AlignHCenter
     }
 }

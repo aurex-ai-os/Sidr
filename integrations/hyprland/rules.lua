@@ -6,7 +6,7 @@ local size_state_dir = state_root .. "/hypr"
 local size_state_file = size_state_dir .. "/floating-sizes.tsv"
 
 -- Shared window-matching patterns
-local browser_class_rx = "^(zen|zen-alpha|zen-browser|firefox|firefox-esr|librewolf|floorp|chromium|google-chrome|brave-browser|vivaldi-stable|microsoft-edge|falkon)$"
+local browser_class_rx = "^(zen|zen-alpha|zen-browser|firefox|firefox-esr|librewolf|floorp|chromium|google-chrome|brave-browser|vivaldi-stable|microsoft-edge|falkon|opera|opera-air|opera.exe)$"
 local filemgr_class_rx = "^(org\\.kde\\.dolphin|dolphin|thunar|nemo|pcmanfm|org\\.gnome\\.Nautilus|nautilus)$"
 local terminal_class_rx = "^(kitty|alacritty|foot|org\\.wezfurlong\\.wezterm|wezterm|com\\.mitchellh\\.ghostty|ghostty|org\\.kde\\.konsole|konsole)$"
 local utility_class_rx = "^(org\\.pulseaudio\\.pavucontrol|pavucontrol|nm-connection-editor|qt6ct|nwg-look|org\\.kde\\.ark|kvantummanager)$"

@@ -19,16 +19,7 @@ StyledRect {
     signal tagSelected(string tagColor)
     signal closeRequested()
 
-    readonly property var tagPalette: [
-        { id: "",       color: "transparent", label: "Clear" },
-        { id: "red",    color: "#EF4444",     label: "Red" },
-        { id: "orange", color: "#F97316",     label: "Orange" },
-        { id: "yellow", color: "#EAB308",     label: "Yellow" },
-        { id: "green",  color: "#22C55E",     label: "Green" },
-        { id: "blue",   color: "#3B82F6",     label: "Blue" },
-        { id: "purple", color: "#A855F7",     label: "Purple" },
-        { id: "gray",   color: "#94A3B8",     label: "Gray" }
-    ]
+    readonly property var tagPalette: Tokens.tagSwatches
 
     property bool showSortSub: false
     onVisibleChanged: {
@@ -66,7 +57,7 @@ StyledRect {
                 Layout.fillWidth: true
                 implicitHeight: 28
                 radius: 8
-                color: wMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : "transparent"
+                color: wMouse.containsMouse ? Tokens.hover : "transparent"
 
                 RowLayout {
                     anchors.fill: parent
@@ -136,7 +127,7 @@ StyledRect {
                         Layout.fillWidth: true
                         implicitHeight: 24
                         radius: 6
-                        color: sMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
+                        color: sMouse.containsMouse ? Tokens.hover : "transparent"
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
@@ -192,7 +183,7 @@ StyledRect {
                 Layout.fillWidth: true
                 implicitHeight: 27
                 radius: 8
-                color: iMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : "transparent"
+                color: iMouse.containsMouse ? Tokens.hover : "transparent"
 
                 RowLayout {
                     anchors.fill: parent
@@ -235,7 +226,7 @@ StyledRect {
             Layout.fillWidth: true
             implicitHeight: 30
             radius: 8
-            color: Qt.rgba(1, 1, 1, 0.04)
+            color: Tokens.hover
 
             RowLayout {
                 anchors.fill: parent
@@ -260,9 +251,9 @@ StyledRect {
                         implicitWidth: 14
                         implicitHeight: 14
                         radius: 7
-                        color: dotRect.modelData.color === "transparent" ? Qt.rgba(1, 1, 1, 0.08) : dotRect.modelData.color
+                        color: dotRect.modelData.color === "transparent" ? Tokens.hover : dotRect.modelData.color
                         border.width: dotRect.isSel ? 2 : 1
-                        border.color: dotRect.isSel ? "#ffffff" : Qt.rgba(1, 1, 1, 0.28)
+                        border.color: dotRect.isSel ? "#ffffff" : Tokens.border
 
                         Text {
                             visible: dotRect.modelData.id === ""
@@ -312,7 +303,7 @@ StyledRect {
                 Layout.fillWidth: true
                 implicitHeight: 28
                 radius: 8
-                color: dMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
+                color: dMouse.containsMouse ? Tokens.hover : "transparent"
 
                 RowLayout {
                     anchors.fill: parent

@@ -386,7 +386,7 @@ PanelWindow {
                 implicitHeight: 24
                 implicitWidth: snapTxt.implicitWidth + 14
                 radius: 8
-                color: widgets.snapToGrid ? Qt.rgba(0.231, 0.510, 0.965, 0.24) : Qt.rgba(1, 1, 1, 0.08)
+                color: widgets.snapToGrid ? Qt.rgba(0.231, 0.510, 0.965, 0.24) : Tokens.hover
                 border.width: 1
                 border.color: widgets.snapToGrid ? Tokens.accentBlue : Tokens.rimHighlight
 
@@ -409,7 +409,7 @@ PanelWindow {
                 implicitHeight: 24
                 implicitWidth: rstTxt.implicitWidth + 14
                 radius: 8
-                color: Qt.rgba(1, 1, 1, 0.08)
+                color: Tokens.hover
                 border.width: 1
                 border.color: Tokens.rimHighlight
 
@@ -697,7 +697,7 @@ PanelWindow {
                     Layout.fillWidth: true
                     implicitHeight: 28
                     radius: 8
-                    color: wMenuMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
+                    color: wMenuMouse.containsMouse ? Tokens.hover : "transparent"
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter

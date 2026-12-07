@@ -297,18 +297,18 @@ StyledRect {
                     width: 12
                     height: 12
                     radius: 6
-                    color: Qt.rgba(1, 1, 1, 0.16)
+                    color: Tokens.hover
                     border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, 0.10)
+                    border.color: Tokens.border
                 }
 
                 Rectangle {
                     width: 12
                     height: 12
                     radius: 6
-                    color: Qt.rgba(1, 1, 1, 0.16)
+                    color: Tokens.hover
                     border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, 0.10)
+                    border.color: Tokens.border
                 }
             }
 
@@ -470,7 +470,7 @@ StyledRect {
                             implicitWidth: kindTxt.implicitWidth + 12
                             implicitHeight: 19
                             radius: 6
-                            color: Qt.rgba(1, 1, 1, 0.08)
+                            color: Tokens.hover
 
                             Text {
                                 id: kindTxt
@@ -490,7 +490,7 @@ StyledRect {
                             implicitWidth: mimeTxt.implicitWidth + 12
                             implicitHeight: 19
                             radius: 6
-                            color: Qt.rgba(1, 1, 1, 0.06)
+                            color: Tokens.hover
 
                             Text {
                                 id: mimeTxt
@@ -566,7 +566,7 @@ StyledRect {
                             radius: 7
                             color: segPill.isActive
                                    ? modalRoot.rgbaTint(Tokens.accentBlue, 0.24)
-                                   : (segMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : "transparent")
+                                   : (segMouse.containsMouse ? Tokens.hover : "transparent")
                             border.width: segPill.isActive ? 1 : 0
                             border.color: modalRoot.rgbaTint(Tokens.accentBlue, 0.45)
 
@@ -668,7 +668,7 @@ StyledRect {
                     implicitWidth: 18
                     implicitHeight: 18
                     radius: 9
-                    color: clrSearchM.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08)
+                    color: clrSearchM.containsMouse ? Tokens.hover : Tokens.hover
 
                     Text {
                         anchors.centerIn: parent
@@ -804,7 +804,7 @@ StyledRect {
                     radius: 10
                     color: appRow.isSel
                            ? modalRoot.rgbaTint(Tokens.accentBlue, 0.22)
-                           : (rowMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : "transparent")
+                           : (rowMouse.containsMouse ? Tokens.hover : "transparent")
                     border.width: appRow.isSel ? 1 : 0
                     border.color: modalRoot.rgbaTint(Tokens.accentBlue, 0.45)
 
@@ -1156,11 +1156,11 @@ StyledRect {
                     radius: 4
                     color: (modalRoot.alwaysOpenWith && modalRoot.canSetDefault)
                            ? Tokens.accentBlue
-                           : Qt.rgba(1, 1, 1, 0.08)
+                           : Tokens.hover
                     border.width: 1
                     border.color: (modalRoot.alwaysOpenWith && modalRoot.canSetDefault)
                                   ? Tokens.accentBlue
-                                  : Qt.rgba(1, 1, 1, 0.28)
+                                  : Tokens.hover
 
                     Text {
                         anchors.centerIn: parent
@@ -1169,7 +1169,7 @@ StyledRect {
                         font.family: Tokens.fontSans
                         font.pixelSize: 11
                         font.weight: Font.Bold
-                        color: "#FFFFFF"
+                        color: Tokens.textPrimary
                     }
 
                     MouseArea {
@@ -1255,9 +1255,9 @@ StyledRect {
                             implicitWidth: 15
                             implicitHeight: 15
                             radius: 4
-                            color: modalRoot.forceTerminal ? Tokens.accentMauve : Qt.rgba(1, 1, 1, 0.08)
+                            color: modalRoot.forceTerminal ? Tokens.accentMauve : Tokens.hover
                             border.width: 1
-                            border.color: modalRoot.forceTerminal ? Tokens.accentMauve : Qt.rgba(1, 1, 1, 0.28)
+                            border.color: modalRoot.forceTerminal ? Tokens.accentMauve : Tokens.border
 
                             Text {
                                 anchors.centerIn: parent
@@ -1266,7 +1266,7 @@ StyledRect {
                                 font.family: Tokens.fontSans
                                 font.pixelSize: 10
                                 font.weight: Font.Bold
-                                color: "#FFFFFF"
+                                color: Tokens.textPrimary
                             }
 
                             MouseArea {
@@ -1409,7 +1409,7 @@ StyledRect {
                        ? Qt.rgba(0.27, 0.56, 1.0, 0.95)
                        : Qt.rgba(0.231, 0.510, 0.965, 0.88)
                 border.width: 1
-                border.color: Qt.rgba(1, 1, 1, 0.22)
+                border.color: Tokens.border
 
                 Text {
                     anchors.centerIn: parent
@@ -1417,7 +1417,7 @@ StyledRect {
                     font.family: Tokens.fontSans
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
-                    color: "#FFFFFF"
+                    color: Tokens.textPrimary
                 }
 
                 MouseArea {

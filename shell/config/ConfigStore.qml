@@ -1,6 +1,8 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "../themes"
+import "../themes/ThemePalette.js" as ThemePalette
 
 Item {
     id: store
@@ -8,6 +10,8 @@ Item {
 
     readonly property string homeDir: Quickshell.env("HOME") || ""
     readonly property string configPath: store.homeDir + "/.config/ai-native-shell/config.json"
+    readonly property string qtThemeSyncScript: Tokens.repoRoot + "/services/src/ai_shell/qt_theme_sync.py"
+    readonly property string wallpaperLibraryDir: store.homeDir + "/Pictures/Wallpaper"
     readonly property string defaultWallpaper: "/usr/share/wallpapers/Mokka-tree/contents/images/3840x2160.jpg"
     readonly property var defaultPinnedApps: ["kitty", "zen", "org.kde.dolphin", "btop"]
 
@@ -16,6 +20,12 @@ Item {
     property string themeName: "catppuccin-mocha-mokka"
     property string themePreset: "mokka"             // "mokka" | "ryoku-noir" | "nord-slate"
     property string themeAccentColor: "#cba6f7"
+    property string appearanceMode: "auto"
+    property var themePaletteOverrides: ({})
+    property bool themeWallpaperSync: false
+    property bool themeSyncGtkQt: false
+    property bool themeSyncHyprlandBorder: false
+    property var themeUserPresets: []
     property string themeFontSans: "Inter"
     property string themeFontMono: "JetBrainsMono Nerd Font"
     property bool reducedMotion: false
@@ -26,8 +36,8 @@ Item {
     property string wallpaperPath: store.defaultWallpaper
     property string wallpaperMode: "static"          // "static" | "live"
     property string liveWallpaperPath: ""
-    property string wallpaperDir: ""
-    property string liveWallpaperDir: ""
+    property string wallpaperDir: store.wallpaperLibraryDir
+    property string liveWallpaperDir: store.wallpaperLibraryDir
 
     property int panelHeight: 38
     property int workspaceCount: 10
@@ -188,6 +198,7 @@ Item {
     property bool updatesSyncConfig: false
 
     property bool loadedFromFile: false
+    property bool _themeIntegrationsScheduled: false
     property var _lastParsedRaw: ({})
     property double _lastSelfWriteMs: 0
     property bool _savePending: false
@@ -199,7 +210,24 @@ Item {
     }
 
     function isValidTheme(preset) {
-        return preset === "mokka" || preset === "ryoku-noir" || preset === "nord-slate";
+        return ["ocean-blue", "royal-purple", "emerald", "rose", "amber", "graphite",
+                "arctic-white", "midnight", "sunset", "lavender-light", "mokka",
+                "ryoku-noir", "nord-slate"].indexOf(preset) >= 0;
+    }
+
+    function isValidAppearanceMode(mode) {
+        return mode === "auto" || mode === "light" || mode === "dark";
+    }
+
+    function sanitizePaletteOverrides(raw) {
+        const clean = {};
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) return clean;
+        const keys = ThemePalette.semanticKeys;
+        for (let i = 0; i < keys.length; i++) {
+            const key = keys[i];
+            if (ThemePalette.isValidHex(raw[key])) clean[key] = raw[key].toUpperCase();
+        }
+        return clean;
     }
 
     function isValidBarStyle(style) {
@@ -216,6 +244,11 @@ Item {
 
     function isValidWallpaperMode(mode) {
         return mode === "static" || mode === "live";
+    }
+
+    function isWallpaperInLibrary(path) {
+        const candidate = String(path || "");
+        return candidate.startsWith(store.wallpaperLibraryDir + "/");
     }
 
     function isValidAiProvider(providerName) {
@@ -242,6 +275,12 @@ Item {
         store.themeName = "catppuccin-mocha-mokka";
         store.themePreset = "mokka";
         store.themeAccentColor = "#cba6f7";
+        store.appearanceMode = "auto";
+        store.themePaletteOverrides = ({});
+        store.themeWallpaperSync = false;
+        store.themeSyncGtkQt = false;
+        store.themeSyncHyprlandBorder = false;
+        store.themeUserPresets = [];
         store.themeFontSans = "Inter";
         store.themeFontMono = "JetBrainsMono Nerd Font";
         store.reducedMotion = false;
@@ -252,8 +291,8 @@ Item {
         store.wallpaperPath = store.defaultWallpaper;
         store.wallpaperMode = "static";
         store.liveWallpaperPath = "";
-        store.wallpaperDir = "";
-        store.liveWallpaperDir = "";
+        store.wallpaperDir = store.wallpaperLibraryDir;
+        store.liveWallpaperDir = store.wallpaperLibraryDir;
 
         store.panelHeight = 38;
         store.workspaceCount = 10;
@@ -434,6 +473,16 @@ Item {
             store.themeName = (typeof theme.name === "string" && theme.name.trim() !== "") ? theme.name.trim() : "catppuccin-mocha-mokka";
             store.themePreset = store.isValidTheme(theme.preset) ? theme.preset : "mokka";
             store.themeAccentColor = (typeof theme.accent_color === "string" && /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(theme.accent_color)) ? theme.accent_color : "#cba6f7";
+            store.appearanceMode = store.isValidAppearanceMode(theme.appearance_mode) ? theme.appearance_mode : "auto";
+            store.themePaletteOverrides = store.sanitizePaletteOverrides(theme.palette_overrides);
+            store.themeWallpaperSync = theme.wallpaper_sync === true;
+            store.themeSyncGtkQt = theme.sync_gtk_qt === true;
+            store.themeSyncHyprlandBorder = theme.sync_hyprland_border === true;
+            store.themeUserPresets = Array.isArray(theme.user_presets) ? theme.user_presets.filter(entry =>
+                entry && typeof entry === "object" && typeof entry.name === "string" &&
+                typeof entry.preset === "string" && store.isValidTheme(entry.preset) &&
+                ThemePalette.isValidHex(entry.accent_color)
+            ).slice(0, 24) : [];
             store.themeFontSans = (typeof theme.font_sans === "string" && theme.font_sans.trim() !== "") ? theme.font_sans.trim() : "Inter";
             store.themeFontMono = (typeof theme.font_mono === "string" && theme.font_mono.trim() !== "") ? theme.font_mono.trim() : "JetBrainsMono Nerd Font";
             store.reducedMotion = (typeof theme.reduced_motion === "boolean") ? theme.reduced_motion : false;
@@ -449,8 +498,10 @@ Item {
             store.wallpaperMode = store.isValidWallpaperMode(theme.wallpaper_mode) ? theme.wallpaper_mode : "static";
             const lwp = theme.live_wallpaper_path;
             store.liveWallpaperPath = (typeof lwp === "string") ? lwp : "";
-            store.wallpaperDir = (typeof theme.wallpaper_dir === "string") ? theme.wallpaper_dir : "";
-            store.liveWallpaperDir = (typeof theme.live_wallpaper_dir === "string") ? theme.live_wallpaper_dir : "";
+            // Wallpaper browsing is intentionally rooted in one library folder.
+            // Ignore old user-selected scan roots without changing active wallpaper files.
+            store.wallpaperDir = store.wallpaperLibraryDir;
+            store.liveWallpaperDir = store.wallpaperLibraryDir;
 
             const panel = (typeof parsed.panel === "object" && parsed.panel !== null) ? parsed.panel : {};
             const h = panel.height;
@@ -714,6 +765,13 @@ Item {
             store.updatesSyncConfig = (typeof updSec.sync_config === "boolean") ? updSec.sync_config : false;
 
             store.loadedFromFile = true;
+            if (store.themeSyncHyprlandBorder) store.applyThemeBorderSync();
+            if (store.themeSyncGtkQt) store.scheduleThemeIntegrations();
+            else {
+                store.applyGtkColorScheme(false);
+                store.applyQtColorScheme(false);
+            }
+            if (store.themeWallpaperSync) store.sampleWallpaperAccent();
         } catch (err) {
             console.warn("[ConfigStore] Malformed config.json (" + err + "); falling back to defaults.");
             store.resetDefaults();
@@ -731,6 +789,12 @@ Item {
         baseObj.theme.name = store.themeName;
         baseObj.theme.preset = store.themePreset;
         baseObj.theme.accent_color = store.themeAccentColor;
+        baseObj.theme.appearance_mode = store.appearanceMode;
+        baseObj.theme.palette_overrides = store.sanitizePaletteOverrides(store.themePaletteOverrides);
+        baseObj.theme.wallpaper_sync = store.themeWallpaperSync;
+        baseObj.theme.sync_gtk_qt = store.themeSyncGtkQt;
+        baseObj.theme.sync_hyprland_border = store.themeSyncHyprlandBorder;
+        baseObj.theme.user_presets = store.themeUserPresets;
         baseObj.theme.font_sans = store.themeFontSans;
         baseObj.theme.font_mono = store.themeFontMono;
         baseObj.theme.reduced_motion = store.reducedMotion;
@@ -1067,7 +1131,7 @@ Item {
     }
 
     function applyWallpaper(path) {
-        if (!path || path.trim() === "") return;
+        if (!path || path.trim() === "" || !store.isWallpaperInLibrary(path)) return;
         store.wallpaperPath = path;
         store.wallpaperMode = "static";
         store.saveConfig();
@@ -1077,10 +1141,11 @@ Item {
             path
         ];
         wallpaperProc.running = true;
+        if (store.themeWallpaperSync) store.sampleWallpaperAccent();
     }
 
     function applyLiveWallpaper(path) {
-        if (!path || path.trim() === "") return;
+        if (!path || path.trim() === "" || !store.isWallpaperInLibrary(path)) return;
         store.liveWallpaperPath = path;
         store.wallpaperMode = "live";
         store.saveConfig();
@@ -1090,6 +1155,7 @@ Item {
             path
         ];
         wallpaperProc.running = true;
+        if (store.themeWallpaperSync) store.sampleWallpaperAccent();
     }
 
     function setWallpaperMode(mode) {
@@ -1097,24 +1163,117 @@ Item {
         store.wallpaperMode = mode;
         store.saveConfig();
         const target = mode === "live" ? store.liveWallpaperPath : store.wallpaperPath;
-        if (target && target.trim() !== "") {
+        if (target && target.trim() !== "" && store.isWallpaperInLibrary(target)) {
             wallpaperProc.command = [
                 store.homeDir + "/.config/hypr/scripts/set-wallpaper.sh",
                 mode,
                 target
             ];
             wallpaperProc.running = true;
+            if (store.themeWallpaperSync) store.sampleWallpaperAccent();
+        }
+    }
+
+    onThemeAccentColorChanged: {
+        if (store.loadedFromFile && store.themeSyncHyprlandBorder)
+            store.applyThemeBorderSync();
+        if (store.loadedFromFile && store.themeSyncGtkQt) store.scheduleThemeIntegrations();
+    }
+
+    onThemePresetChanged: {
+        if (store.loadedFromFile && store.themeSyncGtkQt) store.scheduleThemeIntegrations();
+    }
+
+    onThemePaletteOverridesChanged: {
+        if (store.loadedFromFile && store.themeSyncGtkQt) store.scheduleThemeIntegrations();
+    }
+
+    onAppearanceModeChanged: {
+        if (store.loadedFromFile && store.themeSyncGtkQt) store.scheduleThemeIntegrations();
+    }
+
+    onThemeSyncHyprlandBorderChanged: {
+        if (store.loadedFromFile && store.themeSyncHyprlandBorder)
+            store.applyThemeBorderSync();
+    }
+
+    onThemeSyncGtkQtChanged: {
+        if (store.loadedFromFile) {
+            if (store.themeSyncGtkQt) store.scheduleThemeIntegrations();
+            else {
+                store.applyGtkColorScheme(false);
+                store.applyQtColorScheme(false);
+            }
+        }
+    }
+
+    Connections {
+        target: Tokens
+        function onPaletteChanged() {
+            if (store.loadedFromFile && store.themeSyncGtkQt) store.scheduleThemeIntegrations();
         }
     }
 
     function setWallpaperDir(dirPath) {
-        store.wallpaperDir = (dirPath || "").trim();
+        store.wallpaperDir = store.wallpaperLibraryDir;
         store.saveConfig();
     }
 
     function setLiveWallpaperDir(dirPath) {
-        store.liveWallpaperDir = (dirPath || "").trim();
+        store.liveWallpaperDir = store.wallpaperLibraryDir;
         store.saveConfig();
+    }
+
+    function sampleWallpaperAccent() {
+        const target = store.wallpaperMode === "live" ? store.liveWallpaperPath : store.wallpaperPath;
+        if (!target) return;
+        wallpaperAccentProc.command = [
+            "sh", "-c",
+            "command -v ffmpeg >/dev/null 2>&1 || exit 2; ffmpeg -v error -i \"$1\" -vf 'scale=1:1:flags=area,format=rgb24' -frames:v 1 -f rawvideo - 2>/dev/null | od -An -t u1",
+            "sh", target
+        ];
+        wallpaperAccentProc.running = false;
+        wallpaperAccentProc.running = true;
+    }
+
+    function applyThemeBorderSync() {
+        if (!store.themeSyncHyprlandBorder) return;
+        const color = String(store.themeAccentColor || "#7C83FF").replace("#", "").slice(0, 6).toLowerCase();
+        hyprThemeProc.command = [
+            "hyprctl", "--batch",
+            "keyword general:col.active_border rgba(" + color + "ff); keyword general:col.inactive_border rgba(" + color + "88)"
+        ];
+        hyprThemeProc.running = false;
+        hyprThemeProc.running = true;
+    }
+
+    function scheduleThemeIntegrations() {
+        if (store._themeIntegrationsScheduled) return;
+        store._themeIntegrationsScheduled = true;
+        Qt.callLater(function() {
+            store._themeIntegrationsScheduled = false;
+            if (!store.loadedFromFile || !store.themeSyncGtkQt) return;
+            store.applyGtkColorScheme(true);
+            store.applyQtColorScheme(true);
+        });
+    }
+
+    function applyGtkColorScheme(enabled) {
+        const dark = store.appearanceMode === "dark" || (store.appearanceMode === "auto" && Tokens.isDark);
+        gtkThemeProc.command = ["python3", store.qtThemeSyncScript, "--gtk-scheme",
+                                enabled ? (dark ? "dark" : "light") : "disable"];
+        gtkThemeProc.running = false;
+        gtkThemeProc.running = true;
+    }
+
+    function applyQtColorScheme(enabled) {
+        qtThemeProc.command = [
+            "python3", store.qtThemeSyncScript,
+            enabled ? "--enable" : "--disable"
+        ];
+        if (enabled) qtThemeProc.command = qtThemeProc.command.concat(["--palette-json", JSON.stringify(Tokens.palette)]);
+        qtThemeProc.running = false;
+        qtThemeProc.running = true;
     }
 
     function setSkillEnabled(skillName, enabled) {
@@ -1245,6 +1404,52 @@ Item {
         id: wallpaperProc
         command: ["true"]
         running: false
+    }
+
+    Process {
+        id: wallpaperAccentProc
+        command: ["true"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (!store.themeWallpaperSync) return;
+                const channels = (text || "").trim().split(/\s+/).map(Number);
+                if (channels.length < 3 || channels.slice(0, 3).some(value => !Number.isFinite(value))) return;
+                const hex = "#" + channels.slice(0, 3).map(value => Math.max(0, Math.min(255, value)).toString(16).padStart(2, "0")).join("").toUpperCase();
+                store.themeAccentColor = hex;
+                store.saveConfig();
+            }
+        }
+    }
+
+    Process {
+        id: hyprThemeProc
+        command: ["true"]
+        running: false
+    }
+
+    Process {
+        id: gtkThemeProc
+        command: ["true"]
+        running: false
+    }
+
+    Process {
+        id: qtThemeProc
+        command: ["true"]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if ((text || "").trim() !== "") console.info("[ConfigStore] " + text.trim());
+            }
+        }
+
+        stderr: StdioCollector {
+            onStreamFinished: {
+                if ((text || "").trim() !== "") console.warn("[ConfigStore] " + text.trim());
+            }
+        }
     }
 
     FileView {

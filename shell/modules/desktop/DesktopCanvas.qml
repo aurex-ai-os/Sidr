@@ -1056,7 +1056,7 @@ PanelWindow {
                        ? Qt.rgba(0.231, 0.510, 0.965, 0.36)
                        : (iconTile.isSel
                           ? Qt.rgba(0.231, 0.510, 0.965, 0.28)
-                          : (iconMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : "transparent"))
+                          : (iconMouse.containsMouse ? Tokens.hover : "transparent"))
                 border.width: (iconTile.isSel || iconTile.isDropTarget) ? 1.5 : (iconMouse.containsMouse ? 1 : 0)
                 border.color: (iconTile.isSel || iconTile.isDropTarget) ? Tokens.accentBlue : Tokens.rimHighlight
             }
@@ -1081,7 +1081,7 @@ PanelWindow {
                         width: canvas.iconPx - 6
                         height: canvas.iconPx - 6
                         radius: 10
-                        color: Qt.rgba(1, 1, 1, 0.16)
+                        color: Tokens.hover
                         border.width: 1
                         border.color: Tokens.rimHighlight
                     }
@@ -1157,14 +1157,14 @@ PanelWindow {
                         radius: 4
                         color: Qt.rgba(0.08, 0.10, 0.14, 0.86)
                         border.width: 1
-                        border.color: Qt.rgba(1, 1, 1, 0.32)
+                        border.color: Tokens.border
 
                         Text {
                             anchors.centerIn: parent
                             text: "↗"
                             font.pixelSize: 10
                             font.weight: Font.Bold
-                            color: "#FFFFFF"
+                            color: Tokens.textPrimary
                         }
                     }
 
@@ -1211,9 +1211,9 @@ PanelWindow {
                         font.family: Tokens.fontSans
                         font.pixelSize: 11
                         font.weight: Font.Medium
-                        color: "#F4F6FB"
+                        color: Tokens.textPrimary
                         style: Text.Outline
-                        styleColor: "#99000000"
+                        styleColor: Tokens.shadowColor
                         maximumLineCount: 2
                         wrapMode: Text.WrapAnywhere
                         elide: Text.ElideRight

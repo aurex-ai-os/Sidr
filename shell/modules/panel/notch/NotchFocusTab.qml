@@ -56,9 +56,9 @@ ColumnLayout {
                 implicitHeight: 28
                 radius: 14
                 color: presetChip.selected
-                       ? "#F5F6F8"
-                       : (chipMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.11) : Qt.rgba(1, 1, 1, 0.06))
-                border.color: presetChip.selected ? "transparent" : Qt.rgba(1, 1, 1, 0.06)
+                       ? Tokens.accent
+                       : (chipMouse.containsMouse ? Tokens.hover : Tokens.hover)
+                border.color: presetChip.selected ? "transparent" : Tokens.border
                 border.width: 1
 
                 Text {
@@ -68,7 +68,7 @@ ColumnLayout {
                     font.pixelSize: 11
                     font.weight: Font.DemiBold
                     font.features: ({ "tnum": 1 })
-                    color: presetChip.selected ? "#0B0C0E" : "#D0D4DC"
+                    color: presetChip.selected ? Tokens.accentForeground : Tokens.textPrimary
                 }
 
                 MouseArea {
@@ -87,8 +87,8 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: 142
         radius: 16
-        color: "#141518"
-        border.color: Qt.rgba(1, 1, 1, 0.06)
+        color: Tokens.surface
+        border.color: Tokens.border
         border.width: 1
 
         RowLayout {
@@ -169,7 +169,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                         implicitHeight: 26
                         radius: 13
-                        color: minusMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.07)
+                        color: minusMouse.containsMouse ? Tokens.hover : Tokens.hover
 
                         Text {
                             anchors.centerIn: parent
@@ -178,7 +178,7 @@ ColumnLayout {
                             font.pixelSize: 11
                             font.weight: Font.DemiBold
                             font.features: ({ "tnum": 1 })
-                            color: "#D0D4DC"
+                            color: Tokens.textPrimary
                         }
 
                         MouseArea {
@@ -194,7 +194,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                         implicitHeight: 26
                         radius: 13
-                        color: plusMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.07)
+                        color: plusMouse.containsMouse ? Tokens.hover : Tokens.hover
 
                         Text {
                             anchors.centerIn: parent
@@ -203,7 +203,7 @@ ColumnLayout {
                             font.pixelSize: 11
                             font.weight: Font.DemiBold
                             font.features: ({ "tnum": 1 })
-                            color: "#D0D4DC"
+                            color: Tokens.textPrimary
                         }
 
                         MouseArea {
@@ -225,8 +225,8 @@ ColumnLayout {
                         implicitHeight: 32
                         radius: 16
                         color: root.timerRunning
-                               ? "#F5A524"
-                               : (startPauseMouse.containsMouse ? "#FFFFFF" : "#F5F6F8")
+                               ? Tokens.warning
+                               : (startPauseMouse.containsMouse ? Tokens.accentHover : Tokens.accent)
 
                         Text {
                             anchors.centerIn: parent
@@ -234,7 +234,7 @@ ColumnLayout {
                             font.family: Tokens.fontSans
                             font.pixelSize: 12
                             font.weight: Font.DemiBold
-                            color: "#0B0C0E"
+                            color: root.timerRunning ? Tokens.warningForeground : Tokens.accentForeground
                         }
 
                         MouseArea {
@@ -250,7 +250,7 @@ ColumnLayout {
                         Layout.preferredWidth: resetLabel.implicitWidth + 22
                         implicitHeight: 32
                         radius: 16
-                        color: resetMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.07)
+                        color: resetMouse.containsMouse ? Tokens.hover : Tokens.hover
 
                         Text {
                             id: resetLabel
@@ -259,7 +259,7 @@ ColumnLayout {
                             font.family: Tokens.fontSans
                             font.pixelSize: 11
                             font.weight: Font.Medium
-                            color: "#D0D4DC"
+                            color: Tokens.textPrimary
                         }
 
                         MouseArea {
@@ -276,9 +276,9 @@ ColumnLayout {
                     Layout.fillWidth: true
                     implicitHeight: 26
                     radius: 13
-                    color: autoLoopMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.05)
+                    color: autoLoopMouse.containsMouse ? Tokens.hover : Tokens.hover
                     border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, 0.06)
+                    border.color: Tokens.border
 
                     Row {
                         anchors.centerIn: parent
@@ -289,7 +289,7 @@ ColumnLayout {
                             width: 6
                             height: 6
                             radius: 3
-                            color: root.autoCycleRounds ? "#34D399" : "#5F646D"
+                            color: root.autoCycleRounds ? Tokens.success : Tokens.textSecondary
                         }
 
                         Text {
@@ -298,7 +298,7 @@ ColumnLayout {
                             font.family: Tokens.fontSans
                             font.pixelSize: 11
                             font.weight: Font.Medium
-                            color: root.autoCycleRounds ? "#F5F6F8" : "#8E939C"
+                            color: root.autoCycleRounds ? Tokens.textPrimary : Tokens.textSecondary
                         }
                     }
 

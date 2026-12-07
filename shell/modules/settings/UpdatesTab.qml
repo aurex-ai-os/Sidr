@@ -314,7 +314,7 @@ ColumnLayout {
                             size: 16
                             color: {
                                 const k = root.info.statusKind || "up_to_date";
-                                if (k === "update_available") return "#79C0FF";
+                if (k === "update_available") return Tokens.accent;
                                 if (k === "diverged" || k === "error") return "#F59E0B";
                                 return Tokens.green;
                             }
@@ -338,7 +338,7 @@ ColumnLayout {
                                 font.family: Tokens.fontSans
                                 font.pixelSize: Tokens.fontSizeSm
                                 font.weight: Font.DemiBold
-                                color: "#F5F6F8"
+                                color: Tokens.textPrimary
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -348,8 +348,8 @@ ColumnLayout {
                                 implicitWidth: branchLabel.implicitWidth + 14
                                 implicitHeight: 20
                                 radius: 10
-                                color: Qt.rgba(1, 1, 1, 0.08)
-                                border.color: Qt.rgba(1, 1, 1, 0.10)
+                                color: Tokens.hover
+                                border.color: Tokens.border
                                 border.width: 1
 
                                 Text {
@@ -359,7 +359,7 @@ ColumnLayout {
                                     font.family: Tokens.fontMono
                                     font.pixelSize: 10
                                     font.weight: Font.Medium
-                                    color: "#D1D5DB"
+                                    color: Tokens.textPrimary
                                 }
                             }
                         }
@@ -369,7 +369,7 @@ ColumnLayout {
                                   + (root.info.lastChecked ? ("  ·  Last checked: " + root.info.lastChecked) : "")
                             font.family: Tokens.fontSans
                             font.pixelSize: 11
-                            color: "#9EA4AE"
+                            color: Tokens.textSecondary
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -386,7 +386,7 @@ ColumnLayout {
                         implicitHeight: localMetaCol.implicitHeight + 14
                         radius: 9
                         color: Qt.rgba(0, 0, 0, 0.25)
-                        border.color: Qt.rgba(1, 1, 1, 0.05)
+                        border.color: Tokens.border
                         border.width: 1
 
                         ColumnLayout {
@@ -400,14 +400,14 @@ ColumnLayout {
                                 font.family: Tokens.fontSans
                                 font.pixelSize: 9
                                 font.weight: Font.Bold
-                                color: "#7C828D"
+                                color: Tokens.textSecondary
                             }
                             Text {
                                 text: root.info.localVersion || "unknown"
                                 font.family: Tokens.fontMono
                                 font.pixelSize: 12
                                 font.weight: Font.DemiBold
-                                color: "#F5F6F8"
+                                color: Tokens.textPrimary
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -415,7 +415,7 @@ ColumnLayout {
                                 text: (root.info.localSubject || "No commit info") + (root.info.localDate ? (" · " + root.info.localDate) : "")
                                 font.family: Tokens.fontSans
                                 font.pixelSize: 10
-                                color: "#8E939C"
+                                color: Tokens.textSecondary
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -427,7 +427,7 @@ ColumnLayout {
                         implicitHeight: remoteMetaCol.implicitHeight + 14
                         radius: 9
                         color: Qt.rgba(0, 0, 0, 0.25)
-                        border.color: Qt.rgba(1, 1, 1, 0.05)
+                        border.color: Tokens.border
                         border.width: 1
 
                         ColumnLayout {
@@ -441,14 +441,14 @@ ColumnLayout {
                                 font.family: Tokens.fontSans
                                 font.pixelSize: 9
                                 font.weight: Font.Bold
-                                color: "#7C828D"
+                                color: Tokens.textSecondary
                             }
                             Text {
                                 text: root.info.remoteVersion || root.info.localVersion || "unknown"
                                 font.family: Tokens.fontMono
                                 font.pixelSize: 12
                                 font.weight: Font.DemiBold
-                                color: root.info.updateAvailable ? "#79C0FF" : Tokens.green
+                                color: root.info.updateAvailable ? Tokens.accent : Tokens.success
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -457,7 +457,7 @@ ColumnLayout {
                                       + (root.info.remoteDate ? (" · " + root.info.remoteDate) : "")
                                 font.family: Tokens.fontSans
                                 font.pixelSize: 10
-                                color: "#8E939C"
+                                color: Tokens.textSecondary
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -484,7 +484,7 @@ ColumnLayout {
                 text: root.bannerMessage
                 font.family: Tokens.fontSans
                 font.pixelSize: 11
-                color: root.bannerIsError ? "#FCA5A5" : "#BAE6FD"
+                color: root.bannerIsError ? Tokens.danger : Tokens.accentHover
                 wrapMode: Text.WordWrap
             }
         }
@@ -499,8 +499,8 @@ ColumnLayout {
                 implicitHeight: 36
                 radius: 10
                 opacity: root.busy ? 0.55 : 1.0
-                color: checkBtnMouse.containsMouse && !root.busy ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.08)
-                border.color: Qt.rgba(1, 1, 1, 0.12)
+                color: checkBtnMouse.containsMouse && !root.busy ? Tokens.hover : Tokens.hover
+                border.color: Tokens.border
                 border.width: 1
 
                 Text {
@@ -509,7 +509,7 @@ ColumnLayout {
                     font.family: Tokens.fontSans
                     font.pixelSize: Tokens.fontSizeXs
                     font.weight: Font.DemiBold
-                    color: "#F5F6F8"
+                    color: Tokens.textPrimary
                 }
 
                 MouseArea {
@@ -529,8 +529,8 @@ ColumnLayout {
                 opacity: (root.busy || !root.hasInstallableTarget) ? 0.45 : 1.0
                 color: root.hasInstallableTarget
                        ? (installBtnMouse.containsMouse && !root.busy ? Qt.rgba(0.24, 0.60, 0.96, 0.42) : Qt.rgba(0.24, 0.60, 0.96, 0.28))
-                       : Qt.rgba(1, 1, 1, 0.05)
-                border.color: root.hasInstallableTarget ? Qt.rgba(0.475, 0.753, 1.0, 0.50) : Qt.rgba(1, 1, 1, 0.08)
+                       : Tokens.hover
+                border.color: root.hasInstallableTarget ? Qt.rgba(0.475, 0.753, 1.0, 0.50) : Tokens.border
                 border.width: 1
 
                 Text {
@@ -541,7 +541,7 @@ ColumnLayout {
                     font.family: Tokens.fontSans
                     font.pixelSize: Tokens.fontSizeXs
                     font.weight: Font.DemiBold
-                    color: root.hasInstallableTarget ? "#E0F2FE" : "#9EA4AE"
+                    color: root.hasInstallableTarget ? Tokens.textPrimary : Tokens.textSecondary
                 }
 
                 MouseArea {
@@ -559,8 +559,8 @@ ColumnLayout {
                 implicitWidth: openGhTxt.implicitWidth + 24
                 implicitHeight: 36
                 radius: 10
-                color: openGhMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.06)
-                border.color: Qt.rgba(1, 1, 1, 0.08)
+                color: openGhMouse.containsMouse ? Tokens.hover : Tokens.hover
+                border.color: Tokens.border
                 border.width: 1
 
                 Text {
@@ -570,7 +570,7 @@ ColumnLayout {
                     font.family: Tokens.fontSans
                     font.pixelSize: Tokens.fontSizeXs
                     font.weight: Font.Medium
-                    color: "#D1D5DB"
+                    color: Tokens.textPrimary
                 }
 
                 MouseArea {
@@ -616,8 +616,8 @@ ColumnLayout {
                     radius: 8
                     color: targetPill.selected
                            ? Qt.rgba(0.475, 0.753, 1.0, 0.22)
-                           : (tgtMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.11) : Qt.rgba(1, 1, 1, 0.05))
-                    border.color: targetPill.selected ? "#79C0FF" : Qt.rgba(1, 1, 1, 0.08)
+                           : (tgtMouse.containsMouse ? Tokens.hover : Tokens.hover)
+                    border.color: targetPill.selected ? Tokens.accent : Tokens.border
                     border.width: 1
 
                     Text {
@@ -627,7 +627,7 @@ ColumnLayout {
                         font.family: Tokens.fontSans
                         font.pixelSize: 11
                         font.weight: targetPill.selected ? Font.DemiBold : Font.Normal
-                        color: targetPill.selected ? "#E0F2FE" : "#D1D5DB"
+                        color: Tokens.textPrimary
                     }
 
                     MouseArea {
@@ -647,8 +647,8 @@ ColumnLayout {
             Layout.fillWidth: true
             implicitHeight: relCol.implicitHeight + 16
             radius: 10
-            color: Qt.rgba(1, 1, 1, 0.03)
-            border.color: Qt.rgba(1, 1, 1, 0.07)
+            color: Tokens.hover
+            border.color: Tokens.border
             border.width: 1
 
             ColumnLayout {
@@ -666,7 +666,7 @@ ColumnLayout {
                         font.family: Tokens.fontSans
                         font.pixelSize: 12
                         font.weight: Font.DemiBold
-                        color: "#F5F6F8"
+                        color: Tokens.textPrimary
                     }
                     Rectangle {
                         visible: !!(root.activeReleasePreview && root.activeReleasePreview.prerelease)
@@ -679,7 +679,7 @@ ColumnLayout {
                             text: "Pre-release"
                             font.family: Tokens.fontSans
                             font.pixelSize: 9
-                            color: "#FBBF24"
+                            color: Tokens.warning
                         }
                     }
                     Item { Layout.fillWidth: true }
@@ -688,7 +688,7 @@ ColumnLayout {
                         text: root.activeReleasePreview ? String(root.activeReleasePreview.publishedAt || "").slice(0, 10) : ""
                         font.family: Tokens.fontMono
                         font.pixelSize: 10
-                        color: "#8E939C"
+                        color: Tokens.textSecondary
                     }
                 }
 
@@ -697,7 +697,7 @@ ColumnLayout {
                     text: root.activeReleasePreview ? (root.activeReleasePreview.body || "") : ""
                     font.family: Tokens.fontSans
                     font.pixelSize: 11
-                    color: "#B4BBC6"
+                    color: Tokens.textSecondary
                     wrapMode: Text.WordWrap
                     maximumLineCount: 8
                     elide: Text.ElideRight
@@ -719,7 +719,7 @@ ColumnLayout {
                     font.family: Tokens.fontSans
                     font.pixelSize: 11
                     font.weight: Font.DemiBold
-                    color: "#D1D5DB"
+                    color: Tokens.textPrimary
                 }
                 Item { Layout.fillWidth: true }
                 Text {
@@ -727,7 +727,7 @@ ColumnLayout {
                     text: root.info.diffStat || ""
                     font.family: Tokens.fontMono
                     font.pixelSize: 10
-                    color: "#8E939C"
+                    color: Tokens.textSecondary
                 }
             }
 
@@ -740,8 +740,8 @@ ColumnLayout {
                     Layout.fillWidth: true
                     implicitHeight: commitRow.implicitHeight + 10
                     radius: 8
-                    color: Qt.rgba(1, 1, 1, 0.03)
-                    border.color: Qt.rgba(1, 1, 1, 0.05)
+                    color: Tokens.hover
+                    border.color: Tokens.border
                     border.width: 1
 
                     RowLayout {
@@ -761,7 +761,7 @@ ColumnLayout {
                                 text: commitCard.modelData.shortSha || ""
                                 font.family: Tokens.fontMono
                                 font.pixelSize: 10
-                                color: "#79C0FF"
+                                color: Tokens.accent
                             }
                         }
 
@@ -769,7 +769,7 @@ ColumnLayout {
                             text: commitCard.modelData.subject || ""
                             font.family: Tokens.fontSans
                             font.pixelSize: 11
-                            color: "#ECEEF2"
+                            color: Tokens.textPrimary
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -778,7 +778,7 @@ ColumnLayout {
                             text: (commitCard.modelData.author || "") + (commitCard.modelData.date ? (" · " + commitCard.modelData.date) : "")
                             font.family: Tokens.fontSans
                             font.pixelSize: 10
-                            color: "#8E939C"
+                            color: Tokens.textSecondary
                         }
                     }
                 }
@@ -859,7 +859,7 @@ ColumnLayout {
                     font.family: Tokens.fontSans
                     font.pixelSize: 10
                     font.weight: Font.DemiBold
-                    color: "#FBBF24"
+                    color: Tokens.warning
                 }
 
                 Text {
@@ -867,7 +867,7 @@ ColumnLayout {
                           + ((root.info.dirtyFiles && root.info.dirtyFiles.length > 8) ? "\n..." : "")
                     font.family: Tokens.fontMono
                     font.pixelSize: 10
-                    color: "#D1D5DB"
+                    color: Tokens.textPrimary
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
@@ -883,8 +883,8 @@ ColumnLayout {
                 Layout.fillWidth: true
                 implicitHeight: 34
                 radius: 10
-                color: reloadShellMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.06)
-                border.color: Qt.rgba(1, 1, 1, 0.07)
+                color: reloadShellMouse.containsMouse ? Tokens.hover : Tokens.hover
+                border.color: Tokens.border
                 border.width: 1
 
                 Text {
@@ -893,7 +893,7 @@ ColumnLayout {
                     font.family: Tokens.fontSans
                     font.pixelSize: Tokens.fontSizeXs
                     font.weight: Font.Medium
-                    color: "#F5F6F8"
+                    color: Tokens.textPrimary
                 }
 
                 MouseArea {
@@ -909,8 +909,8 @@ ColumnLayout {
                 Layout.fillWidth: true
                 implicitHeight: 34
                 radius: 10
-                color: runDocMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.06)
-                border.color: Qt.rgba(1, 1, 1, 0.07)
+                color: runDocMouse.containsMouse ? Tokens.hover : Tokens.hover
+                border.color: Tokens.border
                 border.width: 1
 
                 Text {
@@ -919,7 +919,7 @@ ColumnLayout {
                     font.family: Tokens.fontSans
                     font.pixelSize: Tokens.fontSizeXs
                     font.weight: Font.Medium
-                    color: "#F5F6F8"
+                    color: Tokens.textPrimary
                 }
 
                 MouseArea {
@@ -950,7 +950,7 @@ ColumnLayout {
                     font.family: Tokens.fontSans
                     font.pixelSize: Tokens.fontSizeXs
                     font.weight: Font.DemiBold
-                    color: "#FCA5A5"
+                    color: Tokens.danger
                 }
 
                 MouseArea {
@@ -975,8 +975,8 @@ ColumnLayout {
             Layout.fillWidth: true
             implicitHeight: Math.min(220, logText.implicitHeight + 16)
             radius: 10
-            color: "#0C0D10"
-            border.color: Qt.rgba(1, 1, 1, 0.06)
+            color: Tokens.background
+            border.color: Tokens.border
             border.width: 1
             clip: true
 
@@ -993,7 +993,7 @@ ColumnLayout {
                     text: root.lastOutputLog
                     font.family: Tokens.fontMono
                     font.pixelSize: 10
-                    color: "#C4CAD4"
+                    color: Tokens.textSecondary
                     wrapMode: Text.WrapAnywhere
                 }
             }

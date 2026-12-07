@@ -1,4 +1,5 @@
 import QtQuick
+import "../../../themes"
 
 Item {
     id: root
@@ -11,7 +12,7 @@ Item {
     }
     property var corner: RoundCorner.CornerEnum.TopLeft
     property int size: 25
-    property color color: "#000000"
+    property color color: Tokens.background
 
     onColorChanged: canvas.requestPaint()
     onCornerChanged: canvas.requestPaint()

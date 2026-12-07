@@ -50,15 +50,15 @@ Item {
 
     readonly property color stateTint: {
         const st = buddy.effectiveState;
-        if (st === "approval") return "#F5A524";
-        if (st === "question") return "#22D3EE";
-        if (st === "error") return "#F4505E";
-        if (st === "done") return "#34D399";
-        if (st === "dizzy") return "#F472B6";
-        if (st === "sleeping") return "#94A3B8";
-        if (st === "thinking") return "#8B5CF6";
-        if (st === "searching") return "#6366F1";
-        if (st === "tool") return "#3B9EFF";
+        if (st === "approval") return Tokens.warning;
+        if (st === "question") return Tokens.accent;
+        if (st === "error") return Tokens.danger;
+        if (st === "done") return Tokens.success;
+        if (st === "dizzy") return Tokens.warning;
+        if (st === "sleeping") return Tokens.textSecondary;
+        if (st === "thinking") return Tokens.accentHover;
+        if (st === "searching") return Tokens.accent;
+        if (st === "tool") return Tokens.accent;
         return buddy.accentColor;
     }
 

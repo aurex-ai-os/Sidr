@@ -580,8 +580,8 @@ Item {
         anchors.centerIn: parent
         radius: 12
         color: notch.pinned
-               ? "#F5F6F8"
-               : (notch.pillHovered ? Qt.rgba(1, 1, 1, 0.12) : "transparent")
+               ? Tokens.accent
+               : (notch.pillHovered ? Tokens.hover : "transparent")
         implicitHeight: 24
         implicitWidth: pillRow.implicitWidth + Tokens.spaceMd * 2
 
@@ -626,7 +626,7 @@ Item {
                 font.pixelSize: Tokens.fontSizeSm
                 font.weight: Font.DemiBold
                 font.features: ({ "tnum": 1 })
-                color: notch.pinned ? "#0B0C0E" : "#F5F6F8"
+                color: notch.pinned ? Tokens.accentForeground : Tokens.textPrimary
             }
 
             Rectangle {
@@ -649,8 +649,8 @@ Item {
                         height: 5
                         radius: 2.5
                         color: notch.pinned
-                               ? "#0B0C0E"
-                               : (notch.timerRunning ? "#34D399" : "#F5A524")
+                               ? Tokens.accentForeground
+                               : (notch.timerRunning ? Tokens.success : Tokens.warning)
                     }
 
                     Text {
@@ -660,7 +660,7 @@ Item {
                         font.pixelSize: 10
                         font.weight: Font.Bold
                         font.features: ({ "tnum": 1 })
-                        color: notch.pinned ? "#0B0C0E" : "#F5F6F8"
+                        color: notch.pinned ? Tokens.accentForeground : Tokens.textPrimary
                     }
                 }
             }
@@ -670,7 +670,7 @@ Item {
                 Layout.preferredWidth: 1
                 Layout.preferredHeight: 12
                 radius: 0.5
-                color: notch.pinned ? Qt.rgba(0, 0, 0, 0.16) : Qt.rgba(1, 1, 1, 0.18)
+                color: notch.pinned ? Qt.rgba(0, 0, 0, 0.16) : Tokens.hover
             }
 
             // Notification Bell Icon + Unread Dot inside the same Notch Pill
@@ -690,10 +690,10 @@ Item {
                         name: notch.dndActive ? "bell-off" : "bell"
                         size: 14
                         color: notch.pinned
-                               ? "#0B0C0E"
+                               ? Tokens.accentForeground
                                : (notch.dndActive
                                   ? Tokens.overlay0
-                                  : (notch.pillHovered || notch.unreadCount > 0 ? "#F5F6F8" : Tokens.subtext1))
+                                  : (notch.pillHovered || notch.unreadCount > 0 ? Tokens.textPrimary : Tokens.textSecondary))
                     }
                 }
 
@@ -833,7 +833,7 @@ Item {
                     clip: true
                     color: Qt.rgba(0.035, 0.039, 0.051, 0.96)
                     radius: 22
-                    border.color: Qt.rgba(1, 1, 1, 0.11)
+                    border.color: Tokens.border
                     border.width: 1
                     opacity: notch.expanded ? 1.0 : 0.0
                     scale: notch.expanded ? 1.0 : 0.96
@@ -864,8 +864,8 @@ Item {
                 Rectangle {
                     Layout.preferredWidth: 50
                     Layout.fillHeight: true
-                    color: "#141518"
-                    border.color: Qt.rgba(1, 1, 1, 0.06)
+                    color: Tokens.surface
+                    border.color: Tokens.border
                     border.width: 1
                     radius: 16
 
@@ -897,8 +897,8 @@ Item {
                                     anchors.fill: parent
                                     radius: 11
                                     color: railBtn.selected
-                                           ? "#F5F6F8"
-                                           : (railMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.09) : "transparent")
+                                           ? Tokens.accent
+                                           : (railMouse.containsMouse ? Tokens.hover : "transparent")
 
                                     Behavior on color {
                                         enabled: !Tokens.reducedMotion
@@ -911,8 +911,8 @@ Item {
                                     name: railBtn.modelData.icon
                                     size: 16
                                     color: railBtn.selected
-                                           ? "#0B0C0E"
-                                           : (railMouse.containsMouse ? "#F5F6F8" : "#8E939C")
+                                           ? Tokens.accentForeground
+                                           : (railMouse.containsMouse ? Tokens.textPrimary : Tokens.textSecondary)
                                 }
 
                                 MouseArea {
@@ -934,7 +934,7 @@ Item {
                             Layout.preferredWidth: 32
                             Layout.preferredHeight: 20
                             radius: 10
-                            color: Qt.rgba(1, 1, 1, 0.10)
+                            color: Tokens.hover
 
                             Text {
                                 anchors.centerIn: parent
@@ -943,7 +943,7 @@ Item {
                                 font.pixelSize: 9
                                 font.weight: Font.Bold
                                 font.features: ({ "tnum": 1 })
-                                color: notch.timerRunning ? "#34D399" : "#F5A524"
+                                color: notch.timerRunning ? Tokens.success : Tokens.warning
                             }
                         }
                     }
@@ -965,7 +965,7 @@ Item {
                             font.family: Tokens.fontSans
                             font.pixelSize: 15
                             font.weight: Font.Bold
-                            color: "#F5F6F8"
+                            color: Tokens.textPrimary
                         }
 
                         Item { Layout.fillWidth: true }
@@ -976,14 +976,14 @@ Item {
                             implicitHeight: 26
                             radius: 13
                             color: notch.pinned
-                                   ? "#F5F6F8"
-                                   : (pinMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06))
+                                   ? Tokens.accent
+                                   : (pinMouse.containsMouse ? Tokens.hover : Tokens.hover)
 
                             MonoIcon {
                                 anchors.centerIn: parent
                                 name: "pin"
                                 size: 12
-                                color: notch.pinned ? "#0B0C0E" : "#9EA4AE"
+                                color: notch.pinned ? Tokens.accentForeground : Tokens.textSecondary
                             }
 
                             MouseArea {
@@ -1000,13 +1000,13 @@ Item {
                             implicitWidth: 26
                             implicitHeight: 26
                             radius: 13
-                            color: gearMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06)
+                            color: gearMouse.containsMouse ? Tokens.hover : Tokens.hover
 
                             MonoIcon {
                                 anchors.centerIn: parent
                                 name: "settings"
                                 size: 12
-                                color: gearMouse.containsMouse ? "#F5F6F8" : "#9EA4AE"
+                                color: gearMouse.containsMouse ? Tokens.textPrimary : Tokens.textSecondary
                             }
 
                             MouseArea {
@@ -1026,13 +1026,13 @@ Item {
                             implicitWidth: 26
                             implicitHeight: 26
                             radius: 13
-                            color: lockBtnMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06)
+                            color: lockBtnMouse.containsMouse ? Tokens.hover : Tokens.hover
 
                             MonoIcon {
                                 anchors.centerIn: parent
                                 name: "lock"
                                 size: 12
-                                color: lockBtnMouse.containsMouse ? "#F5F6F8" : "#9EA4AE"
+                                color: lockBtnMouse.containsMouse ? Tokens.textPrimary : Tokens.textSecondary
                             }
 
                             MouseArea {
@@ -1052,13 +1052,13 @@ Item {
                             implicitWidth: 26
                             implicitHeight: 26
                             radius: 13
-                            color: closeBtnMouse.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.20) : Qt.rgba(1, 1, 1, 0.06)
+                            color: closeBtnMouse.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.20) : Tokens.hover
 
                             MonoIcon {
                                 anchors.centerIn: parent
                                 name: "close"
                                 size: 11
-                                color: closeBtnMouse.containsMouse ? "#F4505E" : "#9EA4AE"
+                                color: closeBtnMouse.containsMouse ? Tokens.danger : Tokens.textSecondary
                             }
 
                             MouseArea {

@@ -141,6 +141,67 @@ def test_exe_config_defaults_and_validation() -> None:
         ShellConfig.from_dict({"exe": {"disk_cap_mb": 2048}})
 
 
+def test_wayland_graphics_preference_for_layered_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sidr_exe.manager as manager_module
+
+    prefix = tmp_path / "prefix"
+    prefix.mkdir()
+    user_reg = prefix / "user.reg"
+    user_reg.write_text("WINE REGISTRY Version 2\n", encoding="utf-8")
+    monkeypatch.setattr(manager_module, "_wayland_display_socket", lambda _env: True)
+    monkeypatch.setattr(
+        manager_module, "_wine_version_supports_layered_wayland", lambda _wine: True
+    )
+    monkeypatch.setattr(manager_module, "_wine_wayland_driver_available", lambda _arch: True)
+    monkeypatch.setattr(manager_module, "find_wine_bin", lambda: "/usr/bin/wine")
+
+    assert manager_module._ensure_wayland_graphics_preferred(
+        prefix, env={"WAYLAND_DISPLAY": "wayland-1"}, wine_bin="/usr/bin/wine"
+    ) is True
+    assert '"Graphics"="wayland,x11"' in user_reg.read_text(encoding="utf-8")
+
+    # Never override a user's explicit per-prefix graphics-driver selection.
+    user_reg.write_text(
+        'WINE REGISTRY Version 2\n\n[Software\\\\Wine\\\\Drivers] 1\n"Graphics"="x11"\n',
+        encoding="utf-8",
+    )
+    assert manager_module._ensure_wayland_graphics_preferred(
+        prefix, env={"WAYLAND_DISPLAY": "wayland-1"}, wine_bin="/usr/bin/wine"
+    ) is False
+    assert '"Graphics"="x11"' in user_reg.read_text(encoding="utf-8")
+
+    # A deliberate environment override is stronger than a saved prefix preference.
+    assert manager_module._ensure_wayland_graphics_preferred(
+        prefix,
+        env={"WAYLAND_DISPLAY": "wayland-1", "SIDR_WINE_GRAPHICS_DRIVER": "x11"},
+        wine_bin="/usr/bin/wine",
+    ) is True
+    assert '"Graphics"="x11"' in user_reg.read_text(encoding="utf-8")
+
+    # Prefix refresh is the migration point used by the normal hybrid-run path.
+    refresh_prefix = tmp_path / "refresh-prefix"
+    refresh_prefix.mkdir()
+    (refresh_prefix / "user.reg").write_text("WINE REGISTRY Version 2\n", encoding="utf-8")
+    mgr = WinePrefixManager(data_dir=tmp_path / "sidr-data")
+    monkeypatch.setattr(mgr, "provision_fonts", lambda _prefix: None)
+    monkeypatch.setattr(mgr, "sync_theme_and_dpi", lambda *_args, **_kwargs: ("dark", 96))
+    monkeypatch.setattr(mgr, "sync_user_xdg_and_safe_drives", lambda *_args, **_kwargs: None)
+    mgr.refresh_prefix(refresh_prefix, isolate_home=False)
+    assert '"Graphics"="wayland,x11"' in (refresh_prefix / "user.reg").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_wayland_graphics_migration_invalidates_fastpath() -> None:
+    script = (REPO_ROOT / "bin" / "hybrid-run").read_text(encoding="utf-8")
+    assert '"$FP_SCHEMA" == "4"' in script
+    assert "FASTPATH_SCHEMA = \"4\"" in (
+        REPO_ROOT / "services" / "sidr_exe" / "manager.py"
+    ).read_text(encoding="utf-8")
+
+
 def test_pe_header_quicklook_and_exe_search(tmp_path: Path) -> None:
     mod = _load_spotlight_module()
     exe64 = _make_synthetic_pe(
@@ -1415,7 +1476,7 @@ def test_prune_cleans_unreadable_dirs_and_nonzero_exit_never_prunes(
     )
     assert applied == []
 
-    # WineD3D fastpath env includes FASTPATH_SCHEMA=3 and JavaFX/Java2D software fallback
+    # WineD3D fastpath env includes FASTPATH_SCHEMA=4 and JavaFX/Java2D software fallback
     fp_dir = mgr.prefixes_dir / "fp-test"
     fp_dir.mkdir(parents=True)
     fp = mgr.write_fastpath_env(
@@ -1427,7 +1488,7 @@ def test_prune_cleans_unreadable_dirs_and_nonzero_exit_never_prunes(
         dxvk=False,
     )
     fp_txt = fp.read_text(encoding="utf-8")
-    assert "FASTPATH_SCHEMA=3" in fp_txt
+    assert "FASTPATH_SCHEMA=4" in fp_txt
     assert "JAVA_TOOL_OPTIONS=-Dprism.order=sw -Dsun.java2d.d3d=false" in fp_txt
 
 

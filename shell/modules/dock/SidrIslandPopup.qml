@@ -77,18 +77,18 @@ PanelWindow {
         txt = txt.replace(/`([^`\n]+)`/g, function(_, code) {
             const idx = codes.length;
             codes.push(
-                "<span style=\"font-family:'JetBrainsMono Nerd Font',monospace; background-color:#20232C; color:#93C5FD; padding:1px 4px;\">"
+                "<span style=\"font-family:'JetBrainsMono Nerd Font',monospace; background-color:" + Tokens.palette.surfaceElevated + "; color:" + Tokens.palette.accent + "; padding:1px 4px;\">"
                 + code + "</span>"
             );
             return "\u0000CODE" + idx + "\u0000";
         });
         // Strip dangling single unclosed backtick mid-stream
         txt = txt.replace(/`([^`\n]*)$/, function(_, tail) {
-            return "<span style=\"font-family:'JetBrainsMono Nerd Font',monospace; color:#93C5FD;\">" + tail + "</span>";
+            return "<span style=\"font-family:'JetBrainsMono Nerd Font',monospace; color:" + Tokens.palette.accent + ";\">" + tail + "</span>";
         });
         // [label](url) links
         txt = txt.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
-            "<a href=\"$2\" style=\"color:#38BDF8; text-decoration:none;\">$1</a>");
+            "<a href=\"$2\" style=\"color:" + Tokens.palette.accent + "; text-decoration:none;\">$1</a>");
         // Bold+Italic, Bold, Italic, Strikethrough
         txt = txt.replace(/\*\*\*([^\*\n]+)\*\*\*/g, "<b><i>$1</i></b>");
         txt = txt.replace(/\*\*([^\*\n]+)\*\*/g, "<b>$1</b>");
@@ -163,24 +163,24 @@ PanelWindow {
             const qHtml = quoteLines.map(islandWin._formatInlineMd).join("<br/>");
             out.push(
                 "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"7\" style=\"margin-top:5px; margin-bottom:5px;\">"
-                + "<tr><td width=\"3\" bgcolor=\"#8B5CF6\"></td>"
-                + "<td bgcolor=\"#1A1D2B\" style=\"color:#CBD5E1; font-size:12px;\">" + qHtml + "</td></tr></table>"
+                + "<tr><td width=\"3\" bgcolor=\"" + Tokens.palette.accent + "\"></td>"
+                + "<td bgcolor=\"" + Tokens.palette.surface + "\" style=\"color:" + Tokens.palette.textPrimary + "; font-size:12px;\">" + qHtml + "</td></tr></table>"
             );
             quoteLines = [];
         }
 
         function flushCodeBlock() {
             const langBadge = codeLang !== ""
-                ? ("<div style=\"color:#94A3B8; font-size:10px; font-weight:600; margin-bottom:4px;\">"
+                ? ("<div style=\"color:" + Tokens.palette.textSecondary + "; font-size:10px; font-weight:600; margin-bottom:4px;\">"
                    + islandWin._escHtml(codeLang) + "</div>")
                 : "";
             const body = codeLines.map(islandWin._escHtml).join("\n");
             out.push(
                 "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"10\" border=\"1\" "
-                + "style=\"border-collapse:collapse; border-color:#262B38; margin-top:6px; margin-bottom:6px;\">"
-                + "<tr><td bgcolor=\"#0B0D12\">"
+                + "style=\"border-collapse:collapse; border-color:" + Tokens.palette.border + "; margin-top:6px; margin-bottom:6px;\">"
+                + "<tr><td bgcolor=\"" + Tokens.palette.background + "\">"
                 + langBadge
-                + "<pre style=\"margin:0; font-family:'" + Tokens.fontMono + "','JetBrainsMono Nerd Font','JetBrains Mono','DejaVu Sans Mono',monospace; font-size:11px; color:#E2E8F0; white-space:pre-wrap;\">"
+                + "<pre style=\"margin:0; font-family:'" + Tokens.fontMono + "','JetBrainsMono Nerd Font','JetBrains Mono','DejaVu Sans Mono',monospace; font-size:11px; color:" + Tokens.palette.textPrimary + "; white-space:pre-wrap;\">"
                 + body + "</pre></td></tr></table>"
             );
             codeLines = [];
@@ -218,11 +218,11 @@ PanelWindow {
                 const headers = islandWin._splitTableRow(ln);
                 const aligns = islandWin._tableAligns(lines[i + 1]);
                 let html = "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"6\" border=\"1\" "
-                         + "style=\"border-collapse:collapse; border-color:#272B38; margin-top:6px; margin-bottom:6px;\">";
+                         + "style=\"border-collapse:collapse; border-color:" + Tokens.palette.border + "; margin-top:6px; margin-bottom:6px;\">";
                 html += "<tr>";
                 for (let h = 0; h < headers.length; h++) {
                     const al = aligns[h] || "left";
-                    html += "<th align=\"" + al + "\" bgcolor=\"#1D2130\" style=\"color:#F8FAFC; font-weight:700; font-size:11px;\">"
+                    html += "<th align=\"" + al + "\" bgcolor=\"" + Tokens.palette.surfaceElevated + "\" style=\"color:" + Tokens.palette.textPrimary + "; font-weight:700; font-size:11px;\">"
                           + islandWin._formatInlineMd(headers[h]) + "</th>";
                 }
                 html += "</tr>";
@@ -236,12 +236,12 @@ PanelWindow {
                         break;
                     }
                     const rowCells = islandWin._splitTableRow(rLn);
-                    const rowBg = (rIdx % 2 === 0) ? "#101219" : "#151923";
+                    const rowBg = (rIdx % 2 === 0) ? Tokens.palette.surface : Tokens.palette.surfaceElevated;
                     html += "<tr>";
                     for (let c = 0; c < headers.length; c++) {
                         const al = aligns[c] || "left";
                         const cellTxt = c < rowCells.length ? rowCells[c] : "";
-                        html += "<td align=\"" + al + "\" bgcolor=\"" + rowBg + "\" style=\"color:#E2E8F0; font-size:11px;\">"
+                        html += "<td align=\"" + al + "\" bgcolor=\"" + rowBg + "\" style=\"color:" + Tokens.palette.textPrimary + "; font-size:11px;\">"
                               + islandWin._formatInlineMd(cellTxt) + "</td>";
                     }
                     html += "</tr>";
@@ -261,7 +261,7 @@ PanelWindow {
             if (/^([-*_]){3,}$/.test(trimmed)) {
                 out.push(
                     "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin-top:6px; margin-bottom:6px;\">"
-                    + "<tr><td height=\"1\" bgcolor=\"#2A2E3B\"></td></tr></table>"
+                    + "<tr><td height=\"1\" bgcolor=\"" + Tokens.palette.border + "\"></td></tr></table>"
                 );
                 continue;
             }
@@ -270,7 +270,7 @@ PanelWindow {
                 const lvl = hdr[1].length;
                 const sz = lvl === 1 ? 15 : (lvl === 2 ? 14 : 13);
                 out.push(
-                    "<div style=\"font-size:" + sz + "px; font-weight:700; color:#FFFFFF; margin-top:5px; margin-bottom:2px;\">"
+                    "<div style=\"font-size:" + sz + "px; font-weight:700; color:" + Tokens.palette.textPrimary + "; margin-top:5px; margin-bottom:2px;\">"
                     + islandWin._formatInlineMd(hdr[2]) + "</div>"
                 );
                 continue;
@@ -297,7 +297,7 @@ PanelWindow {
         if (inCode && codeLines.length > 0) {
             flushCodeBlock();
         }
-        return "<html><body style=\"color:#F1F2F4; font-family:'" + Tokens.fontSans + "',sans-serif; font-size:12px;\">" + out.join("") + "</body></html>";
+        return "<html><body style=\"color:" + Tokens.palette.textPrimary + "; font-family:'" + Tokens.fontSans + "',sans-serif; font-size:12px;\">" + out.join("") + "</body></html>";
     }
 
     function stripMarkdownPlain(rawMd) {
@@ -503,14 +503,14 @@ PanelWindow {
                         Layout.preferredWidth: 32
                         Layout.preferredHeight: 22
                         radius: 11
-                        color: isOn ? "#1D1F23" : (homeTabM.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : "transparent")
+                        color: isOn ? Tokens.surface : (homeTabM.containsMouse ? Tokens.hover : "transparent")
 
                         Text {
                             anchors.centerIn: parent
                             text: "⌂"
                             font.family: Tokens.fontSans
                             font.pixelSize: 13
-                            color: parent.isOn ? "#F5F6F8" : (homeTabM.containsMouse ? "#B0B5BE" : "#8E939C")
+                            color: parent.isOn ? Tokens.textPrimary : (homeTabM.containsMouse ? Tokens.textSecondary : Tokens.textSecondary)
                         }
 
                         MouseArea {
@@ -528,14 +528,14 @@ PanelWindow {
                         Layout.preferredWidth: 32
                         Layout.preferredHeight: 22
                         radius: 11
-                        color: isOn ? "#1D1F23" : (chatTabM.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : "transparent")
+                        color: isOn ? Tokens.surface : (chatTabM.containsMouse ? Tokens.hover : "transparent")
 
                         Text {
                             anchors.centerIn: parent
                             text: "✦"
                             font.family: Tokens.fontSans
                             font.pixelSize: 12
-                            color: parent.isOn ? "#F5F6F8" : (chatTabM.containsMouse ? "#B0B5BE" : "#8E939C")
+                            color: parent.isOn ? Tokens.textPrimary : (chatTabM.containsMouse ? Tokens.textSecondary : Tokens.textSecondary)
                         }
 
                         MouseArea {
@@ -558,7 +558,7 @@ PanelWindow {
                         text: islandWin.aiWin.toastText
                         font.family: Tokens.fontSans
                         font.pixelSize: 11
-                        color: "#34D399"
+                        color: Tokens.success
                     }
 
                     // Provider Pill (cycles Ollama / Gemini / Anthropic / OpenAI / Auto / Offline)
@@ -566,7 +566,7 @@ PanelWindow {
                         Layout.preferredHeight: 22
                         Layout.preferredWidth: provHeaderRow.implicitWidth + 16
                         radius: 11
-                        color: provHeaderM.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06)
+                        color: provHeaderM.containsMouse ? Tokens.hover : Tokens.hover
 
                         RowLayout {
                             id: provHeaderRow
@@ -579,13 +579,13 @@ PanelWindow {
                                 radius: 3
                                 color: {
                                     const p = islandWin.aiWin.selectedProvider || "auto";
-                                    if (p === "omniroute") return "#34D399";
+                                    if (p === "omniroute") return Tokens.success;
                                     if (p === "ollama") return "#FACC15";
                                     if (p === "gemini") return "#4285F4";
                                     if (p === "anthropic") return "#E07950";
                                     if (p === "openai") return "#10A37F";
-                                    if (p === "offline") return "#8E939C";
-                                    return "#A78BFA";
+                                    if (p === "offline") return Tokens.textSecondary;
+                                    return Tokens.accentHover;
                                 }
                             }
 
@@ -594,7 +594,7 @@ PanelWindow {
                                 font.family: Tokens.fontMono
                                 font.pixelSize: 10
                                 font.weight: Font.DemiBold
-                                color: "#D0D4DC"
+                                color: Tokens.textPrimary
                             }
                         }
 
@@ -613,7 +613,7 @@ PanelWindow {
                         text: "×"
                         font.family: Tokens.fontSans
                         font.pixelSize: 16
-                        color: closeBtnM.containsMouse ? "#F5F6F8" : "#8E939C"
+                        color: closeBtnM.containsMouse ? Tokens.textPrimary : Tokens.textSecondary
                         Layout.leftMargin: 6
 
                         MouseArea {
@@ -633,8 +633,8 @@ PanelWindow {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     radius: 20
-                    color: "#141518"
-                    border.color: Qt.rgba(1, 1, 1, 0.045)
+                    color: Tokens.surface
+                    border.color: Tokens.border
                     border.width: 1
                     clip: true
 
@@ -803,7 +803,7 @@ PanelWindow {
                                     Layout.preferredWidth: 8
                                     Layout.preferredHeight: 8
                                     radius: 4
-                                    color: "#F5A524"
+                                    color: Tokens.warning
                                 }
 
                                 Text {
@@ -811,14 +811,14 @@ PanelWindow {
                                     font.family: Tokens.fontSans
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
-                                    color: "#F5F6F8"
+                                    color: Tokens.textPrimary
                                 }
 
                                 Text {
                                     text: "needs permission"
                                     font.family: Tokens.fontSans
                                     font.pixelSize: 12
-                                    color: "#8E939C"
+                                    color: Tokens.textSecondary
                                 }
 
                                 Item { Layout.fillWidth: true }
@@ -829,7 +829,7 @@ PanelWindow {
                                     font.family: Tokens.fontMono
                                     font.pixelSize: 11
                                     font.weight: Font.DemiBold
-                                    color: "#8E939C"
+                                    color: Tokens.textSecondary
                                 }
 
                                 Text {
@@ -838,7 +838,7 @@ PanelWindow {
                                           : ""
                                     font.family: Tokens.fontMono
                                     font.pixelSize: 11
-                                    color: "#6B7079"
+                                    color: Tokens.textSecondary
                                 }
                             }
 
@@ -847,8 +847,8 @@ PanelWindow {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 radius: 10
-                                color: Qt.rgba(1, 1, 1, 0.07)
-                                border.color: Qt.rgba(1, 1, 1, 0.06)
+                                color: Tokens.hover
+                                border.color: Tokens.border
                                 border.width: 1
                                 clip: true
 
@@ -890,7 +890,7 @@ PanelWindow {
                                                   : ""
                                             font.family: Tokens.fontMono
                                             font.pixelSize: 12
-                                            color: "#E8E9EC"
+                                            color: Tokens.textPrimary
                                             wrapMode: Text.WrapAnywhere
                                         }
 
@@ -922,8 +922,8 @@ PanelWindow {
                                                     font.pixelSize: 11
                                                     elide: Text.ElideRight
                                                     color: cDiffRow.isAdd
-                                                           ? "#86EFAC"
-                                                           : (cDiffRow.isRem ? "#FCA5A5" : (cDiffRow.isHdr ? "#A78BFA" : "#7B8089"))
+                                                           ? Tokens.success
+                                                           : (cDiffRow.isRem ? Tokens.danger : (cDiffRow.isHdr ? Tokens.accentHover : Tokens.textSecondary))
                                                 }
                                             }
                                         }
@@ -940,7 +940,7 @@ PanelWindow {
                                     Layout.preferredHeight: 28
                                     Layout.preferredWidth: denyCapLbl.implicitWidth + 28
                                     radius: 14
-                                    color: denyCapM.containsMouse ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.09)
+                                    color: denyCapM.containsMouse ? Tokens.hover : Tokens.hover
 
                                     Text {
                                         id: denyCapLbl
@@ -949,7 +949,7 @@ PanelWindow {
                                         font.family: Tokens.fontSans
                                         font.pixelSize: 12
                                         font.weight: Font.Medium
-                                        color: "#F5F6F8"
+                                        color: Tokens.textPrimary
                                     }
 
                                     MouseArea {
@@ -965,7 +965,7 @@ PanelWindow {
                                     Layout.preferredHeight: 28
                                     Layout.preferredWidth: allowCapLbl.implicitWidth + 28
                                     radius: 14
-                                    color: allowCapM.containsMouse ? "#FFFFFF" : "#F5F6F8"
+                                    color: allowCapM.containsMouse ? Tokens.accentHover : Tokens.accent
 
                                     Text {
                                         id: allowCapLbl
@@ -974,7 +974,7 @@ PanelWindow {
                                         font.family: Tokens.fontSans
                                         font.pixelSize: 12
                                         font.weight: Font.DemiBold
-                                        color: "#0B0C0E"
+                                        color: Tokens.accentForeground
                                     }
 
                                     MouseArea {
@@ -1013,11 +1013,11 @@ PanelWindow {
                                         radius: 3.5
                                         color: {
                                             const st = islandContainer.sess ? islandContainer.sess.state : "idle";
-                                            if (st === "thinking") return "#8B5CF6";
-                                            if (st === "tool") return "#3B9EFF";
-                                            if (st === "done") return "#34D399";
-                                            if (st === "error") return "#F4505E";
-                                            return "#A78BFA";
+                                            if (st === "thinking") return Tokens.accentHover;
+                                            if (st === "tool") return Tokens.accent;
+                                            if (st === "done") return Tokens.success;
+                                            if (st === "error") return Tokens.danger;
+                                            return Tokens.accent;
                                         }
                                     }
 
@@ -1026,7 +1026,7 @@ PanelWindow {
                                         font.family: Tokens.fontSans
                                         font.pixelSize: 12
                                         font.weight: Font.DemiBold
-                                        color: "#F5F6F8"
+                                        color: Tokens.textPrimary
                                         elide: Text.ElideRight
                                     }
 
@@ -1034,7 +1034,7 @@ PanelWindow {
                                         text: islandContainer.sess && islandContainer.sess.source ? islandContainer.sess.source : "Pydantic AI"
                                         font.family: Tokens.fontSans
                                         font.pixelSize: 11
-                                        color: "#8E939C"
+                                        color: Tokens.textSecondary
                                         elide: Text.ElideRight
                                     }
 
@@ -1045,13 +1045,13 @@ PanelWindow {
                                         Layout.preferredWidth: 18
                                         Layout.preferredHeight: 18
                                         radius: 9
-                                        color: jumpM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.07)
+                                        color: jumpM.containsMouse ? Tokens.hover : Tokens.hover
 
                                         Text {
                                             anchors.centerIn: parent
                                             text: "↗"
                                             font.pixelSize: 10
-                                            color: "#8E939C"
+                                            color: Tokens.textSecondary
                                         }
 
                                         MouseArea {
@@ -1101,7 +1101,7 @@ PanelWindow {
                                     }
                                     font.family: Tokens.fontSans
                                     font.pixelSize: 12
-                                    color: "#9EA4AE"
+                                    color: Tokens.textSecondary
                                     wrapMode: Text.WordWrap
                                     maximumLineCount: 2
                                     elide: Text.ElideRight
@@ -1116,7 +1116,7 @@ PanelWindow {
                                         Layout.preferredHeight: 26
                                         Layout.preferredWidth: askQuickLbl.implicitWidth + 22
                                         radius: 13
-                                        color: askQuickM.containsMouse ? "#FFFFFF" : "#F5F6F8"
+                                        color: askQuickM.containsMouse ? Tokens.accentHover : Tokens.accent
 
                                         Text {
                                             id: askQuickLbl
@@ -1125,7 +1125,7 @@ PanelWindow {
                                             font.family: Tokens.fontSans
                                             font.pixelSize: 12
                                             font.weight: Font.Medium
-                                            color: "#0B0C0E"
+                                            color: Tokens.accentForeground
                                         }
 
                                         MouseArea {
@@ -1157,7 +1157,7 @@ PanelWindow {
                                             font.family: Tokens.fontSans
                                             font.pixelSize: 11
                                             font.weight: Font.Medium
-                                            color: "#F87171"
+                                            color: Tokens.danger
                                         }
 
                                         MouseArea {
@@ -1176,8 +1176,8 @@ PanelWindow {
                                 Layout.preferredWidth: 214
                                 Layout.fillHeight: true
                                 radius: 14
-                                color: Qt.rgba(1, 1, 1, 0.04)
-                                border.color: Qt.rgba(1, 1, 1, 0.04)
+                                color: Tokens.hover
+                                border.color: Tokens.border
                                 border.width: 1
 
                                 GridLayout {
@@ -1207,9 +1207,9 @@ PanelWindow {
                                             Layout.fillHeight: true
                                             radius: 10
                                             color: selected
-                                                   ? Qt.rgba(1, 1, 1, 0.13)
-                                                   : (agPillM.containsMouse ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.05))
-                                            border.color: selected ? Qt.rgba(1, 1, 1, 0.22) : "transparent"
+                                                   ? Tokens.hover
+                                                   : (agPillM.containsMouse ? Tokens.hover : Tokens.hover)
+                                            border.color: selected ? Tokens.border : "transparent"
                                             border.width: 1
 
                                             RowLayout {
@@ -1223,12 +1223,12 @@ PanelWindow {
                                                     radius: 3
                                                     color: {
                                                         const st = agPill.modelData.st;
-                                                        if (st === "approval") return "#F5A524";
-                                                        if (st === "thinking") return "#8B5CF6";
-                                                        if (st === "tool") return "#3B9EFF";
-                                                        if (st === "done") return "#34D399";
-                                                        if (st === "error") return "#F4505E";
-                                                        return "#8E939C";
+                                                        if (st === "approval") return Tokens.warning;
+                                                        if (st === "thinking") return Tokens.accentHover;
+                                                        if (st === "tool") return Tokens.accent;
+                                                        if (st === "done") return Tokens.success;
+                                                        if (st === "error") return Tokens.danger;
+                                                        return Tokens.textSecondary;
                                                     }
                                                 }
 
@@ -1238,7 +1238,7 @@ PanelWindow {
                                                     font.family: Tokens.fontSans
                                                     font.pixelSize: 11
                                                     font.weight: Font.Medium
-                                                    color: "#F1F2F4"
+                                                    color: Tokens.textPrimary
                                                     elide: Text.ElideRight
                                                 }
                                             }
@@ -1294,7 +1294,7 @@ PanelWindow {
                                         Layout.preferredHeight: 22
                                         Layout.preferredWidth: cChipRow.implicitWidth + 14
                                         radius: 11
-                                        color: cChip.modelData.active ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.05)
+                                        color: cChip.modelData.active ? Tokens.hover : Tokens.hover
 
                                         RowLayout {
                                             id: cChipRow
@@ -1305,14 +1305,14 @@ PanelWindow {
                                                 Layout.preferredWidth: 6
                                                 Layout.preferredHeight: 6
                                                 radius: 3
-                                                color: cChip.modelData.active ? "#38BDF8" : "#5F646D"
+                                                color: cChip.modelData.active ? Tokens.accent : Tokens.textSecondary
                                             }
 
                                             Text {
                                                 text: cChip.modelData.label
                                                 font.family: Tokens.fontSans
                                                 font.pixelSize: 11
-                                                color: cChip.modelData.active ? "#F1F2F4" : "#8E939C"
+                                                color: cChip.modelData.active ? Tokens.textPrimary : Tokens.textSecondary
                                             }
                                         }
 
@@ -1337,7 +1337,7 @@ PanelWindow {
                                     radius: 11
                                     color: promptLayout.historyOpen
                                            ? Qt.rgba(0.655, 0.545, 0.980, 0.24)
-                                           : (histBtnM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06))
+                                           : (histBtnM.containsMouse ? Tokens.hover : Tokens.hover)
 
                                     Text {
                                         id: histBtnTxt
@@ -1348,7 +1348,7 @@ PanelWindow {
                                         }
                                         font.family: Tokens.fontSans
                                         font.pixelSize: 11
-                                        color: promptLayout.historyOpen ? "#DDD6FE" : "#D0D4DC"
+                                        color: promptLayout.historyOpen ? Tokens.accentHover : Tokens.textPrimary
                                     }
 
                                     MouseArea {
@@ -1370,7 +1370,7 @@ PanelWindow {
                                     Layout.preferredHeight: 22
                                     Layout.preferredWidth: newChatTxt.implicitWidth + 14
                                     radius: 11
-                                    color: newChatM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
+                                    color: newChatM.containsMouse ? Tokens.hover : Tokens.hover
 
                                     Text {
                                         id: newChatTxt
@@ -1378,7 +1378,7 @@ PanelWindow {
                                         text: "+ New"
                                         font.family: Tokens.fontSans
                                         font.pixelSize: 11
-                                        color: "#D0D4DC"
+                                        color: Tokens.textPrimary
                                     }
 
                                     MouseArea {
@@ -1399,7 +1399,7 @@ PanelWindow {
                                     Layout.preferredHeight: 22
                                     Layout.preferredWidth: cpTxt.implicitWidth + 14
                                     radius: 11
-                                    color: cpM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
+                                    color: cpM.containsMouse ? Tokens.hover : Tokens.hover
 
                                     Text {
                                         id: cpTxt
@@ -1407,7 +1407,7 @@ PanelWindow {
                                         text: "Copy"
                                         font.family: Tokens.fontSans
                                         font.pixelSize: 11
-                                        color: "#D0D4DC"
+                                        color: Tokens.textPrimary
                                     }
 
                                     MouseArea {
@@ -1429,7 +1429,7 @@ PanelWindow {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 radius: 12
-                                color: Qt.rgba(1, 1, 1, 0.04)
+                                color: Tokens.hover
                                 clip: true
 
                                 // Saved Conversations List
@@ -1465,7 +1465,7 @@ PanelWindow {
                                         width: 4
                                         contentItem: Rectangle {
                                             radius: 2
-                                            color: Qt.rgba(1, 1, 1, 0.22)
+                                            color: Tokens.hover
                                         }
                                     }
 
@@ -1480,7 +1480,7 @@ PanelWindow {
                                             text: "No saved conversations yet. Send a message to start saving automatically."
                                             font.family: Tokens.fontSans
                                             font.pixelSize: 12
-                                            color: "#7B8089"
+                                            color: Tokens.textSecondary
                                             wrapMode: Text.WordWrap
                                         }
 
@@ -1496,7 +1496,7 @@ PanelWindow {
                                                 radius: 9
                                                 color: isCur
                                                        ? Qt.rgba(0.655, 0.545, 0.980, 0.16)
-                                                       : (histRowM.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.03))
+                                                       : (histRowM.containsMouse ? Tokens.hover : Tokens.hover)
                                                 border.color: isCur ? Qt.rgba(0.655, 0.545, 0.980, 0.45) : "transparent"
                                                 border.width: 1
 
@@ -1516,7 +1516,7 @@ PanelWindow {
                                                             font.family: Tokens.fontSans
                                                             font.pixelSize: 12
                                                             font.weight: isCur ? Font.DemiBold : Font.Medium
-                                                            color: "#F1F2F4"
+                                                            color: Tokens.textPrimary
                                                             elide: Text.ElideRight
                                                         }
 
@@ -1525,7 +1525,7 @@ PanelWindow {
                                                             text: String(histRow.modelData.message_count || 0) + " msgs" + (histRow.modelData.preview ? (" · " + islandWin.stripMarkdownPlain(histRow.modelData.preview)) : "")
                                                             font.family: Tokens.fontSans
                                                             font.pixelSize: 10
-                                                            color: "#8E939C"
+                                                            color: Tokens.textSecondary
                                                             elide: Text.ElideRight
                                                         }
                                                     }
@@ -1540,7 +1540,7 @@ PanelWindow {
                                                             anchors.centerIn: parent
                                                             text: "×"
                                                             font.pixelSize: 13
-                                                            color: delConvoM.containsMouse ? "#FCA5A5" : "#7B8089"
+                                                            color: delConvoM.containsMouse ? Tokens.danger : Tokens.textSecondary
                                                         }
 
                                                         MouseArea {
@@ -1603,7 +1603,7 @@ PanelWindow {
                                         width: 4
                                         contentItem: Rectangle {
                                             radius: 2
-                                            color: Qt.rgba(1, 1, 1, 0.24)
+                                            color: Tokens.hover
                                         }
                                     }
 
@@ -1638,7 +1638,7 @@ PanelWindow {
                                             text: "Ask anything — OmniRoute, Ollama, CodeMode, or desktop tools."
                                             font.family: Tokens.fontSans
                                             font.pixelSize: 12
-                                            color: "#7B8089"
+                                            color: Tokens.textSecondary
                                             wrapMode: Text.WordWrap
                                         }
 
@@ -1674,7 +1674,7 @@ PanelWindow {
                                                         text: String(msgWrap.modelData.content || "")
                                                         font.family: Tokens.fontSans
                                                         font.pixelSize: 12
-                                                        color: "#F5F6F8"
+                                                        color: Tokens.textPrimary
                                                         wrapMode: Text.WordWrap
                                                     }
                                                 }
@@ -1689,7 +1689,7 @@ PanelWindow {
                                                     textFormat: TextEdit.RichText
                                                     font.family: Tokens.fontSans
                                                     font.pixelSize: 12
-                                                    color: "#F1F2F4"
+                                                    color: Tokens.textPrimary
                                                     onLinkActivated: function(url) {
                                                         Quickshell.execDetached(["xdg-open", url]);
                                                     }
@@ -1714,7 +1714,7 @@ PanelWindow {
                                                         : TextEdit.PlainText
                                             font.family: Tokens.fontSans
                                             font.pixelSize: 12
-                                            color: (islandContainer.sess && (islandContainer.sess.streamingText || "") !== "") ? "#F1F2F4" : "#9CA3AF"
+                                            color: (islandContainer.sess && (islandContainer.sess.streamingText || "") !== "") ? Tokens.textPrimary : Tokens.textSecondary
                                             onLinkActivated: function(url) {
                                                 Quickshell.execDetached(["xdg-open", url]);
                                             }
@@ -1750,7 +1750,7 @@ PanelWindow {
                                                 implicitHeight: 20
                                                 implicitWidth: 26
                                                 radius: 6
-                                                color: islandWin.lastFeedbackVote === "good" ? Qt.rgba(Tokens.green.r, Tokens.green.g, Tokens.green.b, 0.25) : Qt.rgba(1, 1, 1, 0.06)
+                                                color: islandWin.lastFeedbackVote === "good" ? Qt.rgba(Tokens.green.r, Tokens.green.g, Tokens.green.b, 0.25) : Tokens.hover
                                                 border.width: 1
                                                 border.color: islandWin.lastFeedbackVote === "good" ? Tokens.green : "transparent"
                                                 Text { anchors.centerIn: parent; text: "👍"; font.pixelSize: 10 }
@@ -1767,7 +1767,7 @@ PanelWindow {
                                                 implicitHeight: 20
                                                 implicitWidth: 26
                                                 radius: 6
-                                                color: islandWin.lastFeedbackVote === "bad" ? Qt.rgba(Tokens.red.r, Tokens.red.g, Tokens.red.b, 0.25) : Qt.rgba(1, 1, 1, 0.06)
+                                                color: islandWin.lastFeedbackVote === "bad" ? Qt.rgba(Tokens.red.r, Tokens.red.g, Tokens.red.b, 0.25) : Tokens.hover
                                                 border.width: 1
                                                 border.color: islandWin.lastFeedbackVote === "bad" ? Tokens.red : "transparent"
                                                 Text { anchors.centerIn: parent; text: "👎"; font.pixelSize: 10 }
@@ -1790,8 +1790,8 @@ PanelWindow {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 36
                                 radius: 12
-                                color: Qt.rgba(1, 1, 1, 0.07)
-                                border.color: promptInput.activeFocus ? Qt.rgba(1, 1, 1, 0.20) : "transparent"
+                                color: Tokens.hover
+                                border.color: promptInput.activeFocus ? Tokens.border : "transparent"
                                 border.width: 1
 
                                 RowLayout {
@@ -1807,7 +1807,7 @@ PanelWindow {
                                         verticalAlignment: Text.AlignVCenter
                                         font.family: Tokens.fontSans
                                         font.pixelSize: 13
-                                        color: "#F5F6F8"
+                                        color: Tokens.textPrimary
                                         clip: true
 
                                         Text {
@@ -1817,7 +1817,7 @@ PanelWindow {
                                             text: "Ask me anything…"
                                             font.family: Tokens.fontSans
                                             font.pixelSize: 13
-                                            color: "#6B7079"
+                                            color: Tokens.textSecondary
                                             elide: Text.ElideRight
                                         }
 
@@ -1841,7 +1841,7 @@ PanelWindow {
                                         Layout.preferredWidth: 24
                                         Layout.preferredHeight: 24
                                         radius: 12
-                                        color: canSend ? "#F5F6F8" : Qt.rgba(1, 1, 1, 0.14)
+                                        color: canSend ? Tokens.accent : Tokens.hover
 
                                         Text {
                                             anchors.centerIn: parent
@@ -1849,7 +1849,7 @@ PanelWindow {
                                             font.family: Tokens.fontSans
                                             font.pixelSize: 13
                                             font.weight: Font.Bold
-                                            color: parent.canSend ? "#0B0C0E" : "#8E939C"
+                                            color: parent.canSend ? Tokens.accentForeground : Tokens.textSecondary
                                         }
 
                                         MouseArea {

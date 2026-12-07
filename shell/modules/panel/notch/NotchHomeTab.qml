@@ -395,7 +395,7 @@ ColumnLayout {
 
                         Rectangle {
                             Layout.preferredWidth: askRow.implicitWidth + 20
-                            color: askMouse.containsMouse ? "#FFFFFF" : "#F5F6F8"
+                            color: askMouse.containsMouse ? Tokens.accentHover : Tokens.accent
                             implicitHeight: 28
                             radius: 14
 
@@ -408,7 +408,7 @@ ColumnLayout {
                                     anchors.verticalCenter: parent.verticalCenter
                                     name: "sparkles"
                                     size: 12
-                                    color: "#0B0C0E"
+                                    color: Tokens.accentForeground
                                 }
 
                                 Text {
@@ -417,7 +417,7 @@ ColumnLayout {
                                     font.family: Tokens.fontSans
                                     font.pixelSize: 11
                                     font.weight: Font.DemiBold
-                                    color: "#0B0C0E"
+                                    color: Tokens.accentForeground
                                 }
                             }
 
@@ -437,8 +437,8 @@ ColumnLayout {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 80
-                color: "#141518"
-                border.color: Qt.rgba(1, 1, 1, 0.06)
+                color: Tokens.surface
+                border.color: Tokens.border
                 border.width: 1
                 radius: 16
 
@@ -455,7 +455,7 @@ ColumnLayout {
                         font.weight: Font.Light
                         font.letterSpacing: -1.0
                         font.features: ({ "tnum": 1 })
-                        color: "#F5F6F8"
+                        color: Tokens.textPrimary
                     }
 
                     Rectangle {
@@ -507,11 +507,11 @@ ColumnLayout {
             Layout.fillHeight: true
             radius: 14
             color: tile.toggled
-                   ? (tileMouse.containsMouse ? "#FFFFFF" : "#F5F6F8")
-                   : (tileMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.09) : "#141518")
+                   ? (tileMouse.containsMouse ? Tokens.accentHover : Tokens.accent)
+                   : (tileMouse.containsMouse ? Tokens.hover : Tokens.surface)
             opacity: tile.enabledTile ? 1.0 : 0.55
             border.width: 1
-            border.color: tile.toggled ? "transparent" : Qt.rgba(1, 1, 1, 0.06)
+            border.color: tile.toggled ? "transparent" : Tokens.border
 
             Column {
                 anchors.centerIn: parent
@@ -521,7 +521,7 @@ ColumnLayout {
                     anchors.horizontalCenter: parent.horizontalCenter
                     name: tile.iconName
                     size: 16
-                    color: tile.toggled ? "#0B0C0E" : "#D0D4DC"
+                    color: tile.toggled ? Tokens.accentForeground : Tokens.textPrimary
                 }
 
                 Text {
@@ -530,7 +530,7 @@ ColumnLayout {
                     font.family: Tokens.fontSans
                     font.pixelSize: 11
                     font.weight: Font.DemiBold
-                    color: tile.toggled ? "#0B0C0E" : "#F5F6F8"
+                    color: tile.toggled ? Tokens.accentForeground : Tokens.textPrimary
                 }
 
                 Text {
@@ -541,7 +541,7 @@ ColumnLayout {
                     text: tile.subText
                     font.family: Tokens.fontSans
                     font.pixelSize: 9
-                    color: tile.toggled ? "#3F434D" : "#8E939C"
+                    color: tile.toggled ? Tokens.accentHover : Tokens.textSecondary
                 }
             }
 

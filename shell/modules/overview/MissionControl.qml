@@ -913,7 +913,7 @@ PanelWindow {
                                         implicitWidth: groupTagLbl.implicitWidth + 18
                                         implicitHeight: 24
                                         radius: 12
-                                        color: wsGroupItem.modelData.active ? "#33cba6f7" : Tokens.glassRecessed
+                                        color: wsGroupItem.modelData.active ? Tokens.selection : Tokens.glassRecessed
                                         border.width: 1
                                         border.color: wsGroupItem.modelData.active ? Tokens.accentMauve : Tokens.rimHighlight
 
@@ -1011,8 +1011,8 @@ PanelWindow {
                                                         height: 54
                                                         radius: 12
                                                         gradient: Gradient {
-                                                            GradientStop { position: 0.0; color: "#0011111b" }
-                                                            GradientStop { position: 1.0; color: "#cc11111b" }
+                                                            GradientStop { position: 0.0; color: Qt.rgba(Tokens.background.r, Tokens.background.g, Tokens.background.b, 0.0) }
+                                                            GradientStop { position: 1.0; color: Qt.rgba(Tokens.background.r, Tokens.background.g, Tokens.background.b, 0.8) }
                                                         }
                                                     }
 
@@ -1025,7 +1025,7 @@ PanelWindow {
                                                         anchors.margins: 10
                                                         implicitHeight: 28
                                                         implicitWidth: Math.min(parent.width - 20, badgeRow.implicitWidth + 16)
-                                                        color: "#cc181825"
+                                                        color: Tokens.glassElevated
                                                         border.width: 1
                                                         border.color: Tokens.rimHighlight
 
@@ -1140,7 +1140,7 @@ PanelWindow {
                                                     radius: 12
                                                     z: 6
                                                     opacity: (cardFrame.isHovered || cardFrame.isSelected) ? 1.0 : 0.0
-                                                    color: closeCardMouse.containsMouse ? Tokens.red : "#cc181825"
+                                                    color: closeCardMouse.containsMouse ? Tokens.danger : Tokens.glassElevated
                                                     border.width: 1
                                                     border.color: closeCardMouse.containsMouse ? Tokens.red : Tokens.rimHighlight
 

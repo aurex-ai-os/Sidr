@@ -64,9 +64,9 @@ Item {
                     implicitHeight: 30
                     radius: 10
                     color: optBtn.active
-                           ? "#F5F6F8"
-                           : (optMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06))
-                    border.color: optBtn.active ? "transparent" : Qt.rgba(1, 1, 1, 0.06)
+                           ? Tokens.accent
+                           : (optMouse.containsMouse ? Tokens.hover : Tokens.hover)
+                    border.color: optBtn.active ? "transparent" : Tokens.border
                     border.width: 1
 
                     Behavior on color { ColorAnimation { duration: Tokens.animFast } }
@@ -77,7 +77,7 @@ Item {
                         font.family: Tokens.fontSans
                         font.pixelSize: Tokens.fontSizeXs
                         font.weight: optBtn.active ? Font.DemiBold : Font.Medium
-                        color: optBtn.active ? "#0B0C0E" : "#D0D4DC"
+                        color: optBtn.active ? Tokens.accentForeground : Tokens.textPrimary
                     }
 
                     MouseArea {

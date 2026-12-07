@@ -199,7 +199,7 @@ PanelWindow {
                         id: diskClip
                         anchors.fill: parent
                         radius: Math.round(islandWin.diskSize / 2)
-                        color: "#12131c"
+                        color: Tokens.surface
                         border.width: islandWin.isPlaying ? 2 : 1
                         border.color: islandWin.isPlaying ? Tokens.accentMauve : Tokens.rimHighlight
 
@@ -220,7 +220,7 @@ PanelWindow {
                                 radius: width / 2
                                 color: "transparent"
                                 border.width: 1
-                                border.color: "#22ffffff"
+                                border.color: Tokens.rimHighlight
                             }
 
                             Rectangle {
@@ -229,7 +229,7 @@ PanelWindow {
                                 radius: width / 2
                                 color: "transparent"
                                 border.width: 1
-                                border.color: "#1affffff"
+                                border.color: Tokens.rimSubtle
                             }
 
                             Image {
@@ -254,9 +254,9 @@ PanelWindow {
                                 width: Math.round(islandWin.diskSize * 0.56)
                                 height: width
                                 radius: width / 2
-                                color: islandWin.hasPlayer ? "#30cba6f7" : "#1affffff"
+                                color: islandWin.hasPlayer ? Tokens.selection : Tokens.glassElevated
                                 border.width: 1
-                                border.color: islandWin.isPlaying ? Tokens.accentMauve : "#2affffff"
+                                border.color: islandWin.isPlaying ? Tokens.accent : Tokens.rimSubtle
 
                                 Text {
                                     anchors.centerIn: parent
@@ -274,9 +274,9 @@ PanelWindow {
                             width: 10
                             height: 10
                             radius: 5
-                            color: "#11121b"
+                            color: Tokens.surface
                             border.width: 1.5
-                            border.color: islandWin.isPlaying ? "#d8ffffff" : "#66ffffff"
+                            border.color: islandWin.isPlaying ? Tokens.textPrimary : Tokens.rimHighlight
                         }
                     }
 

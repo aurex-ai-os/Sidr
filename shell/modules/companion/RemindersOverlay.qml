@@ -118,7 +118,7 @@ PanelWindow {
                             implicitWidth: snzTxt.implicitWidth + 10
                             implicitHeight: 18
                             radius: 6
-                            color: Qt.rgba(1, 1, 1, 0.08)
+                            color: Tokens.hover
                             Text {
                                 id: snzTxt
                                 anchors.centerIn: parent

@@ -22,7 +22,7 @@ Rectangle {
 
     color: Qt.rgba(0.035, 0.039, 0.051, 0.96)
     radius: 22
-    border.color: Qt.rgba(1, 1, 1, 0.11)
+    border.color: Tokens.border
     border.width: 1
     clip: true
 
@@ -107,7 +107,7 @@ Rectangle {
                 font.family: Tokens.fontSans
                 font.pixelSize: 15
                 font.weight: Font.Bold
-                color: "#F5F6F8"
+                color: Tokens.textPrimary
             }
 
             Rectangle {
@@ -115,7 +115,7 @@ Rectangle {
                 implicitWidth: Math.max(20, countLbl.implicitWidth + 10)
                 implicitHeight: 18
                 radius: 9
-                color: Qt.rgba(1, 1, 1, 0.10)
+                color: Tokens.hover
 
                 Text {
                     id: countLbl
@@ -125,7 +125,7 @@ Rectangle {
                     font.pixelSize: 10
                     font.weight: Font.Bold
                     font.features: ({ "tnum": 1 })
-                    color: "#D0D4DC"
+                    color: Tokens.textPrimary
                 }
             }
 
@@ -137,8 +137,8 @@ Rectangle {
                 implicitHeight: 26
                 radius: 13
                 color: root.dnd
-                       ? "#F5F6F8"
-                       : (dndMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06))
+                       ? Tokens.accent
+                       : (dndMouse.containsMouse ? Tokens.hover : Tokens.hover)
 
                 Behavior on color {
                     enabled: !Tokens.reducedMotion
@@ -149,7 +149,7 @@ Rectangle {
                     anchors.centerIn: parent
                     name: root.dnd ? "bell-off" : "bell"
                     size: 12
-                    color: root.dnd ? "#0B0C0E" : (dndMouse.containsMouse ? "#F5F6F8" : "#9EA4AE")
+                    color: root.dnd ? Tokens.accentForeground : (dndMouse.containsMouse ? Tokens.textPrimary : Tokens.textSecondary)
                 }
 
                 MouseArea {
@@ -172,7 +172,7 @@ Rectangle {
                 radius: 13
                 color: broomMouse.pressed
                        ? Tokens.red
-                       : (broomMouse.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.20) : Qt.rgba(1, 1, 1, 0.06))
+                       : (broomMouse.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.20) : Tokens.hover)
 
                 Behavior on color {
                     enabled: !Tokens.reducedMotion
@@ -184,7 +184,7 @@ Rectangle {
                     text: "󰃢"
                     font.family: Tokens.fontMono
                     font.pixelSize: 13
-                    color: broomMouse.pressed ? Tokens.crust : (broomMouse.containsMouse ? "#F4505E" : "#9EA4AE")
+                    color: broomMouse.pressed ? Tokens.crust : (broomMouse.containsMouse ? Tokens.danger : Tokens.textSecondary)
                 }
 
                 MouseArea {
@@ -201,7 +201,7 @@ Rectangle {
                 implicitWidth: 26
                 implicitHeight: 26
                 radius: 13
-                color: closeMouse.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.20) : Qt.rgba(1, 1, 1, 0.06)
+                color: closeMouse.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.20) : Tokens.hover
 
                 Behavior on color {
                     enabled: !Tokens.reducedMotion
@@ -212,7 +212,7 @@ Rectangle {
                     anchors.centerIn: parent
                     name: "close"
                     size: 11
-                    color: closeMouse.containsMouse ? "#F4505E" : "#9EA4AE"
+                    color: closeMouse.containsMouse ? Tokens.danger : Tokens.textSecondary
                 }
 
                 MouseArea {
@@ -246,7 +246,7 @@ Rectangle {
                     contentItem: Rectangle {
                         implicitWidth: 4
                         radius: 2
-                        color: Qt.rgba(1, 1, 1, 0.24)
+                        color: Tokens.hover
                     }
                     background: Item {}
                 }
@@ -283,7 +283,7 @@ Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
                     name: root.dnd ? "bell-off" : "bell"
                     size: 36
-                    color: "#F5F6F8"
+                    color: Tokens.textPrimary
                     opacity: 0.20
                 }
 
@@ -293,7 +293,7 @@ Rectangle {
                     font.family: Tokens.fontSans
                     font.pixelSize: Tokens.fontSizeSm
                     font.weight: Font.Medium
-                    color: "#9EA4AE"
+                    color: Tokens.textSecondary
                     opacity: 0.80
                 }
             }

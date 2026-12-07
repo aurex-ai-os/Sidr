@@ -618,7 +618,7 @@ PanelWindow {
                                                 font.family: Tokens.fontMono
                                                 font.pixelSize: 9
                                                 font.weight: Font.Bold
-                                                color: "#3b2400"
+                                                color: Tokens.warningForeground
                                             }
                                         }
                                     }

@@ -130,8 +130,8 @@ Item {
             width: Math.max(0, parent.width - 24)
             height: background.height
             radius: 13
-            color: "#111317"
-            border.color: Qt.rgba(1, 1, 1, 0.06)
+            color: Tokens.surface
+            border.color: Tokens.border
             border.width: 1
             opacity: (root.multipleNotifications && root.notificationCount > 2 && !root.expanded) ? 0.65 : 0.0
 
@@ -154,8 +154,8 @@ Item {
             width: Math.max(0, parent.width - 12)
             height: background.height
             radius: 13
-            color: "#15171C"
-            border.color: Qt.rgba(1, 1, 1, 0.08)
+            color: Tokens.surface
+            border.color: Tokens.border
             border.width: 1
             opacity: (root.multipleNotifications && !root.expanded) ? 0.88 : 0.0
 
@@ -181,8 +181,8 @@ Item {
                    ? Qt.rgba(0.11, 0.12, 0.145, 0.96)
                    : Qt.rgba(0.082, 0.088, 0.106, 0.94)
             border.color: root.hovered
-                          ? Qt.rgba(1, 1, 1, 0.14)
-                          : Qt.rgba(1, 1, 1, 0.08)
+                          ? Tokens.hover
+                          : Tokens.hover
             border.width: 1
             implicitHeight: row.implicitHeight + root.padding * 2
             height: implicitHeight
@@ -293,7 +293,7 @@ Item {
                                 implicitWidth: 22
                                 implicitHeight: 22
                                 radius: 7
-                                color: clearGroupMouse.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.22) : Qt.rgba(1, 1, 1, 0.06)
+                                color: clearGroupMouse.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.22) : Tokens.hover
 
                                 Behavior on color {
                                     enabled: !Tokens.reducedMotion
@@ -304,7 +304,7 @@ Item {
                                     anchors.centerIn: parent
                                     name: "close"
                                     size: 10
-                                    color: clearGroupMouse.containsMouse ? "#F4505E" : Tokens.subtext1
+                                    color: clearGroupMouse.containsMouse ? Tokens.danger : Tokens.subtext1
                                 }
 
                                 MouseArea {
@@ -375,8 +375,8 @@ Item {
                                 implicitHeight: innerDelegate.implicitHeight + (cardDelegateWrap.showSubCardFrame ? 16 : 0)
                                 height: implicitHeight
                                 radius: cardDelegateWrap.showSubCardFrame ? 11 : 0
-                                color: cardDelegateWrap.showSubCardFrame ? Qt.rgba(1, 1, 1, 0.045) : "transparent"
-                                border.color: cardDelegateWrap.showSubCardFrame ? Qt.rgba(1, 1, 1, 0.07) : "transparent"
+                                color: cardDelegateWrap.showSubCardFrame ? Tokens.hover : "transparent"
+                                border.color: cardDelegateWrap.showSubCardFrame ? Tokens.border : "transparent"
                                 border.width: cardDelegateWrap.showSubCardFrame ? 1 : 0
 
                                 NotificationDelegate {

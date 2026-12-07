@@ -46,7 +46,7 @@ StyledRect {
                 implicitWidth: 24
                 implicitHeight: 24
                 radius: 12
-                color: clsM.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
+                color: clsM.containsMouse ? Tokens.hover : Tokens.hover
 
                 Text {
                     anchors.centerIn: parent

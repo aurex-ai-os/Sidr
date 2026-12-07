@@ -327,7 +327,7 @@ ColumnLayout {
                     font.family: Tokens.fontSans
                     font.pixelSize: Tokens.fontSizeXs
                     font.weight: root.resetConfirmPending ? Font.DemiBold : Font.Medium
-                    color: root.resetConfirmPending ? "#FCA5A5" : Tokens.subtext1
+                    color: root.resetConfirmPending ? Tokens.danger : Tokens.subtext1
                 }
 
                 MouseArea {
@@ -395,7 +395,7 @@ ColumnLayout {
                 font.family: Tokens.fontSans
                 font.pixelSize: 11
                 font.weight: Font.Medium
-                color: root.statusIsError ? "#FCA5A5" : Tokens.green
+                color: root.statusIsError ? Tokens.danger : Tokens.green
                 wrapMode: Text.WordWrap
             }
         }
@@ -418,7 +418,7 @@ ColumnLayout {
                 MonoIcon {
                     name: "search"
                     size: 13
-                    color: "#8E939C"
+                    color: Tokens.textSecondary
                 }
 
                 TextInput {
@@ -449,13 +449,13 @@ ColumnLayout {
                     Layout.preferredWidth: 20
                     Layout.preferredHeight: 20
                     radius: 10
-                    color: clrFilterMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
+                    color: clrFilterMouse.containsMouse ? Tokens.hover : "transparent"
 
                     MonoIcon {
                         anchors.centerIn: parent
                         name: "close"
                         size: 11
-                        color: "#D0D4DC"
+                        color: Tokens.textPrimary
                     }
 
                     MouseArea {
@@ -539,10 +539,10 @@ ColumnLayout {
                 Layout.fillWidth: true
                 implicitHeight: Math.max(54, rowLayout.implicitHeight + 16)
                 radius: 12
-                color: rowHover.containsMouse ? "#1B1E27" : "#181A22"
+                color: rowHover.containsMouse ? Tokens.hover : Tokens.surface
                 border.color: rowCard.confirmDel
                               ? Qt.rgba(0.957, 0.314, 0.369, 0.45)
-                              : (rowHover.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06))
+                              : (rowHover.containsMouse ? Tokens.hover : Tokens.hover)
                 border.width: 1
 
                 MouseArea {
@@ -576,7 +576,7 @@ ColumnLayout {
                                 font.family: Tokens.fontSans
                                 font.pixelSize: Tokens.fontSizeSm
                                 font.weight: Font.DemiBold
-                                color: "#F5F6F8"
+                                color: Tokens.textPrimary
                                 elide: Text.ElideRight
                             }
 
@@ -668,8 +668,8 @@ ColumnLayout {
                                     height: 24
                                     width: Math.max(24, tokLbl.implicitWidth + 12)
                                     radius: 6
-                                    color: "#252934"
-                                    border.color: Qt.rgba(1, 1, 1, 0.20)
+                                    color: Tokens.surfaceElevated
+                                    border.color: Tokens.border
                                     border.width: 1
 
                                     Text {
@@ -679,7 +679,7 @@ ColumnLayout {
                                         font.family: Tokens.fontMono
                                         font.pixelSize: 10
                                         font.weight: Font.DemiBold
-                                        color: "#F5F6F8"
+                                        color: Tokens.textPrimary
                                     }
                                 }
                             }
@@ -736,7 +736,7 @@ ColumnLayout {
                                 font.family: Tokens.fontSans
                                 font.pixelSize: 11
                                 font.weight: Font.Medium
-                                color: "#FCA5A5"
+                                color: Tokens.danger
                             }
 
                             MouseArea {
@@ -766,7 +766,7 @@ ColumnLayout {
                                 font.family: Tokens.fontSans
                                 font.pixelSize: 11
                                 font.weight: Font.DemiBold
-                                color: "#FECACA"
+                                color: Tokens.danger
                             }
 
                             MouseArea {

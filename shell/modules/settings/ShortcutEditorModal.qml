@@ -313,8 +313,8 @@ Item {
         height: Math.min(parent.height - 40, contentCol.implicitHeight + 36)
         anchors.centerIn: parent
         radius: 18
-        color: "#14161D"
-        border.color: Qt.rgba(1, 1, 1, 0.14)
+        color: Tokens.surface
+        border.color: Tokens.border
         border.width: 1
 
         // Absorb clicks on modal body
@@ -364,7 +364,7 @@ Item {
                             font.family: Tokens.fontSans
                             font.pixelSize: 15
                             font.weight: Font.Bold
-                            color: "#F5F6F8"
+                            color: Tokens.textPrimary
                         }
 
                         Text {
@@ -373,7 +373,7 @@ Item {
                                   : "Update the key combination or label below — changes apply immediately"
                             font.family: Tokens.fontSans
                             font.pixelSize: 11
-                            color: "#8E939C"
+                            color: Tokens.textSecondary
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -383,13 +383,13 @@ Item {
                         Layout.preferredWidth: 28
                         Layout.preferredHeight: 28
                         radius: 14
-                        color: closeBtnMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
+                        color: closeBtnMouse.containsMouse ? Tokens.hover : "transparent"
 
                         MonoIcon {
                             anchors.centerIn: parent
                             name: "close"
                             size: 14
-                            color: "#D0D4DC"
+                            color: Tokens.textPrimary
                         }
 
                         MouseArea {
@@ -615,7 +615,7 @@ Item {
                         border.width: modal.recording ? 2 : 1
                         border.color: modal.recording
                                       ? Tokens.accentMauve
-                                      : (captureHover.containsMouse ? Qt.rgba(1, 1, 1, 0.24) : Qt.rgba(1, 1, 1, 0.10))
+                                      : (captureHover.containsMouse ? Tokens.hover : Tokens.hover)
                         focus: true
 
                         Keys.onPressed: function(event) {
@@ -686,8 +686,8 @@ Item {
                                             height: 26
                                             width: Math.max(28, capTxt.implicitWidth + 16)
                                             radius: 7
-                                            color: "#272B36"
-                                            border.color: Qt.rgba(1, 1, 1, 0.22)
+                                            color: Tokens.surfaceElevated
+                                            border.color: Tokens.border
                                             border.width: 1
 
                                             Text {
@@ -697,7 +697,7 @@ Item {
                                                 font.family: Tokens.fontMono
                                                 font.pixelSize: 11
                                                 font.weight: Font.DemiBold
-                                                color: "#F5F6F8"
+                                                color: Tokens.textPrimary
                                             }
                                         }
                                     }
@@ -917,7 +917,7 @@ Item {
                         text: modal.errorText
                         font.family: Tokens.fontSans
                         font.pixelSize: 11
-                        color: "#FCA5A5"
+                        color: Tokens.danger
                         wrapMode: Text.WordWrap
                     }
                 }

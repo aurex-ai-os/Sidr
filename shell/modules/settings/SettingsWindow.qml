@@ -2,10 +2,12 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
+import QtQuick.Dialogs
 import Quickshell
 import Quickshell.Io
 import Quickshell.Widgets
 import "../../themes"
+import "../../themes/ThemePalette.js" as ThemePalette
 import "../../components"
 import "./components"
 import "../lockscreen/compat" as LockscreenCompat
@@ -19,11 +21,24 @@ FloatingWindow {
     property string activeTab: "quick"
     property string personalisationSubTab: "theming" // "theming" | "wallpaper" | "lockscreen"
     property string searchQuery: ""
+    property string themePresetNameDraft: ""
+    property string themeRenameDraft: ""
+    property int themeRenameIndex: -1
+    property string themeImportStatus: ""
+    readonly property string wallpaperLibraryPath: (Quickshell.env("HOME") || "/home/hell") + "/Pictures/Wallpaper"
     property var wallpapers: []
     property var videoWallpapers: []
+    property var gifWallpapers: []
+    property bool showAllWallpaperItems: false
+    readonly property var allWallpaperItems: {
+        const still = win.wallpapers.map(item => Object.assign({}, item, { kind: "static" }));
+        const videos = win.videoWallpapers.map(item => Object.assign({}, item, { kind: "live" }));
+        const gifs = win.gifWallpapers.map(item => Object.assign({}, item, { kind: "live" }));
+        return still.concat(videos, gifs).sort((a, b) => a.name.localeCompare(b.name));
+    }
     property var citySearchResults: []
     property bool citySearching: false
-    property string browseKind: "" // "staticDir" | "staticFile" | "liveDir" | "liveFile"
+    property string browseKind: "" // "avatar"
     property bool mpvpaperInstalled: true
     property bool hyprbarsLoaded: true
     property bool resetConfirmPending: false
@@ -118,21 +133,26 @@ FloatingWindow {
     signal closedRequested()
 
     readonly property var categories: [
-        { id: "profile",    label: "Profile",        icon: "user" },
-        { id: "quick",      label: "Quick",         icon: "sparkles" },
-        { id: "general",    label: "General",       icon: "settings" },
-        { id: "bar",             label: "Bar",             icon: "fullscreen" },
-        { id: "personalisation", label: "Personalisation", icon: "palette" },
-        { id: "background",      label: "Desktop",         icon: "image" },
-        { id: "interface",       label: "Interface",       icon: "sliders" },
-        { id: "shortcuts",   label: "Shortcuts",     icon: "keyboard" },
-        { id: "controllers", label: "Controllers",   icon: "gamepad" },
-        { id: "spotlight",  label: "Scout",         icon: "search" },
-        { id: "ai",         label: "Services & AI", icon: "cpu" },
-        { id: "exe",        label: "Windows (.exe)", icon: "window" },
-        { id: "advanced",   label: "Advanced",      icon: "lock" },
-        { id: "updates",    label: "Updates",       icon: "refresh" },
-        { id: "about",      label: "About",         icon: "info" }
+        { header: true, label: "FAVORITES" },
+        { id: "quick", label: "Home", icon: "sparkles" },
+        { header: true, label: "PERSONAL" },
+        { id: "profile", label: "Profile", icon: "user" },
+        { id: "personalisation", label: "Appearance", icon: "palette" },
+        { id: "background", label: "Desktop & Widgets", icon: "image" },
+        { id: "interface", label: "Dock & Interface", icon: "sliders" },
+        { header: true, label: "SYSTEM" },
+        { id: "general", label: "General", icon: "settings" },
+        { id: "bar", label: "Menu Bar", icon: "fullscreen" },
+        { id: "shortcuts", label: "Keyboard", icon: "keyboard" },
+        { id: "controllers", label: "Controllers", icon: "gamepad" },
+        { id: "updates", label: "Software Updates", icon: "refresh" },
+        { header: true, label: "APPS & SERVICES" },
+        { id: "spotlight", label: "Search & Scout", icon: "search" },
+        { id: "ai", label: "AI & Services", icon: "cpu" },
+        { id: "exe", label: "Windows Apps", icon: "window" },
+        { header: true, label: "OTHER" },
+        { id: "advanced", label: "Advanced", icon: "lock" },
+        { id: "about", label: "About Sidr", icon: "info" }
     ]
 
     readonly property bool searching: win.searchQuery.trim() !== ""
@@ -149,28 +169,106 @@ FloatingWindow {
         return keywords.toLowerCase().indexOf(q) >= 0;
     }
 
+    function selectThemePreset(presetId) {
+        if (!win.configStore) return;
+        const preset = ThemePalette.presetById(presetId);
+        win.configStore.themePreset = preset.id;
+        win.configStore.themeName = preset.name;
+        win.configStore.themeAccentColor = preset.accent;
+        win.configStore.themePaletteOverrides = ({});
+        win.configStore.saveConfig();
+    }
+
+    function setThemeAccent(colorText) {
+        const cleaned = String(colorText || "").trim().toUpperCase();
+        if (!win.configStore || !ThemePalette.isValidHex(cleaned)) return false;
+        win.configStore.themeAccentColor = cleaned;
+        win.configStore.saveConfig();
+        return true;
+    }
+
+    function localPathFromUrl(url) {
+        return decodeURIComponent(String(url || "").replace(/^file:\/\//, ""));
+    }
+
+    function saveCurrentThemePreset() {
+        if (!win.configStore) return;
+        const name = win.themePresetNameDraft.trim();
+        if (name === "") return;
+        let saved = Array.from(win.configStore.themeUserPresets || []);
+        const entry = {
+            name: name,
+            preset: ThemePalette.normalizePreset(win.configStore.themePreset),
+            appearance_mode: win.configStore.appearanceMode,
+            accent_color: win.configStore.themeAccentColor,
+            palette_overrides: win.configStore.sanitizePaletteOverrides(win.configStore.themePaletteOverrides)
+        };
+        const existing = saved.findIndex(item => String(item.name).toLowerCase() === name.toLowerCase());
+        if (existing >= 0) saved[existing] = entry;
+        else saved.push(entry);
+        win.configStore.themeUserPresets = saved.slice(-24);
+        win.configStore.themeName = name;
+        win.configStore.saveConfig();
+        win.themePresetNameDraft = "";
+    }
+
+    function applySavedThemePreset(preset) {
+        if (!win.configStore || !preset) return;
+        win.configStore.themePreset = preset.preset;
+        win.configStore.themeName = preset.name;
+        win.configStore.appearanceMode = win.configStore.isValidAppearanceMode(preset.appearance_mode)
+            ? preset.appearance_mode : "auto";
+        win.configStore.themeAccentColor = ThemePalette.isValidHex(preset.accent_color)
+            ? preset.accent_color : ThemePalette.presetById(preset.preset).accent;
+        win.configStore.themePaletteOverrides = win.configStore.sanitizePaletteOverrides(preset.palette_overrides);
+        win.configStore.saveConfig();
+    }
+
+    function renameSavedThemePreset(index, nextName) {
+        if (!win.configStore || index < 0 || index >= win.configStore.themeUserPresets.length) return false;
+        const cleanName = String(nextName || "").trim().slice(0, 48);
+        if (cleanName === "") return false;
+        const next = Array.from(win.configStore.themeUserPresets);
+        if (next.some((entry, i) => i !== index && String(entry.name).toLowerCase() === cleanName.toLowerCase())) {
+            win.themeImportStatus = "A saved theme already uses that name";
+            return false;
+        }
+        next[index] = Object.assign({}, next[index], { name: cleanName });
+        win.configStore.themeUserPresets = next;
+        win.configStore.saveConfig();
+        win.themeImportStatus = "Saved theme renamed";
+        return true;
+    }
+
+    function resetAppearance() {
+        if (!win.configStore) return;
+        const preset = ThemePalette.presetById("midnight");
+        win.configStore.appearanceMode = "auto";
+        win.configStore.themePreset = preset.id;
+        win.configStore.themeName = preset.name;
+        win.configStore.themeAccentColor = preset.accent;
+        win.configStore.themePaletteOverrides = ({});
+        win.configStore.themeWallpaperSync = false;
+        win.configStore.saveConfig();
+    }
+
     function scanWallpapers() {
-        const customDir = (win.configStore && win.configStore.wallpaperDir) ? win.configStore.wallpaperDir.trim() : "";
         wpScanProc.command = [
             "sh",
             "-c",
-            customDir !== ""
-                ? "find \"$1\" -maxdepth 5 -type f \\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \\) 2>/dev/null | grep -v '/screenshot' | head -n 36"
-                : "find /usr/share/wallpapers \"$HOME/Pictures\" -maxdepth 5 -type f \\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \\) 2>/dev/null | grep -v '/screenshot' | head -n 36",
+            "mkdir -p \"$1\"; find \"$1\" -type f \\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.bmp' -o -iname '*.tif' -o -iname '*.tiff' \\) -print 2>/dev/null | sort",
             "sh",
-            customDir
+            win.wallpaperLibraryPath
         ];
         wpScanProc.running = true;
     }
 
     function scanVideoWallpapers() {
-        const customDir = (win.configStore && win.configStore.liveWallpaperDir) ? win.configStore.liveWallpaperDir.trim() : "";
         videoScanProc.command = [
             "sh",
             "-c",
             "thumb_dir=\"$HOME/.cache/ai-native-shell/wp-thumbs\"; mkdir -p \"$thumb_dir\"; "
-            + "if [ -n \"$1\" ]; then find \"$1\" -maxdepth 5 -type f \\( -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o -iname '*.gif' \\) 2>/dev/null | head -n 24; "
-            + "else find \"$HOME/Videos\" \"$HOME/Pictures/Wallpapers\" /usr/share/wallpapers -maxdepth 5 -type f \\( -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o -iname '*.gif' \\) 2>/dev/null | head -n 24; fi | "
+            + "mkdir -p \"$1\"; find \"$1\" -type f \\( -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o -iname '*.mov' -o -iname '*.m4v' -o -iname '*.avi' -o -iname '*.ogv' -o -iname '*.gif' -o -iname '*.apng' \\) 2>/dev/null | sort | "
             + "while IFS= read -r f; do "
             + "  h=$(printf '%s' \"$f\" | md5sum | awk '{print $1}'); "
             + "  t=\"$thumb_dir/$h.jpg\"; "
@@ -182,28 +280,9 @@ FloatingWindow {
             + "  printf '%s|%s|%s\\n' \"$f\" \"$(basename \"$f\")\" \"$t\"; "
             + "done",
             "sh",
-            customDir
+            win.wallpaperLibraryPath
         ];
         videoScanProc.running = true;
-    }
-
-    function openBrowseDialog(kind) {
-        if (browseProc.running) return;
-        win.browseKind = kind;
-        const startStatic = (win.configStore && win.configStore.wallpaperDir !== "") ? win.configStore.wallpaperDir : (Quickshell.env("HOME") + "/Pictures");
-        const startLive = (win.configStore && win.configStore.liveWallpaperDir !== "") ? win.configStore.liveWallpaperDir : (Quickshell.env("HOME") + "/Videos");
-        if (kind === "staticDir") {
-            browseProc.command = ["kdialog", "--title", "Select Static Wallpaper Folder", "--getexistingdirectory", startStatic];
-        } else if (kind === "liveDir") {
-            browseProc.command = ["kdialog", "--title", "Select Live Wallpaper Folder", "--getexistingdirectory", startLive];
-        } else if (kind === "staticFile") {
-            browseProc.command = ["kdialog", "--title", "Choose Static Wallpaper Image", "--getopenfilename", startStatic, "Images (*.png *.jpg *.jpeg *.webp)"];
-        } else if (kind === "liveFile") {
-            browseProc.command = ["kdialog", "--title", "Choose Live Wallpaper Video", "--getopenfilename", startLive, "Videos (*.mp4 *.webm *.mkv *.gif)"];
-        } else {
-            return;
-        }
-        browseProc.running = true;
     }
 
     function searchCity(queryStr) {
@@ -266,6 +345,37 @@ FloatingWindow {
         }
     }
 
+    function activePageTitle() {
+        if (win.searching) return "Search Results";
+        for (let i = 0; i < win.categories.length; i++) {
+            const item = win.categories[i];
+            if (item.id === win.activeTab) return item.label;
+        }
+        return "Settings";
+    }
+
+    function activePageDescription() {
+        if (win.searching) return "Matching settings from across Sidr";
+        const descriptions = {
+            quick: "Your most-used controls in one place.",
+            profile: "Your name, avatar, and desktop identity.",
+            personalisation: "Choose the look and feel of Sidr.",
+            background: "Arrange the desktop, wallpaper, and widgets.",
+            interface: "Customize the dock, window controls, and feedback.",
+            general: "Core preferences for your Sidr session.",
+            bar: "Configure the menu bar, workspaces, and panel behavior.",
+            shortcuts: "View and change keyboard shortcuts.",
+            controllers: "Configure connected game controllers.",
+            updates: "Check for Sidr updates and review releases.",
+            spotlight: "Choose what appears in search and Scout.",
+            ai: "Manage AI providers, integrations, and automation.",
+            exe: "Configure Windows app compatibility.",
+            advanced: "Accessibility, maintenance, and system actions.",
+            about: "System details and Sidr component versions."
+        };
+        return descriptions[win.activeTab] || "Configure Sidr to suit the way you work.";
+    }
+
     function showTab(tabId) {
         if (tabId && tabId !== "") {
             win.searchQuery = "";
@@ -300,11 +410,7 @@ FloatingWindow {
 
     Process {
         id: wpScanProc
-        command: [
-            "sh",
-            "-c",
-            "find /usr/share/wallpapers \"$HOME/Pictures\" -maxdepth 5 -type f \\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \\) 2>/dev/null | grep -v '/screenshot' | head -n 24"
-        ]
+        command: ["true"]
         running: false
 
         stdout: StdioCollector {
@@ -344,7 +450,8 @@ FloatingWindow {
         stdout: StdioCollector {
             onStreamFinished: {
                 const lines = (text || "").trim().split("\n");
-                const list = [];
+                const videos = [];
+                const gifs = [];
                 for (let i = 0; i < lines.length; i++) {
                     const row = lines[i].trim();
                     if (row === "") continue;
@@ -353,10 +460,15 @@ FloatingWindow {
                     const base = parts[1] || "";
                     const thumb = parts[2] || "";
                     if (p !== "") {
-                        list.push({ path: p, name: base, thumb: thumb });
+                        const entry = { path: p, name: base, thumb: thumb };
+                        if (p.toLowerCase().endsWith(".gif") || p.toLowerCase().endsWith(".apng"))
+                            gifs.push(entry);
+                        else
+                            videos.push(entry);
                     }
                 }
-                win.videoWallpapers = list;
+                win.videoWallpapers = videos;
+                win.gifWallpapers = gifs;
             }
         }
     }
@@ -370,17 +482,7 @@ FloatingWindow {
             onStreamFinished: {
                 const chosen = (text || "").trim();
                 if (chosen === "" || !win.configStore) return;
-                if (win.browseKind === "staticDir") {
-                    win.configStore.setWallpaperDir(chosen);
-                    win.scanWallpapers();
-                } else if (win.browseKind === "liveDir") {
-                    win.configStore.setLiveWallpaperDir(chosen);
-                    win.scanVideoWallpapers();
-                } else if (win.browseKind === "staticFile") {
-                    win.configStore.applyWallpaper(chosen);
-                } else if (win.browseKind === "liveFile") {
-                    win.configStore.applyLiveWallpaper(chosen);
-                } else if (win.browseKind === "avatar") {
+                if (win.browseKind === "avatar") {
                     win.profileAvatarPath = chosen;
                     win._avatarUrlRev += 1;
                     win.profileAvatarUrl = "file://" + chosen + "?rev=" + win._avatarUrlRev;
@@ -1314,12 +1416,112 @@ FloatingWindow {
         }
     }
 
+    FileDialog {
+        id: themeExportDialog
+        title: "Export Sidr Theme"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["Sidr theme (*.sidrtheme *.json)", "JSON files (*.json)"]
+        onAccepted: {
+            if (!win.configStore) return;
+            const theme = {
+                name: win.configStore.themeName,
+                preset: win.configStore.themePreset,
+                appearance_mode: win.configStore.appearanceMode,
+                accent_color: win.configStore.themeAccentColor,
+                palette_overrides: win.configStore.sanitizePaletteOverrides(win.configStore.themePaletteOverrides)
+            };
+            themeExportProc.command = [
+                "python3", "-c",
+                "import json,pathlib,sys; pathlib.Path(sys.argv[1]).write_text(json.dumps({'version':1,'theme':json.loads(sys.argv[2])},indent=2)+'\\n',encoding='utf-8')",
+                win.localPathFromUrl(themeExportDialog.selectedFile), JSON.stringify(theme)
+            ];
+            themeExportProc.running = false;
+            themeExportProc.running = true;
+        }
+    }
+
+    ColorDialog {
+        id: themeColorDialog
+        title: "Choose Sidr Accent Color"
+        onAccepted: win.setThemeAccent(selectedColor.toString())
+    }
+
+    Dialog {
+        id: themeRenameDialog
+        title: "Rename Saved Theme"
+        modal: true
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onAccepted: win.renameSavedThemePreset(win.themeRenameIndex, themeRenameField.text)
+
+        contentItem: TextField {
+            id: themeRenameField
+            text: win.themeRenameDraft
+            placeholderText: "Theme name"
+            color: Tokens.textPrimary
+            placeholderTextColor: Tokens.textSecondary
+            background: Rectangle { radius: Tokens.radiusMd; color: Tokens.surface; border.color: Tokens.border; border.width: 1 }
+            onTextEdited: win.themeRenameDraft = text
+        }
+    }
+
+    FileDialog {
+        id: themeImportDialog
+        title: "Import Sidr Theme"
+        fileMode: FileDialog.OpenFile
+        nameFilters: ["Sidr theme (*.sidrtheme *.json)", "JSON files (*.json)"]
+        onAccepted: {
+            themeImportProc.command = [
+                "python3", "-c",
+                "import json,sys; raw=json.load(open(sys.argv[1],encoding='utf-8')); print(json.dumps(raw.get('theme',raw)))",
+                win.localPathFromUrl(themeImportDialog.selectedFile)
+            ];
+            themeImportProc.running = false;
+            themeImportProc.running = true;
+        }
+    }
+
+    Process {
+        id: themeExportProc
+        command: ["true"]
+        running: false
+    }
+
+    Process {
+        id: themeImportProc
+        command: ["true"]
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (!win.configStore) return;
+                try {
+                    const theme = JSON.parse((text || "").trim());
+                    if (!win.configStore.isValidTheme(theme.preset)
+                            || !ThemePalette.isValidHex(theme.accent_color))
+                        throw new Error("Theme preset or accent color is invalid");
+                    win.configStore.themeName = String(theme.name || ThemePalette.presetById(theme.preset).name).slice(0, 48);
+                    win.configStore.themePreset = ThemePalette.normalizePreset(theme.preset);
+                    win.configStore.appearanceMode = win.configStore.isValidAppearanceMode(theme.appearance_mode)
+                        ? theme.appearance_mode : "auto";
+                    win.configStore.themeAccentColor = theme.accent_color.toUpperCase();
+                    win.configStore.themePaletteOverrides = win.configStore.sanitizePaletteOverrides(theme.palette_overrides);
+                    win.configStore.saveConfig();
+                    win.themeImportStatus = "Theme imported";
+                } catch (err) {
+                    win.themeImportStatus = "Could not import theme: " + err;
+                }
+            }
+        }
+    }
+
     title: "Sidr Settings"
     visible: win.open
-    implicitWidth: 880
-    implicitHeight: 580
-    minimumSize: Qt.size(720, 480)
-    color: "#0A0B0E"
+    width: 1020
+    height: 700
+    minimumSize: Qt.size(800, 560)
+    color: Tokens.background
+
+    Behavior on color { ColorAnimation { duration: Tokens.animTheme } }
 
     onConfigStoreChanged: {
         LockscreenCompat.Config.sidrConfigStore = win.configStore;
@@ -1360,7 +1562,7 @@ FloatingWindow {
         Rectangle {
             id: windowCard
             anchors.fill: parent
-            color: "#0A0B0E"
+            color: Tokens.background
 
             ColumnLayout {
                 anchors.fill: parent
@@ -1399,7 +1601,7 @@ FloatingWindow {
                             font.family: Tokens.fontSans
                             font.pixelSize: 15
                             font.weight: Font.Bold
-                            color: "#F5F6F8"
+                            color: Tokens.textPrimary
                         }
 
                         MouseArea {
@@ -1414,10 +1616,10 @@ FloatingWindow {
                         Layout.fillWidth: true
                         Layout.maximumWidth: 340
                         implicitHeight: 32
-                        color: "#141518"
+                        color: Tokens.surface
                         radius: 16
                         border.width: 1
-                        border.color: searchInput.activeFocus ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(1, 1, 1, 0.08)
+                        border.color: searchInput.activeFocus ? Tokens.border : Tokens.border
 
                         RowLayout {
                             anchors.fill: parent
@@ -1428,7 +1630,7 @@ FloatingWindow {
                             MonoIcon {
                                 name: "search"
                                 size: 13
-                                color: "#8E939C"
+                                color: Tokens.textSecondary
                             }
 
                             TextField {
@@ -1437,8 +1639,8 @@ FloatingWindow {
                                 placeholderText: "Search settings..."
                                 text: win.searchQuery
                                 onTextChanged: win.searchQuery = text
-                                color: "#F5F6F8"
-                                placeholderTextColor: "#6B7079"
+                                color: Tokens.textPrimary
+                                placeholderTextColor: Tokens.textSecondary
                                 font.family: Tokens.fontSans
                                 font.pixelSize: Tokens.fontSizeSm
                                 background: Item {}
@@ -1450,13 +1652,13 @@ FloatingWindow {
                                 Layout.preferredWidth: 20
                                 Layout.preferredHeight: 20
                                 radius: 10
-                                color: clrSearchMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
+                                color: clrSearchMouse.containsMouse ? Tokens.hover : "transparent"
 
                                 MonoIcon {
                                     anchors.centerIn: parent
                                     name: "close"
                                     size: 11
-                                    color: "#D0D4DC"
+                                    color: Tokens.textPrimary
                                 }
 
                                 MouseArea {
@@ -1484,7 +1686,7 @@ FloatingWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: 1
-                    color: Qt.rgba(1, 1, 1, 0.065)
+                    color: Tokens.hover
                 }
 
                 // Two-Pane Body: Left Rail (200px Obsidian) + Right Content Pane
@@ -1497,8 +1699,8 @@ FloatingWindow {
                     Rectangle {
                         Layout.preferredWidth: 200
                         Layout.fillHeight: true
-                        color: "#121318"
-                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                        color: Tokens.surface
+                        border.color: Tokens.border
                         border.width: 1
                         radius: 16
 
@@ -1513,30 +1715,46 @@ FloatingWindow {
                             delegate: Rectangle {
                                 id: navItem
                                 required property var modelData
-                                readonly property bool selected: !win.searching && win.activeTab === navItem.modelData.id
+                                readonly property bool isGroupHeader: Boolean(navItem.modelData.header)
+                                readonly property bool selected: !navItem.isGroupHeader && !win.searching && win.activeTab === navItem.modelData.id
                                 width: ListView.view.width
-                                height: 35
-                                radius: 10
+                                height: navItem.isGroupHeader ? 25 : 35
+                                radius: navItem.isGroupHeader ? 0 : 10
                                 color: navItem.selected
-                                       ? "#20232C"
-                                       : (navMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent")
-                                border.color: navItem.selected ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
+                                       ? Tokens.hover
+                                       : (!navItem.isGroupHeader && navMouse.containsMouse ? Tokens.hover : "transparent")
+                                border.color: navItem.selected ? Tokens.border : "transparent"
                                 border.width: 1
 
                                 Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+
+                                Text {
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: Tokens.spaceSm
+                                    anchors.bottom: parent.bottom
+                                    anchors.bottomMargin: 2
+                                    visible: navItem.isGroupHeader
+                                    text: navItem.modelData.label
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: 9
+                                    font.weight: Font.Bold
+                                    font.letterSpacing: 1.1
+                                    color: Tokens.textSecondary
+                                }
 
                                 RowLayout {
                                     anchors.fill: parent
                                     anchors.leftMargin: Tokens.spaceSm
                                     anchors.rightMargin: Tokens.spaceSm
                                     spacing: Tokens.spaceSm
+                                    visible: !navItem.isGroupHeader
 
                                     Rectangle {
                                         Layout.preferredWidth: 3
                                         Layout.preferredHeight: 14
                                         radius: 1.5
                                         visible: navItem.selected
-                                        color: "#F5F6F8"
+                                        color: Tokens.textPrimary
                                     }
 
                                     ClippingRectangle {
@@ -1546,7 +1764,7 @@ FloatingWindow {
                                         visible: navItem.modelData.id === "profile" && win.profileAvatarUrl !== ""
                                         color: Tokens.glassElevated
                                         border.width: 1
-                                        border.color: navItem.selected ? Tokens.accentMauve : Qt.rgba(1, 1, 1, 0.24)
+                                        border.color: navItem.selected ? Tokens.accentMauve : Tokens.border
 
                                         Image {
                                             anchors.fill: parent
@@ -1561,7 +1779,7 @@ FloatingWindow {
                                         visible: !(navItem.modelData.id === "profile" && win.profileAvatarUrl !== "")
                                         name: navItem.modelData.icon
                                         size: 15
-                                        color: navItem.selected ? "#F5F6F8" : "#8E939C"
+                                        color: navItem.selected ? Tokens.textPrimary : Tokens.textSecondary
                                     }
 
                                     Text {
@@ -1570,7 +1788,7 @@ FloatingWindow {
                                         font.family: Tokens.fontSans
                                         font.pixelSize: Tokens.fontSizeSm
                                         font.weight: navItem.selected ? Font.DemiBold : Font.Medium
-                                        color: navItem.selected ? "#F5F6F8" : "#B4B9C4"
+                                        color: navItem.selected ? Tokens.textPrimary : Tokens.textSecondary
                                         elide: Text.ElideRight
                                     }
                                 }
@@ -1580,6 +1798,7 @@ FloatingWindow {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
+                                    enabled: !navItem.isGroupHeader
                                     onClicked: {
                                         win.searchQuery = "";
                                         win.activeTab = navItem.modelData.id;
@@ -1599,12 +1818,45 @@ FloatingWindow {
                         id: rightScrollView
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        contentWidth: availableWidth
                         clip: true
                         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                         ColumnLayout {
-                            width: Math.max(200, parent.width - Tokens.spaceSm)
+                            width: rightScrollView.availableWidth
                             spacing: Tokens.spaceMd
+
+                            ColumnLayout {
+                                visible: !win.searching
+                                Layout.fillWidth: true
+                                spacing: 3
+
+                                Text {
+                                    text: win.activePageTitle()
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: 23
+                                    font.weight: Font.Bold
+                                    color: Tokens.textPrimary
+                                }
+
+                                Text {
+                                    text: win.activePageDescription()
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: Tokens.fontSizeSm
+                                    color: Tokens.textSecondary
+                                    wrapMode: Text.WordWrap
+                                    Layout.fillWidth: true
+                                }
+                            }
+
+                            Text {
+                                visible: win.searching
+                                text: win.activePageTitle()
+                                font.family: Tokens.fontSans
+                                font.pixelSize: 23
+                                font.weight: Font.Bold
+                                color: Tokens.textPrimary
+                            }
 
                             // PERSONALISATION SUB-TABS BAR (Theming | Wallpaper | Lock Screen)
                             StyledRect {
@@ -2049,10 +2301,10 @@ FloatingWindow {
                             }
 
                             SettingsCard {
-                                visible: win.matchesSearch("quick", "quick wallpaper background gallery folder")
-                                         || win.matchesSearch("personalisation", "personalisation wallpaper hyprpaper image folder", "wallpaper")
-                                title: "Wallpapers"
-                                subtitle: "Choose default folder, pick any image file, or click a preview tile"
+                                visible: win.matchesSearch("quick", "quick wallpaper background gallery folder still static image live video gif animated")
+                                         || win.matchesSearch("personalisation", "personalisation wallpaper hyprpaper image video gif animated", "wallpaper")
+                                title: "Wallpaper Gallery"
+                                subtitle: "Browse and choose from every wallpaper in your library."
 
                                 RowLayout {
                                     Layout.fillWidth: true
@@ -2070,9 +2322,7 @@ FloatingWindow {
                                             anchors.rightMargin: 10
                                             verticalAlignment: Text.AlignVCenter
                                             elide: Text.ElideMiddle
-                                            text: (win.configStore && win.configStore.wallpaperDir !== "")
-                                                  ? ("Folder: " + win.configStore.wallpaperDir)
-                                                  : "Folder: Default (~/Pictures & /usr/share/wallpapers)"
+                                            text: win.wallpaperLibraryPath
                                             font.family: Tokens.fontMono
                                             font.pixelSize: 10
                                             color: Tokens.subtext1
@@ -2081,15 +2331,15 @@ FloatingWindow {
 
                                     StyledRect {
                                         variant: "pill"
-                                        hovered: staticDirBtn.containsMouse
-                                        implicitWidth: staticDirTxt.implicitWidth + 18
+                                        hovered: openWallpaperFolderBtn.containsMouse
+                                        implicitWidth: openWallpaperFolderText.implicitWidth + 18
                                         implicitHeight: 32
                                         radius: 9
 
                                         Text {
-                                            id: staticDirTxt
+                                            id: openWallpaperFolderText
                                             anchors.centerIn: parent
-                                            text: "Folder…"
+                                            text: "Open Folder"
                                             font.family: Tokens.fontSans
                                             font.pixelSize: Tokens.fontSizeXs
                                             font.weight: Font.DemiBold
@@ -2097,25 +2347,25 @@ FloatingWindow {
                                         }
 
                                         MouseArea {
-                                            id: staticDirBtn
+                                            id: openWallpaperFolderBtn
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: win.openBrowseDialog("staticDir")
+                                            onClicked: Quickshell.execDetached(["xdg-open", win.wallpaperLibraryPath])
                                         }
                                     }
 
                                     StyledRect {
                                         variant: "focus"
-                                        hovered: staticFileBtn.containsMouse
-                                        implicitWidth: staticFileTxt.implicitWidth + 18
+                                        hovered: refreshWallpaperBtn.containsMouse
+                                        implicitWidth: refreshWallpaperText.implicitWidth + 18
                                         implicitHeight: 32
                                         radius: 9
 
                                         Text {
-                                            id: staticFileTxt
+                                            id: refreshWallpaperText
                                             anchors.centerIn: parent
-                                            text: "Pick Image…"
+                                            text: "Refresh"
                                             font.family: Tokens.fontSans
                                             font.pixelSize: Tokens.fontSizeXs
                                             font.weight: Font.DemiBold
@@ -2123,64 +2373,103 @@ FloatingWindow {
                                         }
 
                                         MouseArea {
-                                            id: staticFileBtn
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: win.openBrowseDialog("staticFile")
-                                        }
-                                    }
-
-                                    StyledRect {
-                                        visible: win.configStore && win.configStore.wallpaperDir !== ""
-                                        variant: "internal"
-                                        hovered: resetStaticDirBtn.containsMouse
-                                        implicitWidth: resetStaticDirTxt.implicitWidth + 14
-                                        implicitHeight: 32
-                                        radius: 9
-
-                                        Text {
-                                            id: resetStaticDirTxt
-                                            anchors.centerIn: parent
-                                            text: "Default"
-                                            font.family: Tokens.fontSans
-                                            font.pixelSize: 10
-                                            color: Tokens.subtext0
-                                        }
-
-                                        MouseArea {
-                                            id: resetStaticDirBtn
+                                            id: refreshWallpaperBtn
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: {
-                                                if (win.configStore) {
-                                                    win.configStore.setWallpaperDir("");
-                                                    win.scanWallpapers();
-                                                }
+                                                win.scanWallpapers();
+                                                win.scanVideoWallpapers();
                                             }
                                         }
                                     }
                                 }
 
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Tokens.spaceSm
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "ALL WALLPAPERS"
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 10
+                                        font.weight: Font.Bold
+                                        font.letterSpacing: 1
+                                        color: Tokens.subtext0
+                                    }
+
+                                    Text {
+                                        visible: win.allWallpaperItems.length > 4
+                                        text: win.showAllWallpaperItems ? "Show Less" : "Show All (" + win.allWallpaperItems.length + ")"
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: Tokens.fontSizeXs
+                                        font.weight: Font.Medium
+                                        color: wallpaperShowAllMouse.containsMouse ? Tokens.accentMauve : Tokens.text
+
+                                        MouseArea {
+                                            id: wallpaperShowAllMouse
+                                            anchors.fill: parent
+                                            anchors.margins: -6
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win.showAllWallpaperItems = !win.showAllWallpaperItems
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    visible: !win.mpvpaperInstalled && (win.videoWallpapers.length + win.gifWallpapers.length) > 0
+                                    Layout.fillWidth: true
+                                    implicitHeight: mpvpaperNotice.implicitHeight + 16
+                                    radius: 10
+                                    color: Qt.rgba(Tokens.yellow.r, Tokens.yellow.g, Tokens.yellow.b, 0.14)
+                                    border.width: 1
+                                    border.color: Qt.rgba(Tokens.yellow.r, Tokens.yellow.g, Tokens.yellow.b, 0.45)
+
+                                    Text {
+                                        id: mpvpaperNotice
+                                        anchors.fill: parent
+                                        anchors.margins: 8
+                                        text: "Live wallpapers need mpvpaper. Still images are ready to use."
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: Tokens.fontSizeXs
+                                        color: Tokens.yellow
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+
+                                Text {
+                                    visible: win.allWallpaperItems.length === 0
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    text: "No wallpapers found. Add still images, videos, or GIFs to Pictures/Wallpaper, then refresh."
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: Tokens.fontSizeXs
+                                    color: Tokens.subtext0
+                                }
+
                                 GridLayout {
                                     Layout.fillWidth: true
-                                    columns: 3
+                                    columns: Math.max(1, Math.floor(width / 180))
                                     columnSpacing: Tokens.spaceSm
                                     rowSpacing: Tokens.spaceSm
 
                                     Repeater {
-                                        model: win.wallpapers
+                                        model: win.showAllWallpaperItems ? win.allWallpaperItems : win.allWallpaperItems.slice(0, 4)
 
                                         delegate: Rectangle {
                                             id: wpTile
                                             required property var modelData
-                                            readonly property bool isCurrent: win.configStore
-                                                                             && win.configStore.wallpaperPath === wpTile.modelData.path
+                                            readonly property bool isStatic: wpTile.modelData.kind === "static"
+                                            readonly property bool isGif: wpTile.modelData.path.toLowerCase().endsWith(".gif")
+                                            readonly property bool isCurrent: win.configStore && (wpTile.isStatic
+                                                ? win.configStore.wallpaperPath === wpTile.modelData.path
+                                                : win.configStore.liveWallpaperPath === wpTile.modelData.path)
 
-                                            Layout.fillWidth: true
-                                            implicitHeight: 88
-                                            radius: 10
+                                            Layout.preferredWidth: 168
+                                            implicitHeight: 104
+                                            radius: 13
                                             color: Tokens.surface0
                                             border.width: wpTile.isCurrent ? 2 : 1
                                             border.color: wpTile.isCurrent ? Tokens.accentMauve : Tokens.rimHighlight
@@ -2189,19 +2478,63 @@ FloatingWindow {
                                             Image {
                                                 anchors.fill: parent
                                                 anchors.margins: wpTile.isCurrent ? 2 : 0
-                                                source: "file://" + wpTile.modelData.path
+                                                source: wpTile.isStatic
+                                                    ? "file://" + wpTile.modelData.path
+                                                    : (wpTile.modelData.thumb ? "file://" + wpTile.modelData.thumb : "")
                                                 fillMode: Image.PreserveAspectCrop
+                                                visible: wpTile.isStatic || Boolean(wpTile.modelData.thumb)
                                                 asynchronous: true
-                                                sourceSize.width: 240
-                                                sourceSize.height: 140
+                                                sourceSize.width: 400
+                                                sourceSize.height: 240
+                                            }
+
+                                            AnimatedImage {
+                                                anchors.fill: parent
+                                                anchors.margins: wpTile.isCurrent ? 2 : 0
+                                                source: wpTile.isGif ? "file://" + wpTile.modelData.path : ""
+                                                fillMode: Image.PreserveAspectCrop
+                                                playing: wallpaperTileMouse.containsMouse
+                                                visible: wpTile.isGif && wallpaperTileMouse.containsMouse
+                                                asynchronous: true
+                                                cache: false
+                                            }
+
+                                            MonoIcon {
+                                                anchors.centerIn: parent
+                                                name: "video"
+                                                size: 24
+                                                color: wpTile.isCurrent ? Tokens.accentMauve : Tokens.subtext0
+                                                visible: !wpTile.isStatic && !wpTile.modelData.thumb
+                                            }
+
+                                            Rectangle {
+                                                anchors.top: parent.top
+                                                anchors.right: parent.right
+                                                anchors.margins: 5
+                                                radius: 6
+                                                color: Qt.rgba(Tokens.background.r, Tokens.background.g, Tokens.background.b, 0.8)
+                                                border.width: 1
+                                                border.color: wpTile.isCurrent ? Tokens.accentMauve : Tokens.border
+                                                implicitWidth: wallpaperTypeText.implicitWidth + 12
+                                                implicitHeight: 18
+
+                                                Text {
+                                                    id: wallpaperTypeText
+                                                    anchors.centerIn: parent
+                                                    text: wpTile.isStatic ? "STATIC" : "LIVE"
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: 8
+                                                    font.weight: Font.Bold
+                                                    color: wpTile.isCurrent ? Tokens.accentMauve : Tokens.text
+                                                }
                                             }
 
                                             Rectangle {
                                                 anchors.left: parent.left
                                                 anchors.right: parent.right
                                                 anchors.bottom: parent.bottom
-                                                height: 22
-                                                color: "#aa11111b"
+                                                height: 28
+                                                color: Qt.rgba(Tokens.background.r, Tokens.background.g, Tokens.background.b, 0.67)
 
                                                 Text {
                                                     anchors.fill: parent
@@ -2218,11 +2551,16 @@ FloatingWindow {
                                             }
 
                                             MouseArea {
+                                                id: wallpaperTileMouse
                                                 anchors.fill: parent
-                                                cursorShape: Qt.PointingHandCursor
+                                                enabled: wpTile.isStatic || win.mpvpaperInstalled
+                                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
                                                 onClicked: {
                                                     if (win.configStore) {
-                                                        win.configStore.applyWallpaper(wpTile.modelData.path);
+                                                        if (wpTile.isStatic)
+                                                            win.configStore.applyWallpaper(wpTile.modelData.path);
+                                                        else
+                                                            win.configStore.applyLiveWallpaper(wpTile.modelData.path);
                                                     }
                                                 }
                                             }
@@ -2363,349 +2701,8 @@ FloatingWindow {
                                 }
                             }
 
-                            // 4. PERSONALISATION -> WALLPAPER SUB-TAB
-                            SettingsCard {
-                                visible: win.matchesSearch("personalisation", "personalisation wallpaper mode live video mpvpaper mp4 webm mkv static hyprpaper", "wallpaper")
-                                title: "Wallpaper Mode & Live Video"
-                                subtitle: "Switch between static hyprpaper images and looping mpvpaper video backgrounds"
-
-                                SettingsSegmentedRow {
-                                    label: "Wallpaper Mode"
-                                    currentValue: win.configStore ? win.configStore.wallpaperMode : "static"
-                                    options: [
-                                        { value: "static", label: "Static Image" },
-                                        { value: "live", label: "Live Video" }
-                                    ]
-                                    onSelected: function(v) {
-                                        if (win.configStore) {
-                                            win.configStore.setWallpaperMode(v);
-                                        }
-                                    }
-                                }
-
-                                Rectangle {
-                                    visible: !win.mpvpaperInstalled
-                                    Layout.fillWidth: true
-                                    implicitHeight: noticeCol.implicitHeight + 16
-                                    radius: 10
-                                    color: Qt.rgba(Tokens.yellow.r, Tokens.yellow.g, Tokens.yellow.b, 0.14)
-                                    border.width: 1
-                                    border.color: Qt.rgba(Tokens.yellow.r, Tokens.yellow.g, Tokens.yellow.b, 0.45)
-
-                                    ColumnLayout {
-                                        id: noticeCol
-                                        anchors.fill: parent
-                                        anchors.margins: 8
-                                        spacing: 2
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: "mpvpaper is not installed on this system"
-                                            font.family: Tokens.fontSans
-                                            font.pixelSize: Tokens.fontSizeXs
-                                            font.weight: Font.DemiBold
-                                            color: Tokens.yellow
-                                        }
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            wrapMode: Text.WordWrap
-                                            text: "Install with: yay -S mpvpaper (static wallpapers remain active until installed)."
-                                            font.family: Tokens.fontMono
-                                            font.pixelSize: 11
-                                            color: Tokens.subtext1
-                                        }
-                                    }
-                                }
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: Tokens.spaceXs
-
-                                    StyledRect {
-                                        Layout.fillWidth: true
-                                        implicitHeight: 32
-                                        variant: "internal"
-                                        radius: 9
-
-                                        Text {
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 10
-                                            anchors.rightMargin: 10
-                                            verticalAlignment: Text.AlignVCenter
-                                            elide: Text.ElideMiddle
-                                            text: (win.configStore && win.configStore.liveWallpaperDir !== "")
-                                                  ? ("Video Folder: " + win.configStore.liveWallpaperDir)
-                                                  : "Video Folder: Default (~/Videos & ~/Pictures/Wallpapers)"
-                                            font.family: Tokens.fontMono
-                                            font.pixelSize: 10
-                                            color: Tokens.subtext1
-                                        }
-                                    }
-
-                                    StyledRect {
-                                        variant: "pill"
-                                        hovered: liveDirBtn.containsMouse
-                                        implicitWidth: liveDirTxt.implicitWidth + 18
-                                        implicitHeight: 32
-                                        radius: 9
-
-                                        Text {
-                                            id: liveDirTxt
-                                            anchors.centerIn: parent
-                                            text: "Folder…"
-                                            font.family: Tokens.fontSans
-                                            font.pixelSize: Tokens.fontSizeXs
-                                            font.weight: Font.DemiBold
-                                            color: Tokens.text
-                                        }
-
-                                        MouseArea {
-                                            id: liveDirBtn
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: win.openBrowseDialog("liveDir")
-                                        }
-                                    }
-
-                                    StyledRect {
-                                        variant: "focus"
-                                        hovered: liveFileBtn.containsMouse
-                                        implicitWidth: liveFileTxt.implicitWidth + 18
-                                        implicitHeight: 32
-                                        radius: 9
-
-                                        Text {
-                                            id: liveFileTxt
-                                            anchors.centerIn: parent
-                                            text: "Pick Video…"
-                                            font.family: Tokens.fontSans
-                                            font.pixelSize: Tokens.fontSizeXs
-                                            font.weight: Font.DemiBold
-                                            color: Tokens.accentText
-                                        }
-
-                                        MouseArea {
-                                            id: liveFileBtn
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: win.openBrowseDialog("liveFile")
-                                        }
-                                    }
-
-                                    StyledRect {
-                                        visible: win.configStore && win.configStore.liveWallpaperDir !== ""
-                                        variant: "internal"
-                                        hovered: resetLiveDirBtn.containsMouse
-                                        implicitWidth: resetLiveDirTxt.implicitWidth + 14
-                                        implicitHeight: 32
-                                        radius: 9
-
-                                        Text {
-                                            id: resetLiveDirTxt
-                                            anchors.centerIn: parent
-                                            text: "Default"
-                                            font.family: Tokens.fontSans
-                                            font.pixelSize: 10
-                                            color: Tokens.subtext0
-                                        }
-
-                                        MouseArea {
-                                            id: resetLiveDirBtn
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                if (win.configStore) {
-                                                    win.configStore.setLiveWallpaperDir("");
-                                                    win.scanVideoWallpapers();
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Text {
-                                    visible: win.videoWallpapers.length === 0
-                                    Layout.fillWidth: true
-                                    wrapMode: Text.WordWrap
-                                    text: "No .mp4, .webm, or .mkv video loops found in the selected folder. Pick a folder or video file above."
-                                    font.family: Tokens.fontSans
-                                    font.pixelSize: Tokens.fontSizeXs
-                                    color: Tokens.subtext0
-                                }
-
-                                GridLayout {
-                                    visible: win.videoWallpapers.length > 0
-                                    Layout.fillWidth: true
-                                    columns: 3
-                                    columnSpacing: Tokens.spaceSm
-                                    rowSpacing: Tokens.spaceSm
-
-                                    Repeater {
-                                        model: win.videoWallpapers
-
-                                        delegate: Rectangle {
-                                            id: vidTile
-                                            required property var modelData
-                                            readonly property bool isCurrent: win.configStore
-                                                                             && win.configStore.liveWallpaperPath === vidTile.modelData.path
-                                            Layout.fillWidth: true
-                                            implicitHeight: 88
-                                            radius: 10
-                                            color: Tokens.surface0
-                                            border.width: vidTile.isCurrent ? 2 : 1
-                                            border.color: vidTile.isCurrent ? Tokens.accentMauve : Tokens.rimHighlight
-                                            clip: true
-
-                                            Image {
-                                                anchors.fill: parent
-                                                anchors.margins: vidTile.isCurrent ? 2 : 0
-                                                source: vidTile.modelData.thumb !== "" ? ("file://" + vidTile.modelData.thumb) : ""
-                                                fillMode: Image.PreserveAspectCrop
-                                                visible: vidTile.modelData.thumb !== ""
-                                                asynchronous: true
-                                                sourceSize.width: 240
-                                                sourceSize.height: 140
-                                            }
-
-                                            MonoIcon {
-                                                anchors.centerIn: parent
-                                                name: "video"
-                                                size: 24
-                                                color: vidTile.isCurrent ? Tokens.accentMauve : Tokens.subtext0
-                                                visible: vidTile.modelData.thumb === ""
-                                            }
-
-                                            // LIVE badge
-                                            Rectangle {
-                                                anchors.top: parent.top
-                                                anchors.right: parent.right
-                                                anchors.margins: 5
-                                                implicitWidth: liveBadgeTxt.implicitWidth + 10
-                                                implicitHeight: 16
-                                                radius: 6
-                                                color: "#cc11111b"
-                                                border.width: 1
-                                                border.color: vidTile.isCurrent ? Tokens.accentMauve : "#33ffffff"
-
-                                                Text {
-                                                    id: liveBadgeTxt
-                                                    anchors.centerIn: parent
-                                                    text: "LIVE"
-                                                    font.family: Tokens.fontSans
-                                                    font.pixelSize: 8
-                                                    font.weight: Font.Bold
-                                                    color: vidTile.isCurrent ? Tokens.accentMauve : Tokens.text
-                                                }
-                                            }
-
-                                            Rectangle {
-                                                anchors.left: parent.left
-                                                anchors.right: parent.right
-                                                anchors.bottom: parent.bottom
-                                                height: 22
-                                                color: "#aa11111b"
-
-                                                Text {
-                                                    anchors.fill: parent
-                                                    anchors.leftMargin: 6
-                                                    anchors.rightMargin: 6
-                                                    verticalAlignment: Text.AlignVCenter
-                                                    elide: Text.ElideRight
-                                                    text: vidTile.modelData.name
-                                                    font.family: Tokens.fontSans
-                                                    font.pixelSize: 10
-                                                    font.weight: vidTile.isCurrent ? Font.DemiBold : Font.Normal
-                                                    color: vidTile.isCurrent ? Tokens.accentMauve : Tokens.text
-                                                }
-                                            }
-
-                                            MouseArea {
-                                                anchors.fill: parent
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    livePathField.text = vidTile.modelData.path;
-                                                    if (win.configStore) {
-                                                        win.configStore.applyLiveWallpaper(vidTile.modelData.path);
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: Tokens.spaceSm
-
-                                    StyledRect {
-                                        Layout.fillWidth: true
-                                        implicitHeight: 36
-                                        variant: "internal"
-                                        radius: 10
-
-                                        TextField {
-                                            id: livePathField
-                                            anchors.fill: parent
-                                            leftPadding: 10
-                                            rightPadding: 10
-                                            text: win.configStore ? win.configStore.liveWallpaperPath : ""
-                                            placeholderText: (Quickshell.env("HOME") || "~") + "/Videos/wallpaper.mp4"
-                                            placeholderTextColor: Tokens.overlay0
-                                            color: Tokens.text
-                                            font.family: Tokens.fontMono
-                                            font.pixelSize: 11
-                                            background: Item {}
-                                            Connections {
-                                                target: win.configStore
-                                                function onLiveWallpaperPathChanged() {
-                                                    if (!livePathField.activeFocus && win.configStore) {
-                                                        livePathField.text = win.configStore.liveWallpaperPath;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Rectangle {
-                                        implicitWidth: applyLiveLabel.implicitWidth + 24
-                                        implicitHeight: 36
-                                        radius: 10
-                                        color: applyLiveMouse.containsMouse ? Tokens.accentMauve : Tokens.accentBlue
-                                        opacity: livePathField.text.trim() !== "" ? 1.0 : 0.5
-
-                                        Text {
-                                            id: applyLiveLabel
-                                            anchors.centerIn: parent
-                                            text: "Apply Live Wallpaper"
-                                            font.family: Tokens.fontSans
-                                            font.pixelSize: Tokens.fontSizeXs
-                                            font.weight: Font.DemiBold
-                                            color: Tokens.base
-                                        }
-
-                                        MouseArea {
-                                            id: applyLiveMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                const p = livePathField.text.trim();
-                                                if (p !== "" && win.configStore) {
-                                                    win.configStore.applyLiveWallpaper(p);
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
                             SettingsCard {
                                 visible: win.matchesSearch("background", "weather location city udaipur jaipur lat lon forecast")
-                                         || win.matchesSearch("general", "weather location city udaipur forecast")
                                 title: "Weather Location"
                                 subtitle: win.configStore
                                           ? ("Active: " + win.configStore.weatherLocation + " (" + win.configStore.weatherLat.toFixed(4) + ", " + win.configStore.weatherLon.toFixed(4) + ")")
@@ -2942,8 +2939,8 @@ FloatingWindow {
                                         implicitWidth: 132
                                         implicitHeight: 34
                                         radius: 10
-                                        color: resetDesktopMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.07)
-                                        border.color: Qt.rgba(1, 1, 1, 0.18)
+                                        color: resetDesktopMouse.containsMouse ? Tokens.hover : Tokens.hover
+                                        border.color: Tokens.border
                                         border.width: 1
 
                                         Behavior on color {
@@ -3027,64 +3024,375 @@ FloatingWindow {
                                 }
                             }
 
-                            // 5. PERSONALISATION -> THEMING SUB-TAB
+                            // Appearance theme controls
                             SettingsCard {
-                                visible: win.matchesSearch("personalisation", "personalisation theming themes mokka ryoku nord glass opacity rounding blur hyprland", "theming")
-                                title: "Theme Presets & Surface Optics"
-                                subtitle: "Live frosted-glass opacity and compositor blur/rounding"
+                                visible: win.matchesSearch("personalisation", "appearance theme light dark automatic system accent color preset custom hex picker wallpaper synchronization gtk qt hyprland border import export save reset", "theming")
+                                title: "Appearance"
+                                subtitle: "Set Sidr’s color scheme, accent, and saved theme presets. Changes apply live."
 
-                                RowLayout {
+                                SettingsSegmentedRow {
+                                    label: "Appearance Mode"
+                                    description: "Automatic follows the desktop’s system color scheme."
+                                    currentValue: win.configStore ? win.configStore.appearanceMode : "auto"
+                                    options: [
+                                        { value: "auto", label: "Automatic" },
+                                        { value: "light", label: "Light" },
+                                        { value: "dark", label: "Dark" }
+                                    ]
+                                    onSelected: function(value) {
+                                        if (!win.configStore) return;
+                                        win.configStore.appearanceMode = value;
+                                        win.configStore.saveConfig();
+                                    }
+                                }
+
+                                Text {
+                                    text: "ACCENT COLOR"
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: 10
+                                    font.weight: Font.Bold
+                                    font.letterSpacing: 1
+                                    color: Tokens.textSecondary
+                                }
+
+                                GridLayout {
                                     Layout.fillWidth: true
-                                    spacing: Tokens.spaceSm
+                                    columns: Math.max(2, Math.floor(width / 140))
+                                    columnSpacing: Tokens.spaceSm
+                                    rowSpacing: Tokens.spaceSm
 
                                     Repeater {
-                                        model: [
-                                            { id: "mokka",      name: "Mokka Mauve", accent: "#cba6f7", bg: "#1e1e2e", sub: "#b4befe" },
-                                            { id: "ryoku-noir", name: "Ryoku Noir",  accent: "#f25623", bg: "#141416", sub: "#ff7849" },
-                                            { id: "nord-slate", name: "Nord Slate",  accent: "#88c0d0", bg: "#222834", sub: "#81a1c1" }
-                                        ]
+                                        model: Tokens.accentSwatches
 
                                         delegate: Rectangle {
-                                            id: swatchCard
+                                            id: accentSwatch
                                             required property var modelData
-                                            readonly property bool selected: Tokens.themePreset === swatchCard.modelData.id
+                                            readonly property bool selected: win.configStore
+                                                && win.configStore.themeAccentColor.toUpperCase() === accentSwatch.modelData.color
                                             Layout.fillWidth: true
-                                            implicitHeight: 74
-                                            radius: 12
-                                            color: swatchCard.selected ? Tokens.pillHover : Tokens.glassRecessed
-                                            border.width: swatchCard.selected ? 1.5 : 1
-                                            border.color: swatchCard.selected ? Tokens.accentMauve : Tokens.rimHighlight
+                                            implicitHeight: 38
+                                            radius: Tokens.radiusMd
+                                            color: selected ? Tokens.hover : Tokens.surface
+                                            border.width: selected ? 2 : 1
+                                            border.color: selected ? Tokens.accent : Tokens.border
 
-                                            ColumnLayout {
+                                            RowLayout {
                                                 anchors.fill: parent
-                                                anchors.margins: Tokens.spaceSm
-                                                spacing: 6
+                                                anchors.leftMargin: Tokens.spaceSm
+                                                anchors.rightMargin: Tokens.spaceSm
+                                                spacing: Tokens.spaceSm
 
-                                                Row {
-                                                    spacing: 5
-                                                    Rectangle { width: 16; height: 16; radius: 8; color: swatchCard.modelData.bg; border.width: 1; border.color: "#44ffffff" }
-                                                    Rectangle { width: 16; height: 16; radius: 8; color: swatchCard.modelData.accent }
-                                                    Rectangle { width: 16; height: 16; radius: 8; color: swatchCard.modelData.sub }
+                                                Rectangle {
+                                                    Layout.preferredWidth: 18
+                                                    Layout.preferredHeight: 18
+                                                    radius: 9
+                                                    color: accentSwatch.modelData.color
+                                                    border.width: 1
+                                                    border.color: Qt.rgba(Tokens.textPrimary.r, Tokens.textPrimary.g, Tokens.textPrimary.b, 0.18)
                                                 }
 
                                                 Text {
-                                                    text: swatchCard.modelData.name
+                                                    Layout.fillWidth: true
+                                                    text: accentSwatch.modelData.name
                                                     font.family: Tokens.fontSans
                                                     font.pixelSize: Tokens.fontSizeXs
-                                                    font.weight: swatchCard.selected ? Font.Bold : Font.Medium
-                                                    color: swatchCard.selected ? Tokens.accentMauve : Tokens.text
+                                                    color: Tokens.textPrimary
+                                                    elide: Text.ElideRight
                                                 }
                                             }
 
                                             MouseArea {
                                                 anchors.fill: parent
                                                 cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    if (win.configStore) {
-                                                        win.configStore.themePreset = swatchCard.modelData.id;
-                                                        win.configStore.saveConfig();
+                                                onClicked: win.setThemeAccent(accentSwatch.modelData.color)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Tokens.spaceSm
+
+                                    TextField {
+                                        id: themeHexInput
+                                        Layout.preferredWidth: 150
+                                        text: win.configStore ? win.configStore.themeAccentColor : "#7C83FF"
+                                        placeholderText: "#RRGGBB"
+                                        color: Tokens.textPrimary
+                                        placeholderTextColor: Tokens.textSecondary
+                                        font.family: Tokens.fontMono
+                                        font.pixelSize: Tokens.fontSizeSm
+                                        selectByMouse: true
+                                        background: Rectangle {
+                                            radius: Tokens.radiusMd
+                                            color: Tokens.surface
+                                            border.width: 1
+                                            border.color: themeHexInput.activeFocus ? Tokens.accent : Tokens.border
+                                        }
+                                        onAccepted: {
+                                            if (win.setThemeAccent(text)) win.themeImportStatus = "Accent updated";
+                                            else win.themeImportStatus = "Enter a valid #RRGGBB or #RRGGBBAA color";
+                                        }
+                                        Connections {
+                                            target: win.configStore
+                                            function onThemeAccentColorChanged() {
+                                                if (!themeHexInput.activeFocus && win.configStore)
+                                                    themeHexInput.text = win.configStore.themeAccentColor;
+                                            }
+                                        }
+                                    }
+
+                                    Button {
+                                        text: "Apply HEX"
+                                        onClicked: {
+                                            if (win.setThemeAccent(themeHexInput.text)) win.themeImportStatus = "Accent updated";
+                                            else win.themeImportStatus = "Enter a valid #RRGGBB or #RRGGBBAA color";
+                                        }
+                                    }
+
+                                    Button {
+                                        text: "Color Picker…"
+                                        onClicked: {
+                                            themeColorDialog.selectedColor = Qt.color(win.configStore ? win.configStore.themeAccentColor : Tokens.accent)
+                                            themeColorDialog.open();
+                                        }
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: win.themeImportStatus
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: Tokens.fontSizeXs
+                                        color: win.themeImportStatus.indexOf("valid") >= 0 || win.themeImportStatus.indexOf("Could not") >= 0
+                                            ? Tokens.danger : Tokens.textSecondary
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                Text {
+                                    text: "PRESET THEMES"
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: 10
+                                    font.weight: Font.Bold
+                                    font.letterSpacing: 1
+                                    color: Tokens.textSecondary
+                                }
+
+                                GridLayout {
+                                    Layout.fillWidth: true
+                                    columns: Math.max(1, Math.floor(width / 190))
+                                    columnSpacing: Tokens.spaceSm
+                                    rowSpacing: Tokens.spaceSm
+
+                                    Repeater {
+                                        model: ThemePalette.presets
+
+                                        delegate: Rectangle {
+                                            id: themePresetCard
+                                            required property var modelData
+                                            readonly property bool selected: ThemePalette.normalizePreset(Tokens.themePreset) === themePresetCard.modelData.id
+                                            Layout.fillWidth: true
+                                            implicitHeight: 64
+                                            radius: Tokens.radiusLg
+                                            color: selected ? Tokens.hover : Tokens.surface
+                                            border.width: selected ? 2 : 1
+                                            border.color: selected ? Tokens.accent : Tokens.border
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.margins: Tokens.spaceSm
+                                                spacing: Tokens.spaceSm
+
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 2
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        text: themePresetCard.modelData.name
+                                                        font.family: Tokens.fontSans
+                                                        font.pixelSize: Tokens.fontSizeSm
+                                                        font.weight: themePresetCard.selected ? Font.DemiBold : Font.Medium
+                                                        color: Tokens.textPrimary
+                                                        elide: Text.ElideRight
+                                                    }
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        text: themePresetCard.modelData.id
+                                                        font.family: Tokens.fontMono
+                                                        font.pixelSize: 9
+                                                        color: Tokens.textSecondary
+                                                        elide: Text.ElideRight
                                                     }
                                                 }
+
+                                                Column {
+                                                    spacing: 4
+                                                    Rectangle { width: 30; height: 13; radius: 5; color: ThemePalette.paletteFor(themePresetCard.modelData.id, "light", themePresetCard.modelData.accent, ({})).background }
+                                                    Rectangle { width: 30; height: 13; radius: 5; color: ThemePalette.paletteFor(themePresetCard.modelData.id, "dark", themePresetCard.modelData.accent, ({})).background }
+                                                }
+
+                                                Rectangle {
+                                                    Layout.preferredWidth: 22
+                                                    Layout.preferredHeight: 22
+                                                    radius: 11
+                                                    color: themePresetCard.modelData.accent
+                                                    border.width: 2
+                                                    border.color: themePresetCard.selected ? Tokens.accentForeground : Tokens.border
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: win.selectThemePreset(themePresetCard.modelData.id)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    text: "LIVE PREVIEW"
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: 10
+                                    font.weight: Font.Bold
+                                    font.letterSpacing: 1
+                                    color: Tokens.textSecondary
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: 88
+                                    radius: Tokens.radiusLg
+                                    color: Tokens.surface
+                                    border.width: 1
+                                    border.color: Tokens.border
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: Tokens.spaceMd
+                                        spacing: Tokens.spaceMd
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Text {
+                                                text: "Sidr appearance"
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: Tokens.fontSizeMd
+                                                font.weight: Font.DemiBold
+                                                color: Tokens.textPrimary
+                                            }
+                                            Text {
+                                                text: Tokens.themeDisplayName + " · " + Tokens.resolvedAppearance + " · " + Tokens.accent.toString()
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: Tokens.fontSizeXs
+                                                color: Tokens.textSecondary
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            implicitWidth: 92
+                                            implicitHeight: 34
+                                            radius: Tokens.radiusMd
+                                            color: Tokens.accent
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: "Preview"
+                                                font.family: Tokens.fontSans
+                                                font.pixelSize: Tokens.fontSizeXs
+                                                font.weight: Font.DemiBold
+                                                color: Tokens.accentForeground
+                                            }
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Sync Accent from Wallpaper"
+                                    description: "Use the average color of the selected wallpaper as the accent."
+                                    checked: win.configStore ? win.configStore.themeWallpaperSync : false
+                                    onToggled: function(enabled) {
+                                        if (!win.configStore) return;
+                                        win.configStore.themeWallpaperSync = enabled;
+                                        win.configStore.saveConfig();
+                                        if (enabled) win.configStore.sampleWallpaperAccent();
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Sync Hyprland Border Color"
+                                    description: "Apply the accent to active window borders for this session."
+                                    checked: win.configStore ? win.configStore.themeSyncHyprlandBorder : false
+                                    onToggled: function(enabled) {
+                                        if (!win.configStore) return;
+                                        win.configStore.themeSyncHyprlandBorder = enabled;
+                                        win.configStore.saveConfig();
+                                        win.configStore.applyThemeBorderSync();
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Sync GTK and Qt Scheme"
+                                    description: "Updates GTK and an existing qt6ct palette. Sidr restores prior schemes when disabled; restart other Qt apps to load their palette."
+                                    checked: win.configStore ? win.configStore.themeSyncGtkQt : false
+                                    onToggled: function(enabled) {
+                                        if (!win.configStore) return;
+                                        win.configStore.themeSyncGtkQt = enabled;
+                                        win.configStore.saveConfig();
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Tokens.spaceSm
+
+                                    TextField {
+                                        Layout.fillWidth: true
+                                        placeholderText: "Name this theme…"
+                                        text: win.themePresetNameDraft
+                                        onTextEdited: win.themePresetNameDraft = text
+                                        color: Tokens.textPrimary
+                                        placeholderTextColor: Tokens.textSecondary
+                                        background: Rectangle { radius: Tokens.radiusMd; color: Tokens.surface; border.color: Tokens.border; border.width: 1 }
+                                    }
+
+                                    Button { text: "Save Preset"; enabled: win.themePresetNameDraft.trim() !== ""; onClicked: win.saveCurrentThemePreset() }
+                                    Button { text: "Import…"; onClicked: themeImportDialog.open() }
+                                    Button { text: "Export…"; onClicked: themeExportDialog.open() }
+                                    Button { text: "Reset"; onClicked: win.resetAppearance() }
+                                }
+
+                                Repeater {
+                                    model: win.configStore ? win.configStore.themeUserPresets : []
+                                    delegate: RowLayout {
+                                        id: savedThemeRow
+                                        required property var modelData
+                                        required property int index
+                                        Layout.fillWidth: true
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: savedThemeRow.modelData.name
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeSm
+                                            color: Tokens.textPrimary
+                                        }
+                                        Button { text: "Apply"; onClicked: win.applySavedThemePreset(savedThemeRow.modelData) }
+                                        Button {
+                                            text: "Rename"
+                                            onClicked: {
+                                                win.themeRenameIndex = savedThemeRow.index;
+                                                win.themeRenameDraft = String(savedThemeRow.modelData.name || "");
+                                                themeRenameDialog.open();
+                                            }
+                                        }
+                                        Button {
+                                            text: "Remove"
+                                            onClicked: {
+                                                const next = Array.from(win.configStore.themeUserPresets);
+                                                next.splice(savedThemeRow.index, 1);
+                                                win.configStore.themeUserPresets = next;
+                                                win.configStore.saveConfig();
                                             }
                                         }
                                     }
@@ -3092,15 +3400,15 @@ FloatingWindow {
 
                                 SettingsSliderRow {
                                     label: "Glass Opacity"
-                                    description: "Translucent surface tint before Hyprland backdrop blur"
+                                    description: "Surface translucency before Hyprland backdrop blur"
                                     from: 0.30
                                     to: 0.95
                                     stepSize: 0.02
                                     decimals: 2
                                     value: win.configStore ? win.configStore.glassOpacity : 0.62
-                                    onValueEdited: function(v) {
+                                    onValueEdited: function(value) {
                                         if (win.configStore) {
-                                            win.configStore.glassOpacity = v;
+                                            win.configStore.glassOpacity = value;
                                             win.configStore.scheduleSave();
                                         }
                                     }
@@ -3108,15 +3416,15 @@ FloatingWindow {
 
                                 SettingsSliderRow {
                                     label: "Window Corner Rounding"
-                                    description: "Live Hyprland decoration:rounding"
+                                    description: "Live Hyprland decoration rounding"
                                     from: 0
                                     to: 24
                                     stepSize: 1
                                     suffix: "px"
                                     value: win.configStore ? win.configStore.windowRounding : 13
-                                    onValueEdited: function(v) {
+                                    onValueEdited: function(value) {
                                         if (win.configStore) {
-                                            win.configStore.windowRounding = Math.round(v);
+                                            win.configStore.windowRounding = Math.round(value);
                                             win.configStore.applyHyprDecoration();
                                             win.configStore.scheduleSave();
                                         }
@@ -3125,14 +3433,14 @@ FloatingWindow {
 
                                 SettingsSliderRow {
                                     label: "Compositor Blur Radius"
-                                    description: "Live Hyprland decoration:blur:size"
+                                    description: "Live Hyprland decoration blur size"
                                     from: 1
                                     to: 20
                                     stepSize: 1
                                     value: win.configStore ? win.configStore.blurSize : 9
-                                    onValueEdited: function(v) {
+                                    onValueEdited: function(value) {
                                         if (win.configStore) {
-                                            win.configStore.blurSize = Math.round(v);
+                                            win.configStore.blurSize = Math.round(value);
                                             win.configStore.applyHyprDecoration();
                                             win.configStore.scheduleSave();
                                         }
@@ -4180,8 +4488,8 @@ FloatingWindow {
                                     Layout.fillWidth: true
                                     implicitHeight: omniCol.implicitHeight + Tokens.spaceMd * 2
                                     radius: 12
-                                    color: Qt.rgba(1, 1, 1, 0.04)
-                                    border.color: win.omnirouteRunning ? Qt.rgba(0.204, 0.831, 0.600, 0.35) : Qt.rgba(1, 1, 1, 0.06)
+                                    color: Tokens.hover
+                                    border.color: win.omnirouteRunning ? Qt.rgba(0.204, 0.831, 0.600, 0.35) : Tokens.border
                                     border.width: 1
 
                                     ColumnLayout {
@@ -4198,7 +4506,7 @@ FloatingWindow {
                                                 Layout.preferredWidth: 8
                                                 Layout.preferredHeight: 8
                                                 radius: 4
-                                                color: win.omnirouteRunning ? "#34D399" : (win.omnirouteInstalled ? "#F5A524" : "#6B7079")
+                                                color: win.omnirouteRunning ? Tokens.success : (win.omnirouteInstalled ? Tokens.warning : Tokens.textSecondary)
                                             }
 
                                             Text {
@@ -4206,7 +4514,7 @@ FloatingWindow {
                                                 font.family: Tokens.fontSans
                                                 font.pixelSize: Tokens.fontSizeSm
                                                 font.weight: Font.DemiBold
-                                                color: "#F5F6F8"
+                                                color: Tokens.textPrimary
                                                 Layout.fillWidth: true
                                             }
 
@@ -4220,7 +4528,7 @@ FloatingWindow {
                                                             : "Not Installed"))
                                                 font.family: Tokens.fontMono
                                                 font.pixelSize: 10
-                                                color: win.omnirouteRunning ? "#34D399" : "#9EA4AE"
+                                                color: win.omnirouteRunning ? Tokens.success : Tokens.textSecondary
                                             }
                                         }
 
@@ -4228,7 +4536,7 @@ FloatingWindow {
                                             text: "Unified multi-provider OpenAI gateway & dashboard at http://127.0.0.1:20128/v1"
                                             font.family: Tokens.fontSans
                                             font.pixelSize: Tokens.fontSizeXs
-                                            color: "#8E939C"
+                                            color: Tokens.textSecondary
                                             Layout.fillWidth: true
                                             wrapMode: Text.WordWrap
                                         }
@@ -4242,8 +4550,8 @@ FloatingWindow {
                                                 Layout.preferredWidth: omniInstLbl.implicitWidth + 20
                                                 radius: 14
                                                 color: win.omnirouteInstalled
-                                                       ? (omniInstMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.07))
-                                                       : (omniInstMouse.containsMouse ? "#FFFFFF" : "#F5F6F8")
+                                                       ? (omniInstMouse.containsMouse ? Tokens.hover : Tokens.hover)
+                                                       : (omniInstMouse.containsMouse ? Tokens.textPrimary : Tokens.textPrimary)
 
                                                 Text {
                                                     id: omniInstLbl
@@ -4252,7 +4560,7 @@ FloatingWindow {
                                                     font.family: Tokens.fontSans
                                                     font.pixelSize: 11
                                                     font.weight: Font.DemiBold
-                                                    color: win.omnirouteInstalled ? "#F5F6F8" : "#0B0C0E"
+                                                    color: win.omnirouteInstalled ? Tokens.textPrimary : Tokens.background
                                                 }
 
                                                 MouseArea {
@@ -4271,7 +4579,7 @@ FloatingWindow {
                                                 radius: 14
                                                 color: win.omnirouteRunning
                                                        ? (omniSvcMouse.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.25) : Qt.rgba(0.957, 0.314, 0.369, 0.15))
-                                                       : (omniSvcMouse.containsMouse ? "#FFFFFF" : "#F5F6F8")
+                                                       : (omniSvcMouse.containsMouse ? Tokens.textPrimary : Tokens.textPrimary)
 
                                                 Text {
                                                     id: omniSvcLbl
@@ -4280,7 +4588,7 @@ FloatingWindow {
                                                     font.family: Tokens.fontSans
                                                     font.pixelSize: 11
                                                     font.weight: Font.DemiBold
-                                                    color: win.omnirouteRunning ? "#FCA5A5" : "#0B0C0E"
+                                                    color: win.omnirouteRunning ? Tokens.danger : Tokens.background
                                                 }
 
                                                 MouseArea {
@@ -4297,7 +4605,7 @@ FloatingWindow {
                                                 Layout.preferredHeight: 28
                                                 Layout.preferredWidth: omniDashLbl.implicitWidth + 18
                                                 radius: 14
-                                                color: omniDashMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.07)
+                                                color: omniDashMouse.containsMouse ? Tokens.hover : Tokens.hover
 
                                                 Text {
                                                     id: omniDashLbl
@@ -4305,7 +4613,7 @@ FloatingWindow {
                                                     text: "Open Dashboard ↗"
                                                     font.family: Tokens.fontSans
                                                     font.pixelSize: 11
-                                                    color: "#F5F6F8"
+                                                    color: Tokens.textPrimary
                                                 }
 
                                                 MouseArea {
@@ -5721,7 +6029,7 @@ FloatingWindow {
                                     implicitHeight: quotaCol.implicitHeight + Tokens.spaceSm * 2
                                     radius: 12
                                     color: Tokens.glassRecessed
-                                    border.color: Qt.rgba(1, 1, 1, 0.06)
+                                    border.color: Tokens.border
                                     border.width: 1
 
                                     ColumnLayout {
@@ -5841,7 +6149,7 @@ FloatingWindow {
                                         implicitHeight: 32
                                         radius: 10
                                         color: exeRefreshMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
-                                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                                        border.color: Tokens.border
                                         border.width: 1
 
                                         Text {
@@ -5867,7 +6175,7 @@ FloatingWindow {
                                         implicitHeight: 32
                                         radius: 10
                                         color: exeBinfmtMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
-                                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                                        border.color: Tokens.border
                                         border.width: 1
 
                                         Text {
@@ -5933,7 +6241,7 @@ FloatingWindow {
                                             font.family: Tokens.fontSans
                                             font.pixelSize: Tokens.fontSizeXs
                                             font.weight: Font.DemiBold
-                                            color: "#FCA5A5"
+                                            color: Tokens.danger
                                         }
 
                                         MouseArea {
@@ -5987,7 +6295,7 @@ FloatingWindow {
                                             implicitHeight: 40
                                             radius: 10
                                             color: Tokens.glassRecessed
-                                            border.color: Qt.rgba(1, 1, 1, 0.05)
+                                            border.color: Tokens.border
                                             border.width: 1
 
                                             RowLayout {
@@ -6033,7 +6341,7 @@ FloatingWindow {
                                                         text: "Remove"
                                                         font.family: Tokens.fontSans
                                                         font.pixelSize: 10
-                                                        color: "#FCA5A5"
+                                                        color: Tokens.danger
                                                     }
 
                                                     MouseArea {
@@ -6066,7 +6374,7 @@ FloatingWindow {
                                     implicitHeight: vmBannerCol.implicitHeight + Tokens.spaceSm * 2
                                     radius: 12
                                     color: Tokens.glassRecessed
-                                    border.color: Qt.rgba(1, 1, 1, 0.06)
+                                    border.color: Tokens.border
                                     border.width: 1
 
                                     ColumnLayout {
@@ -6146,7 +6454,7 @@ FloatingWindow {
                                                     implicitHeight: 24
                                                     radius: 8
                                                     color: selected ? Qt.rgba(0.231, 0.510, 0.965, 0.22) : Tokens.surface0
-                                                    border.color: selected ? Tokens.accentBlue : Qt.rgba(1, 1, 1, 0.06)
+                                                    border.color: selected ? Tokens.accentBlue : Tokens.border
                                                     border.width: 1
 
                                                     Text {
@@ -6224,7 +6532,7 @@ FloatingWindow {
                                             font.family: Tokens.fontSans
                                             font.pixelSize: Tokens.fontSizeXs
                                             font.weight: Font.DemiBold
-                                            color: vmPowerBtn.isRunning ? "#FCA5A5" : Tokens.accentBlue
+                                            color: vmPowerBtn.isRunning ? Tokens.danger : Tokens.accentBlue
                                         }
 
                                         MouseArea {
@@ -6241,7 +6549,7 @@ FloatingWindow {
                                         implicitHeight: 32
                                         radius: 10
                                         color: vmScanMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
-                                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                                        border.color: Tokens.border
                                         border.width: 1
 
                                         Text {
@@ -6267,7 +6575,7 @@ FloatingWindow {
                                         implicitHeight: 32
                                         radius: 10
                                         color: vmSetupMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
-                                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                                        border.color: Tokens.border
                                         border.width: 1
 
                                         Text {
@@ -6334,8 +6642,8 @@ FloatingWindow {
                                         Layout.fillWidth: true
                                         implicitHeight: 34
                                         radius: 10
-                                        color: reloadQsMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.06)
-                                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                                        color: reloadQsMouse.containsMouse ? Tokens.hover : Tokens.hover
+                                        border.color: Tokens.border
                                         border.width: 1
 
                                         Text {
@@ -6344,7 +6652,7 @@ FloatingWindow {
                                             font.family: Tokens.fontSans
                                             font.pixelSize: Tokens.fontSizeXs
                                             font.weight: Font.Medium
-                                            color: "#F5F6F8"
+                                            color: Tokens.textPrimary
                                         }
 
                                         MouseArea {
@@ -6368,8 +6676,8 @@ FloatingWindow {
                                         Layout.fillWidth: true
                                         implicitHeight: 34
                                         radius: 10
-                                        color: reloadHyprMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.06)
-                                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                                        color: reloadHyprMouse.containsMouse ? Tokens.hover : Tokens.hover
+                                        border.color: Tokens.border
                                         border.width: 1
 
                                         Text {
@@ -6378,7 +6686,7 @@ FloatingWindow {
                                             font.family: Tokens.fontSans
                                             font.pixelSize: Tokens.fontSizeXs
                                             font.weight: Font.Medium
-                                            color: "#F5F6F8"
+                                            color: Tokens.textPrimary
                                         }
 
                                         MouseArea {
@@ -6406,7 +6714,7 @@ FloatingWindow {
                                             font.family: Tokens.fontSans
                                             font.pixelSize: Tokens.fontSizeXs
                                             font.weight: Font.DemiBold
-                                            color: "#FCA5A5"
+                                            color: Tokens.danger
                                         }
 
                                         MouseArea {
@@ -6439,9 +6747,9 @@ FloatingWindow {
                                     Layout.fillWidth: true
                                     spacing: 4
 
-                                    Text { text: "Shell Config: ~/.config/ai-native-shell/config.json"; font.family: Tokens.fontMono; font.pixelSize: 11; color: "#9EA4AE" }
-                                    Text { text: "AI Audit Log: ~/.local/share/sidr/audit.jsonl"; font.family: Tokens.fontMono; font.pixelSize: 11; color: "#9EA4AE" }
-                                    Text { text: "Secrets File: ~/.config/sidr/secrets.env (chmod 600)"; font.family: Tokens.fontMono; font.pixelSize: 11; color: "#9EA4AE" }
+                                    Text { text: "Shell Config: ~/.config/ai-native-shell/config.json"; font.family: Tokens.fontMono; font.pixelSize: 11; color: Tokens.textSecondary }
+                                    Text { text: "AI Audit Log: ~/.local/share/sidr/audit.jsonl"; font.family: Tokens.fontMono; font.pixelSize: 11; color: Tokens.textSecondary }
+                                    Text { text: "Secrets File: ~/.config/sidr/secrets.env (chmod 600)"; font.family: Tokens.fontMono; font.pixelSize: 11; color: Tokens.textSecondary }
                                 }
 
                                 RowLayout {
@@ -6452,8 +6760,8 @@ FloatingWindow {
                                         Layout.fillWidth: true
                                         implicitHeight: 32
                                         radius: 10
-                                        color: doctorMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.06)
-                                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                                        color: doctorMouse.containsMouse ? Tokens.hover : Tokens.hover
+                                        border.color: Tokens.border
                                         border.width: 1
 
                                         Text {
@@ -6462,7 +6770,7 @@ FloatingWindow {
                                             font.family: Tokens.fontSans
                                             font.pixelSize: Tokens.fontSizeXs
                                             font.weight: Font.Medium
-                                            color: "#F5F6F8"
+                                            color: Tokens.textPrimary
                                         }
 
                                         MouseArea {
@@ -6483,8 +6791,8 @@ FloatingWindow {
                                         Layout.fillWidth: true
                                         implicitHeight: 32
                                         radius: 10
-                                        color: cacheClrMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.06)
-                                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                                        color: cacheClrMouse.containsMouse ? Tokens.hover : Tokens.hover
+                                        border.color: Tokens.border
                                         border.width: 1
 
                                         Text {
@@ -6493,7 +6801,7 @@ FloatingWindow {
                                             font.family: Tokens.fontSans
                                             font.pixelSize: Tokens.fontSizeXs
                                             font.weight: Font.Medium
-                                            color: "#F5F6F8"
+                                            color: Tokens.textPrimary
                                         }
 
                                         MouseArea {
@@ -6608,7 +6916,7 @@ FloatingWindow {
                         Layout.fillWidth: true
                         implicitHeight: 46
                         radius: 12
-                        color: "#1B1E28"
+                        color: Tokens.surfaceElevated
                         border.color: lockscreenCustomPanel.saveFailed ? Tokens.red : Tokens.accentMauve
                         border.width: 1
 
@@ -6626,15 +6934,15 @@ FloatingWindow {
                                 font.family: Tokens.fontSans
                                 font.pixelSize: Tokens.fontSizeSm
                                 font.weight: Font.Medium
-                                color: lockscreenCustomPanel.saveFailed ? "#FCA5A5" : "#F5F6F8"
+                                color: lockscreenCustomPanel.saveFailed ? Tokens.danger : Tokens.textPrimary
                             }
 
                             Rectangle {
                                 implicitWidth: discardLsLbl.implicitWidth + 20
                                 implicitHeight: 30
                                 radius: 8
-                                color: discardLsMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
-                                border.color: Qt.rgba(1, 1, 1, 0.10)
+                                color: discardLsMouse.containsMouse ? Tokens.hover : Tokens.hover
+                                border.color: Tokens.border
                                 border.width: 1
 
                                 Text {
@@ -6643,7 +6951,7 @@ FloatingWindow {
                                     text: "Discard"
                                     font.family: Tokens.fontSans
                                     font.pixelSize: Tokens.fontSizeXs
-                                    color: "#D1D5DB"
+                                    color: Tokens.textPrimary
                                 }
 
                                 MouseArea {

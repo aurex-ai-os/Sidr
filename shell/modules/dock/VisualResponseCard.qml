@@ -19,7 +19,7 @@ Rectangle {
     readonly property bool hasPayload: !!(visualPayload && typeof visualPayload === "object" && Array.isArray(visualPayload.blocks) && visualPayload.blocks.length > 0)
     readonly property bool useLight: !!(visualPayload && visualPayload.theme_hint === "light")
     readonly property color surfaceBg: useLight ? "#FFFFFF" : Qt.rgba(Tokens.mantle.r, Tokens.mantle.g, Tokens.mantle.b, 0.92)
-    readonly property color tileBg: useLight ? "#F3F4F6" : Qt.rgba(1, 1, 1, 0.04)
+    readonly property color tileBg: useLight ? "#F3F4F6" : Tokens.hover
     readonly property color borderClr: useLight ? "#D1D5DB" : Tokens.borderSubtle
     readonly property color textClr: useLight ? "#111827" : Tokens.text
     readonly property color subtextClr: useLight ? "#4B5563" : Tokens.subtext0
@@ -454,7 +454,7 @@ Rectangle {
                                         anchors.centerIn: parent
                                         text: "✓"
                                         font.pixelSize: 8
-                                        color: "#0B0C0E"
+                                        color: Tokens.accentForeground
                                     }
                                 }
                                 Text {
