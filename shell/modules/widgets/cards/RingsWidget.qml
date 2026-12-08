@@ -21,6 +21,7 @@ StyledRect {
     property int gpuPct: 0
     property int gpuTemp: 0
     property bool gpuAvailable: false
+    property bool _hasNvidiaSmi: false
 
     property real _prevTotal: 0
     property real _prevIdle: 0
@@ -32,14 +33,13 @@ StyledRect {
     }
 
     function refreshGpu() {
-        if (!gpuProc.running) {
+        if (card._hasNvidiaSmi && !gpuProc.running) {
             gpuProc.running = true;
         }
     }
 
     Component.onCompleted: {
         card.refreshCpuRam();
-        card.refreshGpu();
     }
 
     onDesktopCoveredChanged: {
@@ -101,7 +101,19 @@ StyledRect {
         }
     }
 
-    // Separate low-frequency GPU telemetry ONLY while desktop is uncovered, letting RTX 3050 sleep in P8 idle
+    Process {
+        id: nvidiaProbeProc
+        command: ["sh", "-c", "command -v nvidia-smi >/dev/null 2>&1 && echo 1 || echo 0"]
+        running: true
+        stdout: StdioCollector {
+            onStreamFinished: {
+                card._hasNvidiaSmi = (text || "").trim() === "1";
+                if (card._hasNvidiaSmi) card.refreshGpu();
+            }
+        }
+    }
+
+    // Separate low-frequency GPU telemetry ONLY when nvidia-smi exists and desktop is uncovered
     Process {
         id: gpuProc
         command: [
@@ -138,7 +150,7 @@ StyledRect {
 
     Timer {
         interval: 20000
-        running: card.visible && !card.desktopCovered
+        running: card._hasNvidiaSmi && card.visible && !card.desktopCovered
         repeat: true
         onTriggered: card.refreshGpu()
     }

@@ -183,7 +183,7 @@ hl.layer_rule({
 
 hl.layer_rule({
     name         = "blur-quickshell",
-    match        = { namespace = "^(quickshell|ai-native-shell.*)$" },
+    match        = { namespace = "^ai-native-shell-(panel|notch|dock|dock-ai|dock-ai-popup|dock-music|dock-music-popup|dock-tooltip|dock-menu|quicksettings|notification-center|notifications|bluetooth|sound|parcel|switcher|volume-osd|displaymode|lockscreen-preview|open-with|snap-layouts|snap-assist|capture)$" },
     blur         = true,
     ignore_alpha = 0.2,
     xray         = false,

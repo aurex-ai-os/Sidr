@@ -345,7 +345,7 @@ Item {
             return { col: [0.204, 0.831, 0.600], tint: 0.35, eye: "happy", badge: "dot", bounces: false, scans: false, breathes: false, zz: false, sweat: false, look: null, tilt: 0 };
         }
         if (st === "sleeping") {
-            return { col: [0.580, 0.635, 0.722], tint: 0.32, eye: "closed", badge: "", bounces: false, scans: false, breathes: true, zz: true, sweat: false, look: null, tilt: 0 };
+            return { col: [0.580, 0.635, 0.722], tint: 0.32, eye: "closed", badge: "", bounces: false, scans: false, breathes: false, zz: false, sweat: false, look: null, tilt: 0 };
         }
         if (st === "dizzy") {
             return { col: [0.957, 0.447, 0.714], tint: 0.70, eye: "spiral", badge: "", bounces: false, scans: false, breathes: false, zz: false, sweat: false, look: null, tilt: 0 };
@@ -420,7 +420,10 @@ Item {
                 { target:  0.0,  duration: 90, ease: "out" }
             ]);
         } else if (st !== "idle") {
-            buddy.blink();
+            if (st !== "sleeping") buddy.blink();
+        }
+        if (st !== "sleeping" && !blinkWakeTimer.running) {
+            buddy._scheduleNextBlink();
         }
         buddy._wakeEngine();
     }
@@ -430,7 +433,13 @@ Item {
     onPointerActiveChanged: buddy._wakeEngine()
     onBusyLevelChanged: buddy._wakeEngine()
     onVisibleChanged: {
-        if (visible && !reducedMotion) buddy._wakeEngine();
+        if (visible && !reducedMotion) {
+            buddy._wakeEngine();
+            if (buddy.effectiveState !== "sleeping") buddy._scheduleNextBlink();
+        } else {
+            buddy._engineActive = false;
+            blinkWakeTimer.stop();
+        }
     }
     onReducedMotionChanged: {
         if (reducedMotion) {
@@ -468,7 +477,9 @@ Item {
                     buddy._wakeEngine();
                 }
             }
-            buddy._scheduleNextBlink();
+            if (buddy.visible && !buddy.reducedMotion && buddy.effectiveState !== "sleeping") {
+                buddy._scheduleNextBlink();
+            }
         }
     }
 
@@ -628,20 +639,27 @@ Item {
 
             buddyCanvas.requestPaint();
 
-            // Settle engine back to 0% CPU when strictly idle & at rest
+            // Settle engine back to 0% CPU when strictly at rest (idle or sleeping)
             const hasTw = Object.keys(buddy._tweens).length > 0;
+            const restingState = (st === "idle" || st === "sleeping");
             const settled = !hasTw
                 && buddy._particles.length === 0
                 && buddy._eyeOverride === ""
                 && now >= buddy._idleGlanceUntil
                 && !buddy.pointerActive
-                && st === "idle"
+                && !cfg.scans
+                && !cfg.bounces
+                && !cfg.breathes
+                && !cfg.zz
+                && restingState
                 && Math.abs(buddy._yaw - ty) < 0.004
                 && Math.abs(buddy._pitch - tp) < 0.004
+                && Math.abs(buddy._tilt - tgTilt) < 0.004
                 && Math.abs(buddy._sx - 1.0) < 0.004
                 && Math.abs(buddy._sy - 1.0) < 0.004
                 && Math.abs(buddy._oy) < 0.004
-                && Math.abs(buddy._tint) < 0.01;
+                && Math.abs(buddy._tint - buddy._tintT) < 0.01
+                && (Math.abs(buddy._col[0] - buddy._colT[0]) + Math.abs(buddy._col[1] - buddy._colT[1]) + Math.abs(buddy._col[2] - buddy._colT[2])) < 0.02;
             if (settled) {
                 buddy._engineActive = false;
             }

@@ -8,7 +8,7 @@ QtObject {
     property var mediaService: null
 
     readonly property var filteredPlayers: {
-        const vals = Mpris.players ? Mpris.players.values : [];
+        const vals = (Mpris.players && Mpris.players.values) ? Mpris.players.values : [];
         const out = [];
         for (let i = 0; i < vals.length; i++) {
             if (vals[i]) out.push(vals[i]);
@@ -18,23 +18,24 @@ QtObject {
 
     property var _selectedPlayer: null
     readonly property var activePlayer: {
-        if (root._selectedPlayer && root.filteredPlayers.indexOf(root._selectedPlayer) >= 0)
+        const list = root.filteredPlayers || [];
+        if (root._selectedPlayer && list.indexOf(root._selectedPlayer) >= 0)
             return root._selectedPlayer;
         if (root.mediaService && root.mediaService.activePlayer)
             return root.mediaService.activePlayer;
-        for (let i = 0; i < root.filteredPlayers.length; i++) {
-            if (root.filteredPlayers[i].isPlaying) return root.filteredPlayers[i];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].isPlaying) return list[i];
         }
-        return root.filteredPlayers.length > 0 ? root.filteredPlayers[0] : null;
+        return list.length > 0 ? list[0] : null;
     }
 
-    readonly property bool canGoNext: Boolean(root.activePlayer && root.activePlayer.canGoNext === true)
-    readonly property bool canGoPrevious: Boolean(root.activePlayer && root.activePlayer.canGoPrevious === true)
-    readonly property bool canTogglePlaying: Boolean(root.activePlayer && root.activePlayer.canTogglePlaying === true)
-    readonly property bool shuffleSupported: Boolean(root.activePlayer && root.activePlayer.shuffleSupported === true)
-    readonly property bool loopSupported: Boolean(root.activePlayer && root.activePlayer.loopSupported === true)
-    readonly property bool hasShuffle: Boolean(root.activePlayer && root.activePlayer.shuffle === true)
-    readonly property int loopState: (root.activePlayer && root.activePlayer.loopState !== undefined) ? Number(root.activePlayer.loopState) : 0
+    readonly property bool canGoNext: { const p = root.activePlayer; return Boolean(p && p.canGoNext === true); }
+    readonly property bool canGoPrevious: { const p = root.activePlayer; return Boolean(p && p.canGoPrevious === true); }
+    readonly property bool canTogglePlaying: { const p = root.activePlayer; return Boolean(p && p.canTogglePlaying === true); }
+    readonly property bool shuffleSupported: { const p = root.activePlayer; return Boolean(p && p.shuffleSupported === true); }
+    readonly property bool loopSupported: { const p = root.activePlayer; return Boolean(p && p.loopSupported === true); }
+    readonly property bool hasShuffle: { const p = root.activePlayer; return Boolean(p && p.shuffle === true); }
+    readonly property int loopState: { const p = root.activePlayer; return (p && p.loopState !== undefined) ? Number(p.loopState) : 0; }
 
     function setActivePlayer(p) { root._selectedPlayer = p; }
     function cyclePlayer(step) {

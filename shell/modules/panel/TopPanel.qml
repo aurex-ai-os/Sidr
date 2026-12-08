@@ -374,7 +374,7 @@ PanelWindow {
     }
 
     Timer {
-        interval: 1500
+        interval: 15000
         running: panel.activeWinValid || Hyprland.activeToplevel !== null
         repeat: true
         triggeredOnStart: true

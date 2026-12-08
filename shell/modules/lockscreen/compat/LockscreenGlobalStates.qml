@@ -11,12 +11,16 @@ QtObject {
     property var sidrConfigStore: null
 
     readonly property var wallpaperManager: QtObject {
-        readonly property string wallpaperDir: (root.sidrConfigStore && root.sidrConfigStore.wallpaperDir)
-                                             ? String(root.sidrConfigStore.wallpaperDir)
-                                             : ((Quickshell.env("HOME") || "/home/hell") + "/Pictures")
-        readonly property string effectiveWallpaper: (root.sidrConfigStore && root.sidrConfigStore.wallpaperPath)
-                                                   ? String(root.sidrConfigStore.wallpaperPath)
-                                                   : "/usr/share/wallpapers/City-Horizon/contents/images/1920x1080.jpg"
+        readonly property string wallpaperDir: {
+            const store = root.sidrConfigStore;
+            const d = store ? store.wallpaperDir : undefined;
+            return d ? String(d) : ((Quickshell.env("HOME") || "/home/hell") + "/Pictures");
+        }
+        readonly property string effectiveWallpaper: {
+            const store = root.sidrConfigStore;
+            const p = store ? store.wallpaperPath : undefined;
+            return p ? String(p) : "/usr/share/wallpapers/City-Horizon/contents/images/1920x1080.jpg";
+        }
         readonly property string currentWallpaper: effectiveWallpaper
         function getLockscreenFramePath(p) { return p; }
     }

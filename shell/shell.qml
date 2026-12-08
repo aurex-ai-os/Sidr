@@ -343,8 +343,8 @@ ShellRoot {
 
     Timer {
         id: singleBarWatchdogTimer
-        interval: 4000
-        repeat: true
+        interval: 6000
+        repeat: false
         running: true
         onTriggered: {
             if (!singleBarEnforceProc.running) {

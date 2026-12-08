@@ -108,3 +108,28 @@ def test_fingerprint_config_and_pam_policy(tmp_path: Path) -> None:
     assert res2["pam"]["login"]["enabled"] is False
     assert res2["pam"]["sudo"]["enabled"] is False
     assert "pam_fprintd.so" not in login_pam.read_text(encoding="utf-8")
+
+
+def test_fingerprint_usb_hardware_diagnostic(tmp_path: Path) -> None:
+    usb_dev = tmp_path / "usb_devices" / "1-5"
+    usb_dev.mkdir(parents=True)
+    (usb_dev / "idVendor").write_text("06cb\n", encoding="utf-8")
+    (usb_dev / "idProduct").write_text("00be\n", encoding="utf-8")
+
+    found = fp_mod.detect_usb_fingerprint_hardware(tmp_path / "usb_devices")
+    assert len(found) == 1
+    assert found[0]["id"] == "06cb:00be"
+    assert "synaTudor" in found[0]["note"]
+
+
+def test_gestures_hyprland_loader_uses_dofile_when_present(tmp_path: Path) -> None:
+    lua_entry = tmp_path / "hyprland.lua"
+    lua_entry.write_text('dofile(luaDir .. "/input.lua")\n', encoding="utf-8")
+    gestures_mod._ensure_hyprland_lua_requires_gestures(lua_entry)
+    assert 'dofile(luaDir .. "/gestures.lua")' in lua_entry.read_text(encoding="utf-8")
+    assert 'require("gestures")' not in lua_entry.read_text(encoding="utf-8")
+
+    req_entry = tmp_path / "hyprland_req.lua"
+    req_entry.write_text('require("input")\n', encoding="utf-8")
+    gestures_mod._ensure_hyprland_lua_requires_gestures(req_entry)
+    assert 'require("gestures")' in req_entry.read_text(encoding="utf-8")

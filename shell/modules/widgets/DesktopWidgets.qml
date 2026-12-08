@@ -296,19 +296,37 @@ PanelWindow {
 
     Process {
         id: windowCheckProc
-        command: [
-            "sh", "-c",
-            "ws=$(hyprctl -j activeworkspace 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get(\"id\", \"\"))' 2>/dev/null); hyprctl -j clients 2>/dev/null | python3 -c 'import json,sys; ws=sys.argv[1]; cs=json.load(sys.stdin); print(\"1\" if any(c.get(\"mapped\") and not c.get(\"hidden\") and str(c.get(\"workspace\",{}).get(\"id\",\"\"))==ws and not str(c.get(\"workspace\",{}).get(\"name\",\"\")).startswith(\"special:minimized\") for c in cs) else \"0\")' \"$ws\" 2>/dev/null || echo 0"
-        ]
+        command: ["hyprctl", "-j", "clients"]
         running: false
         stdout: StdioCollector {
-            onStreamFinished: widgets.hasActiveWindow = (text || "").trim() === "1"
+            onStreamFinished: {
+                let active = false;
+                try {
+                    const wsId = (Hyprland && Hyprland.focusedWorkspace) ? String(Hyprland.focusedWorkspace.id) : "";
+                    const clients = JSON.parse(text || "[]");
+                    if (Array.isArray(clients) && wsId !== "") {
+                        for (let i = 0; i < clients.length; i++) {
+                            const c = clients[i];
+                            if (!c || !c.mapped || c.hidden) continue;
+                            const cWsId = c.workspace ? String(c.workspace.id) : "";
+                            const cWsName = (c.workspace && c.workspace.name) ? String(c.workspace.name) : "";
+                            if (cWsId === wsId && cWsName.indexOf("special:minimized") !== 0) {
+                                active = true;
+                                break;
+                            }
+                        }
+                    }
+                } catch (e) {
+                    active = false;
+                }
+                widgets.hasActiveWindow = active;
+            }
         }
     }
 
     Timer {
         id: checkDebounce
-        interval: 80
+        interval: 150
         repeat: false
         onTriggered: widgets.checkActiveWorkspaceWindows()
     }
@@ -318,7 +336,17 @@ PanelWindow {
         ignoreUnknownSignals: true
         function onRawEvent(event) {
             const n = event ? String(event.name || "") : "";
-            if (n.indexOf("window") >= 0 || n.indexOf("workspace") >= 0 || n.indexOf("special") >= 0 || n === "focusedmon") {
+            if (n === "movewindow" || n === "movewindowv2" || n === "resizewindow"
+                || n === "windowtitle" || n === "windowtitlev2") {
+                return;
+            }
+            if (n === "openwindow" || n === "closewindow"
+                || n === "activewindow" || n === "activewindowv2"
+                || n === "workspace" || n === "workspacev2"
+                || n === "activespecial" || n === "activespecialv2"
+                || n === "changefloatingmode" || n === "fullscreen"
+                || n === "destroyworkspace" || n === "destroyworkspacev2"
+                || n === "focusedmon" || n === "minimized") {
                 if ((n === "activewindow" || n === "activewindowv2" || n === "workspace" || n === "workspacev2") && scratchpadLoader.item) {
                     (scratchpadLoader.item as ScratchpadWidget).clearFocus();
                 }

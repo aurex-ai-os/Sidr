@@ -993,7 +993,7 @@ install_files() {
 exec-once = quickshell -p $QS_TARGET/shell.qml
 $( [[ -f "$HOME/.local/share/hyprland-sidr/libsidr-minimize.so" ]] && echo "plugin = $HOME/.local/share/hyprland-sidr/libsidr-minimize.so" )
 
-layerrule = blur on, ignore_alpha 0.2, match:namespace ^(quickshell|ai-native-shell.*)$
+layerrule = blur on, ignore_alpha 0.2, match:namespace ^ai-native-shell-(panel|notch|dock|dock-ai|dock-ai-popup|dock-music|dock-music-popup|dock-tooltip|dock-menu|quicksettings|notification-center|notifications|bluetooth|sound|parcel|switcher|volume-osd|displaymode|lockscreen-preview|open-with|snap-layouts|snap-assist|capture)$
 layerrule = blur on, ignore_alpha 0.15, match:namespace ^ai-native-shell-overview$
 layerrule = no_screen_share on, match:namespace ^ai-native-shell-recording-indicator$
 windowrule = float on, center on, match:class ^(.*\.exe|wine.*|explorer\.exe)$

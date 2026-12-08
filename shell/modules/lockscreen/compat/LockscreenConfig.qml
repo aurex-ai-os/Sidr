@@ -16,9 +16,10 @@ Item {
     readonly property string lockscreenPath: root.configDir + "/lockscreen-customizer.json"
 
     readonly property int animDuration: Tokens.reducedMotion ? 0 : Tokens.animNormal
-    readonly property int roundness: (root.sidrConfigStore && root.sidrConfigStore.windowRounding !== undefined)
-                                     ? Number(root.sidrConfigStore.windowRounding)
-                                     : 13
+    readonly property int roundness: {
+        const store = root.sidrConfigStore;
+        return (store && store.windowRounding !== undefined) ? Number(store.windowRounding) : 13;
+    }
 
     readonly property var theme: QtObject {
         readonly property string font: Tokens.fontSans
@@ -32,9 +33,11 @@ Item {
     }
 
     readonly property var bar: QtObject {
-        readonly property bool use12hFormat: Boolean(root.sidrConfigStore
-                                             && root.sidrConfigStore.clockFormat
-                                             && String(root.sidrConfigStore.clockFormat).indexOf("AP") >= 0)
+        readonly property bool use12hFormat: {
+            const store = root.sidrConfigStore;
+            const fmt = store ? store.clockFormat : undefined;
+            return Boolean(fmt && String(fmt).indexOf("AP") >= 0);
+        }
     }
 
     property var customLockscreenData: null

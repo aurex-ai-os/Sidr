@@ -27,11 +27,11 @@ from pathlib import Path
 from typing import Any
 
 try:
-    import libevdev
+    import libevdev  # type: ignore[import-untyped]
     from libevdev import EV_ABS, EV_KEY
 except ImportError:
-    libevdev = None  # type: ignore[assignment]
-    EV_ABS = EV_KEY = None  # type: ignore[assignment]
+    libevdev = None
+    EV_ABS = EV_KEY = None
 
 CONFIG_DIR = Path.home() / ".config" / "ai-native-shell"
 CONFIG_PATH = CONFIG_DIR / "gestures.json"
@@ -41,7 +41,11 @@ LOG_PATH = CACHE_DIR / "sidr-gestures.log"
 RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp")
 SHOW_DESKTOP_STATE = RUNTIME_DIR / "sidr-show-desktop.json"
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+# Preserve logical symlink path (e.g. ~/projects/ai-native-shell) so `quickshell ipc -p`
+# matches running instances launched via symlink rather than resolved target path
+REPO_ROOT = Path(os.path.abspath(__file__)).parent.parent
+if not (REPO_ROOT / "shell" / "shell.qml").exists():
+    REPO_ROOT = Path(__file__).resolve().parent.parent
 SHELL_QML = REPO_ROOT / "shell" / "shell.qml"
 DEFAULT_HYPR_LUA = Path.home() / ".config" / "hypr" / "lua" / "gestures.lua"
 REPO_HYPR_LUA = REPO_ROOT / "integrations" / "hyprland" / "gestures.lua"
@@ -391,18 +395,33 @@ def render_hyprland_lua(cfg: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _ensure_hyprland_lua_requires_gestures() -> None:
-    hypr_main = Path.home() / ".config" / "hypr" / "hyprland.lua"
-    if not hypr_main.is_file():
+def _ensure_hyprland_lua_requires_gestures(hypr_main: Path | None = None) -> None:
+    target = hypr_main or (Path.home() / ".config" / "hypr" / "hyprland.lua")
+    if not target.is_file():
         return
-    txt = hypr_main.read_text(encoding="utf-8")
-    if 'require("gestures")' in txt or "require('gestures')" in txt:
+    txt = target.read_text(encoding="utf-8")
+    if (
+        'require("gestures")' in txt
+        or "require('gestures')" in txt
+        or "gestures.lua" in txt
+    ):
         return
-    if 'require("input")' in txt:
-        txt = txt.replace('require("input")', 'require("input")\nrequire("gestures")', 1)
+    uses_dofile = "dofile(" in txt
+    loader_line = 'dofile(luaDir .. "/gestures.lua")' if uses_dofile else 'require("gestures")'
+    if uses_dofile:
+        if 'dofile(luaDir .. "/input.lua")' in txt:
+            txt = txt.replace(
+                'dofile(luaDir .. "/input.lua")',
+                f'dofile(luaDir .. "/input.lua")\n{loader_line}',
+                1,
+            )
+        else:
+            txt = txt.rstrip() + f"\n{loader_line}\n"
+    elif 'require("input")' in txt:
+        txt = txt.replace('require("input")', f'require("input")\n{loader_line}', 1)
     else:
-        txt = txt.rstrip() + '\nrequire("gestures")\n'
-    hypr_main.write_text(txt, encoding="utf-8")
+        txt = txt.rstrip() + f"\n{loader_line}\n"
+    target.write_text(txt, encoding="utf-8")
 
 
 def apply_gestures(cfg: dict[str, Any], *, reload_hypr: bool = True) -> dict[str, Any]:

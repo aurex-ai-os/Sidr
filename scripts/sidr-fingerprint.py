@@ -93,6 +93,83 @@ def _current_user() -> str:
     return os.environ.get("SUDO_USER") or os.environ.get("USER") or getpass.getuser()
 
 
+FINGERPRINT_USB_VENDORS: dict[str, str] = {
+    "06cb": "Synaptics",
+    "27c6": "Goodix",
+    "138a": "Validity/Synaptics",
+    "04f3": "Elan",
+    "1c7a": "EgisTec",
+    "08ff": "AuthenTec",
+    "147e": "Upek",
+    "0483": "STMicroelectronics",
+}
+
+KNOWN_UNSUPPORTED_USB_READERS: dict[str, str] = {
+    "06cb:00be": (
+        "Synaptics Tudor/Prometheus USB fingerprint reader (06cb:00be) detected, "
+        "which is not supported by mainline libfprint; requires libfprint-tod + synaTudor."
+    ),
+}
+
+
+def detect_usb_fingerprint_hardware(sys_usb_root: Path | None = None) -> list[dict[str, str]]:
+    """Scan sysfs USB devices for fingerprint sensors when fprintd reports none."""
+    root = sys_usb_root or Path("/sys/bus/usb/devices")
+    if not root.is_dir():
+        return []
+    found: list[dict[str, str]] = []
+    seen_ids: set[str] = set()
+    try:
+        entries = sorted(root.iterdir(), key=lambda p: p.name)
+    except OSError:
+        return []
+    for dev_dir in entries:
+        vid_file = dev_dir / "idVendor"
+        pid_file = dev_dir / "idProduct"
+        if not (vid_file.is_file() and pid_file.is_file()):
+            continue
+        try:
+            vid = vid_file.read_text(encoding="utf-8").strip().lower()
+            pid = pid_file.read_text(encoding="utf-8").strip().lower()
+        except OSError:
+            continue
+        usbid = f"{vid}:{pid}"
+        if usbid in seen_ids:
+            continue
+        product = ""
+        manufacturer = ""
+        try:
+            p_file = dev_dir / "product"
+            if p_file.is_file():
+                product = p_file.read_text(encoding="utf-8").strip()
+            m_file = dev_dir / "manufacturer"
+            if m_file.is_file():
+                manufacturer = m_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            pass
+        looks_like_fp = (
+            vid in FINGERPRINT_USB_VENDORS
+            or usbid in KNOWN_UNSUPPORTED_USB_READERS
+            or "fingerprint" in product.lower()
+            or "biometric" in product.lower()
+            or "tudor" in product.lower()
+        )
+        if not looks_like_fp:
+            continue
+        seen_ids.add(usbid)
+        vendor_name = manufacturer or FINGERPRINT_USB_VENDORS.get(vid, "USB")
+        label = product or f"{vendor_name} Fingerprint Sensor ({usbid})"
+        found.append(
+            {
+                "id": usbid,
+                "vendor": vendor_name,
+                "product": label,
+                "note": KNOWN_UNSUPPORTED_USB_READERS.get(usbid, ""),
+            }
+        )
+    return found
+
+
 def detect_fprintd_devices() -> list[dict[str, str]]:
     """Query D-Bus net.reactivated.Fprint.Manager for connected fingerprint readers."""
     devices: list[dict[str, str]] = []
@@ -389,20 +466,34 @@ def delete_finger(finger: str | None, user: str | None = None) -> dict[str, Any]
     }
 
 
-def collect_status() -> dict[str, Any]:
+def collect_status(sys_usb_root: Path | None = None) -> dict[str, Any]:
     cfg = load_config()
     devices = detect_fprintd_devices()
     enrolled, list_err = list_enrolled_fingers()
     fprintd_installed = bool(shutil.which("fprintd-list") and shutil.which("fprintd-enroll"))
+    usb_readers = detect_usb_fingerprint_hardware(sys_usb_root) if len(devices) == 0 else []
+    diagnostic = list_err
+    if len(devices) == 0 and usb_readers:
+        specific_note = next((r["note"] for r in usb_readers if r.get("note")), "")
+        if specific_note:
+            diagnostic = specific_note
+        else:
+            first = usb_readers[0]
+            diagnostic = (
+                f"USB sensor {first['id']} ({first['product']}) detected, "
+                "but fprintd/libfprint does not claim it."
+            )
     pam_status = inspect_pam_status()
     return {
         "ok": True,
         "fprintdInstalled": fprintd_installed,
         "hasReader": len(devices) > 0,
+        "usbHardwareDetected": len(usb_readers) > 0 or len(devices) > 0,
+        "usbReaders": usb_readers,
         "devices": devices,
         "enrolledFingers": enrolled,
         "fingerChoices": FINGER_CHOICES,
-        "diagnosticError": list_err,
+        "diagnosticError": diagnostic,
         "pam": pam_status,
         "config": cfg,
     }

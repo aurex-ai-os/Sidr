@@ -1323,6 +1323,7 @@ PanelWindow {
 
                 AiBuddyAvatar {
                     id: collapsedBuddy
+                    visible: aiWin.enabled && (aiWin.revealed || aiCard.opacity > 0.01)
                     Layout.alignment: Qt.AlignVCenter
                     buddySize: aiWin.diskSize + 6
                     stateName: (aiWin.buddyState === "idle" && aiWin.userTyping) ? "question" : aiWin.buddyState
