@@ -83,7 +83,19 @@ FloatingWindow {
     readonly property string setupBinfmtPath: Tokens.repoRoot + "/scripts/setup-binfmt.sh"
     readonly property string setupVmPath: Tokens.repoRoot + "/scripts/setup-winapps-vm.sh"
     readonly property string syncSddmScriptPath: Tokens.repoRoot + "/scripts/sync-sddm-avatar.sh"
+    readonly property string syncSddmWallpaperScriptPath: Tokens.repoRoot + "/scripts/sync-sddm-wallpaper.sh"
     readonly property string sddmThemePath: Tokens.repoRoot + "/integrations/sddm/sidr"
+
+    // SDDM Wallpaper state
+    property string sddmWallpaperMode: "static" // "static" | "live"
+    property string sddmWallpaperSourcePath: ""
+    property string sddmWallpaperCurrentBg: "assets/wallpaper.jpg"
+    property string sddmWallpaperCurrentLive: ""
+    property int sddmWallpaperBlur: 24
+    property int sddmWallpaperDim: 18
+    property bool sddmThemeInstalled: true
+    property bool sddmWallpaperBusy: false
+    property string sddmWallpaperStatus: ""
 
     // Profile state (loaded lazily on Profile tab)
     property int _profileLoadedRev: 0
@@ -137,6 +149,7 @@ FloatingWindow {
         { id: "quick", label: "Home", icon: "sparkles" },
         { header: true, label: "PERSONAL" },
         { id: "profile", label: "Profile", icon: "user" },
+        { id: "fingerprint", label: "Fingerprint", icon: "fingerprint" },
         { id: "personalisation", label: "Appearance", icon: "palette" },
         { id: "background", label: "Desktop & Widgets", icon: "image" },
         { id: "interface", label: "Dock & Interface", icon: "sliders" },
@@ -144,6 +157,7 @@ FloatingWindow {
         { id: "general", label: "General", icon: "settings" },
         { id: "bar", label: "Menu Bar", icon: "fullscreen" },
         { id: "shortcuts", label: "Keyboard", icon: "keyboard" },
+        { id: "gestures", label: "Touchpad & Gestures", icon: "touchpad" },
         { id: "controllers", label: "Controllers", icon: "gamepad" },
         { id: "updates", label: "Software Updates", icon: "refresh" },
         { header: true, label: "APPS & SERVICES" },
@@ -322,6 +336,15 @@ FloatingWindow {
         if (win.activeTab === "controllers") {
             controllersTab.loadStatus();
         }
+        if (win.activeTab === "gestures") {
+            gesturesTab.loadStatus();
+        }
+        if (win.activeTab === "fingerprint") {
+            fingerprintTab.loadStatus();
+        }
+        if (win.activeTab === "personalisation" || win.activeTab === "quick") {
+            win.loadSddmWallpaperStatus();
+        }
         if (win.activeTab === "updates") {
             updatesTab.onTabActivated();
         }
@@ -486,6 +509,13 @@ FloatingWindow {
                     win.profileAvatarPath = chosen;
                     win._avatarUrlRev += 1;
                     win.profileAvatarUrl = "file://" + chosen + "?rev=" + win._avatarUrlRev;
+                } else if (win.browseKind === "sddm_wallpaper") {
+                    win.sddmWallpaperSourcePath = chosen;
+                    const low = chosen.toLowerCase();
+                    const isLiveExt = low.endsWith(".mp4") || low.endsWith(".webm") || low.endsWith(".mkv")
+                                      || low.endsWith(".mov") || low.endsWith(".m4v") || low.endsWith(".avi")
+                                      || low.endsWith(".ogv") || low.endsWith(".gif") || low.endsWith(".apng");
+                    win.sddmWallpaperMode = isLiveExt ? "live" : "static";
                 }
             }
         }
@@ -1383,6 +1413,67 @@ FloatingWindow {
         sddmAvatarSyncProc.running = true;
     }
 
+    function loadSddmWallpaperStatus() {
+        if (sddmWallpaperStatusProc.running) return;
+        sddmWallpaperStatusProc._rawOut = "";
+        sddmWallpaperStatusProc.running = true;
+    }
+
+    function applySddmWallpaper(modeOverride, pathOverride) {
+        if (win.sddmWallpaperBusy) return;
+        const mode = (modeOverride && modeOverride !== "") ? modeOverride : win.sddmWallpaperMode;
+        const path = (pathOverride && pathOverride !== "") ? pathOverride : win.sddmWallpaperSourcePath;
+        if (!path || path.trim() === "") {
+            win.sddmWallpaperStatus = "Choose a wallpaper file first (or click Use Desktop Wallpaper)";
+            return;
+        }
+        win.sddmWallpaperMode = mode;
+        win.sddmWallpaperSourcePath = path;
+        win.sddmWallpaperBusy = true;
+        win.sddmWallpaperStatus = "Applying " + mode + " wallpaper to SDDM…";
+        sddmWallpaperApplyProc._rawOut = "";
+        sddmWallpaperApplyProc.command = [
+            "sh", "-c",
+            "SCRIPT=\"$1\"; MODE=\"$2\"; FILE=\"$3\"; BLUR=\"$4\"; DIM=\"$5\"; THEME=\"$6\"; "
+            + "if command -v pkexec >/dev/null 2>&1; then "
+            + "  pkexec \"$SCRIPT\" --mode \"$MODE\" --path \"$FILE\" --blur \"$BLUR\" --dim \"$DIM\" --theme-src \"$THEME\"; "
+            + "elif sudo -n true 2>/dev/null; then "
+            + "  sudo -n \"$SCRIPT\" --mode \"$MODE\" --path \"$FILE\" --blur \"$BLUR\" --dim \"$DIM\" --theme-src \"$THEME\"; "
+            + "else exit 1; fi",
+            "_",
+            win.syncSddmWallpaperScriptPath,
+            mode,
+            path,
+            String(win.sddmWallpaperBlur),
+            String(win.sddmWallpaperDim),
+            win.sddmThemePath
+        ];
+        sddmWallpaperApplyProc.running = false;
+        sddmWallpaperApplyProc.running = true;
+    }
+
+    function syncDesktopWallpaperToSddm() {
+        if (!win.configStore) return;
+        const mode = win.configStore.wallpaperMode === "live" ? "live" : "static";
+        const path = mode === "live" ? win.configStore.liveWallpaperPath : win.configStore.wallpaperPath;
+        if (!path || path.trim() === "") {
+            win.sddmWallpaperStatus = "No active desktop wallpaper path configured";
+            return;
+        }
+        win.applySddmWallpaper(mode, path);
+    }
+
+    function browseSddmWallpaper() {
+        if (browseProc.running) return;
+        win.browseKind = "sddm_wallpaper";
+        browseProc.command = [
+            "kdialog", "--title", "Choose SDDM Wallpaper (Static Image or Live Video/GIF)",
+            "--getopenfilename", win.wallpaperLibraryPath,
+            "Wallpapers (*.png *.jpg *.jpeg *.webp *.bmp *.mp4 *.webm *.mkv *.mov *.m4v *.gif *.apng)"
+        ];
+        browseProc.running = true;
+    }
+
     function browseAvatar() {
         if (browseProc.running) return;
         win.browseKind = "avatar";
@@ -1399,7 +1490,10 @@ FloatingWindow {
         if (activeTab === "profile") win.loadProfileData();
         if (activeTab === "exe") win.loadExeStatus();
         if (activeTab === "shortcuts") shortcutsTab.loadShortcuts();
+        if (activeTab === "gestures") gesturesTab.loadStatus();
+        if (activeTab === "fingerprint") fingerprintTab.loadStatus();
         if (activeTab === "controllers") controllersTab.loadStatus();
+        if (activeTab === "personalisation" || activeTab === "quick") win.loadSddmWallpaperStatus();
         if (activeTab === "updates") updatesTab.onTabActivated();
         win.scrollNavToActive();
     }
@@ -1412,6 +1506,48 @@ FloatingWindow {
         stdout: StdioCollector {
             onStreamFinished: {
                 win.mpvpaperInstalled = text.trim() === "1";
+            }
+        }
+    }
+
+    Process {
+        id: sddmWallpaperStatusProc
+        property string _rawOut: ""
+        command: [win.syncSddmWallpaperScriptPath, "--status"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: sddmWallpaperStatusProc._rawOut = (text || "").trim()
+        }
+        onExited: function(_code) {
+            try {
+                const obj = JSON.parse(sddmWallpaperStatusProc._rawOut || "{}");
+                if (obj && obj.ok) {
+                    win.sddmThemeInstalled = !!obj.themeInstalled;
+                    win.sddmWallpaperMode = (obj.mode === "live") ? "live" : "static";
+                    win.sddmWallpaperCurrentBg = obj.background || "assets/wallpaper.jpg";
+                    win.sddmWallpaperCurrentLive = obj.liveBackground || "";
+                    if (obj.blur !== undefined) win.sddmWallpaperBlur = Number(obj.blur);
+                    if (obj.dim !== undefined) win.sddmWallpaperDim = Number(obj.dim);
+                }
+            } catch (_e) {}
+        }
+    }
+
+    Process {
+        id: sddmWallpaperApplyProc
+        property string _rawOut: ""
+        command: ["true"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: sddmWallpaperApplyProc._rawOut = (text || "").trim()
+        }
+        onExited: function(code) {
+            win.sddmWallpaperBusy = false;
+            if (code === 0) {
+                win.sddmWallpaperStatus = "✓ Updated SDDM " + win.sddmWallpaperMode + " wallpaper";
+                win.loadSddmWallpaperStatus();
+            } else {
+                win.sddmWallpaperStatus = "SDDM update cancelled or failed (exit " + code + ")";
             }
         }
     }
@@ -2566,6 +2702,267 @@ FloatingWindow {
                                             }
                                         }
                                     }
+                                }
+                            }
+
+                            // 1B. SDDM LOGIN WALLPAPER CARD (STATIC & LIVE)
+                            SettingsCard {
+                                visible: win.matchesSearch("personalisation", "personalisation wallpaper sddm login greeter static image live video gif blur dim", "wallpaper")
+                                         || (win.searching && "sddm login greeter wallpaper static live video gif".indexOf(win.searchQuery.trim().toLowerCase()) >= 0)
+                                title: "SDDM Login Screen Wallpaper"
+                                subtitle: "Set a static image or live video/GIF background for the Sidr SDDM login screen"
+
+                                SettingsSegmentedRow {
+                                    label: "SDDM Wallpaper Mode"
+                                    description: "Static renders a high-res image; Live loops a silent video or animated GIF in SDDM"
+                                    currentValue: win.sddmWallpaperMode
+                                    options: [
+                                        { value: "static", label: "Static Image" },
+                                        { value: "live", label: "Live Video / GIF" }
+                                    ]
+                                    onSelected: function(v) { win.sddmWallpaperMode = v; }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: sddmInfoCol.implicitHeight + 14
+                                    radius: 10
+                                    color: Tokens.glassRecessed
+                                    border.width: 1
+                                    border.color: Tokens.border
+
+                                    ColumnLayout {
+                                        id: sddmInfoCol
+                                        anchors.fill: parent
+                                        anchors.margins: 8
+                                        spacing: 2
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: win.sddmThemeInstalled
+                                                  ? ("Current SDDM: " + (win.sddmWallpaperCurrentLive !== "" ? ("LIVE · " + win.sddmWallpaperCurrentLive) : ("STATIC · " + win.sddmWallpaperCurrentBg)))
+                                                  : "Sidr SDDM theme not installed in /usr/share/sddm/themes/sidr"
+                                            font.family: Tokens.fontMono
+                                            font.pixelSize: 10
+                                            color: Tokens.textPrimary
+                                            elide: Text.ElideMiddle
+                                        }
+
+                                        Text {
+                                            visible: win.sddmWallpaperSourcePath !== ""
+                                            Layout.fillWidth: true
+                                            text: "Selected: " + win.sddmWallpaperSourcePath
+                                            font.family: Tokens.fontMono
+                                            font.pixelSize: 10
+                                            color: Tokens.accent
+                                            elide: Text.ElideMiddle
+                                        }
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Tokens.spaceXs
+
+                                    StyledRect {
+                                        variant: "pill"
+                                        hovered: sddmSyncDesktopMouse.containsMouse
+                                        opacity: (win.sddmThemeInstalled && !win.sddmWallpaperBusy) ? 1.0 : 0.45
+                                        implicitHeight: 34
+                                        implicitWidth: sddmSyncDesktopTxt.implicitWidth + 18
+                                        radius: 10
+
+                                        Text {
+                                            id: sddmSyncDesktopTxt
+                                            anchors.centerIn: parent
+                                            text: "Use Current Desktop Wallpaper"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.DemiBold
+                                            color: Tokens.textPrimary
+                                        }
+
+                                        MouseArea {
+                                            id: sddmSyncDesktopMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            enabled: win.sddmThemeInstalled && !win.sddmWallpaperBusy
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win.syncDesktopWallpaperToSddm()
+                                        }
+                                    }
+
+                                    StyledRect {
+                                        variant: "pill"
+                                        hovered: sddmBrowseMouse.containsMouse
+                                        opacity: !win.sddmWallpaperBusy ? 1.0 : 0.45
+                                        implicitHeight: 34
+                                        implicitWidth: sddmBrowseTxt.implicitWidth + 18
+                                        radius: 10
+
+                                        Text {
+                                            id: sddmBrowseTxt
+                                            anchors.centerIn: parent
+                                            text: "Browse File…"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.DemiBold
+                                            color: Tokens.textPrimary
+                                        }
+
+                                        MouseArea {
+                                            id: sddmBrowseMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            enabled: !win.sddmWallpaperBusy
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win.browseSddmWallpaper()
+                                        }
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+
+                                    StyledRect {
+                                        variant: "focus"
+                                        hovered: sddmApplyMouse.containsMouse
+                                        opacity: (win.sddmThemeInstalled && win.sddmWallpaperSourcePath !== "" && !win.sddmWallpaperBusy) ? 1.0 : 0.45
+                                        implicitHeight: 34
+                                        implicitWidth: sddmApplyTxt.implicitWidth + 22
+                                        radius: 10
+
+                                        Text {
+                                            id: sddmApplyTxt
+                                            anchors.centerIn: parent
+                                            text: win.sddmWallpaperBusy ? "Applying…" : "Apply to SDDM"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.DemiBold
+                                            color: Tokens.accentForeground
+                                        }
+
+                                        MouseArea {
+                                            id: sddmApplyMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            enabled: win.sddmThemeInstalled && win.sddmWallpaperSourcePath !== "" && !win.sddmWallpaperBusy
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win.applySddmWallpaper("", "")
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    visible: win.allWallpaperItems.length > 0
+                                    Layout.fillWidth: true
+                                    text: "QUICK PICK FROM LIBRARY (" + (win.sddmWallpaperMode === "live" ? "LIVE" : "STATIC") + ")"
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: 10
+                                    font.weight: Font.Bold
+                                    font.letterSpacing: 0.8
+                                    color: Tokens.subtext0
+                                }
+
+                                GridLayout {
+                                    visible: win.allWallpaperItems.length > 0
+                                    Layout.fillWidth: true
+                                    columns: Math.max(1, Math.floor(width / 165))
+                                    columnSpacing: Tokens.spaceXs
+                                    rowSpacing: Tokens.spaceXs
+
+                                    Repeater {
+                                        model: win.allWallpaperItems.filter(function(item) { return item.kind === win.sddmWallpaperMode; }).slice(0, 8)
+
+                                        delegate: Rectangle {
+                                            id: sddmTile
+                                            required property var modelData
+                                            readonly property bool isSelected: win.sddmWallpaperSourcePath === sddmTile.modelData.path
+                                            Layout.preferredWidth: 156
+                                            implicitHeight: 88
+                                            radius: 10
+                                            color: Tokens.surface0
+                                            border.width: sddmTile.isSelected ? 2 : 1
+                                            border.color: sddmTile.isSelected ? Tokens.accent : Tokens.rimHighlight
+                                            clip: true
+
+                                            Image {
+                                                anchors.fill: parent
+                                                source: sddmTile.modelData.kind === "static"
+                                                        ? ("file://" + sddmTile.modelData.path)
+                                                        : (sddmTile.modelData.thumb ? ("file://" + sddmTile.modelData.thumb) : "")
+                                                fillMode: Image.PreserveAspectCrop
+                                                visible: sddmTile.modelData.kind === "static" || Boolean(sddmTile.modelData.thumb)
+                                                asynchronous: true
+                                                sourceSize.width: 320
+                                                sourceSize.height: 180
+                                            }
+
+                                            MonoIcon {
+                                                anchors.centerIn: parent
+                                                name: "video"
+                                                size: 20
+                                                color: sddmTile.isSelected ? Tokens.accent : Tokens.subtext0
+                                                visible: sddmTile.modelData.kind === "live" && !sddmTile.modelData.thumb
+                                            }
+
+                                            Rectangle {
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.bottom: parent.bottom
+                                                height: 22
+                                                color: Qt.rgba(Tokens.background.r, Tokens.background.g, Tokens.background.b, 0.72)
+
+                                                Text {
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: 6
+                                                    anchors.rightMargin: 6
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    elide: Text.ElideRight
+                                                    text: sddmTile.modelData.name
+                                                    font.family: Tokens.fontSans
+                                                    font.pixelSize: 9
+                                                    color: sddmTile.isSelected ? Tokens.accent : Tokens.text
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: win.sddmWallpaperSourcePath = sddmTile.modelData.path
+                                            }
+                                        }
+                                    }
+                                }
+
+                                SettingsSliderRow {
+                                    label: "SDDM Background Blur"
+                                    description: "Frosted glass blur strength on the login screen"
+                                    from: 0
+                                    to: 100
+                                    stepSize: 2
+                                    suffix: "%"
+                                    value: win.sddmWallpaperBlur
+                                    onValueEdited: function(v) { win.sddmWallpaperBlur = Math.round(v); }
+                                }
+
+                                SettingsSliderRow {
+                                    label: "SDDM Background Dim"
+                                    description: "Dark scrim over SDDM wallpaper for legible glass text"
+                                    from: 0
+                                    to: 80
+                                    stepSize: 2
+                                    suffix: "%"
+                                    value: win.sddmWallpaperDim
+                                    onValueEdited: function(v) { win.sddmWallpaperDim = Math.round(v); }
+                                }
+
+                                Text {
+                                    visible: win.sddmWallpaperStatus !== ""
+                                    Layout.fillWidth: true
+                                    text: win.sddmWallpaperStatus
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: Tokens.fontSizeXs
+                                    color: win.sddmWallpaperStatus.indexOf("✓") >= 0 ? Tokens.success : Tokens.warning
+                                    wrapMode: Text.WordWrap
                                 }
                             }
 
@@ -3898,6 +4295,22 @@ FloatingWindow {
                                 id: controllersTab
                                 Layout.fillWidth: true
                                 visible: win.matchesSearch("controllers", "controller controllers gamepad joystick xbox ps5 ps4 dualsense switch nintendo cheap generic auto sync keys remap deadzone trigger competitive esports gta minecraft")
+                                tabVisible: win.open && visible
+                            }
+
+                            // 6d. TOUCHPAD & WINDOWS GESTURES TAB
+                            GesturesTab {
+                                id: gesturesTab
+                                Layout.fillWidth: true
+                                visible: win.matchesSearch("gestures", "touchpad trackpad gestures windows precision swipe 3-finger 4-finger tap pinch natural scroll sensitivity overview show desktop switch apps virtual desktop")
+                                tabVisible: win.open && visible
+                            }
+
+                            // 6e. FINGERPRINT & BIOMETRICS TAB
+                            FingerprintTab {
+                                id: fingerprintTab
+                                Layout.fillWidth: true
+                                visible: win.matchesSearch("fingerprint", "fingerprint biometrics touch id sensor fprintd enroll verify pam lockscreen sddm sudo")
                                 tabVisible: win.open && visible
                             }
 

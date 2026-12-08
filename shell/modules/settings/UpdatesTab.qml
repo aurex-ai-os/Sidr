@@ -792,8 +792,8 @@ ColumnLayout {
         subtitle: "Control how updates are checked, synced, and applied on your system"
 
         SettingsToggleRow {
-            label: "Auto-check GitHub when opening Updates"
-            description: "Fetch the latest commits and releases from GitHub automatically"
+            label: "Auto-check GitHub & notify on new updates"
+            description: "Check GitHub on startup and every 2 hours, and push an install notification when a new update arrives"
             checked: root.configStore ? root.configStore.updatesAutoCheck : true
             onToggled: function(val) {
                 if (root.configStore) {

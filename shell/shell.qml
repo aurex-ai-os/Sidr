@@ -39,6 +39,11 @@ ShellRoot {
     property bool nightLightUseHyprsunset: false
     property bool nightLightProbeDone: false
     property bool _initialRuntimeRestored: false
+    property bool _updateCheckForceNotify: false
+    property bool _updateInstallBusy: false
+    property string _pendingUpdateTarget: ""
+    readonly property string updaterScriptPath: Tokens.repoRoot + "/scripts/sidr-updater.py"
+    readonly property string reloadShellScriptPath: Tokens.repoRoot + "/integrations/hyprland/scripts/reload-shell.sh"
 
     function applyNightLightRuntime(enabled) {
         if (!root.nightLightProbeDone) return;
@@ -102,6 +107,84 @@ ShellRoot {
         } else {
             Quickshell.execDetached([script]);
         }
+    }
+
+    function checkForUpdates(forceNotify) {
+        if (updateCheckProc.running || root._updateInstallBusy) return;
+        root._updateCheckForceNotify = !!forceNotify;
+        updateCheckProc._rawOut = "";
+        updateCheckProc.running = true;
+    }
+
+    function installShellUpdate(targetRef, stashDirty) {
+        if (root._updateInstallBusy || updateInstallProc.running) return;
+        root._updateInstallBusy = true;
+        root._pendingUpdateTarget = String(targetRef || "");
+        const args = ["python3", root.updaterScriptPath, "install"];
+        if (root._pendingUpdateTarget !== "") {
+            args.push("--target");
+            args.push(root._pendingUpdateTarget);
+        }
+        if (stashDirty) {
+            args.push("--stash-dirty");
+        }
+        if (cfgStore.updatesSyncConfig) {
+            args.push("--sync-config");
+        }
+        updateInstallProc._rawOut = "";
+        updateInstallProc.command = args;
+        updateInstallProc.running = true;
+    }
+
+    function notifyUpdateFromPayload(res, forceNotify) {
+        if (!res || !res.ok || !res.updateAvailable) return;
+        if (!forceNotify && !res.isNewUnnotifiedUpdate) return;
+
+        const targetRef = String(res.recommendedTarget || "");
+        const versionLabel = String(res.remoteVersion || (res.newerRelease && res.newerRelease.tag) || "New");
+        const behind = Number(res.behindCount || 0);
+        const subject = String(res.remoteSubject || (res.newerRelease && res.newerRelease.name) || "");
+        let bodyText = "";
+        if (behind > 0) {
+            bodyText = behind + " new commit" + (behind === 1 ? "" : "s") + " on GitHub";
+            if (subject !== "") bodyText += " · " + subject;
+        } else if (res.newerRelease && res.newerRelease.tag) {
+            bodyText = "New release " + res.newerRelease.tag + " is ready to install.";
+        } else {
+            bodyText = String(res.statusMessage || "A new Sidr update is available.");
+        }
+
+        if (res.updateKey && res.updateKey !== "") {
+            updateMarkNotifiedProc.command = [
+                "python3",
+                root.updaterScriptPath,
+                "mark-notified",
+                "--key",
+                String(res.updateKey)
+            ];
+            updateMarkNotifiedProc.running = false;
+            updateMarkNotifiedProc.running = true;
+        }
+
+        notifService.pushInternalNotification({
+            appName: "Sidr Updater",
+            appIcon: "sidr",
+            summary: "Sidr Update Available (" + versionLabel + ")",
+            body: bodyText,
+            timeoutMs: 12000,
+            actions: [
+                {
+                    identifier: "install",
+                    text: "Install Update",
+                    invoke: function() { root.installShellUpdate(targetRef, false); }
+                },
+                {
+                    identifier: "details",
+                    text: "View Details",
+                    invoke: function() { root.launchSettingsApp("updates"); }
+                }
+            ]
+        });
     }
 
     ConfigStore {
@@ -311,6 +394,145 @@ ShellRoot {
             "infinity"
         ]
         running: cfgStore.caffeineEnabled
+    }
+
+    // Background GitHub Update Checker & One-Click Notification Installer
+    Timer {
+        id: startupUpdateTimer
+        interval: 15000
+        repeat: false
+        running: cfgStore.loadedFromFile && cfgStore.updatesAutoCheck
+        onTriggered: root.checkForUpdates(false)
+    }
+
+    Timer {
+        id: periodicUpdateTimer
+        interval: 7200000
+        repeat: true
+        running: cfgStore.loadedFromFile && cfgStore.updatesAutoCheck
+        onTriggered: root.checkForUpdates(false)
+    }
+
+    Timer {
+        id: updateReloadTimer
+        interval: 1200
+        repeat: false
+        onTriggered: Quickshell.execDetached([
+            "sh", "-c", "setsid -f \"$1\" >/dev/null 2>&1", "reload-shell", root.reloadShellScriptPath
+        ])
+    }
+
+    Process {
+        id: updateCheckProc
+        property string _rawOut: ""
+        command: ["python3", root.updaterScriptPath, "check"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: updateCheckProc._rawOut = (text || "").trim()
+        }
+        onExited: function(_code) {
+            const raw = updateCheckProc._rawOut;
+            updateCheckProc._rawOut = "";
+            const force = root._updateCheckForceNotify;
+            root._updateCheckForceNotify = false;
+            if (raw === "") return;
+            try {
+                const res = JSON.parse(raw);
+                root.notifyUpdateFromPayload(res, force);
+            } catch (_e) {}
+        }
+    }
+
+    Process {
+        id: updateMarkNotifiedProc
+        command: ["true"]
+        running: false
+    }
+
+    Process {
+        id: updateInstallProc
+        property string _rawOut: ""
+        command: ["true"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: updateInstallProc._rawOut = (text || "").trim()
+        }
+        onExited: function(_code) {
+            root._updateInstallBusy = false;
+            const targetRef = root._pendingUpdateTarget;
+            root._pendingUpdateTarget = "";
+            let res = null;
+            try {
+                res = JSON.parse(updateInstallProc._rawOut || "{}");
+            } catch (_e) {
+                res = null;
+            }
+            updateInstallProc._rawOut = "";
+
+            if (res && res.ok) {
+                const autoReload = cfgStore.updatesAutoReload;
+                notifService.pushInternalNotification({
+                    appName: "Sidr Updater",
+                    appIcon: "sidr",
+                    summary: "Sidr Update Installed",
+                    body: String(res.message || "Update installed cleanly.")
+                          + (autoReload ? " Reloading shell…" : ""),
+                    timeoutMs: 8000,
+                    actions: autoReload ? [] : [
+                        {
+                            identifier: "reload",
+                            text: "Reload Shell",
+                            invoke: function() {
+                                Quickshell.execDetached([
+                                    "sh", "-c", "setsid -f \"$1\" >/dev/null 2>&1",
+                                    "reload-shell", root.reloadShellScriptPath
+                                ]);
+                            }
+                        }
+                    ]
+                });
+                if (autoReload) {
+                    updateReloadTimer.restart();
+                }
+            } else if (res && res.needsStash) {
+                notifService.pushInternalNotification({
+                    appName: "Sidr Updater",
+                    appIcon: "sidr",
+                    summary: "Local Changes Detected",
+                    body: "Working tree has " + String(res.dirtyCount || "local")
+                          + " uncommitted change(s). Stash them and install?",
+                    timeoutMs: 14000,
+                    actions: [
+                        {
+                            identifier: "stash_install",
+                            text: "Stash & Install",
+                            invoke: function() { root.installShellUpdate(targetRef, true); }
+                        },
+                        {
+                            identifier: "open_updates",
+                            text: "Open Updates",
+                            invoke: function() { root.launchSettingsApp("updates"); }
+                        }
+                    ]
+                });
+            } else {
+                notifService.pushInternalNotification({
+                    appName: "Sidr Updater",
+                    appIcon: "sidr",
+                    summary: "Sidr Update Failed",
+                    body: String((res && res.message) ? res.message : "Could not apply update."),
+                    critical: true,
+                    timeoutMs: 12000,
+                    actions: [
+                        {
+                            identifier: "open_updates",
+                            text: "Open Updates",
+                            invoke: function() { root.launchSettingsApp("updates"); }
+                        }
+                    ]
+                });
+            }
+        }
     }
 
     DesktopCanvas {
@@ -1094,6 +1316,14 @@ ShellRoot {
 
         function playBootAnimation(): void {
             root.playBootAnimation();
+        }
+
+        function checkForUpdates(forceNotify: bool): void {
+            root.checkForUpdates(!!forceNotify);
+        }
+
+        function installShellUpdate(targetRef: string): void {
+            root.installShellUpdate(targetRef || "", false);
         }
     }
 }

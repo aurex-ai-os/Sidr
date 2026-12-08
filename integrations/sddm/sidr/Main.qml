@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Effects
+import QtMultimedia
 
 Rectangle {
     id: root
@@ -14,6 +15,16 @@ Rectangle {
     readonly property string cfgFontSans: (typeof config !== "undefined" && config.Font) ? config.Font : "Inter"
     readonly property string cfgFontMono: (typeof config !== "undefined" && config.MonoFont) ? config.MonoFont : "JetBrainsMono Nerd Font"
     readonly property string cfgClockFmt: (typeof config !== "undefined" && config.ClockFormat) ? config.ClockFormat : "HH:mm"
+    readonly property string cfgWallpaperMode: (typeof config !== "undefined" && config.WallpaperMode) ? String(config.WallpaperMode).toLowerCase() : "static"
+    readonly property string cfgLiveBackground: (typeof config !== "undefined" && config.LiveBackground) ? String(config.LiveBackground).trim() : ""
+    readonly property bool cfgIsLive: root.cfgWallpaperMode === "live" && root.cfgLiveBackground !== ""
+    readonly property bool cfgIsLiveGif: root.cfgIsLive && (root.cfgLiveBackground.toLowerCase().endsWith(".gif") || root.cfgLiveBackground.toLowerCase().endsWith(".apng") || root.cfgLiveBackground.toLowerCase().endsWith(".webp"))
+    readonly property real cfgBackgroundBlur: (typeof config !== "undefined" && config.BackgroundBlur !== undefined && config.BackgroundBlur !== "")
+                                              ? Math.max(0, Math.min(100, Number(config.BackgroundBlur)))
+                                              : -1
+    readonly property real cfgBackgroundDim: (typeof config !== "undefined" && config.BackgroundDim !== undefined && config.BackgroundDim !== "")
+                                             ? Math.max(0, Math.min(100, Number(config.BackgroundDim)))
+                                             : -1
     readonly property color accentPrimary: (typeof config !== "undefined" && config.PrimaryColor) ? config.PrimaryColor : "#cba6f7"
     readonly property color accentCyan: (typeof config !== "undefined" && config.AccentColor) ? config.AccentColor : "#88c0d0"
     readonly property color glassSurface: "#b5161b26"
@@ -168,6 +179,18 @@ Rectangle {
         target: (typeof sddm !== "undefined") ? sddm : null
         ignoreUnknownSignals: true
 
+        function onInformationMessage(message) {
+            if (message && String(message).trim() !== "") {
+                root.statusText = String(message).trim();
+            }
+        }
+
+        function onErrorMessage(message) {
+            if (message && String(message).trim() !== "") {
+                root.errorText = String(message).trim();
+            }
+        }
+
         function onLoginFailed() {
             root.authenticating = false;
             root.statusText = "";
@@ -250,42 +273,80 @@ Rectangle {
         }
     }
 
-    // Wallpaper backdrop (user's synced wallpaper -> fallback vector gradient)
-    Image {
-        id: bgImage
+    // Wallpaper backdrop (static image or live video/GIF -> fallback vector gradient)
+    Item {
+        id: backdropStage
         anchors.fill: parent
-        source: root.usePrimaryWallpaper && typeof config !== "undefined" && config.Background
-                ? config.Background
-                : "assets/backdrop.svg"
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true
-        visible: false
-        onStatusChanged: {
-            if (status === Image.Error && root.usePrimaryWallpaper) {
-                root.usePrimaryWallpaper = false;
+
+        Image {
+            id: bgImage
+            anchors.fill: parent
+            source: root.usePrimaryWallpaper && typeof config !== "undefined" && config.Background
+                    ? config.Background
+                    : "assets/backdrop.svg"
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            onStatusChanged: {
+                if (status === Image.Error && root.usePrimaryWallpaper) {
+                    root.usePrimaryWallpaper = false;
+                }
+            }
+        }
+
+        AnimatedImage {
+            id: bgAnimated
+            anchors.fill: parent
+            source: root.cfgIsLiveGif ? root.cfgLiveBackground : ""
+            playing: root.cfgIsLiveGif
+            fillMode: Image.PreserveAspectCrop
+            visible: root.cfgIsLiveGif && status === Image.Ready
+        }
+
+        Loader {
+            id: bgVideoLoader
+            anchors.fill: parent
+            active: root.cfgIsLive && !root.cfgIsLiveGif
+            sourceComponent: Item {
+                anchors.fill: parent
+
+                VideoOutput {
+                    id: sddmVideoOut
+                    anchors.fill: parent
+                    fillMode: VideoOutput.PreserveAspectCrop
+                }
+
+                MediaPlayer {
+                    id: sddmVideoPlayer
+                    source: root.cfgLiveBackground
+                    videoOutput: sddmVideoOut
+                    loops: MediaPlayer.Infinite
+                    activeAudioTrack: -1
+                    Component.onCompleted: play()
+                }
             }
         }
     }
 
-    Image {
-        id: rawBackdropVisible
-        anchors.fill: parent
-        source: bgImage.source
-        fillMode: Image.PreserveAspectCrop
-        visible: bgImage.status === Image.Ready
-    }
-
     MultiEffect {
         anchors.fill: parent
-        source: bgImage
-        visible: bgImage.status === Image.Ready
+        source: backdropStage
+        visible: bgImage.status === Image.Ready || bgAnimated.visible || bgVideoLoader.active
         blurEnabled: true
         blurMax: 42
-        blur: root.isInteractive ? 0.52 : 0.24
+        blur: root.cfgBackgroundBlur >= 0
+              ? (root.isInteractive ? Math.min(1.0, (root.cfgBackgroundBlur / 100.0) + 0.22) : (root.cfgBackgroundBlur / 100.0))
+              : (root.isInteractive ? 0.52 : 0.24)
 
         Behavior on blur {
             NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
         }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        color: "#000000"
+        opacity: root.cfgBackgroundDim >= 0 ? (root.cfgBackgroundDim / 100.0) : 0.0
+        visible: opacity > 0
     }
 
     // Subtle dark atmosphere scrim so frosted glass always remains crisp

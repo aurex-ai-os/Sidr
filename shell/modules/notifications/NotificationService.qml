@@ -17,6 +17,7 @@ Item {
     property var activePopups: []
     property var _timersById: ({})
     property double _lastSoundMs: 0
+    property int _nextInternalId: -1000
     readonly property string defaultSoundPath: decodeURIComponent(
         Qt.resolvedUrl("../../assets/sounds/notification-chime.wav").toString().replace(/^file:\/\//, "")
     )
@@ -368,6 +369,68 @@ Item {
         }
     }
 
+    function _enqueueRecord(record, soundSource) {
+        const nextHistory = [record].concat(
+            service.historyItems.filter(function(item) { return item.notifId !== record.notifId; })
+        );
+        if (nextHistory.length > service.maxHistory) {
+            nextHistory.length = service.maxHistory;
+        }
+        service.historyItems = nextHistory;
+
+        if (!service.dndEnabled) {
+            // Append newest at end so Ambxst StackView slides to newest (length - 1)
+            const filtered = service.activePopups.filter(function(p) { return p.notifId !== record.notifId; });
+            filtered.push(record);
+            if (filtered.length > service.maxPopups) {
+                const dropped = filtered.splice(0, filtered.length - service.maxPopups);
+                for (let i = 0; i < dropped.length; i++) {
+                    service._destroyTimer(dropped[i].notifId);
+                }
+            }
+            service.activePopups = filtered;
+            service._createOrRestartTimer(record);
+            service.playNotificationSound(soundSource);
+        }
+
+        service.notify(record);
+    }
+
+    function pushInternalNotification(opts) {
+        const o = opts || {};
+        const nid = service._nextInternalId--;
+        const nowMs = Date.now();
+        const rawExpireMs = (o.timeoutMs && Number(o.timeoutMs) > 0) ? Math.round(Number(o.timeoutMs)) : 0;
+        const timeoutMs = rawExpireMs > 0
+                          ? rawExpireMs
+                          : ((service.configStore && service.configStore.notificationTimeoutMs)
+                             ? service.configStore.notificationTimeoutMs
+                             : service.defaultTimeoutMs);
+        const urgencyVal = o.critical
+                           ? NotificationUrgency.Critical
+                           : ((o.urgency !== undefined) ? o.urgency : NotificationUrgency.Normal);
+        const record = {
+            id: nid,
+            notifId: nid,
+            notification: null,
+            appName: String(o.appName || "Sidr"),
+            appIcon: String(o.appIcon || "sidr"),
+            image: String(o.image || ""),
+            summary: String(o.summary || ""),
+            body: String(o.body || ""),
+            urgency: urgencyVal,
+            actions: Array.isArray(o.actions) ? o.actions : [],
+            time: nowMs,
+            timestamp: Qt.formatTime(new Date(nowMs), "HH:mm"),
+            unread: true,
+            rawExpireTimeout: rawExpireMs,
+            timeoutMs: timeoutMs,
+            isCached: false
+        };
+        service._enqueueRecord(record, { urgency: urgencyVal, hints: null });
+        return nid;
+    }
+
     NotificationServer {
         id: server
         keepOnReload: true
@@ -410,30 +473,7 @@ Item {
                 isCached: false
             };
 
-            const nextHistory = [record].concat(
-                service.historyItems.filter(function(item) { return item.notifId !== notif.id; })
-            );
-            if (nextHistory.length > service.maxHistory) {
-                nextHistory.length = service.maxHistory;
-            }
-            service.historyItems = nextHistory;
-
-            if (!service.dndEnabled) {
-                // Append newest at end so Ambxst StackView slides to newest (length - 1)
-                const filtered = service.activePopups.filter(function(p) { return p.notifId !== notif.id; });
-                filtered.push(record);
-                if (filtered.length > service.maxPopups) {
-                    const dropped = filtered.splice(0, filtered.length - service.maxPopups);
-                    for (let i = 0; i < dropped.length; i++) {
-                        service._destroyTimer(dropped[i].notifId);
-                    }
-                }
-                service.activePopups = filtered;
-                service._createOrRestartTimer(record);
-                service.playNotificationSound(notif);
-            }
-
-            service.notify(record);
+            service._enqueueRecord(record, notif);
 
             notif.closed.connect(function(reason) {
                 service.dismissPopup(notif.id);

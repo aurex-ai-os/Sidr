@@ -455,12 +455,32 @@ def build_status_payload(fetch_remote: bool) -> dict[str, Any]:
     if slug and local_info.get("localShortSha") and remote_short and local_info.get("localSha") != comp.get("remoteSha"):
         compare_url = f"https://github.com/{slug}/compare/{local_info['localShortSha']}...{remote_short}"
 
+    recommended_target = ""
+    update_key = ""
+    if update_available:
+        if newer_release is not None and behind == 0 and newer_release.get("tag"):
+            recommended_target = f"refs/tags/{newer_release['tag']}"
+            update_key = f"tag:{newer_release['tag']}"
+        elif comp.get("remoteSha"):
+            recommended_target = remote_ref
+            update_key = f"sha:{comp['remoteSha']}"
+        elif newer_release is not None and newer_release.get("tag"):
+            recommended_target = f"refs/tags/{newer_release['tag']}"
+            update_key = f"tag:{newer_release['tag']}"
+
+    last_notified_key = str(cached.get("lastNotifiedKey") or "")
+    is_new_unnotified = bool(update_available and update_key and update_key != last_notified_key)
+
     payload = {
         "ok": status_kind != "error",
         **local_info,
         **comp,
         "remoteVersion": remote_version,
         "updateAvailable": update_available,
+        "updateKey": update_key,
+        "recommendedTarget": recommended_target,
+        "isNewUnnotifiedUpdate": is_new_unnotified,
+        "lastNotifiedKey": last_notified_key,
         "statusKind": status_kind,
         "statusMessage": status_msg,
         "fetchError": fetch_error,
@@ -674,12 +694,21 @@ def rollback_update(stash_dirty: bool) -> dict[str, Any]:
     }
 
 
+def mark_notified_key(key: str) -> dict[str, Any]:
+    cleaned = (key or "").strip()
+    cached = load_cached_state()
+    cached["lastNotifiedKey"] = cleaned
+    save_cached_state(cached)
+    return {"ok": True, "lastNotifiedKey": cleaned}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Sidr GitHub Updater")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("status", help="Read local version and cached GitHub comparison")
-    sub.add_parser("check", help="Fetch GitHub commits and releases live")
+    p_chk = sub.add_parser("check", help="Fetch GitHub commits and releases live")
+    p_chk.add_argument("--mark-notified", action="store_true", help="Record updateKey as notified when an update is found")
 
     p_inst = sub.add_parser("install", help="Install an update from GitHub")
     p_inst.add_argument("--target", default="", help="Git ref/branch/tag to install (default: origin/<branch>)")
@@ -689,16 +718,23 @@ def main(argv: list[str] | None = None) -> int:
     p_rb = sub.add_parser("rollback", help="Restore the previous commit recorded before last update")
     p_rb.add_argument("--stash-dirty", action="store_true", help="Auto-stash local edits before rolling back")
 
+    p_mn = sub.add_parser("mark-notified", help="Record an update key so duplicate update notifications are suppressed")
+    p_mn.add_argument("--key", required=True, help="Update key (e.g. sha:<hash> or tag:<tag>)")
+
     args = parser.parse_args(argv)
 
     if args.cmd == "status":
         res = build_status_payload(fetch_remote=False)
     elif args.cmd == "check":
         res = build_status_payload(fetch_remote=True)
+        if getattr(args, "mark_notified", False) and res.get("updateAvailable") and res.get("updateKey"):
+            mark_notified_key(str(res["updateKey"]))
     elif args.cmd == "install":
         res = install_update(args.target, args.stash_dirty, args.sync_config)
     elif args.cmd == "rollback":
         res = rollback_update(args.stash_dirty)
+    elif args.cmd == "mark-notified":
+        res = mark_notified_key(args.key)
     else:
         res = {"ok": False, "message": f"Unknown command: {args.cmd}"}
 

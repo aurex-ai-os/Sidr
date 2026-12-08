@@ -7,11 +7,14 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
+
+import pytest
 
 SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "sidr-updater.py"
 
 
-def _load_updater():
+def _load_updater() -> ModuleType:
     spec = importlib.util.spec_from_file_location("sidr_updater", SCRIPT_PATH)
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
@@ -36,7 +39,9 @@ def _init_repo_pair(tmp_path: Path) -> tuple[Path, Path, Path]:
     _git(bare, "init", "--bare", "-b", "main")
 
     seed = tmp_path / "seed"
-    subprocess.run(["git", "clone", str(bare), str(seed)], check=True, capture_output=True, text=True)
+    subprocess.run(
+        ["git", "clone", str(bare), str(seed)], check=True, capture_output=True, text=True
+    )
     _git(seed, "config", "user.email", "test@sidr.local")
     _git(seed, "config", "user.name", "Sidr Test")
     (seed / "README.md").write_text("v1\n", encoding="utf-8")
@@ -45,13 +50,15 @@ def _init_repo_pair(tmp_path: Path) -> tuple[Path, Path, Path]:
     _git(seed, "push", "-u", "origin", "main")
 
     clone = tmp_path / "local"
-    subprocess.run(["git", "clone", str(bare), str(clone)], check=True, capture_output=True, text=True)
+    subprocess.run(
+        ["git", "clone", str(bare), str(clone)], check=True, capture_output=True, text=True
+    )
     _git(clone, "config", "user.email", "test@sidr.local")
     _git(clone, "config", "user.name", "Sidr Test")
     return bare, seed, clone
 
 
-def test_parse_github_slug():
+def test_parse_github_slug() -> None:
     mod = _load_updater()
     assert mod.parse_github_slug("https://github.com/aurex-ai-os/Sidr.git") == "aurex-ai-os/Sidr"
     assert mod.parse_github_slug("git@github.com:aurex-ai-os/Sidr.git") == "aurex-ai-os/Sidr"
@@ -59,7 +66,9 @@ def test_parse_github_slug():
     assert mod.parse_github_slug("https://example.com/other/repo.git") == ""
 
 
-def test_updater_check_install_and_rollback(tmp_path: Path, monkeypatch):
+def test_updater_check_install_and_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     mod = _load_updater()
     _bare, seed, clone = _init_repo_pair(tmp_path)
 
@@ -86,6 +95,16 @@ def test_updater_check_install_and_rollback(tmp_path: Path, monkeypatch):
     assert checked["updateAvailable"] is True
     assert checked["behindCount"] == 1
     assert checked["commits"][0]["subject"] == "feat: add awesome v2 update"
+    assert checked["isNewUnnotifiedUpdate"] is True
+    assert checked["updateKey"] != ""
+    assert checked["recommendedTarget"] == "origin/main"
+
+    # Marking the update key notified suppresses duplicate alerts until a newer update arrives
+    rc_mark = mod.main(["mark-notified", "--key", checked["updateKey"]])
+    assert rc_mark == 0
+    rechecked = mod.build_status_payload(fetch_remote=False)
+    assert rechecked["isNewUnnotifiedUpdate"] is False
+    assert rechecked["lastNotifiedKey"] == checked["updateKey"]
 
     # Dirty tree refuses without auto-stash
     (clone / "local-note.txt").write_text("unsaved edit", encoding="utf-8")
@@ -107,7 +126,9 @@ def test_updater_check_install_and_rollback(tmp_path: Path, monkeypatch):
     assert (clone / "README.md").read_text(encoding="utf-8") == "v1\n"
 
 
-def test_updater_cli_status_json(tmp_path: Path, monkeypatch, capsys):
+def test_updater_cli_status_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     mod = _load_updater()
     _bare, _seed, clone = _init_repo_pair(tmp_path)
     monkeypatch.setattr(mod, "REPO_ROOT", clone)

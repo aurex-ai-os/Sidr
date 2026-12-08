@@ -24,6 +24,9 @@ Item {
     property string errorText: ""
     property int shakeCounter: 0
     property string _pendingPassword: ""
+    property bool fingerprintAvailable: false
+    property bool fingerprintAutoPrompt: true
+    property string fingerprintScriptPath: Tokens.repoRoot + "/scripts/sidr-fingerprint.py"
 
     readonly property string userName: Quickshell.env("USER") || "hell"
     readonly property string homeDir: Quickshell.env("HOME") || ("/home/" + lockRoot.userName)
@@ -57,10 +60,20 @@ Item {
         lockRoot.authenticating = false;
         lockRoot._pendingPassword = "";
         lockRoot.locked = true;
+        fpStatusProc.running = false;
+        fpStatusProc.running = true;
+    }
+
+    function startFingerprintAuth() {
+        if (!lockRoot.locked || !lockRoot.fingerprintAvailable) return;
+        if (pamCtx.active) return;
+        lockRoot.errorText = "";
+        lockRoot.statusText = "Touch fingerprint sensor…";
+        pamCtx.start();
     }
 
     function submitPassword(rawPwd) {
-        if (lockRoot.authenticating) return;
+        if (lockRoot.authenticating && !(pamCtx.active && !pamCtx.responseRequired)) return;
         const candidate = rawPwd || "";
         if (candidate === "") {
             lockRoot.errorText = "Enter password";
@@ -78,6 +91,8 @@ Item {
                 const resp = lockRoot._pendingPassword;
                 lockRoot._pendingPassword = "";
                 pamCtx.respond(resp);
+            } else {
+                lockRoot.statusText = "Password queued — finish or cancel sensor scan…";
             }
         } else {
             if (!pamCtx.start()) {
@@ -114,8 +129,12 @@ Item {
                 const resp = lockRoot._pendingPassword;
                 lockRoot._pendingPassword = "";
                 pamCtx.respond(resp);
-            } else if (pamCtx.messageIsError && (pamCtx.message || "") !== "") {
-                lockRoot.errorText = pamCtx.message;
+            } else if ((pamCtx.message || "") !== "") {
+                if (pamCtx.messageIsError) {
+                    lockRoot.errorText = pamCtx.message;
+                } else if (!pamCtx.responseRequired) {
+                    lockRoot.statusText = pamCtx.message;
+                }
             }
         }
 
@@ -145,6 +164,31 @@ Item {
                 : "Authentication error";
             lockRoot.shakeCounter++;
             lockRoot.authRejected();
+        }
+    }
+
+    Process {
+        id: fpStatusProc
+        property string _rawOut: ""
+        command: ["python3", lockRoot.fingerprintScriptPath, "status"]
+        running: false
+        onRunningChanged: { if (running) _rawOut = ""; }
+        stdout: StdioCollector { onStreamFinished: fpStatusProc._rawOut = (text || "").trim() }
+        onExited: function(_code) {
+            const raw = fpStatusProc._rawOut;
+            fpStatusProc._rawOut = "";
+            if (raw === "") return;
+            try {
+                const obj = JSON.parse(raw);
+                const cfg = (obj && obj.config) ? obj.config : ({});
+                const enrolled = (obj && Array.isArray(obj.enrolledFingers)) ? obj.enrolledFingers : [];
+                const pamLogin = !!(obj && obj.pam && obj.pam.login && obj.pam.login.enabled);
+                lockRoot.fingerprintAutoPrompt = cfg.auto_prompt_lockscreen !== false;
+                lockRoot.fingerprintAvailable = !!(cfg.enabled !== false && obj.hasReader && enrolled.length > 0 && pamLogin);
+                if (lockRoot.locked && lockRoot.fingerprintAvailable && lockRoot.fingerprintAutoPrompt && !pamCtx.active) {
+                    lockRoot.startFingerprintAuth();
+                }
+            } catch (_e) {}
         }
     }
 
@@ -244,6 +288,51 @@ Item {
                                 font.weight: Font.DemiBold
                                 color: Tokens.text
                             }
+                        }
+                    }
+
+                    // Fingerprint status / tap-to-scan pill
+                    StyledRect {
+                        visible: lockRoot.fingerprintAvailable
+                        anchors.bottom: parent.bottom
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottomMargin: 28
+                        z: 100
+                        variant: "popup"
+                        hovered: fpLockMouse.containsMouse
+                        radius: 18
+                        implicitHeight: 36
+                        implicitWidth: fpLockRow.implicitWidth + Tokens.spaceMd * 2
+                        border.color: lockRoot.errorText !== "" ? Tokens.danger : Tokens.accentBorder
+
+                        RowLayout {
+                            id: fpLockRow
+                            anchors.centerIn: parent
+                            spacing: 8
+
+                            MonoIcon {
+                                name: "fingerprint"
+                                size: 17
+                                color: lockRoot.errorText !== "" ? Tokens.danger : Tokens.accentMauve
+                            }
+
+                            Text {
+                                text: lockRoot.errorText !== ""
+                                      ? lockRoot.errorText
+                                      : (lockRoot.statusText !== "" ? lockRoot.statusText : "Touch fingerprint sensor or enter password")
+                                font.family: Tokens.fontSans
+                                font.pixelSize: Tokens.fontSizeXs
+                                font.weight: Font.Medium
+                                color: Tokens.textPrimary
+                            }
+                        }
+
+                        MouseArea {
+                            id: fpLockMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: lockRoot.startFingerprintAuth()
                         }
                     }
                 }
