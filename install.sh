@@ -22,13 +22,15 @@ SIDR_CFG_DIR="$HOME/.config/sidr"
 SIDR_DATA_DIR="$HOME/.local/share/sidr"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/$APP_ID"
 BACKUP_BASE="${XDG_STATE_HOME:-$HOME/.local/state}/$APP_ID/backups"
+SDDM_THEME_BACKUP="/var/lib/ai-native-shell/backups/sddm/sidr-theme.original"
 
 MODE="full"         # full | deps | config | sddm | uninstall
+MODE_SELECTED=false
 INSTALL_SDDM="ask"  # ask | true | false
 INSTALL_HERMES="ask"  # ask | true | false
 INSTALL_ZEN="ask"     # ask | true | false
 INSTALL_WINE="ask"    # ask | true | false
-SILENT_BOOT=false
+ARCH_SYSTEM_UPDATED=false
 SKIP_DEPS=false
 AUTO_YES=false
 DRY_RUN=false
@@ -105,8 +107,9 @@ Modifiers:
   --no-zen        Skip Zen browser installation
   --with-wine     Include optional Windows (.exe) tools (wine, winetricks, wine-gecko, 7z, ttf-liberation, wtype)
   --no-wine       Skip optional Windows (.exe) tools
-  --silent-boot   Configure zero-boot-menu silent boot (Plymouth sidr theme, timeout 0, silent kargs)
-  --yes, -y       Non-interactive mode (auto-accept required deps; optional SDDM still requires --with-sddm)
+  --silent-boot   Disabled: boot settings are no longer modified by the installer
+  --yes, -y       Non-interactive mode (auto-accept required deps; optional integrations remain opt-in)
+  --arch-system-updated Confirm Garuda/Arch was fully updated and rebooted before package installation
   --dry-run       Preview every step and command without making changes
   -h, --help      Show this help message and exit
 EOF
@@ -114,10 +117,20 @@ EOF
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --deps-only)   MODE="deps"; shift ;;
-        --config-only) MODE="config"; shift ;;
-        --sddm-only)   MODE="sddm"; INSTALL_SDDM="true"; shift ;;
-        --uninstall)   MODE="uninstall"; shift ;;
+        --deps-only|--config-only|--sddm-only|--uninstall)
+            if $MODE_SELECTED; then
+                err "Choose only one installer mode (got another mode flag: $1)."
+                exit 2
+            fi
+            MODE_SELECTED=true
+            case "$1" in
+                --deps-only) MODE="deps" ;;
+                --config-only) MODE="config" ;;
+                --sddm-only) MODE="sddm"; INSTALL_SDDM="true" ;;
+                --uninstall) MODE="uninstall" ;;
+            esac
+            shift
+            ;;
         --no-deps)     SKIP_DEPS=true; shift ;;
         --with-sddm)   INSTALL_SDDM="true"; shift ;;
         --no-sddm)     INSTALL_SDDM="false"; shift ;;
@@ -127,7 +140,12 @@ while [[ $# -gt 0 ]]; do
         --no-zen)      INSTALL_ZEN="false"; shift ;;
         --with-wine)   INSTALL_WINE="true"; shift ;;
         --no-wine)     INSTALL_WINE="false"; shift ;;
-        --silent-boot) SILENT_BOOT=true; shift ;;
+        --silent-boot)
+            err "--silent-boot is disabled: the old implementation changed bootloader/initramfs settings without a safe rollback."
+            err "Install Sidr without this option; configure Plymouth and boot settings separately after creating a recoverable system snapshot."
+            exit 2
+            ;;
+        --arch-system-updated) ARCH_SYSTEM_UPDATED=true; shift ;;
         --yes|-y)      AUTO_YES=true; shift ;;
         --dry-run)     DRY_RUN=true; shift ;;
         -h|--help)     usage; exit 0 ;;
@@ -248,6 +266,32 @@ ensure_sudo() {
         done
     ) &
     SUDO_KEEPALIVE_PID="$!"
+}
+
+ensure_arch_system_updated() {
+    $ARCH_SYSTEM_UPDATED && return 0
+    if $DRY_RUN; then
+        warn "Dry-run only: on Garuda/Arch, fully update and reboot the host before installing packages."
+        return 0
+    fi
+    if $AUTO_YES || [[ ! -t 0 ]]; then
+        err "Refusing Arch/Garuda package installation without --arch-system-updated."
+        err "First complete Garuda's full system update (garuda-update/update), reboot, then rerun with --arch-system-updated."
+        return 1
+    fi
+    printf "\n%sArch/Garuda safety check:%s Run the full distribution update and reboot before installing Sidr packages. Have you done that? [y/N]: " "$C_BOLD" "$C_RESET"
+    local reply=""
+    read -r reply || reply=""
+    case "${reply,,}" in
+        y|yes)
+            ARCH_SYSTEM_UPDATED=true
+            return 0
+            ;;
+        *)
+            err "Update and reboot Garuda/Arch first, then rerun the installer."
+            return 1
+            ;;
+    esac
 }
 
 detect_distro() {
@@ -608,23 +652,7 @@ cleanup_conflicting_notifiers() {
     fi
 
     warn "Conflicting notification daemon(s) detected: ${conflicts[*]}"
-    if $DRY_RUN; then
-        info "[DRY-RUN] Would prompt to stop/mask: ${conflicts[*]} so Quickshell claims org.freedesktop.Notifications."
-        return 0
-    fi
-
-    if _prompt_yn "${C_BOLD}Notification Ownership:${C_RESET} Stop & mask conflicting daemon(s) (${conflicts[*]}) so Sidr owns notifications? [Y/n]: " "true"; then
-        for svc in "${active_procs[@]}"; do
-            pkill -x "$svc" 2>/dev/null || true
-        done
-        for svc in "${active_units[@]}"; do
-            systemctl --user disable --now "$svc" 2>/dev/null || true
-            systemctl --user mask "$svc" 2>/dev/null || true
-        done
-        ok "Stopped & masked conflicting notification daemon(s): ${conflicts[*]}"
-    else
-        warn "Leaving ${conflicts[*]} active — Quickshell may not claim org.freedesktop.Notifications."
-    fi
+    warn "Leaving them untouched to preserve your existing desktop setup; Quickshell notifications may not appear until you choose one notification daemon."
 }
 
 install_deps() {
@@ -745,17 +773,20 @@ install_deps() {
             fi
             ;;
         arch)
-            ensure_sudo
             local pac_flags=(--needed)
             $AUTO_YES && pac_flags+=(--noconfirm)
             local -a repo_avail=()
             local -a aur_needed=()
 
             if $DRY_RUN; then
-                run_cmd sudo pacman -Syu "${pac_flags[@]}" "${all_pkgs[@]}"
+                info "[DRY-RUN] Real install command is pacman -S (not a whole-system update). Fully update Garuda/Arch first."
+                run_cmd sudo pacman -S "${pac_flags[@]}" "${all_pkgs[@]}"
                 [[ -n "$AUR_HELPER" ]] && info "[DRY-RUN] AUR fallback (${AUR_HELPER}) available for any non-repo packages."
                 return 0
             fi
+
+            ensure_arch_system_updated || return 1
+            ensure_sudo
 
             for pkg in "${all_pkgs[@]}"; do
                 if pacman -Si "$pkg" >/dev/null 2>&1; then
@@ -770,9 +801,14 @@ install_deps() {
             fi
             if (( ${#aur_needed[@]} > 0 )); then
                 if [[ -n "$AUR_HELPER" ]]; then
-                    local aur_flags=(--needed)
-                    $AUTO_YES && aur_flags+=(--noconfirm)
-                    run_with_retry "$AUR_HELPER AUR packages" "$AUR_HELPER" -S "${aur_flags[@]}" "${aur_needed[@]}" || true
+                    if $AUTO_YES || [[ ! -t 0 ]]; then
+                        warn "Skipping AUR packages in non-interactive mode: ${aur_needed[*]}"
+                        warn "Review their PKGBUILDs, then install manually with $AUR_HELPER -S ${aur_needed[*]}"
+                    elif _prompt_yn "${C_BOLD}AUR Packages:${C_RESET} Build and install (${aur_needed[*]}) using $AUR_HELPER? Review PKGBUILDs first. [y/N]: " "false"; then
+                        run_with_retry "$AUR_HELPER AUR packages" "$AUR_HELPER" -S --needed "${aur_needed[@]}" || true
+                    else
+                        warn "Skipped AUR packages: ${aur_needed[*]}"
+                    fi
                 else
                     warn "No AUR helper (paru/yay) found for: ${aur_needed[*]}"
                     warn "Install manually when ready: paru -S ${aur_needed[*]}"
@@ -859,16 +895,6 @@ install_setups() {
     cleanup_conflicting_notifiers
 
     if command -v systemctl >/dev/null 2>&1; then
-        if systemctl --user show-environment >/dev/null 2>&1; then
-            for svc in pipewire pipewire-pulse wireplumber; do
-                if systemctl --user list-unit-files "${svc}.service" >/dev/null 2>&1; then
-                    run_cmd systemctl --user enable --now "${svc}.service" || warn "Could not enable ${svc}.service"
-                fi
-            done
-        else
-            warn "No active systemd user session; skipping user audio service activation."
-        fi
-
         if $DRY_RUN; then
             info "[DRY-RUN] Would verify NetworkManager / bluetooth units if present."
         else
@@ -881,23 +907,7 @@ install_setups() {
         fi
     fi
 
-    # Add user to video/input groups for brightnessctl / input handling if missing
-    local -a needed_groups=()
-    for grp in video input; do
-        if getent group "$grp" >/dev/null 2>&1 && ! id -nG "$USER" | grep -qw "$grp"; then
-            needed_groups+=("$grp")
-        fi
-    done
-    if (( ${#needed_groups[@]} > 0 )); then
-        if $DRY_RUN; then
-            info "[DRY-RUN] sudo usermod -aG $(IFS=,; echo "${needed_groups[*]}") $USER"
-        elif command -v sudo >/dev/null 2>&1; then
-            info "Adding $USER to groups: ${needed_groups[*]} (for brightness/input support)"
-            ensure_sudo
-            sudo usermod -aG "$(IFS=,; echo "${needed_groups[*]}")" "$USER" || warn "usermod failed cleanly; continuing."
-        fi
-    fi
-    ok "System & user services configured."
+    ok "Runtime directories configured; existing user services and group membership were left unchanged."
 }
 
 backup_target_to_manifest() {
@@ -926,11 +936,11 @@ install_files() {
     step_banner "Step 3/4 — Deploying Sidr Files & Non-Destructive Hyprland Hooks"
 
     local ts
-    ts="$(date +%Y%m%d-%H%M%S)"
+    ts="$(date +%Y%m%d-%H%M%S)-$$"
     local backup_dir="$BACKUP_BASE/$ts"
     local manifest="$backup_dir/manifest.txt"
 
-    run_cmd mkdir -p "$backup_dir" "$(dirname "$QS_TARGET")" "$HYPR_CONF_DIR"
+    run_cmd mkdir -p "$backup_dir" "$(dirname "$QS_TARGET")"
     if ! $DRY_RUN; then
         : > "$manifest"
     fi
@@ -938,6 +948,9 @@ install_files() {
     # 1. Symlink shell/ -> ~/.config/quickshell/ai-native-shell
     if [[ -L "$QS_TARGET" ]] && [[ "$(readlink -f "$QS_TARGET")" == "$REPO_ROOT/shell" ]]; then
         ok "Quickshell symlink already points to $REPO_ROOT/shell"
+        if ! $DRY_RUN; then
+            printf 'SYMLINK|%s|\n' "$QS_TARGET" >> "$manifest"
+        fi
     else
         backup_target_to_manifest "$QS_TARGET" "$backup_dir" "$manifest" "SYMLINK"
         run_cmd ln -s "$REPO_ROOT/shell" "$QS_TARGET"
@@ -945,9 +958,12 @@ install_files() {
     fi
 
     # 2. Deploy integration scripts/shaders/Lua configs into ~/.config/hypr/ai-native-shell/
+    backup_target_to_manifest "$HYPR_CONF_DIR" "$backup_dir" "$manifest" "COPY"
+    run_cmd mkdir -p "$HYPR_CONF_DIR"
     run_cmd cp -r "$REPO_ROOT/integrations/hyprland/"* "$HYPR_CONF_DIR/"
     run_cmd chmod +x "$HYPR_CONF_DIR/scripts/"*.sh "$HYPR_CONF_DIR/scripts/"*.py 2>/dev/null || true
     if [[ -d "$HOME/.config/hypr/scripts" ]]; then
+        backup_target_to_manifest "$HOME/.config/hypr/scripts/reload-shell.sh" "$backup_dir" "$manifest" "COPY"
         run_cmd cp "$REPO_ROOT/integrations/hyprland/scripts/reload-shell.sh" "$HOME/.config/hypr/scripts/reload-shell.sh"
         run_cmd chmod +x "$HOME/.config/hypr/scripts/reload-shell.sh" 2>/dev/null || true
     fi
@@ -982,7 +998,6 @@ layerrule = blur on, ignore_alpha 0.15, match:namespace ^ai-native-shell-overvie
 layerrule = no_screen_share on, match:namespace ^ai-native-shell-recording-indicator$
 windowrule = float on, center on, match:class ^(.*\.exe|wine.*|explorer\.exe)$
 EOF
-        printf 'COPY|%s|\n' "$HYPR_CONF_DIR" >> "$manifest"
     fi
 
     # Non-destructive Hyprland entry hook
@@ -992,6 +1007,9 @@ EOF
         local marker="# >>> ai-native-shell >>>"
         if grep -qF "$marker" "$HYPR_MAIN_CONF"; then
             ok "Hyprland drop-in block already present in $HYPR_MAIN_CONF"
+            if ! $DRY_RUN; then
+                printf 'APPEND_CONF|%s|\n' "$HYPR_MAIN_CONF" >> "$manifest"
+            fi
         else
             local bak_conf="$backup_dir/hyprland.conf.pre-sidr"
             run_cmd cp "$HYPR_MAIN_CONF" "$bak_conf"
@@ -1021,11 +1039,19 @@ EOF
     local sidr_icon_target="$ICON_DIR/sidr.svg"
     local store_desktop_target="$DESKTOP_DIR/sidr-store.desktop"
     local store_icon_target="$ICON_DIR/sidr-store.svg"
+    local sidr_link_target="$HOME/.local/bin/sidr"
+    local hybrid_link_target="$HOME/.local/bin/hybrid-run"
+    local webapp_link_target="$HOME/.local/bin/sidr-webapp"
+    local launch_webapp_link_target="$HOME/.local/bin/sidr-launch-webapp"
     backup_target_to_manifest "$desktop_target" "$backup_dir" "$manifest" "COPY"
     backup_target_to_manifest "$icon_target" "$backup_dir" "$manifest" "COPY"
     backup_target_to_manifest "$sidr_icon_target" "$backup_dir" "$manifest" "COPY"
     backup_target_to_manifest "$store_desktop_target" "$backup_dir" "$manifest" "COPY"
     backup_target_to_manifest "$store_icon_target" "$backup_dir" "$manifest" "COPY"
+    backup_target_to_manifest "$sidr_link_target" "$backup_dir" "$manifest" "COPY"
+    backup_target_to_manifest "$hybrid_link_target" "$backup_dir" "$manifest" "COPY"
+    backup_target_to_manifest "$webapp_link_target" "$backup_dir" "$manifest" "COPY"
+    backup_target_to_manifest "$launch_webapp_link_target" "$backup_dir" "$manifest" "COPY"
 
     if $DRY_RUN; then
         info "[DRY-RUN] Install $desktop_target, $store_desktop_target, and icons"
@@ -1048,11 +1074,16 @@ EOF
         fi
         local sidr_src="$REPO_ROOT/bin/sidr"
         [[ -f "$sidr_src" ]] || sidr_src="$REPO_ROOT/scripts/sidr"
-        ln -sf "$sidr_src" "$HOME/.local/bin/sidr"
+        ln -sf "$sidr_src" "$sidr_link_target"
         chmod +x "$sidr_src" "$REPO_ROOT/scripts/sidr" "$REPO_ROOT/scripts/"*.sh "$REPO_ROOT/scripts/"*.py 2>/dev/null || true
         for extra_bin in hybrid-run sidr-webapp sidr-launch-webapp; do
             if [[ -f "$REPO_ROOT/bin/$extra_bin" ]]; then
-                ln -sf "$REPO_ROOT/bin/$extra_bin" "$HOME/.local/bin/$extra_bin"
+                case "$extra_bin" in
+                    hybrid-run) link_target="$hybrid_link_target" ;;
+                    sidr-webapp) link_target="$webapp_link_target" ;;
+                    sidr-launch-webapp) link_target="$launch_webapp_link_target" ;;
+                esac
+                ln -sf "$REPO_ROOT/bin/$extra_bin" "$link_target"
                 chmod +x "$REPO_ROOT/bin/$extra_bin" || true
             fi
         done
@@ -1063,7 +1094,7 @@ EOF
     if ! command -v ollama >/dev/null 2>&1; then
         info "Optional local LLM: install 'ollama' cleanly if you want local models beyond Offline Diagnostics."
     fi
-    configure_exe_handlers
+    configure_exe_handlers "$backup_dir" "$manifest"
 }
 
 configure_exe_handlers() {
@@ -1073,6 +1104,8 @@ configure_exe_handlers() {
     fi
 
     local mime_desktop="$DESKTOP_DIR/sidr-hybrid-run.desktop"
+    local backup_dir="${1:-}"
+    local manifest="${2:-}"
     local -a exe_mimes=(
         "application/x-ms-dos-executable"
         "application/x-msdownload"
@@ -1081,7 +1114,7 @@ configure_exe_handlers() {
 
     if $DRY_RUN; then
         info "[DRY-RUN] Write $mime_desktop (Exec=$HOME/.local/bin/hybrid-run %f, NoDisplay=true)"
-        info "[DRY-RUN] xdg-mime default sidr-hybrid-run.desktop ${exe_mimes[*]}"
+        info "[DRY-RUN] Leave current .exe/.msi default associations unchanged (manual opt-in available)."
         info "[DRY-RUN] update-desktop-database $DESKTOP_DIR"
         if [[ -x "$REPO_ROOT/scripts/setup-binfmt.sh" ]]; then
             info "[DRY-RUN] $REPO_ROOT/scripts/setup-binfmt.sh --install (registers :sidr-exe:M::MZ::/usr/local/bin/hybrid-run:)"
@@ -1097,6 +1130,9 @@ configure_exe_handlers() {
         return 0
     fi
 
+    if [[ -n "$backup_dir" && -n "$manifest" ]]; then
+        backup_target_to_manifest "$mime_desktop" "$backup_dir" "$manifest" "COPY"
+    fi
     mkdir -p "$DESKTOP_DIR"
     cat > "$mime_desktop" <<EOF
 [Desktop Entry]
@@ -1108,20 +1144,17 @@ NoDisplay=true
 Terminal=false
 EOF
 
-    if command -v xdg-mime >/dev/null 2>&1; then
-        xdg-mime default sidr-hybrid-run.desktop "${exe_mimes[@]}" >/dev/null 2>&1 || warn "xdg-mime default registration failed."
-    fi
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
     fi
-    ok "Registered sidr-hybrid-run.desktop as default .exe/.msi handler (prevents raw ~/.wine Mono popups)."
+    ok "Installed optional .exe/.msi handler; existing default application associations were left unchanged."
+    info "To make Sidr the default manually: xdg-mime default sidr-hybrid-run.desktop ${exe_mimes[*]}"
 
     if [[ -x "$REPO_ROOT/scripts/setup-binfmt.sh" ]]; then
         if [[ -f /proc/sys/fs/binfmt_misc/sidr-exe ]] && grep -qi "enabled" /proc/sys/fs/binfmt_misc/sidr-exe 2>/dev/null; then
             ok "binfmt_misc (MZ) already active."
-        elif $AUTO_YES && command -v sudo >/dev/null 2>&1; then
-            ensure_sudo
-            "$REPO_ROOT/scripts/setup-binfmt.sh" --install || warn "setup-binfmt.sh --install failed; run manually later."
+        elif $AUTO_YES; then
+            info "Skipping system-wide binfmt_misc registration in --yes mode; run scripts/setup-binfmt.sh --install manually if desired."
         elif [[ -t 0 ]] && _prompt_yn "${C_BOLD}Kernel binfmt_misc:${C_RESET} Register MZ magic bytes via ./scripts/setup-binfmt.sh --install (sudo)? [y/N]: " "false"; then
             "$REPO_ROOT/scripts/setup-binfmt.sh" --install || warn "setup-binfmt.sh --install failed; run manually later."
         else
@@ -1185,11 +1218,19 @@ install_sddm() {
 
     ensure_sudo
 
+    if ! $DRY_RUN && sudo test -e "$sddm_conf_file" \
+        && sudo test -e "$sddm_conf_file.sidr-backup" \
+        && ! sudo grep -qF 'Sidr (ai-native-shell) — Primary SDDM Greeter Configuration' "$sddm_conf_file"; then
+        err "Refusing to overwrite unmarked SDDM configuration because an earlier backup already exists."
+        return 1
+    fi
+
     if ! command -v sddm >/dev/null 2>&1; then
         case "$DISTRO_FAMILY" in
             arch)
                 local pac_flags=(--needed)
                 $AUTO_YES && pac_flags+=(--noconfirm)
+                ensure_arch_system_updated || return 1
                 run_with_retry "install sddm" sudo pacman -S "${pac_flags[@]}" sddm
                 ;;
             fedora)
@@ -1225,13 +1266,24 @@ install_sddm() {
 
     if $DRY_RUN; then
         info "[DRY-RUN] sudo mkdir -p /usr/share/sddm/themes $sddm_conf_dir"
-        info "[DRY-RUN] sudo rm -rf $sddm_theme_dst && sudo cp -r $sddm_theme_src $sddm_theme_dst"
+        info "[DRY-RUN] Preserve any pre-existing $sddm_theme_dst at $SDDM_THEME_BACKUP before installing Sidr's theme."
+        info "[DRY-RUN] Install Sidr theme without deleting an unbacked-up theme."
         [[ -n "$wall_src" ]] && info "[DRY-RUN] sudo cp $wall_src $sddm_theme_dst/assets/wallpaper.jpg"
         info "[DRY-RUN] Write $sddm_conf_file (Current=sidr)"
     else
         sudo mkdir -p /usr/share/sddm/themes "$sddm_conf_dir"
-        sudo rm -rf "$sddm_theme_dst"
+        if sudo test -e "$sddm_theme_dst" && ! sudo test -e "$SDDM_THEME_BACKUP" \
+            && ! sudo test -f "$sddm_theme_dst/.sidr-managed"; then
+            sudo mkdir -p "$(dirname "$SDDM_THEME_BACKUP")"
+            sudo mv "$sddm_theme_dst" "$SDDM_THEME_BACKUP"
+        elif sudo test -e "$sddm_theme_dst" && sudo test -f "$sddm_theme_dst/.sidr-managed"; then
+            sudo rm -rf "$sddm_theme_dst"
+        elif sudo test -e "$sddm_theme_dst"; then
+            err "Refusing to replace unmarked SDDM theme at $sddm_theme_dst because a backup already exists at $SDDM_THEME_BACKUP."
+            return 1
+        fi
         sudo cp -r "$sddm_theme_src" "$sddm_theme_dst"
+        sudo touch "$sddm_theme_dst/.sidr-managed"
         if [[ -n "$wall_src" && -r "$wall_src" ]]; then
             sudo cp "$wall_src" "$sddm_theme_dst/assets/wallpaper.jpg"
             sudo chmod 644 "$sddm_theme_dst/assets/wallpaper.jpg"
@@ -1253,9 +1305,11 @@ install_sddm() {
         fi
         sudo chmod -R a+rX "$sddm_theme_dst"
 
-        if sudo test -e "$sddm_conf_file" && ! sudo test -e "$sddm_conf_file.sidr-backup"; then
-            sudo cp -a "$sddm_conf_file" "$sddm_conf_file.sidr-backup"
-            info "Backed up existing SDDM configuration to $sddm_conf_file.sidr-backup"
+        if sudo test -e "$sddm_conf_file"; then
+            if ! sudo test -e "$sddm_conf_file.sidr-backup"; then
+                sudo cp -a "$sddm_conf_file" "$sddm_conf_file.sidr-backup"
+                info "Backed up existing SDDM configuration to $sddm_conf_file.sidr-backup"
+            fi
         fi
         sudo tee "$sddm_conf_file" >/dev/null <<'EOF'
 # Sidr (ai-native-shell) — Primary SDDM Greeter Configuration
@@ -1284,303 +1338,171 @@ EOF
                 if $DRY_RUN; then
                     info "[DRY-RUN] Record previous DM '$cur_dm' -> $DATA_DIR/previous-dm.txt"
                     info "[DRY-RUN] sudo systemctl disable $cur_dm"
+                    info "[DRY-RUN] Enable sddm.service; restore '$cur_dm' if that fails."
                 else
                     mkdir -p "$DATA_DIR"
                     printf '%s\n' "$cur_dm" > "$DATA_DIR/previous-dm.txt"
                     sudo systemctl disable "$cur_dm" || warn "Could not disable $cur_dm"
                 fi
             fi
-            run_cmd sudo systemctl enable sddm.service
+            if ! run_cmd sudo systemctl enable sddm.service; then
+                if [[ -n "$cur_dm" ]] && ! $DRY_RUN; then
+                    sudo systemctl enable "$cur_dm" || warn "Could not restore previous display manager $cur_dm."
+                fi
+                err "Could not enable SDDM; the previous display manager was restored where possible."
+                return 1
+            fi
             ok "Configured sddm.service as primary display manager (takes effect on next boot/TTY switch)."
         fi
     fi
 }
 
 uninstall_files() {
-    step_banner "Uninstalling Sidr & Restoring Latest Backup"
+    step_banner "Uninstalling Sidr & Restoring Backups"
 
     local latest_dir=""
+    local uninstall_id="$(date +%Y%m%d-%H%M%S)-$$"
+    local -a manifest_dirs=()
     if [[ -d "$BACKUP_BASE" ]]; then
-        latest_dir="$(find "$BACKUP_BASE" -mindepth 1 -maxdepth 1 -type d | sort | tail -n 1 || true)"
+        mapfile -t manifest_dirs < <(find "$BACKUP_BASE" -mindepth 2 -maxdepth 2 -type f -name manifest.txt -printf '%h\n' | sort -r)
     fi
 
-    if [[ -n "$latest_dir" && -f "$latest_dir/manifest.txt" ]]; then
-        info "Using manifest: $latest_dir/manifest.txt"
-        while IFS='|' read -r kind target bpath; do
-            [[ -z "$kind" ]] && continue
-            case "$kind" in
-                SYMLINK|COPY)
-                    if [[ -e "$target" || -L "$target" ]]; then
-                        run_cmd rm -rf "$target"
-                    fi
-                    if [[ -n "$bpath" && ( -e "$bpath" || -L "$bpath" ) ]]; then
-                        run_cmd mkdir -p "$(dirname "$target")"
-                        run_cmd mv "$bpath" "$target"
-                        ok "Restored $target"
-                    fi
-                    ;;
-                APPEND_CONF)
-                    if [[ -n "$bpath" && -f "$bpath" ]]; then
-                        run_cmd cp "$bpath" "$target"
-                        ok "Restored original $target"
-                    elif [[ -f "$target" ]]; then
-                        if ! $DRY_RUN; then
-                            python3 -c '
+    if (( ${#manifest_dirs[@]} > 0 )); then
+        for latest_dir in "${manifest_dirs[@]}"; do
+            info "Applying backup manifest: $latest_dir/manifest.txt"
+            while IFS='|' read -r kind target bpath; do
+                [[ -z "$kind" ]] && continue
+                case "$kind" in
+                    SYMLINK|COPY)
+                        if [[ -e "$target" || -L "$target" ]]; then
+                            local preserved_path="$latest_dir/uninstall-preserved/$uninstall_id/${target#"$HOME/"}"
+                            run_cmd mkdir -p "$(dirname "$preserved_path")"
+                            run_cmd mv "$target" "$preserved_path"
+                        fi
+                        if [[ -n "$bpath" && ( -e "$bpath" || -L "$bpath" ) ]]; then
+                            run_cmd mkdir -p "$(dirname "$target")"
+                            run_cmd mv "$bpath" "$target"
+                            ok "Restored $target"
+                        fi
+                        ;;
+                    APPEND_CONF)
+                        if [[ -f "$target" ]]; then
+                            local preserved_path="$latest_dir/uninstall-preserved/$uninstall_id/${target#"$HOME/"}"
+                            run_cmd mkdir -p "$(dirname "$preserved_path")"
+                            if $DRY_RUN; then
+                                info "[DRY-RUN] Preserve current $target under $preserved_path before restoring/removing the Sidr block."
+                            else
+                                cp -a "$target" "$preserved_path"
+                            fi
+                        fi
+                        if [[ -n "$bpath" && -f "$bpath" ]]; then
+                            run_cmd cp "$bpath" "$target"
+                            ok "Restored original $target"
+                        elif [[ -f "$target" ]]; then
+                            if ! $DRY_RUN; then
+                                python3 -c '
 import pathlib, re, sys
 p = pathlib.Path(sys.argv[1])
 txt = p.read_text(encoding="utf-8")
 txt = re.sub(r"\n?# >>> ai-native-shell >>>.*?# <<< ai-native-shell <<<\n?", "\n", txt, flags=re.S)
 p.write_text(txt, encoding="utf-8")
 ' "$target"
-                        else
-                            info "[DRY-RUN] Strip # >>> ai-native-shell >>> block from $target"
+                            else
+                                info "[DRY-RUN] Strip # >>> ai-native-shell >>> block from $target"
+                            fi
                         fi
-                    fi
-                    ;;
-            esac
-        done < "$latest_dir/manifest.txt"
+                        ;;
+                esac
+            done < "$latest_dir/manifest.txt"
+            if ! $DRY_RUN; then
+                mv "$latest_dir/manifest.txt" "$latest_dir/manifest.uninstalled.txt"
+            fi
+        done
     else
-        warn "No backup manifest found in $BACKUP_BASE; removing known Sidr targets safely."
-        for p in "$QS_TARGET" "$HYPR_CONF_DIR" "$DESKTOP_DIR/sidr-settings.desktop" "$DESKTOP_DIR/sidr-store.desktop" "$ICON_DIR/sidr.svg" "$ICON_DIR/sidr-settings.svg" "$ICON_DIR/sidr-store.svg"; do
-            [[ -e "$p" || -L "$p" ]] && run_cmd rm -rf "$p"
+        warn "No backup manifest found in $BACKUP_BASE; leaving user files untouched because ownership cannot be established."
+    fi
+
+    local avatar_user="${SUDO_USER:-${USER:-}}"
+    if [[ -n "$avatar_user" ]]; then
+        local avatar_path
+        for avatar_path in \
+            "/usr/share/sddm/faces/${avatar_user}.face.icon" \
+            "/var/lib/AccountsService/icons/${avatar_user}"; do
+            if [[ -f "$avatar_path.sidr-managed" ]]; then
+                ensure_sudo
+                local avatar_recovery="/var/lib/ai-native-shell/backups/uninstall-preserved/$uninstall_id/$(basename "$avatar_path")"
+                run_cmd sudo mkdir -p "$(dirname "$avatar_recovery")"
+                run_cmd sudo mv "$avatar_path" "$avatar_recovery"
+                run_cmd sudo mv "$avatar_path.sidr-managed" "$avatar_recovery.sidr-managed"
+                if [[ -e "$avatar_path.sidr-backup" || -L "$avatar_path.sidr-backup" ]]; then
+                    run_cmd sudo mv "$avatar_path.sidr-backup" "$avatar_path"
+                fi
+            fi
         done
     fi
-    [[ -L "$HOME/.local/bin/hybrid-run" ]] && run_cmd rm -f "$HOME/.local/bin/hybrid-run"
-    [[ -f "$DESKTOP_DIR/sidr-hybrid-run.desktop" ]] && run_cmd rm -f "$DESKTOP_DIR/sidr-hybrid-run.desktop"
 
-    if [[ -e "/etc/sddm.conf.d/10-sidr.conf" || -d "/usr/share/sddm/themes/sidr" ]]; then
-        ensure_sudo
-        if sudo test -e /etc/sddm.conf.d/10-sidr.conf.sidr-backup; then
-            run_cmd sudo rm -f /etc/sddm.conf.d/10-sidr.conf
-            run_cmd sudo mv /etc/sddm.conf.d/10-sidr.conf.sidr-backup /etc/sddm.conf.d/10-sidr.conf
+    if [[ -f /etc/binfmt.d/sidr-exe.conf ]] \
+        && grep -qF ':sidr-exe:M::MZ::/usr/local/bin/hybrid-run:' /etc/binfmt.d/sidr-exe.conf \
+        && [[ -L /usr/local/bin/hybrid-run ]] \
+        && [[ "$(readlink /usr/local/bin/hybrid-run 2>/dev/null || true)" == "$REPO_ROOT/bin/hybrid-run" ]]; then
+        if $DRY_RUN; then
+            "$REPO_ROOT/scripts/setup-binfmt.sh" --uninstall --dry-run
         else
-            run_cmd sudo rm -f /etc/sddm.conf.d/10-sidr.conf
+            "$REPO_ROOT/scripts/setup-binfmt.sh" --uninstall
         fi
-        run_cmd sudo rm -rf /usr/share/sddm/themes/sidr
+    fi
+
+    local sidr_sddm_config_managed=false
+    local sidr_sddm_theme_managed=false
+    [[ -f /etc/sddm.conf.d/10-sidr.conf ]] \
+        && grep -qF 'Sidr (ai-native-shell) — Primary SDDM Greeter Configuration' /etc/sddm.conf.d/10-sidr.conf \
+        && sidr_sddm_config_managed=true
+    [[ -f /usr/share/sddm/themes/sidr/.sidr-managed ]] && sidr_sddm_theme_managed=true
+    if $sidr_sddm_config_managed || $sidr_sddm_theme_managed || [[ -e "$SDDM_THEME_BACKUP" ]] || [[ -f "$DATA_DIR/previous-dm.txt" ]]; then
+        ensure_sudo
+        if $sidr_sddm_config_managed && [[ -e /etc/sddm.conf.d/10-sidr.conf.sidr-backup ]]; then
+            local config_recovery="/var/lib/ai-native-shell/backups/uninstall-preserved/$uninstall_id/10-sidr.conf"
+            run_cmd sudo mkdir -p "$(dirname "$config_recovery")"
+            run_cmd sudo mv /etc/sddm.conf.d/10-sidr.conf "$config_recovery"
+            run_cmd sudo mv /etc/sddm.conf.d/10-sidr.conf.sidr-backup /etc/sddm.conf.d/10-sidr.conf
+        elif $sidr_sddm_config_managed; then
+            local config_recovery="/var/lib/ai-native-shell/backups/uninstall-preserved/$uninstall_id/10-sidr.conf"
+            run_cmd sudo mkdir -p "$(dirname "$config_recovery")"
+            run_cmd sudo mv /etc/sddm.conf.d/10-sidr.conf "$config_recovery"
+        fi
+        if $sidr_sddm_theme_managed; then
+            local theme_recovery="/var/lib/ai-native-shell/backups/uninstall-preserved/$uninstall_id/sidr-theme"
+            run_cmd sudo mkdir -p "$(dirname "$theme_recovery")"
+            run_cmd sudo mv /usr/share/sddm/themes/sidr "$theme_recovery"
+        fi
+        if $DRY_RUN; then
+            info "[DRY-RUN] Restore $SDDM_THEME_BACKUP to /usr/share/sddm/themes/sidr if present."
+        elif sudo test -e "$SDDM_THEME_BACKUP"; then
+            if sudo test -e /usr/share/sddm/themes/sidr; then
+                warn "Preserving current SDDM theme; original backup remains at $SDDM_THEME_BACKUP."
+            else
+                run_cmd sudo mkdir -p /usr/share/sddm/themes
+                run_cmd sudo mv "$SDDM_THEME_BACKUP" /usr/share/sddm/themes/sidr
+            fi
+        fi
         if [[ -f "$DATA_DIR/previous-dm.txt" ]]; then
             local prev_dm
             prev_dm="$(head -n1 "$DATA_DIR/previous-dm.txt" || true)"
             if [[ -n "$prev_dm" && "$prev_dm" != "sddm.service" ]]; then
-                run_cmd sudo systemctl disable sddm.service || true
-                run_cmd sudo systemctl enable "$prev_dm" || true
+                local current_dm=""
+                [[ -L /etc/systemd/system/display-manager.service ]] \
+                    && current_dm="$(basename "$(readlink -f /etc/systemd/system/display-manager.service 2>/dev/null || true)")"
+                if [[ "$current_dm" == "sddm.service" ]]; then
+                    run_cmd sudo systemctl disable sddm.service || true
+                    run_cmd sudo systemctl enable "$prev_dm" || true
+                else
+                    warn "Display manager changed since Sidr installation; leaving current selection '$current_dm' untouched."
+                fi
             fi
         fi
     fi
 
     ok "Uninstall complete. Your personal ~/.config/ai-native-shell/config.json was preserved."
-}
-
-install_silent_boot() {
-    step_banner "Configuring Silent Zero-Boot-Menu Plymouth Pipeline (--silent-boot)"
-    local ply_src="$REPO_ROOT/assets/plymouth/sidr"
-    local ply_dst="/usr/share/plymouth/themes/sidr"
-    local silent_kargs="quiet splash loglevel=0 rd.systemd.show_status=false rd.udev.log_level=0 vt.global_cursor_default=0"
-
-    if [[ ! -d "$ply_src" || ! -f "$ply_src/sidr.plymouth" ]]; then
-        err "Missing Sidr Plymouth theme at $ply_src"
-        return 1
-    fi
-
-    if $DRY_RUN; then
-        info "[DRY-RUN] Install $ply_src -> $ply_dst and configure /etc/plymouth/plymouthd.conf (Theme=sidr)"
-        info "[DRY-RUN] Ensure 'plymouth' hook in /etc/mkinitcpio.conf (if present) and rebuild initramfs"
-        info "[DRY-RUN] Configure zero-timeout + silent kernel params ($silent_kargs) in systemd-boot / GRUB"
-        return 0
-    fi
-
-    ensure_sudo
-
-    if ! command -v plymouth >/dev/null 2>&1 && ! command -v plymouth-set-default-theme >/dev/null 2>&1; then
-        case "$DISTRO_FAMILY" in
-            arch)
-                local pac_flags=(--needed)
-                $AUTO_YES && pac_flags+=(--noconfirm)
-                run_with_retry "install plymouth" sudo pacman -S "${pac_flags[@]}" plymouth
-                ;;
-            fedora)
-                local dnf_flags=()
-                $AUTO_YES && dnf_flags+=(-y)
-                run_with_retry "install plymouth" sudo dnf install "${dnf_flags[@]}" plymouth plymouth-plugin-script
-                ;;
-            ubuntu|debian)
-                local apt_flags=()
-                $AUTO_YES && apt_flags+=(-y)
-                run_with_retry "install plymouth" sudo apt-get install "${apt_flags[@]}" plymouth plymouth-themes
-                ;;
-            opensuse)
-                run_with_retry "install plymouth" sudo zypper --non-interactive install -y plymouth plymouth-plugin-script
-                ;;
-            void)
-                run_with_retry "install plymouth" sudo xbps-install -Sy plymouth
-                ;;
-            nixos)
-                warn "On NixOS, configure boot.plymouth.enable = true and silent boot kernelParams declaratively."
-                ;;
-        esac
-    fi
-
-    sudo mkdir -p /usr/share/plymouth/themes /etc/plymouth
-    sudo rm -rf "$ply_dst"
-    sudo cp -r "$ply_src" "$ply_dst"
-    sudo chmod -R a+rX "$ply_dst"
-
-    sudo tee /etc/plymouth/plymouthd.conf >/dev/null <<'EOF'
-[Daemon]
-Theme=sidr
-ShowDelay=0
-DeviceTimeout=8
-EOF
-
-    if [[ -f /etc/mkinitcpio.conf ]]; then
-        sudo cp -a /etc/mkinitcpio.conf "/etc/mkinitcpio.conf.sidr-bak.$(date +%Y%m%d%H%M%S)"
-        sudo python3 - <<'PY'
-from pathlib import Path
-import re
-
-p = Path("/etc/mkinitcpio.conf")
-txt = p.read_text(encoding="utf-8")
-
-def patch_hooks(m):
-    body = m.group(1)
-    tokens = body.split()
-    if "plymouth" in tokens:
-        return m.group(0)
-    inserted = False
-    out = []
-    for tok in tokens:
-        out.append(tok)
-        if not inserted and tok in ("systemd", "udev"):
-            out.append("plymouth")
-            inserted = True
-    if not inserted:
-        out.insert(0, "plymouth")
-    return f'HOOKS=({" ".join(out)})'
-
-new_txt, count = re.subn(r'^HOOKS=\(([^)]*)\)', patch_hooks, txt, flags=re.MULTILINE)
-if count and new_txt != txt:
-    p.write_text(new_txt, encoding="utf-8")
-PY
-        ok "Ensured 'plymouth' hook in /etc/mkinitcpio.conf."
-    fi
-
-    if command -v plymouth-set-default-theme >/dev/null 2>&1; then
-        sudo plymouth-set-default-theme -R sidr || sudo plymouth-set-default-theme sidr || true
-    fi
-    if command -v mkinitcpio >/dev/null 2>&1 && [[ -f /etc/mkinitcpio.conf ]]; then
-        sudo mkinitcpio -P
-        ok "Rebuilt initramfs with Sidr Plymouth theme."
-    fi
-
-    local loader_root=""
-    for candidate in /boot/loader /efi/loader /boot/efi/loader; do
-        if [[ -d "$candidate" ]]; then
-            loader_root="$candidate"
-            break
-        fi
-    done
-
-    if [[ -n "$loader_root" ]]; then
-        local loader_conf="$loader_root/loader.conf"
-        if [[ -f "$loader_conf" ]]; then
-            sudo cp -a "$loader_conf" "${loader_conf}.sidr-bak.$(date +%Y%m%d%H%M%S)"
-        fi
-        sudo python3 - "$loader_conf" <<'PY'
-import sys, re
-from pathlib import Path
-
-p = Path(sys.argv[1])
-txt = p.read_text(encoding="utf-8") if p.exists() else ""
-lines = txt.splitlines()
-out = []
-saw_timeout = False
-saw_editor = False
-for line in lines:
-    if re.match(r'^\s*timeout\s+', line):
-        out.append("timeout 0")
-        saw_timeout = True
-    elif re.match(r'^\s*editor\s+', line):
-        out.append("editor no")
-        saw_editor = True
-    else:
-        out.append(line)
-if not saw_timeout:
-    out.append("timeout 0")
-if not saw_editor:
-    out.append("editor no")
-p.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8")
-PY
-        if [[ -d "$loader_root/entries" ]]; then
-            local entry
-            for entry in "$loader_root/entries/"*.conf; do
-                [[ -f "$entry" ]] || continue
-                sudo cp -a "$entry" "${entry}.sidr-bak.$(date +%Y%m%d%H%M%S)"
-                sudo python3 - "$entry" "$silent_kargs" <<'PY'
-import sys
-from pathlib import Path
-
-p = Path(sys.argv[1])
-kargs = sys.argv[2].split()
-lines = p.read_text(encoding="utf-8").splitlines()
-out = []
-saw_opts = False
-for line in lines:
-    if line.lstrip().startswith("options "):
-        saw_opts = True
-        existing = line.split(None, 1)[1].split() if len(line.split(None, 1)) > 1 else []
-        for k in kargs:
-            key = k.split("=", 1)[0]
-            existing = [e for e in existing if not (e == k or (("=" in k) and e.startswith(key + "=")))]
-            existing.append(k)
-        out.append("options " + " ".join(existing))
-    else:
-        out.append(line)
-if not saw_opts:
-    out.append("options " + " ".join(kargs))
-p.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8")
-PY
-            done
-        fi
-        ok "Configured systemd-boot ($loader_root) for zero-timeout silent boot."
-    fi
-
-    if [[ -f /etc/default/grub ]]; then
-        sudo cp -a /etc/default/grub "/etc/default/grub.sidr-bak.$(date +%Y%m%d%H%M%S)"
-        sudo python3 - "$silent_kargs" <<'PY'
-import sys, re
-from pathlib import Path
-
-p = Path("/etc/default/grub")
-kargs = sys.argv[1].split()
-txt = p.read_text(encoding="utf-8")
-
-def set_kv(src, key, val):
-    pat = re.compile(rf'^\s*#?\s*{re.escape(key)}=.*$', re.MULTILINE)
-    line = f'{key}={val}'
-    if pat.search(src):
-        return pat.sub(line, src, count=1)
-    return src.rstrip() + "\n" + line + "\n"
-
-txt = set_kv(txt, "GRUB_TIMEOUT", "0")
-txt = set_kv(txt, "GRUB_TIMEOUT_STYLE", "hidden")
-
-m = re.search(r'^\s*GRUB_CMDLINE_LINUX_DEFAULT="([^"]*)"', txt, re.MULTILINE)
-existing = m.group(1).split() if m else []
-for k in kargs:
-    key = k.split("=", 1)[0]
-    existing = [e for e in existing if not (e == k or (("=" in k) and e.startswith(key + "=")))]
-    existing.append(k)
-txt = set_kv(txt, "GRUB_CMDLINE_LINUX_DEFAULT", f'"{" ".join(existing)}"')
-p.write_text(txt, encoding="utf-8")
-PY
-        if command -v grub-mkconfig >/dev/null 2>&1 && [[ -d /boot/grub ]]; then
-            sudo grub-mkconfig -o /boot/grub/grub.cfg
-        elif command -v update-grub >/dev/null 2>&1; then
-            sudo update-grub
-        fi
-        ok "Configured GRUB (/etc/default/grub) for hidden zero-timeout silent boot."
-    fi
-
-    ok "Silent boot pipeline configured (theme=sidr, timeout=0, silent kernel params)."
 }
 
 print_post_install_summary() {
@@ -1821,8 +1743,8 @@ prompt_hermes_choice() {
     fi
 
     if $AUTO_YES; then
-        INSTALL_HERMES="true"
-        info "Non-interactive (--yes): including Hermes AI agent installation."
+        INSTALL_HERMES="false"
+        info "Non-interactive (--yes): skipping optional Hermes installation; use --with-hermes to opt in."
         return 0
     fi
 
@@ -1832,17 +1754,17 @@ prompt_hermes_choice() {
         return 0
     fi
 
-    printf "\n%sOptional AI Agent:%s Install Hermes AI agent for terminal AI assistance? [Y/n]: " "$C_BOLD" "$C_RESET"
+    printf "\n%sOptional AI Agent:%s Install Hermes AI agent for terminal AI assistance? [y/N]: " "$C_BOLD" "$C_RESET"
     local reply=""
     read -r reply || reply=""
     case "${reply,,}" in
-        n|no)
-            INSTALL_HERMES="false"
-            info "Skipping Hermes installation."
-            ;;
-        *)
+        y|yes)
             INSTALL_HERMES="true"
             ok "Hermes AI agent installation selected."
+            ;;
+        *)
+            INSTALL_HERMES="false"
+            info "Skipping Hermes installation."
             ;;
     esac
 }
@@ -1855,8 +1777,8 @@ prompt_zen_choice() {
     fi
 
     if $AUTO_YES; then
-        INSTALL_ZEN="true"
-        info "Non-interactive (--yes): including Zen browser installation."
+        INSTALL_ZEN="false"
+        info "Non-interactive (--yes): skipping optional Zen installation; use --with-zen to opt in."
         return 0
     fi
 
@@ -1866,17 +1788,17 @@ prompt_zen_choice() {
         return 0
     fi
 
-    printf "\n%sOptional Browser:%s Install Zen browser and set as default? [Y/n]: " "$C_BOLD" "$C_RESET"
+    printf "\n%sOptional Browser:%s Install Zen browser and set as default? [y/N]: " "$C_BOLD" "$C_RESET"
     local reply=""
     read -r reply || reply=""
     case "${reply,,}" in
-        n|no)
-            INSTALL_ZEN="false"
-            info "Skipping Zen browser installation."
-            ;;
-        *)
+        y|yes)
             INSTALL_ZEN="true"
             ok "Zen browser installation selected."
+            ;;
+        *)
+            INSTALL_ZEN="false"
+            info "Skipping Zen browser installation."
             ;;
     esac
 }
@@ -1897,21 +1819,14 @@ main() {
             prompt_zen_choice
             install_deps
             install_setups
-            configure_exe_handlers
             [[ "$INSTALL_HERMES" == "true" ]] && install_hermes
             [[ "$INSTALL_ZEN" == "true" ]] && install_zen_browser
             ;;
         config)
             install_files
-            if $SILENT_BOOT; then
-                install_silent_boot
-            fi
             ;;
         sddm)
             install_sddm
-            if $SILENT_BOOT; then
-                install_silent_boot
-            fi
             ;;
         full)
             prompt_sddm_choice
@@ -1928,9 +1843,6 @@ main() {
             fi
             if [[ "$INSTALL_ZEN" == "true" ]]; then
                 install_zen_browser
-            fi
-            if $SILENT_BOOT; then
-                install_silent_boot
             fi
             ;;
     esac

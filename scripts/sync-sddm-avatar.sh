@@ -22,7 +22,24 @@ SDDM_THEME_DST="/usr/share/sddm/themes/sidr"
 ACCOUNTS_ICONS_DIR="/var/lib/AccountsService/icons"
 
 mkdir -p "$SDDM_FACES_DIR"
-install -m 0644 "$SRC_IMAGE" "$SDDM_FACES_DIR/${TARGET_USER}.face.icon"
+
+install_managed_avatar() {
+    local target="$1"
+    if [[ -e "$target" || -L "$target" ]]; then
+        if [[ -f "$target.sidr-managed" ]]; then
+            : # Already managed by Sidr; retain the original backup.
+        elif [[ ! -e "$target.sidr-backup" && ! -L "$target.sidr-backup" ]]; then
+            cp -a "$target" "$target.sidr-backup"
+        else
+            echo "Refusing to replace unmarked avatar $target because a backup already exists." >&2
+            return 1
+        fi
+    fi
+    install -m 0644 "$SRC_IMAGE" "$target"
+    touch "$target.sidr-managed"
+}
+
+install_managed_avatar "$SDDM_FACES_DIR/${TARGET_USER}.face.icon"
 
 if [[ -d "$SDDM_THEME_DST" ]]; then
     mkdir -p "$SDDM_THEME_DST/assets"
@@ -33,7 +50,7 @@ if [[ -d "$SDDM_THEME_DST" ]]; then
 fi
 
 if [[ -d "$ACCOUNTS_ICONS_DIR" ]]; then
-    install -m 0644 "$SRC_IMAGE" "$ACCOUNTS_ICONS_DIR/${TARGET_USER}"
+    install_managed_avatar "$ACCOUNTS_ICONS_DIR/${TARGET_USER}"
 fi
 
 echo "Synced avatar for $TARGET_USER to $SDDM_FACES_DIR/${TARGET_USER}.face.icon"

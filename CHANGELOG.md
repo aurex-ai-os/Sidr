@@ -17,8 +17,11 @@ All notable changes to **Sidr (`ai-native-shell`)** are documented in this file 
 
 ### Changed
 - Updated shared shell components to consume semantic appearance tokens and reorganized Settings around the appearance and system controls.
-- Updated the installer so `--yes` no longer opts into changing the primary display manager; SDDM requires `--with-sddm` or `--sddm-only`. Debian-family apt installs temporarily block package-triggered service starts when SDDM is explicitly selected, preserve an existing `policy-rc.d`, and restore the temporary guard afterward.
-- Back up an existing Sidr SDDM configuration before replacing it and restore it during uninstall.
+- Updated the installer to require confirmation that Garuda/Arch was fully updated and rebooted before package installation; it never performs an implicit whole-system upgrade, and the dry-run now shows the actual `pacman -S` operation.
+- Made SDDM, Hermes, and Zen opt-in even with `--yes`; disabled bootloader/initramfs mutation; stopped changing user groups, audio units, notification daemons, and MIME defaults automatically; and require an interactive review before AUR package builds.
+- Back up and restore existing Quickshell/Hyprland files, app links, SDDM configuration/theme/avatar, and binfmt paths. Uninstall applies manifests newest-to-oldest and preserves changed live files in `uninstall-preserved/` directories.
+- Reject conflicting installer modes and leave unknown user files untouched when no backup manifest is available.
+- Debian-family apt installs temporarily block package-triggered service starts when SDDM is explicitly selected, preserve an existing `policy-rc.d`, and restore the temporary guard afterward.
 - Updated the README for the appearance system, Wine Wayland routing, wallpaper library, and explicit SDDM opt-in.
 
 ## [0.4.0] — 2026-12-07 (AI Companion, Sidr Store & Deterministic Windows `.exe` Hardening)

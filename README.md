@@ -129,7 +129,9 @@ cd Sidr
 ./install.sh
 ```
 
-Useful installer flags: `--deps-only`, `--config-only`, `--sddm-only`, `--silent-boot`, `--no-deps`, `--with-sddm`, `--no-sddm`, `--with-wine`, `--no-wine`, `--with-hermes`, `--no-hermes`, `--with-zen`, `--no-zen`, `--dry-run`, `--yes` / `-y`, `--uninstall`. SDDM is opt-in, including with `--yes`; use `--with-sddm` or `--sddm-only` to explicitly install and select it. (`./install.sh` audits required tools `[Y/n]` separately from optional Windows `.exe` `wine`/`wine-gecko`/`winetricks`/`7z`/`ttf-liberation`/`wtype` support `[y/N]` to keep the base footprint lean, and automatically runs `hybrid-run --refresh` or `--setup-runtimes` when Wine is enabled.)
+On Garuda or Arch, complete the distribution's full system update and reboot before installing dependencies. The installer will ask you to confirm this before any `pacman` package installation; for unattended runs, pass `--arch-system-updated` only after doing so. Sidr does not perform a whole-system upgrade for you.
+
+Useful installer flags: `--deps-only`, `--config-only`, `--sddm-only`, `--no-deps`, `--with-sddm`, `--no-sddm`, `--with-wine`, `--no-wine`, `--with-hermes`, `--no-hermes`, `--with-zen`, `--no-zen`, `--arch-system-updated`, `--dry-run`, `--yes` / `-y`, `--uninstall`. SDDM, Hermes, and Zen are opt-in, including with `--yes`; use `--with-sddm` or `--sddm-only` for SDDM. The former `--silent-boot` option is disabled because bootloader and initramfs changes need a separate recovery-safe workflow. `./install.sh` audits required tools `[Y/n]` separately from optional Windows `.exe` support `[y/N]` and automatically runs `hybrid-run --refresh` or `--setup-runtimes` when Wine is enabled.
 *(Note: Tested live on Garuda Linux; Arch/Fedora/Ubuntu/Debian/openSUSE/Void/NixOS branches have static syntax checks only — see [docs/INSTALLATION_TESTING.md](docs/INSTALLATION_TESTING.md).)*
 
 ### Launch or Reload Inside Hyprland
