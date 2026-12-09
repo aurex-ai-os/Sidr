@@ -32,11 +32,18 @@ ColumnLayout {
     property bool nightLightActive: false
     property bool dndActive: false
 
+    property bool brightnessAvailable: true
+    property int brightnessPercent: 100
+    property string brightnessLabel: "Display"
+
     signal updateScratchpadDraft(string nextText)
     signal clearScratchpadRequested()
     signal sendNoteToAiClicked(string noteText)
     signal askAiClicked()
     signal wallpaperShortcutClicked()
+    signal brightnessSetRequested(int percent)
+    signal brightnessStepRequested(int delta)
+    signal brightnessTogglePresetRequested()
 
     signal wifiToggleClicked()
     signal wifiDetailsClicked()
@@ -76,6 +83,10 @@ ColumnLayout {
         color: Tokens.glassRecessed
         border.width: 1
         border.color: profileBannerHover.hovered ? Tokens.accentMauve : Tokens.rimHighlight
+        scale: profileBannerHover.hovered ? 1.005 : 1.0
+
+        Behavior on border.color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+        Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
         HoverHandler { id: profileBannerHover }
 
@@ -171,16 +182,16 @@ ColumnLayout {
                         font.family: Tokens.fontSans
                         font.pixelSize: 16
                         font.weight: Font.Bold
-                        color: Tokens.text
+                        color: "#FFFFFF"
                     }
 
                     Rectangle {
                         radius: 8
                         implicitHeight: 18
                         implicitWidth: buildTagTxt.implicitWidth + 12
-                        color: Qt.rgba(Tokens.accentMauve.r, Tokens.accentMauve.g, Tokens.accentMauve.b, 0.22)
+                        color: Qt.rgba(1, 1, 1, 0.16)
                         border.width: 1
-                        border.color: Qt.rgba(Tokens.accentMauve.r, Tokens.accentMauve.g, Tokens.accentMauve.b, 0.40)
+                        border.color: Qt.rgba(1, 1, 1, 0.30)
 
                         Text {
                             id: buildTagTxt
@@ -189,7 +200,7 @@ ColumnLayout {
                             font.family: Tokens.fontSans
                             font.pixelSize: 10
                             font.weight: Font.DemiBold
-                            color: Tokens.accentMauve
+                            color: "#FFFFFF"
                         }
                     }
                 }
@@ -199,7 +210,7 @@ ColumnLayout {
                     font.family: Tokens.fontSans
                     font.pixelSize: Tokens.fontSizeXs
                     font.features: ({ "tnum": 1 })
-                    color: Tokens.subtext1
+                    color: Qt.rgba(1, 1, 1, 0.80)
                 }
             }
 
@@ -212,6 +223,9 @@ ColumnLayout {
                 radius: 10
                 implicitWidth: 28
                 implicitHeight: 28
+                scale: wpShortcutMouse.pressed ? 0.90 : (wpShortcutMouse.containsMouse ? 1.08 : 1.0)
+
+                Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                 MonoIcon {
                     anchors.centerIn: parent
@@ -228,6 +242,207 @@ ColumnLayout {
                     onClicked: root.wallpaperShortcutClicked()
                 }
             }
+        }
+    }
+
+    // 1.5 Animated Display Brightness Pill Slider
+    Rectangle {
+        id: brightPill
+        visible: root.brightnessAvailable
+        Layout.fillWidth: true
+        Layout.preferredHeight: 36
+        radius: 14
+        color: Tokens.surface
+        border.width: 1
+        border.color: (brightPill.dragging || brightHover.hovered)
+                      ? Qt.rgba(Tokens.accent.r, Tokens.accent.g, Tokens.accent.b, 0.55)
+                      : Tokens.border
+        clip: true
+
+        property bool dragging: false
+        readonly property real frac: Math.max(0, Math.min(1, root.brightnessPercent / 100.0))
+
+        Behavior on border.color {
+            enabled: !Tokens.reducedMotion
+            ColorAnimation { duration: Tokens.animFast }
+        }
+
+        HoverHandler { id: brightHover }
+
+        WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: function(event) {
+                const delta = event.angleDelta.y > 0 ? 5 : (event.angleDelta.y < 0 ? -5 : 0);
+                if (delta !== 0) {
+                    root.brightnessStepRequested(delta);
+                    event.accepted = true;
+                }
+            }
+        }
+
+        // Animated progress fill pill
+        Rectangle {
+            id: brightFill
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.margins: 3
+            radius: 11
+            width: Math.max(30, 30 + brightPill.frac * Math.max(0, brightPill.width - 6 - 30))
+            color: Tokens.accent
+
+            Behavior on width {
+                enabled: !brightPill.dragging && !Tokens.reducedMotion
+                NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
+            }
+
+            // Subtle specular sheen along fill top edge
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: 1
+                radius: 1
+                color: Qt.rgba(1, 1, 1, 0.24)
+            }
+
+            // Animated Sun Canvas inside left cap (click to toggle comfort dim)
+            Item {
+                id: sunBtnWrap
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: 30
+                height: 30
+                scale: sunClickMouse.pressed ? 0.86 : (sunClickMouse.containsMouse ? 1.12 : 1.0)
+
+                Behavior on scale {
+                    enabled: !Tokens.reducedMotion
+                    NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutBack }
+                }
+
+                Canvas {
+                    id: sunCanvas
+                    anchors.centerIn: parent
+                    width: 18
+                    height: 18
+                    rotation: (brightPill.frac - 0.5) * 90
+
+                    readonly property real level: brightPill.frac
+                    readonly property color iconTint: Tokens.accentForeground
+
+                    Behavior on rotation {
+                        enabled: !Tokens.reducedMotion
+                        NumberAnimation { duration: Tokens.animNormal; easing.type: Easing.OutCubic }
+                    }
+
+                    onLevelChanged: requestPaint()
+                    onIconTintChanged: requestPaint()
+                    Component.onCompleted: requestPaint()
+
+                    onPaint: {
+                        const ctx = getContext("2d");
+                        ctx.clearRect(0, 0, width, height);
+                        const col = String(sunCanvas.iconTint);
+                        ctx.strokeStyle = col;
+                        ctx.fillStyle = col;
+                        ctx.lineCap = "round";
+                        ctx.lineWidth = 1.6;
+
+                        const cx = 9.0;
+                        const cy = 9.0;
+                        const coreR = 2.4 + sunCanvas.level * 1.3;
+                        ctx.beginPath();
+                        ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
+                        ctx.fill();
+
+                        const innerR = coreR + 1.8;
+                        const rayLen = 1.1 + sunCanvas.level * 1.9;
+                        for (let i = 0; i < 8; i++) {
+                            const ang = (i * Math.PI) / 4.0;
+                            ctx.beginPath();
+                            ctx.moveTo(cx + Math.cos(ang) * innerR, cy + Math.sin(ang) * innerR);
+                            ctx.lineTo(cx + Math.cos(ang) * (innerR + rayLen), cy + Math.sin(ang) * (innerR + rayLen));
+                            ctx.stroke();
+                        }
+                    }
+                }
+
+                MouseArea {
+                    id: sunClickMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    z: 3
+                    onClicked: root.brightnessTogglePresetRequested()
+                }
+            }
+        }
+
+        // Right-aligned live readout ("Display · 85%")
+        Row {
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
+            z: 2
+            scale: brightPill.dragging ? 1.05 : 1.0
+
+            Behavior on scale {
+                enabled: !Tokens.reducedMotion
+                NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
+            }
+
+            readonly property bool badgeOverFill: brightFill.width > (brightPill.width - 96)
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.brightnessLabel
+                font.family: Tokens.fontSans
+                font.pixelSize: 10
+                font.weight: Font.Medium
+                color: parent.badgeOverFill
+                       ? Qt.rgba(Tokens.accentForeground.r, Tokens.accentForeground.g, Tokens.accentForeground.b, 0.85)
+                       : Tokens.subtext1
+
+                Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.brightnessPercent + "%"
+                font.family: Tokens.fontSans
+                font.pixelSize: 11
+                font.weight: Font.Bold
+                font.features: ({ "tnum": 1 })
+                color: parent.badgeOverFill ? Tokens.accentForeground : Tokens.textPrimary
+
+                Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+            }
+        }
+
+        MouseArea {
+            id: brightDragArea
+            anchors.fill: parent
+            anchors.leftMargin: 32
+            cursorShape: Qt.PointingHandCursor
+            z: 1
+
+            function applyFromX(mx) {
+                const totalX = mx + 32;
+                const usable = Math.max(1, brightPill.width - 36);
+                const frac = Math.max(0, Math.min(1, (totalX - 30) / usable));
+                root.brightnessSetRequested(Math.round(frac * 100));
+            }
+
+            onPressed: function(mouse) {
+                brightPill.dragging = true;
+                applyFromX(mouse.x);
+            }
+            onPositionChanged: function(mouse) {
+                if (pressed) applyFromX(mouse.x);
+            }
+            onReleased: brightPill.dragging = false
+            onCanceled: brightPill.dragging = false
         }
     }
 
@@ -362,6 +577,9 @@ ColumnLayout {
                             implicitHeight: 28
                             radius: 10
                             opacity: scratchArea.text.trim().length > 0 ? 1.0 : 0.65
+                            scale: sendMouse.pressed ? 0.96 : (sendMouse.containsMouse ? 1.02 : 1.0)
+
+                            Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                             Row {
                                 anchors.centerIn: parent
@@ -398,6 +616,10 @@ ColumnLayout {
                             color: askMouse.containsMouse ? Tokens.accentHover : Tokens.accent
                             implicitHeight: 28
                             radius: 14
+                            scale: askMouse.pressed ? 0.95 : (askMouse.containsMouse ? 1.04 : 1.0)
+
+                            Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                            Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                             Row {
                                 id: askRow
@@ -512,16 +734,36 @@ ColumnLayout {
             opacity: tile.enabledTile ? 1.0 : 0.55
             border.width: 1
             border.color: tile.toggled ? "transparent" : Tokens.border
+            scale: tileMouse.pressed ? 0.94 : (tileMouse.containsMouse ? 1.03 : 1.0)
+
+            Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+            Behavior on border.color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+            Behavior on opacity { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast } }
+            Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
             Column {
                 anchors.centerIn: parent
                 spacing: 3
 
                 MonoIcon {
+                    id: tileIcon
                     anchors.horizontalCenter: parent.horizontalCenter
                     name: tile.iconName
                     size: 16
                     color: tile.toggled ? Tokens.accentForeground : Tokens.textPrimary
+
+                    SequentialAnimation {
+                        id: tilePopAnim
+                        NumberAnimation { target: tileIcon; property: "scale"; to: 1.24; duration: 90; easing.type: Easing.OutQuad }
+                        NumberAnimation { target: tileIcon; property: "scale"; to: 1.0; duration: 140; easing.type: Easing.OutBack }
+                    }
+
+                    Connections {
+                        target: tile
+                        function onToggledChanged() {
+                            if (!Tokens.reducedMotion) tilePopAnim.restart();
+                        }
+                    }
                 }
 
                 Text {
@@ -541,7 +783,9 @@ ColumnLayout {
                     text: tile.subText
                     font.family: Tokens.fontSans
                     font.pixelSize: 9
-                    color: tile.toggled ? Tokens.accentHover : Tokens.textSecondary
+                    color: tile.toggled
+                           ? Qt.rgba(Tokens.accentForeground.r, Tokens.accentForeground.g, Tokens.accentForeground.b, 0.86)
+                           : Tokens.textSecondary
                 }
             }
 

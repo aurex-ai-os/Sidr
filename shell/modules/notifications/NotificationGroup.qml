@@ -177,12 +177,8 @@ Item {
             width: parent.width
             radius: 14
             clip: true
-            color: root.hovered
-                   ? Qt.rgba(0.11, 0.12, 0.145, 0.96)
-                   : Qt.rgba(0.082, 0.088, 0.106, 0.94)
-            border.color: root.hovered
-                          ? Tokens.hover
-                          : Tokens.hover
+            color: root.hovered ? Tokens.surfaceElevated : Tokens.surface
+            border.color: root.hovered ? Tokens.accentBorder : Tokens.border
             border.width: 1
             implicitHeight: row.implicitHeight + root.padding * 2
             height: implicitHeight

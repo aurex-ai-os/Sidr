@@ -369,6 +369,17 @@ Item {
         }
     }
 
+    function _snapshotActions(rawActions) {
+        const out = [];
+        if (!rawActions) return out;
+        const len = rawActions.length || 0;
+        for (let i = 0; i < len; i++) {
+            const a = rawActions[i];
+            if (a) out.push(a);
+        }
+        return out;
+    }
+
     function _enqueueRecord(record, soundSource) {
         const nextHistory = [record].concat(
             service.historyItems.filter(function(item) { return item.notifId !== record.notifId; })
@@ -464,7 +475,7 @@ Item {
                 summary: notif.summary || "",
                 body: notif.body || "",
                 urgency: notif.urgency,
-                actions: notif.actions || [],
+                actions: service._snapshotActions(notif.actions),
                 time: nowMs,
                 timestamp: Qt.formatTime(new Date(nowMs), "HH:mm"),
                 unread: true,
@@ -482,10 +493,10 @@ Item {
                         return item.notifId !== notif.id;
                     });
                 } else {
-                    // Mark actions stale after close
+                    // Mark actions stale after close and drop dead QObject references
                     service.historyItems = service.historyItems.map(function(item) {
                         if (item.notifId === notif.id) {
-                            return Object.assign({}, item, { isCached: true });
+                            return Object.assign({}, item, { isCached: true, notification: null, actions: [] });
                         }
                         return item;
                     });

@@ -7,7 +7,7 @@ Item {
 
     property string name: ""
     property int size: 16
-    property color color: Tokens.text
+    property color color: Tokens.iconPrimary
     readonly property bool isBrandColorIcon: iconRoot.name === "sidr"
                                           || iconRoot.name === "sidr-settings"
                                           || iconRoot.name === "sidr-store"
@@ -22,6 +22,7 @@ Item {
         sourceSize.width: iconRoot.size * 2
         sourceSize.height: iconRoot.size * 2
         fillMode: Image.PreserveAspectFit
+        cache: false
         smooth: true
         mipmap: true
         visible: iconRoot.isBrandColorIcon && img.status === Image.Ready

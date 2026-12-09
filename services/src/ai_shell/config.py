@@ -34,6 +34,19 @@ _VALID_THEME_PRESETS = frozenset(
     }
 )
 _VALID_APPEARANCE_MODES = frozenset({"auto", "light", "dark"})
+_VALID_ICON_TINT_MODES = frozenset({"theme", "accent", "preset", "custom"})
+_VALID_ICON_PRESETS = frozenset(
+    {
+        "adaptive-mono",
+        "accent-glow",
+        "cyber-cyan",
+        "royal-violet",
+        "emerald-mint",
+        "sunset-coral",
+        "warm-amber",
+        "nordic-slate",
+    }
+)
 _THEME_PALETTE_KEYS = frozenset(
     {
         "background",
@@ -91,6 +104,10 @@ class ThemeConfig:
     wallpaper_sync: bool = False
     sync_gtk_qt: bool = False
     sync_hyprland_border: bool = False
+    icon_preset: str = "adaptive-mono"
+    icon_tint_mode: str = "theme"
+    icon_tint_color: str = "#7C83FF"
+    system_icon_theme: str = ""
     user_presets: list[dict[str, Any]] = field(default_factory=list)
     font_sans: str = "Inter"
     font_mono: str = "JetBrainsMono Nerd Font"
@@ -132,6 +149,28 @@ class ThemeConfig:
         for flag in (self.wallpaper_sync, self.sync_gtk_qt, self.sync_hyprland_border):
             if not isinstance(flag, bool):
                 raise ConfigValidationError("theme sync preferences must be booleans")
+        if self.icon_preset not in _VALID_ICON_PRESETS:
+            raise ConfigValidationError(
+                f"theme.icon_preset must be one of {sorted(_VALID_ICON_PRESETS)}, "
+                f"got {self.icon_preset!r}"
+            )
+        if self.icon_tint_mode not in _VALID_ICON_TINT_MODES:
+            raise ConfigValidationError(
+                "theme.icon_tint_mode must be theme, accent, preset, or custom"
+            )
+        if (
+            not isinstance(self.icon_tint_color, str)
+            or not _HEX_COLOR_RE.match(self.icon_tint_color)
+        ):
+            raise ConfigValidationError(
+                f"theme.icon_tint_color must be #RRGGBB or #RRGGBBAA, got {self.icon_tint_color!r}"
+            )
+        if (
+            not isinstance(self.system_icon_theme, str)
+            or "\n" in self.system_icon_theme
+            or "\x00" in self.system_icon_theme
+        ):
+            raise ConfigValidationError("theme.system_icon_theme must be a single-line string")
         if not isinstance(self.user_presets, list) or len(self.user_presets) > 24:
             raise ConfigValidationError("theme.user_presets must be a list of at most 24 themes")
         for index, entry in enumerate(self.user_presets):

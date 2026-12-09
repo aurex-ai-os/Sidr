@@ -404,5 +404,29 @@ def test_panel_desktop_widget_validation_and_dedup_parity() -> None:
         ShellConfig.from_dict({"panel": {"desktop_sort_by": "random"}})
 
 
+def test_theme_icon_theming_validation() -> None:
+    cfg = ShellConfig.from_dict(
+        {
+            "theme": {
+                "icon_preset": "cyber-cyan",
+                "icon_tint_mode": "preset",
+                "icon_tint_color": "#22D3EE",
+                "system_icon_theme": "Tela-circle-dracula",
+            }
+        }
+    )
+    assert cfg.theme.icon_preset == "cyber-cyan"
+    assert cfg.theme.icon_tint_mode == "preset"
+    assert cfg.theme.icon_tint_color == "#22D3EE"
+    assert cfg.theme.system_icon_theme == "Tela-circle-dracula"
+
+    with pytest.raises(ConfigValidationError, match="icon_preset"):
+        ShellConfig.from_dict({"theme": {"icon_preset": "invalid-icon-pack"}})
+    with pytest.raises(ConfigValidationError, match="icon_tint_mode"):
+        ShellConfig.from_dict({"theme": {"icon_tint_mode": "neon"}})
+    with pytest.raises(ConfigValidationError, match="icon_tint_color"):
+        ShellConfig.from_dict({"theme": {"icon_tint_color": "blue"}})
+
+
 
 

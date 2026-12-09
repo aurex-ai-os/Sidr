@@ -15,6 +15,7 @@ Item {
     property var configStore: null
     property var notificationService: null
     property var kdeConnectService: null
+    property var brightnessService: null
     property int screenWidth: 1920
     property string clockFormat: "HH:mm"
     property bool pinned: false
@@ -205,6 +206,7 @@ Item {
     function refreshSystemStatus() {
         if (!sysInfoProc.running) sysInfoProc.running = true;
         if (!togglesPollProc.running) togglesPollProc.running = true;
+        if (notch.brightnessService) notch.brightnessService.refresh();
     }
 
     function toggleWifiRadio() {
@@ -584,6 +586,12 @@ Item {
                : (notch.pillHovered ? Tokens.hover : "transparent")
         implicitHeight: 24
         implicitWidth: pillRow.implicitWidth + Tokens.spaceMd * 2
+        scale: pillClickMouse.pressed ? 0.95 : (notch.pillHovered ? 1.03 : 1.0)
+
+        Behavior on scale {
+            enabled: !Tokens.reducedMotion
+            NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
+        }
 
         Behavior on color {
             enabled: !Tokens.reducedMotion
@@ -742,6 +750,7 @@ Item {
         }
 
         MouseArea {
+            id: pillClickMouse
             anchors.fill: parent
             z: -1
             cursorShape: Qt.PointingHandCursor
@@ -754,7 +763,7 @@ Item {
         id: hubWindow
 
         function heightForTab(idx) {
-            if (idx === 0) return 408;
+            if (idx === 0) return 454;
             if (idx === 1) return 372;
             if (idx === 2) return 244;
             if (idx === 4) return 316;
@@ -771,7 +780,7 @@ Item {
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
         implicitWidth: hubWindow.hubWidth + hubWindow.panelGap + hubWindow.notifWidth
-        implicitHeight: 424
+        implicitHeight: 470
 
         anchors {
             top: true
@@ -831,13 +840,21 @@ Item {
                     width: hubWindow.hubWidth
                     height: hubWindow.targetTabHeight
                     clip: true
-                    color: Qt.rgba(0.035, 0.039, 0.051, 0.96)
+                    color: Qt.rgba(Tokens.background.r, Tokens.background.g, Tokens.background.b, 0.96)
                     radius: 22
                     border.color: Tokens.border
                     border.width: 1
                     opacity: notch.expanded ? 1.0 : 0.0
-                    scale: notch.expanded ? 1.0 : 0.96
+                    scale: notch.expanded ? 1.0 : 0.95
                     transformOrigin: Item.Top
+
+                    transform: Translate {
+                        y: notch.expanded ? 0 : -10
+                        Behavior on y {
+                            enabled: !Tokens.reducedMotion
+                            NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+                        }
+                    }
 
                     Behavior on height {
                         enabled: !Tokens.reducedMotion
@@ -892,6 +909,12 @@ Item {
                                 Layout.alignment: Qt.AlignHCenter
                                 Layout.preferredWidth: 36
                                 Layout.preferredHeight: 36
+                                scale: railMouse.pressed ? 0.90 : (railMouse.containsMouse ? 1.07 : 1.0)
+
+                                Behavior on scale {
+                                    enabled: !Tokens.reducedMotion
+                                    NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
+                                }
 
                                 Rectangle {
                                     anchors.fill: parent
@@ -977,13 +1000,20 @@ Item {
                             radius: 13
                             color: notch.pinned
                                    ? Tokens.accent
-                                   : (pinMouse.containsMouse ? Tokens.hover : Tokens.hover)
+                                   : (pinMouse.containsMouse ? Tokens.hover : Tokens.surface)
+                            scale: pinMouse.pressed ? 0.90 : (pinMouse.containsMouse ? 1.08 : 1.0)
+
+                            Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                            Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                             MonoIcon {
                                 anchors.centerIn: parent
                                 name: "pin"
                                 size: 12
+                                rotation: notch.pinned ? -28 : 0
                                 color: notch.pinned ? Tokens.accentForeground : Tokens.textSecondary
+
+                                Behavior on rotation { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutBack } }
                             }
 
                             MouseArea {
@@ -1000,13 +1030,20 @@ Item {
                             implicitWidth: 26
                             implicitHeight: 26
                             radius: 13
-                            color: gearMouse.containsMouse ? Tokens.hover : Tokens.hover
+                            color: gearMouse.containsMouse ? Tokens.hover : Tokens.surface
+                            scale: gearMouse.pressed ? 0.90 : (gearMouse.containsMouse ? 1.08 : 1.0)
+
+                            Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                            Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                             MonoIcon {
                                 anchors.centerIn: parent
                                 name: "settings"
                                 size: 12
+                                rotation: gearMouse.containsMouse ? 45 : 0
                                 color: gearMouse.containsMouse ? Tokens.textPrimary : Tokens.textSecondary
+
+                                Behavior on rotation { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animNormal; easing.type: Easing.OutCubic } }
                             }
 
                             MouseArea {
@@ -1026,7 +1063,11 @@ Item {
                             implicitWidth: 26
                             implicitHeight: 26
                             radius: 13
-                            color: lockBtnMouse.containsMouse ? Tokens.hover : Tokens.hover
+                            color: lockBtnMouse.containsMouse ? Tokens.hover : Tokens.surface
+                            scale: lockBtnMouse.pressed ? 0.90 : (lockBtnMouse.containsMouse ? 1.08 : 1.0)
+
+                            Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                            Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                             MonoIcon {
                                 anchors.centerIn: parent
@@ -1052,7 +1093,11 @@ Item {
                             implicitWidth: 26
                             implicitHeight: 26
                             radius: 13
-                            color: closeBtnMouse.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.20) : Tokens.hover
+                            color: closeBtnMouse.containsMouse ? Qt.rgba(0.957, 0.314, 0.369, 0.20) : Tokens.surface
+                            scale: closeBtnMouse.pressed ? 0.90 : (closeBtnMouse.containsMouse ? 1.08 : 1.0)
+
+                            Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                            Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                             MonoIcon {
                                 anchors.centerIn: parent
@@ -1086,12 +1131,22 @@ Item {
                             width: tabViewport.width
                             height: hubWindow.heightForTab(0) - 60
                             opacity: notch.activeTabIndex === 0 ? 1.0 : 0.0
+                            scale: notch.activeTabIndex === 0 ? 1.0 : 0.985
                             visible: opacity > 0.01
                             enabled: notch.activeTabIndex === 0
 
+                            transform: Translate {
+                                y: notch.activeTabIndex === 0 ? 0 : 8
+                                Behavior on y { enabled: !Tokens.reducedMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                            }
+
                             Behavior on opacity {
                                 enabled: !Tokens.reducedMotion
-                                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                            }
+                            Behavior on scale {
+                                enabled: !Tokens.reducedMotion
+                                NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
                             }
 
                             wallpaperPath: notch.wallpaperPath
@@ -1115,6 +1170,20 @@ Item {
                             nightLightAvailable: notch.nightLightAvailable
                             nightLightActive: notch.nightLightActive
                             dndActive: notch.dndActive
+
+                            brightnessAvailable: notch.brightnessService ? notch.brightnessService.available : false
+                            brightnessPercent: notch.brightnessService ? notch.brightnessService.brightnessPercent : 100
+                            brightnessLabel: notch.brightnessService ? notch.brightnessService.backendLabel : "Display"
+
+                            onBrightnessSetRequested: function(pct) {
+                                if (notch.brightnessService) notch.brightnessService.setBrightness(pct);
+                            }
+                            onBrightnessStepRequested: function(delta) {
+                                if (notch.brightnessService) notch.brightnessService.stepBrightness(delta);
+                            }
+                            onBrightnessTogglePresetRequested: {
+                                if (notch.brightnessService) notch.brightnessService.toggleComfortDim();
+                            }
 
                             onUpdateScratchpadDraft: function(nextText) {
                                 notch.updateScratchpadDraft(nextText);
@@ -1160,12 +1229,22 @@ Item {
                             width: tabViewport.width
                             height: hubWindow.heightForTab(1) - 60
                             opacity: notch.activeTabIndex === 1 ? 1.0 : 0.0
+                            scale: notch.activeTabIndex === 1 ? 1.0 : 0.985
                             visible: opacity > 0.01
                             enabled: notch.activeTabIndex === 1
 
+                            transform: Translate {
+                                y: notch.activeTabIndex === 1 ? 0 : 8
+                                Behavior on y { enabled: !Tokens.reducedMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                            }
+
                             Behavior on opacity {
                                 enabled: !Tokens.reducedMotion
-                                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                            }
+                            Behavior on scale {
+                                enabled: !Tokens.reducedMotion
+                                NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
                             }
                         }
 
@@ -1176,12 +1255,22 @@ Item {
                             width: tabViewport.width
                             height: hubWindow.heightForTab(2) - 60
                             opacity: notch.activeTabIndex === 2 ? 1.0 : 0.0
+                            scale: notch.activeTabIndex === 2 ? 1.0 : 0.985
                             visible: opacity > 0.01
                             enabled: notch.activeTabIndex === 2
 
+                            transform: Translate {
+                                y: notch.activeTabIndex === 2 ? 0 : 8
+                                Behavior on y { enabled: !Tokens.reducedMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                            }
+
                             Behavior on opacity {
                                 enabled: !Tokens.reducedMotion
-                                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                            }
+                            Behavior on scale {
+                                enabled: !Tokens.reducedMotion
+                                NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
                             }
 
                             timerRunning: notch.timerRunning
@@ -1209,12 +1298,22 @@ Item {
                             width: tabViewport.width
                             height: hubWindow.heightForTab(3) - 60
                             opacity: notch.activeTabIndex === 3 ? 1.0 : 0.0
+                            scale: notch.activeTabIndex === 3 ? 1.0 : 0.985
                             visible: opacity > 0.01
                             enabled: notch.activeTabIndex === 3
 
+                            transform: Translate {
+                                y: notch.activeTabIndex === 3 ? 0 : 8
+                                Behavior on y { enabled: !Tokens.reducedMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                            }
+
                             Behavior on opacity {
                                 enabled: !Tokens.reducedMotion
-                                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                            }
+                            Behavior on scale {
+                                enabled: !Tokens.reducedMotion
+                                NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
                             }
 
                             scratchpadText: notch.scratchpadText
@@ -1241,13 +1340,23 @@ Item {
                             width: tabViewport.width
                             height: hubWindow.heightForTab(4) - 60
                             opacity: notch.activeTabIndex === 4 ? 1.0 : 0.0
+                            scale: notch.activeTabIndex === 4 ? 1.0 : 0.985
                             visible: opacity > 0.01
                             enabled: notch.activeTabIndex === 4
                             service: notch.kdeConnectService
 
+                            transform: Translate {
+                                y: notch.activeTabIndex === 4 ? 0 : 8
+                                Behavior on y { enabled: !Tokens.reducedMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                            }
+
                             Behavior on opacity {
                                 enabled: !Tokens.reducedMotion
-                                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                            }
+                            Behavior on scale {
+                                enabled: !Tokens.reducedMotion
+                                NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
                             }
 
                             onCloseRequested: notch.collapseHub()
@@ -1261,15 +1370,25 @@ Item {
                             width: tabViewport.width
                             height: hubWindow.heightForTab(5) - 60
                             opacity: notch.activeTabIndex === 5 ? 1.0 : 0.0
+                            scale: notch.activeTabIndex === 5 ? 1.0 : 0.985
                             visible: opacity > 0.01
                             enabled: notch.activeTabIndex === 5
                             tabActive: notch.expanded && notch.activeTabIndex === 5
                             displayName: notch.displayName
                             confirmEnabled: notch.configStore ? notch.configStore.confirmSessionActions : true
 
+                            transform: Translate {
+                                y: notch.activeTabIndex === 5 ? 0 : 8
+                                Behavior on y { enabled: !Tokens.reducedMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                            }
+
                             Behavior on opacity {
                                 enabled: !Tokens.reducedMotion
-                                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                            }
+                            Behavior on scale {
+                                enabled: !Tokens.reducedMotion
+                                NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
                             }
 
                             onActionTriggered: notch.collapseHub()
@@ -1288,8 +1407,16 @@ Item {
                     service: notch.notificationService
                     active: notch.expanded
                     opacity: notch.expanded ? 1.0 : 0.0
-                    scale: notch.expanded ? 1.0 : 0.96
+                    scale: notch.expanded ? 1.0 : 0.95
                     transformOrigin: Item.Top
+
+                    transform: Translate {
+                        y: notch.expanded ? 0 : -10
+                        Behavior on y {
+                            enabled: !Tokens.reducedMotion
+                            NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+                        }
+                    }
 
                     Behavior on height {
                         enabled: !Tokens.reducedMotion

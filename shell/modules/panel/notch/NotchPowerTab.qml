@@ -219,10 +219,10 @@ RowLayout {
 
         Repeater {
             model: [
-                { key: "lock",     icon: "lock",   title: "Lock",      desc: "Lock screen now",    tone: "#89b4fa", danger: false },
-                { key: "logout",   icon: "logout", title: "Log Out",   desc: "Exit Hyprland",      tone: "#cba6f7", danger: false },
-                { key: "shutdown", icon: "power",  title: "Shut Down", desc: "Power off system",   tone: "#f38ba8", danger: true  },
-                { key: "reboot",   icon: "reboot", title: "Restart",   desc: "Reboot computer",    tone: "#fab387", danger: false }
+                { key: "lock",     icon: "lock",   title: "Lock",      desc: "Lock screen now",    tone: Tokens.isDark ? "#89b4fa" : "#2563EB", danger: false },
+                { key: "logout",   icon: "logout", title: "Log Out",   desc: "Exit Hyprland",      tone: Tokens.isDark ? "#cba6f7" : "#7C3AED", danger: false },
+                { key: "shutdown", icon: "power",  title: "Shut Down", desc: "Power off system",   tone: Tokens.isDark ? "#f38ba8" : "#DC2626", danger: true  },
+                { key: "reboot",   icon: "reboot", title: "Restart",   desc: "Reboot computer",    tone: Tokens.isDark ? "#fab387" : "#D97706", danger: false }
             ]
 
             delegate: Rectangle {
@@ -236,13 +236,13 @@ RowLayout {
                 radius: 15
                 color: actionCard.isArmed
                        ? Qt.rgba(Qt.color(actionCard.modelData.tone).r, Qt.color(actionCard.modelData.tone).g, Qt.color(actionCard.modelData.tone).b, 0.24)
-                       : (actionCard.isHovered ? "#21242E" : "#16181F")
+                       : (actionCard.isHovered ? Tokens.hover : Tokens.surface)
                 border.width: 1
                 border.color: actionCard.isArmed
                               ? actionCard.modelData.tone
                               : (actionCard.isHovered
                                  ? Qt.rgba(Qt.color(actionCard.modelData.tone).r, Qt.color(actionCard.modelData.tone).g, Qt.color(actionCard.modelData.tone).b, 0.50)
-                                 : Tokens.hover)
+                                 : Tokens.border)
 
                 Behavior on color {
                     enabled: !Tokens.reducedMotion

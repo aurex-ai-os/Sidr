@@ -17,6 +17,9 @@ QtObject {
     property string accentColor: "#7C83FF"
     property var paletteOverrides: ({})
     property bool wallpaperColorSync: false
+    property string iconPreset: "adaptive-mono"
+    property string iconTintMode: "theme" // "theme" | "accent" | "preset" | "custom"
+    property string iconTintColor: "#7C83FF"
     property bool reducedMotion: false
     property real glassOpacity: 0.62
     property bool systemIsDark: Application.styleHints.colorScheme !== Qt.Light
@@ -46,6 +49,9 @@ QtObject {
     readonly property color accentSubtle: Qt.rgba(accent.r, accent.g, accent.b, 0.04)
     readonly property color accentBorder: Qt.rgba(accent.r, accent.g, accent.b, 0.35)
     readonly property color border: palette.border
+    readonly property var iconPalette: ThemePalette.iconColorsFor(iconPreset, iconTintMode, iconTintColor, palette, resolvedAppearance)
+    readonly property color iconPrimary: iconPalette.primary
+    readonly property color iconSecondary: iconPalette.secondary
     readonly property color success: palette.success
     readonly property color warning: palette.warning
     readonly property color danger: palette.danger
@@ -62,7 +68,7 @@ QtObject {
     readonly property color text: textPrimary
     readonly property color subtext1: textSecondary
     readonly property color subtext0: Qt.darker(textSecondary, isDark ? 1.0 : 1.15)
-    readonly property color overlay0: border
+    readonly property color overlay0: Qt.rgba(textSecondary.r, textSecondary.g, textSecondary.b, isDark ? 0.72 : 0.78)
     readonly property color mauve: accent
     readonly property color lavender: accentHover
     readonly property color blue: accent

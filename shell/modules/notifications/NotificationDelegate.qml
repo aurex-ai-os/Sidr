@@ -305,16 +305,24 @@ Item {
                                         spacing: 4
 
                                         Repeater {
-                                            model: root.sortedNotifications
+                                            model: root.sortedNotifications.length
 
                                             Text {
-                                                required property var modelData
+                                                id: expandedBodyText
+                                                required property int index
+                                                readonly property var notifItem: root.sortedNotifications[expandedBodyText.index] || null
                                                 width: expandedBodiesCol.width
-                                                text: NotificationUtils.processNotificationBody(modelData.body || "", modelData.appName)
+                                                text: expandedBodyText.notifItem
+                                                      ? NotificationUtils.processNotificationBody(expandedBodyText.notifItem.body || "", expandedBodyText.notifItem.appName)
+                                                      : ""
                                                 font.family: Tokens.fontSans
                                                 font.pixelSize: root.fontSize
-                                                font.weight: modelData.urgency === NotificationUrgency.Critical ? Font.Bold : Font.Normal
-                                                color: modelData.urgency === NotificationUrgency.Critical ? Tokens.red : Tokens.subtext1
+                                                font.weight: (expandedBodyText.notifItem && expandedBodyText.notifItem.urgency === NotificationUrgency.Critical)
+                                                             ? Font.Bold
+                                                             : Font.Normal
+                                                color: (expandedBodyText.notifItem && expandedBodyText.notifItem.urgency === NotificationUrgency.Critical)
+                                                       ? Tokens.red
+                                                       : Tokens.subtext1
                                                 wrapMode: Text.Wrap
                                                 maximumLineCount: 3
                                                 elide: Text.ElideRight

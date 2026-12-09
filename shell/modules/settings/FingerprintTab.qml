@@ -409,7 +409,7 @@ ColumnLayout {
                         MonoIcon {
                             name: "fingerprint"
                             size: 14
-                            color: fCard.selected ? Tokens.accentForeground : (fCard.enrolled ? Tokens.success : Tokens.textSecondary)
+                            color: fCard.selected ? Tokens.accentForeground : (fCard.enrolled ? Tokens.success : Tokens.iconSecondary)
                         }
 
                         Text {

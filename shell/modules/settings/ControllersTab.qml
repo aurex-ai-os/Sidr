@@ -879,7 +879,7 @@ ColumnLayout {
                             radius: 16
                             color: active
                                    ? faceBtn.modelData.tint
-                                   : (faceM.containsMouse ? Tokens.hover : "#1F2330")
+                                   : (faceM.containsMouse ? Tokens.hover : Tokens.surfaceElevated)
                             border.color: active
                                           ? "#FFFFFF"
                                           : (root.editingLogicalKey === faceBtn.modelData.key ? Tokens.accentMauve : faceBtn.modelData.tint)
@@ -948,7 +948,7 @@ ColumnLayout {
                             y: (parent.height - height) / 2 + lsRing.stickY * travel
                             width: 22; height: 22; radius: 11
                             color: (Math.abs(lsRing.stickX) > 0.02 || Math.abs(lsRing.stickY) > 0.02 || lsRing.l3Active)
-                                   ? Tokens.accentMauve : "#2A3040"
+                                   ? Tokens.accentMauve : Tokens.surfaceElevated
                             border.color: Tokens.border
                             border.width: 1
                         }
@@ -1004,7 +1004,7 @@ ColumnLayout {
                             y: (parent.height - height) / 2 + rsRing.stickY * travel
                             width: 22; height: 22; radius: 11
                             color: (Math.abs(rsRing.stickX) > 0.02 || Math.abs(rsRing.stickY) > 0.02 || rsRing.r3Active)
-                                   ? Tokens.accentMauve : "#2A3040"
+                                   ? Tokens.accentMauve : Tokens.surfaceElevated
                             border.color: Tokens.border
                             border.width: 1
                         }

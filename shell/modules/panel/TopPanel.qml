@@ -16,6 +16,8 @@ PanelWindow {
     property var kdeConnectService: null
     property var bluetoothService: null
     property var parcelService: null
+    property var brightnessService: null
+    property var powerService: null
     property int windowSyncRevision: 0
     property bool forceNotchOpen: false
     property int requestedNotchTab: -1
@@ -38,6 +40,7 @@ PanelWindow {
     signal sendNoteToAiRequested(string noteText)
     signal snapLayoutsRequested(real anchorX, real anchorY)
     signal soundPopoverRequested(bool expandMic)
+    signal powerRequested()
 
     readonly property bool isLiquid: panel.configStore && panel.configStore.barStyle === "liquid"
     readonly property bool isBottom: panel.configStore && panel.configStore.barPosition === "bottom"
@@ -106,6 +109,8 @@ PanelWindow {
     property string networkLabel: "..."
     property string networkIcon: "󰖪"
     property bool networkOnline: false
+    property string networkType: "offline" // "wifi" | "ethernet" | "offline"
+    property int networkSignal: 0
 
     // Compact workspace list: active + occupied workspaces (never 10 dead empty boxes)
     readonly property var visibleWorkspaces: {
@@ -161,15 +166,26 @@ PanelWindow {
 
     Process {
         id: nmProcess
-        command: ["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "device", "status"]
+        command: [
+            "sh", "-c",
+            "nmcli -t -f TYPE,STATE,CONNECTION device status 2>/dev/null; "
+            + "echo '---WIFI---'; "
+            + "nmcli -t -f ACTIVE,SIGNAL,SSID dev wifi 2>/dev/null | awk -F: '$1==\"yes\"{print $2\":\"$3; exit}'"
+        ]
         running: false
 
         stdout: StdioCollector {
             onStreamFinished: {
-                const lines = text.trim().split("\n");
+                const raw = text.trim();
+                const sections = raw.split("---WIFI---");
+                const lines = (sections[0] || "").trim().split("\n");
+                const wifiInfo = (sections.length > 1 ? sections[1] : "").trim();
+
                 let activeLabel = "Offline";
                 let activeIcon = "󰖪";
                 let online = false;
+                let netType = "offline";
+                let sig = 0;
 
                 for (let i = 0; i < lines.length; i++) {
                     const parts = lines[i].split(":");
@@ -181,17 +197,32 @@ PanelWindow {
                     if (devState === "connected") {
                         online = true;
                         if (devType === "ethernet") {
+                            netType = "ethernet";
                             activeIcon = "󰈀";
                             activeLabel = connName !== "" ? connName : "Eth";
+                            sig = 100;
                             break;
                         } else if (devType === "wifi") {
+                            netType = "wifi";
                             activeIcon = "󰖩";
                             activeLabel = connName !== "" ? connName : "Wi-Fi";
                         }
                     }
                 }
 
+                if (netType === "wifi") {
+                    if (wifiInfo !== "") {
+                        const wParts = wifiInfo.split(":");
+                        const parsedSig = parseInt(wParts[0], 10);
+                        sig = isNaN(parsedSig) ? 75 : Math.max(0, Math.min(100, parsedSig));
+                    } else {
+                        sig = 75;
+                    }
+                }
+
                 panel.networkOnline = online;
+                panel.networkType = netType;
+                panel.networkSignal = sig;
                 panel.networkIcon = activeIcon;
                 panel.networkLabel = activeLabel;
             }
@@ -430,6 +461,11 @@ PanelWindow {
             color: panel.isMergedBar ? "transparent" : Tokens.glassBase
             border.width: panel.isMergedBar ? 0 : 1
 
+            Behavior on implicitWidth {
+                enabled: !Tokens.reducedMotion
+                NumberAnimation { duration: Tokens.animNormal; easing.type: Easing.OutCubic }
+            }
+
             RowLayout {
                 id: leftRow
                 anchors.centerIn: parent
@@ -487,13 +523,21 @@ PanelWindow {
                             color: wsBtn.isActive
                                    ? Tokens.accentMauve
                                    : (wsMouse.containsMouse ? Tokens.pillHover : "transparent")
+                            scale: wsMouse.pressed ? 0.90 : (wsMouse.containsMouse ? 1.06 : 1.0)
 
                             Behavior on implicitWidth {
-                                NumberAnimation { duration: Tokens.animFast }
+                                enabled: !Tokens.reducedMotion
+                                NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
                             }
 
                             Behavior on color {
+                                enabled: !Tokens.reducedMotion
                                 ColorAnimation { duration: Tokens.animFast }
+                            }
+
+                            Behavior on scale {
+                                enabled: !Tokens.reducedMotion
+                                NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
                             }
 
                             Text {
@@ -505,6 +549,8 @@ PanelWindow {
                                 font.weight: wsBtn.isActive ? Font.Bold : Font.Medium
                                 font.features: ({ "tnum": 1 })
                                 color: wsBtn.isActive ? Tokens.accentText : (wsBtn.isOccupied ? Tokens.text : Tokens.subtext1)
+
+                                Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
                             }
 
                             Rectangle {
@@ -516,6 +562,9 @@ PanelWindow {
                                 radius: 1
                                 color: wsBtn.isActive ? Tokens.accentText : Tokens.subtext1
                                 opacity: wsBtn.isActive ? 0.9 : 0.65
+
+                                Behavior on width { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
+                                Behavior on opacity { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast } }
                             }
 
                             MouseArea {
@@ -579,8 +628,10 @@ PanelWindow {
                     implicitHeight: 22
                     radius: 8
                     color: topSnapMouse.containsMouse ? Tokens.pillHover : "transparent"
+                    scale: topSnapMouse.pressed ? 0.90 : (topSnapMouse.containsMouse ? 1.07 : 1.0)
 
-                    Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+                    Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                    Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                     Row {
                         anchors.centerIn: parent
@@ -690,8 +741,10 @@ PanelWindow {
                     implicitWidth: minTopRow.implicitWidth + Tokens.spaceSm * 2
                     radius: 11
                     color: minTopMouse.containsMouse ? Tokens.pillHover : Tokens.glassRecessed
+                    scale: minTopMouse.pressed ? 0.92 : (minTopMouse.containsMouse ? 1.05 : 1.0)
 
-                    Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+                    Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                    Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                     Row {
                         id: minTopRow
@@ -743,10 +796,16 @@ PanelWindow {
             color: panel.isMergedBar ? "transparent" : Tokens.glassBase
             border.width: panel.isMergedBar ? 0 : 1
 
+            Behavior on implicitWidth {
+                enabled: !Tokens.reducedMotion
+                NumberAnimation { duration: Tokens.animNormal; easing.type: Easing.OutCubic }
+            }
+
             DynamicNotch {
                 id: dynamicNotch
                 anchors.centerIn: parent
                 configStore: panel.configStore
+                brightnessService: panel.brightnessService
                 screenWidth: panel.screenW
 
                 Connections {
@@ -796,27 +855,51 @@ PanelWindow {
             color: panel.isMergedBar ? "transparent" : Tokens.glassBase
             border.width: panel.isMergedBar ? 0 : 1
 
+            Behavior on implicitWidth {
+                enabled: !Tokens.reducedMotion
+                NumberAnimation { duration: Tokens.animNormal; easing.type: Easing.OutCubic }
+            }
+
             RowLayout {
                 id: rightRow
                 anchors.centerIn: parent
                 spacing: 2
 
-                // Volume Icon Trigger (Left-click Sound popover, Alt+Left-click with Mic, Right-click Mute, Middle-click QuickSettings, Wheel ±5%)
+                // Volume Icon Trigger (Left-click Sound popover, Alt+Left-click with Mic, Middle-click Mute, Right-click QuickSettings, Wheel ±5%)
                 Rectangle {
                     implicitHeight: 22
                     implicitWidth: 26
                     radius: 11
                     color: audioMouse.containsMouse ? Tokens.pillHover : "transparent"
+                    scale: audioMouse.pressed ? 0.90 : (audioMouse.containsMouse ? 1.07 : 1.0)
 
-                    Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+                    Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                    Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                     MonoIcon {
+                        id: audioBarIcon
                         anchors.centerIn: parent
                         name: panel.audioMuted ? "volume-mute" : "volume-high"
                         size: 15
                         color: panel.audioMuted
                                ? Tokens.subtext1
                                : (audioMouse.containsMouse ? Tokens.text : Tokens.subtext1)
+
+                        SequentialAnimation {
+                            id: volBounceAnim
+                            NumberAnimation { target: audioBarIcon; property: "scale"; to: 1.22; duration: 75; easing.type: Easing.OutQuad }
+                            NumberAnimation { target: audioBarIcon; property: "scale"; to: 1.0; duration: 120; easing.type: Easing.OutBack }
+                        }
+
+                        Connections {
+                            target: panel
+                            function onAudioPercentChanged() {
+                                if (!Tokens.reducedMotion) volBounceAnim.restart();
+                            }
+                            function onAudioMutedChanged() {
+                                if (!Tokens.reducedMotion) volBounceAnim.restart();
+                            }
+                        }
                     }
 
                     MouseArea {
@@ -850,22 +933,114 @@ PanelWindow {
                     }
                 }
 
-                // Wi-Fi Icon Trigger (opens QuickSettings Wi-Fi drawer)
+                // Animated Wi-Fi Signal / Network Trigger (opens QuickSettings Wi-Fi drawer)
                 Rectangle {
+                    id: netPill
+                    property real animSignal: panel.networkSignal
+
+                    Behavior on animSignal {
+                        enabled: !Tokens.reducedMotion
+                        NumberAnimation { duration: Tokens.animNormal; easing.type: Easing.OutCubic }
+                    }
+
                     implicitHeight: 22
-                    implicitWidth: 26
+                    implicitWidth: netRow.implicitWidth + (panel.networkType === "wifi" ? 12 : 10)
                     radius: 11
                     color: netMouse.containsMouse ? Tokens.pillHover : "transparent"
+                    scale: netMouse.pressed ? 0.92 : (netMouse.containsMouse ? 1.05 : 1.0)
 
-                    Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+                    Behavior on implicitWidth { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
+                    Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                    Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
-                    MonoIcon {
+                    Row {
+                        id: netRow
                         anchors.centerIn: parent
-                        name: panel.networkOnline ? "wifi" : "wifi-off"
-                        size: 15
-                        color: panel.networkOnline
-                               ? (netMouse.containsMouse ? Tokens.text : Tokens.subtext1)
-                               : Tokens.red
+                        spacing: 4
+
+                        // Animated Canvas 4-arc Wi-Fi signal icon
+                        Canvas {
+                            id: wifiSignalCanvas
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: panel.networkType === "wifi"
+                            width: 15
+                            height: 14
+
+                            readonly property real sig: netPill.animSignal
+                            readonly property color activeCol: panel.networkSignal < 35
+                                                             ? Tokens.yellow
+                                                             : (netMouse.containsMouse ? Tokens.text : Tokens.subtext1)
+                            readonly property color dimCol: Qt.rgba(Tokens.subtext1.r, Tokens.subtext1.g, Tokens.subtext1.b, 0.24)
+
+                            onSigChanged: requestPaint()
+                            onActiveColChanged: requestPaint()
+                            Component.onCompleted: requestPaint()
+
+                            onPaint: {
+                                const ctx = getContext("2d");
+                                ctx.clearRect(0, 0, width, height);
+                                const cx = 7.5;
+                                const cy = 11.8;
+                                const s = wifiSignalCanvas.sig;
+                                ctx.lineCap = "round";
+                                ctx.lineWidth = 1.5;
+
+                                // Base dot
+                                ctx.fillStyle = s >= 5 ? String(wifiSignalCanvas.activeCol) : String(wifiSignalCanvas.dimCol);
+                                ctx.beginPath();
+                                ctx.arc(cx, cy, 1.35, 0, Math.PI * 2);
+                                ctx.fill();
+
+                                // 3 animated signal arcs
+                                const thresholds = [25, 55, 80];
+                                const radii = [3.9, 6.6, 9.3];
+                                const startAng = -Math.PI * 0.78;
+                                const endAng = -Math.PI * 0.22;
+                                for (let i = 0; i < 3; i++) {
+                                    ctx.strokeStyle = s >= thresholds[i]
+                                                      ? String(wifiSignalCanvas.activeCol)
+                                                      : String(wifiSignalCanvas.dimCol);
+                                    ctx.beginPath();
+                                    ctx.arc(cx, cy, radii[i], startAng, endAng);
+                                    ctx.stroke();
+                                }
+                            }
+                        }
+
+                        // Ethernet glyph when wired
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: panel.networkType === "ethernet"
+                            text: "󰈀"
+                            font.family: Tokens.fontMono
+                            font.pixelSize: 14
+                            color: netMouse.containsMouse ? Tokens.text : Tokens.green
+                        }
+
+                        // Offline icon
+                        MonoIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: panel.networkType === "offline"
+                            name: "wifi-off"
+                            size: 14
+                            color: Tokens.red
+                        }
+
+                        // Live Wi-Fi signal percentage
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: panel.networkType === "wifi" && panel.networkSignal > 0
+                            text: Math.round(netPill.animSignal) + "%"
+                            font.family: Tokens.fontSans
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                            font.features: ({ "tnum": 1 })
+                            color: panel.networkSignal < 35
+                                   ? Tokens.yellow
+                                   : (netMouse.containsMouse ? Tokens.text : Tokens.subtext1)
+
+                            Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                        }
                     }
 
                     MouseArea {
@@ -890,8 +1065,11 @@ PanelWindow {
                     implicitWidth: btRow.implicitWidth + (btPill.battery >= 0 ? 12 : 10)
                     radius: 11
                     color: btMouse.containsMouse ? Tokens.pillHover : "transparent"
+                    scale: btMouse.pressed ? 0.92 : (btMouse.containsMouse ? 1.05 : 1.0)
 
-                    Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+                    Behavior on implicitWidth { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
+                    Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                    Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                     Row {
                         id: btRow
@@ -935,6 +1113,222 @@ PanelWindow {
                     }
                 }
 
+                // Animated Power Mode Pill (Left-click Power Popover, Right-click / Wheel cycles Saver <-> Balanced <-> Perf)
+                Rectangle {
+                    id: powerModePill
+                    readonly property string profile: panel.powerService ? panel.powerService.powerProfile : "balanced"
+                    readonly property color profileTone: {
+                        if (powerModePill.profile === "power-saver") return Tokens.green;
+                        if (powerModePill.profile === "performance") return Tokens.red;
+                        return Tokens.accentBlue;
+                    }
+
+                    visible: !panel.powerService || panel.powerService.powerProfilesAvailable
+                    implicitHeight: 22
+                    implicitWidth: powerModeRow.implicitWidth + 12
+                    radius: 11
+                    color: powerModeMouse.containsMouse
+                           ? Qt.rgba(powerModePill.profileTone.r, powerModePill.profileTone.g, powerModePill.profileTone.b, 0.20)
+                           : Qt.rgba(powerModePill.profileTone.r, powerModePill.profileTone.g, powerModePill.profileTone.b, 0.11)
+                    scale: powerModeMouse.pressed ? 0.92 : (powerModeMouse.containsMouse ? 1.05 : 1.0)
+
+                    Behavior on implicitWidth { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
+                    Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                    Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
+
+                    SequentialAnimation {
+                        id: powerPopAnim
+                        NumberAnimation { target: powerModeIcon; property: "scale"; to: 1.30; duration: 90; easing.type: Easing.OutQuad }
+                        NumberAnimation { target: powerModeIcon; property: "scale"; to: 1.0; duration: 150; easing.type: Easing.OutBack }
+                    }
+
+                    onProfileChanged: {
+                        if (!Tokens.reducedMotion) powerPopAnim.restart();
+                    }
+
+                    Row {
+                        id: powerModeRow
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        MonoIcon {
+                            id: powerModeIcon
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: panel.powerService ? panel.powerService.powerProfileIcon : "power-balanced"
+                            size: 13
+                            color: powerModePill.profileTone
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: panel.powerService ? panel.powerService.powerProfileShortLabel : "Bal"
+                            font.family: Tokens.fontSans
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                            color: powerModePill.profileTone
+
+                            Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                        }
+                    }
+
+                    MouseArea {
+                        id: powerModeMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: function(mouse) {
+                            if (mouse.button === Qt.RightButton) {
+                                if (panel.powerService) panel.powerService.cyclePowerProfile();
+                            } else {
+                                panel.powerRequested();
+                            }
+                        }
+                        onWheel: function(wheel) {
+                            if (!panel.powerService) return;
+                            if (wheel.angleDelta.y !== 0) {
+                                panel.powerService.cyclePowerProfile();
+                                wheel.accepted = true;
+                            }
+                        }
+                    }
+                }
+
+                // Animated Battery / AC Power Pill (opens PowerPopover)
+                Rectangle {
+                    id: batteryPill
+                    readonly property bool hasBattery: !!(panel.powerService && panel.powerService.hasBattery)
+                    readonly property int pct: panel.powerService ? panel.powerService.batteryPercent : 100
+                    readonly property bool charging: !!(panel.powerService && panel.powerService.charging)
+                    readonly property bool critical: !!(panel.powerService && panel.powerService.criticalBattery)
+                    readonly property color batTone: {
+                        if (!batteryPill.hasBattery) return batteryMouse.containsMouse ? Tokens.text : Tokens.subtext1;
+                        if (batteryPill.charging) return Tokens.green;
+                        if (batteryPill.pct <= 20) return Tokens.red;
+                        if (batteryPill.pct <= 45) return Tokens.yellow;
+                        return Tokens.green;
+                    }
+
+                    implicitHeight: 22
+                    implicitWidth: batRow.implicitWidth + 12
+                    radius: 11
+                    color: batteryMouse.containsMouse ? Tokens.pillHover : "transparent"
+                    scale: batteryMouse.pressed ? 0.92 : (batteryMouse.containsMouse ? 1.05 : 1.0)
+
+                    Behavior on implicitWidth { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
+                    Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                    Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
+
+                    // Subtle attention pulse only when critically low & discharging
+                    SequentialAnimation on opacity {
+                        running: batteryPill.critical && !Tokens.reducedMotion
+                        loops: Animation.Infinite
+                        NumberAnimation { to: 0.48; duration: 700; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: 1.0; duration: 700; easing.type: Easing.InOutSine }
+                    }
+
+                    Row {
+                        id: batRow
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        // Desktop AC Plug icon when no battery is present
+                        MonoIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: !batteryPill.hasBattery
+                            name: "battery-plug"
+                            size: 13
+                            color: batteryPill.batTone
+                        }
+
+                        // Animated Laptop/UPS Battery Glyph
+                        Row {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: batteryPill.hasBattery
+                            spacing: 1
+
+                            Rectangle {
+                                width: 18
+                                height: 10
+                                radius: 3
+                                color: "transparent"
+                                border.width: 1.3
+                                border.color: batteryPill.batTone
+
+                                Behavior on border.color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+
+                                Item {
+                                    anchors.fill: parent
+                                    anchors.margins: 2
+                                    clip: true
+
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.top: parent.top
+                                        anchors.bottom: parent.bottom
+                                        width: Math.max(2, Math.round(parent.width * (batteryPill.pct / 100.0)))
+                                        radius: 1.5
+                                        color: batteryPill.batTone
+
+                                        Behavior on width { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animNormal; easing.type: Easing.OutCubic } }
+                                        Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+
+                                        // Animated charging shimmer sweep
+                                        Rectangle {
+                                            visible: batteryPill.charging && !Tokens.reducedMotion
+                                            width: 5
+                                            height: parent.height
+                                            radius: 1.5
+                                            color: Qt.rgba(1, 1, 1, 0.55)
+
+                                            NumberAnimation on x {
+                                                running: batteryPill.charging && !Tokens.reducedMotion
+                                                loops: Animation.Infinite
+                                                from: -5
+                                                to: 16
+                                                duration: 1200
+                                                easing.type: Easing.InOutQuad
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 1.8
+                                height: 4
+                                radius: 0.9
+                                color: batteryPill.batTone
+
+                                Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                            }
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: batteryPill.hasBattery
+                                  ? ((batteryPill.charging ? "⚡" : "") + batteryPill.pct + "%")
+                                  : "AC"
+                            font.family: Tokens.fontSans
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                            font.features: ({ "tnum": 1 })
+                            color: batteryPill.hasBattery ? batteryPill.batTone : (batteryMouse.containsMouse ? Tokens.text : Tokens.subtext1)
+
+                            Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                        }
+                    }
+
+                    MouseArea {
+                        id: batteryMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: panel.powerRequested()
+                    }
+                }
+
                 // Parcel Arch Updates & Package Manager Trigger
                 Rectangle {
                     id: parcelPill
@@ -945,8 +1339,11 @@ PanelWindow {
                     implicitWidth: parcelRow.implicitWidth + (parcelPill.count > 0 ? 12 : 10)
                     radius: 11
                     color: parcelMouse.containsMouse ? Tokens.pillHover : "transparent"
+                    scale: parcelMouse.pressed ? 0.92 : (parcelMouse.containsMouse ? 1.05 : 1.0)
 
-                    Behavior on color { ColorAnimation { duration: Tokens.animFast } }
+                    Behavior on implicitWidth { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
+                    Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                    Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                     Row {
                         id: parcelRow

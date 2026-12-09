@@ -611,11 +611,11 @@ Item {
                         radius: 12
                         color: modal.recording
                                ? Qt.rgba(Tokens.accentMauve.r, Tokens.accentMauve.g, Tokens.accentMauve.b, 0.16)
-                               : "#1B1E27"
+                               : Tokens.surfaceElevated
                         border.width: modal.recording ? 2 : 1
                         border.color: modal.recording
                                       ? Tokens.accentMauve
-                                      : (captureHover.containsMouse ? Tokens.hover : Tokens.hover)
+                                      : (captureHover.containsMouse ? Tokens.accentBorder : Tokens.border)
                         focus: true
 
                         Keys.onPressed: function(event) {

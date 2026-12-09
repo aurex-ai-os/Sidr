@@ -133,3 +133,40 @@ def test_gtk_scheme_sync_respects_a_manual_change(tmp_path: Path, monkeypatch) -
     message = sync_gtk_scheme("disable", state_path=state)
     assert "changed separately" in message
     assert current[0] == "'prefer-light'"
+
+
+def test_sync_icon_theme_updates_gtk_qt_and_gsettings(tmp_path: Path, monkeypatch) -> None:
+    gtk3 = tmp_path / "gtk-3.0" / "settings.ini"
+    gtk4 = tmp_path / "gtk-4.0" / "settings.ini"
+    qt6ct = tmp_path / "qt6ct" / "qt6ct.conf"
+    qt6ct.parent.mkdir(parents=True)
+    qt6ct.write_text("[Appearance]\nicon_theme=Adwaita\nstyle=kvantum\n", encoding="utf-8")
+
+    gsettings_calls: list[list[str]] = []
+
+    def fake_run(args, **kwargs):
+        gsettings_calls.append(list(args))
+        if args[1:] == ["list-schemas"]:
+            return SimpleNamespace(stdout="org.gnome.desktop.interface\n")
+        return SimpleNamespace(stdout="")
+
+    monkeypatch.setattr(qt_theme_sync.subprocess, "run", fake_run)
+    msg = qt_theme_sync.sync_icon_theme(
+        "Tela-circle-dracula",
+        gtk3_ini=gtk3,
+        gtk4_ini=gtk4,
+        qt6ct_conf=qt6ct,
+    )
+    assert "Tela-circle-dracula" in msg
+    assert "gtk-icon-theme-name=Tela-circle-dracula" in gtk3.read_text(encoding="utf-8")
+    assert "gtk-icon-theme-name=Tela-circle-dracula" in gtk4.read_text(encoding="utf-8")
+    qt_txt = qt6ct.read_text(encoding="utf-8")
+    assert "icon_theme=Tela-circle-dracula" in qt_txt
+    assert "style=kvantum" in qt_txt
+    assert [
+        "gsettings",
+        "set",
+        "org.gnome.desktop.interface",
+        "icon-theme",
+        "Tela-circle-dracula",
+    ] in gsettings_calls

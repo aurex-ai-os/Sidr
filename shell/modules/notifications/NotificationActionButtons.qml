@@ -39,11 +39,12 @@ Item {
         spacing: 4
 
         Repeater {
-            model: root.visibleActions
+            model: root.visibleActions.length
 
             Button {
                 id: actButton
-                required property var modelData
+                required property int index
+                readonly property var actionData: root.visibleActions[actButton.index] || null
                 readonly property bool isCritical: root.urgency === NotificationUrgency.Critical
                 readonly property color labelColor: isCritical
                                                   ? Tokens.crust
@@ -52,10 +53,10 @@ Item {
                 Layout.preferredHeight: 32
 
                 text: {
-                    if (!actButton.modelData) return "";
-                    const lbl = String(actButton.modelData.text || "").trim();
+                    if (!actButton.actionData) return "";
+                    const lbl = String(actButton.actionData.text || "").trim();
                     if (lbl !== "") return lbl;
-                    const ident = String(actButton.modelData.identifier || "").trim().toLowerCase();
+                    const ident = String(actButton.actionData.identifier || "").trim().toLowerCase();
                     return ident === "default" ? "Open" : "";
                 }
                 font.family: Tokens.fontSans
@@ -106,11 +107,11 @@ Item {
                 }
 
                 onClicked: {
-                    if (root.notificationObject && root.service) {
+                    if (root.notificationObject && root.service && actButton.actionData) {
                         const nid = root.notificationObject.notifId !== undefined
                                     ? root.notificationObject.notifId
                                     : root.notificationObject.id;
-                        root.service.attemptInvokeAction(nid, actButton.modelData, true);
+                        root.service.attemptInvokeAction(nid, actButton.actionData, true);
                     }
                 }
             }

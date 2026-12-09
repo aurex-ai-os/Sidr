@@ -46,33 +46,12 @@ ShellRoot {
     readonly property string reloadShellScriptPath: Tokens.repoRoot + "/integrations/hyprland/scripts/reload-shell.sh"
 
     function applyNightLightRuntime(enabled) {
-        if (!root.nightLightProbeDone) return;
-        if (root.nightLightUseHyprsunset) {
-            if (enabled) {
-                Quickshell.execDetached(["sh", "-c", "pgrep -x hyprsunset >/dev/null 2>&1 || setsid -f hyprsunset -t 4200 >/dev/null 2>&1"]);
-            } else {
-                nightLightApplyProc.command = ["pkill", "-x", "hyprsunset"];
-                nightLightApplyProc.running = true;
-            }
-        } else {
-            const home = Quickshell.env("HOME") || "/home/hell";
-            const shaderVal = enabled
-                ? (home + "/.config/hypr/shaders/nightlight.glsl")
-                : "[[EMPTY]]";
-            nightLightApplyProc.command = [
-                "hyprctl",
-                "eval",
-                "hl.config({ decoration = { screen_shader = \"" + shaderVal + "\" } })"
-            ];
-            nightLightApplyProc.running = true;
-        }
+        brightnessService.applyNightLight(enabled);
     }
 
     function syncRuntimeStateAfterReload() {
         cfgStore.applyHyprDecoration();
-        if (cfgStore.nightLightEnabled || root.nightLightProbeDone) {
-            root.applyNightLightRuntime(cfgStore.nightLightEnabled);
-        }
+        root.applyNightLightRuntime(cfgStore.nightLightEnabled);
         if (cfgStore.wallpaperMode === "live" && cfgStore.liveWallpaperPath !== "") {
             Quickshell.execDetached([
                 (Quickshell.env("HOME") || "/home/hell") + "/.config/hypr/scripts/set-wallpaper.sh",
@@ -207,6 +186,15 @@ ShellRoot {
         id: parcelService
     }
 
+    BrightnessService {
+        id: brightnessService
+        nightLightEnabled: cfgStore.nightLightEnabled
+    }
+
+    PowerService {
+        id: powerService
+    }
+
     Binding {
         target: Tokens
         property: "reducedMotion"
@@ -241,6 +229,24 @@ ShellRoot {
         target: Tokens
         property: "wallpaperColorSync"
         value: cfgStore.themeWallpaperSync
+    }
+
+    Binding {
+        target: Tokens
+        property: "iconPreset"
+        value: cfgStore.themeIconPreset
+    }
+
+    Binding {
+        target: Tokens
+        property: "iconTintMode"
+        value: cfgStore.themeIconTintMode
+    }
+
+    Binding {
+        target: Tokens
+        property: "iconTintColor"
+        value: cfgStore.themeIconTintColor
     }
 
     Binding {
@@ -563,6 +569,8 @@ ShellRoot {
             kdeConnectService: kdeConnectService
             bluetoothService: bluetoothService
             parcelService: parcelService
+            brightnessService: brightnessService
+            powerService: powerService
             windowSyncRevision: root.windowSyncRevision
             forceNotchOpen: root.notchPinned
             requestedNotchTab: root.requestedNotchTab
@@ -581,6 +589,7 @@ ShellRoot {
                 soundPopover.hide();
                 bluetoothPopover.hide();
                 parcelPopover.hide();
+                powerPopover.hide();
                 displayModeSwitcher.close();
                 snapOverlay.hideAll();
                 missionControl.toggle();
@@ -590,6 +599,7 @@ ShellRoot {
                 soundPopover.hide();
                 bluetoothPopover.hide();
                 parcelPopover.hide();
+                powerPopover.hide();
                 root.notchPinned = !root.notchPinned;
                 if (root.notchPinned) {
                     notifService.markAllRead();
@@ -600,24 +610,28 @@ ShellRoot {
                 soundPopover.hide();
                 bluetoothPopover.hide();
                 parcelPopover.hide();
+                powerPopover.hide();
                 quickSettings.toggle();
             }
             onSettingsRequested: {
                 quickSettings.hide();
                 root.notchPinned = false;
                 soundPopover.hide();
+                powerPopover.hide();
                 root.launchSettingsApp("");
             }
             onSettingsBackgroundRequested: {
                 quickSettings.hide();
                 root.notchPinned = false;
                 soundPopover.hide();
+                powerPopover.hide();
                 root.launchSettingsApp("background");
             }
             onSettingsTabRequested: function(tabId) {
                 quickSettings.hide();
                 root.notchPinned = false;
                 soundPopover.hide();
+                powerPopover.hide();
                 root.launchSettingsApp(tabId);
             }
             onLockRequested: {
@@ -627,6 +641,7 @@ ShellRoot {
                 soundPopover.hide();
                 bluetoothPopover.hide();
                 parcelPopover.hide();
+                powerPopover.hide();
                 displayModeSwitcher.close();
                 capturePanel.hide();
                 windowSwitcher.cancel(false);
@@ -636,24 +651,28 @@ ShellRoot {
                 root.notchPinned = false;
                 soundPopover.hide();
                 bluetoothPopover.hide();
+                powerPopover.hide();
                 quickSettings.showWifi();
             }
             onBluetoothRequested: {
                 quickSettings.hide();
                 root.notchPinned = false;
                 soundPopover.hide();
+                powerPopover.hide();
                 bluetoothPopover.toggle();
             }
             onAskAiRequested: {
                 quickSettings.hide();
                 root.notchPinned = false;
                 soundPopover.hide();
+                powerPopover.hide();
                 launcher.showWithQuery("ai: ");
             }
             onSendNoteToAiRequested: function(noteText) {
                 quickSettings.hide();
                 root.notchPinned = false;
                 soundPopover.hide();
+                powerPopover.hide();
                 const cleaned = (noteText || "").trim();
                 launcher.showWithQuery(cleaned !== "" ? ("ai: " + cleaned) : "ai: ");
             }
@@ -661,6 +680,7 @@ ShellRoot {
                 quickSettings.hide();
                 root.notchPinned = false;
                 soundPopover.hide();
+                powerPopover.hide();
                 snapOverlay.toggleLayouts(anchorX, anchorY);
             }
             onSoundPopoverRequested: function(expandMic) {
@@ -668,6 +688,7 @@ ShellRoot {
                 root.notchPinned = false;
                 bluetoothPopover.hide();
                 parcelPopover.hide();
+                powerPopover.hide();
                 soundPopover.toggle(expandMic);
             }
             onParcelRequested: {
@@ -675,7 +696,16 @@ ShellRoot {
                 root.notchPinned = false;
                 soundPopover.hide();
                 bluetoothPopover.hide();
+                powerPopover.hide();
                 parcelPopover.toggle();
+            }
+            onPowerRequested: {
+                quickSettings.hide();
+                root.notchPinned = false;
+                soundPopover.hide();
+                bluetoothPopover.hide();
+                parcelPopover.hide();
+                powerPopover.toggle();
             }
         }
     }
@@ -837,7 +867,7 @@ ShellRoot {
         id: trafficLights
         configStore: cfgStore
         windowSyncRevision: root.windowSyncRevision
-        suppressed: quickSettings.open || root.notchExpanded || launcher.open || capturePanel.open || soundPopover.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen || missionControl.open || dock.aiPopupOpen || storeLoader.active
+        suppressed: quickSettings.open || root.notchExpanded || launcher.open || capturePanel.open || soundPopover.open || powerPopover.open || bluetoothPopover.open || parcelPopover.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen || missionControl.open || dock.aiPopupOpen || storeLoader.active
     }
 
     MissionControl {
@@ -878,6 +908,14 @@ ShellRoot {
     ParcelPopover {
         id: parcelPopover
         service: parcelService
+    }
+
+    PowerPopover {
+        id: powerPopover
+        configStore: cfgStore
+        powerService: powerService
+        brightnessService: brightnessService
+        bluetoothService: bluetoothService
     }
 
     DragOverlay {
@@ -1019,7 +1057,28 @@ ShellRoot {
             quickSettings.hide();
             soundPopover.hide();
             bluetoothPopover.hide();
+            powerPopover.hide();
             parcelPopover.toggle();
+        }
+
+        function togglePowerPopover(): void {
+            quickSettings.hide();
+            soundPopover.hide();
+            bluetoothPopover.hide();
+            parcelPopover.hide();
+            powerPopover.toggle();
+        }
+
+        function cyclePowerProfile(): void {
+            powerService.cyclePowerProfile();
+        }
+
+        function setBrightness(percent: int): void {
+            brightnessService.setBrightness(percent);
+        }
+
+        function stepBrightness(delta: int): void {
+            brightnessService.stepBrightness(delta);
         }
 
         function setDoNotDisturb(enabled: bool): void {

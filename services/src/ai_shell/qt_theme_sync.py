@@ -287,6 +287,88 @@ def sync_gtk_scheme(mode: str, *, state_path: Path | None = None) -> str:
     return "GTK color scheme synced"
 
 
+def _upsert_ini_key(ini_path: Path, section: str, key: str, value: str) -> None:
+    """Safely update a single INI key while keeping surrounding sections intact."""
+    ini_path.parent.mkdir(parents=True, exist_ok=True)
+    existing = ini_path.read_text(encoding="utf-8") if ini_path.is_file() else ""
+    lines = existing.splitlines()
+    target_hdr = f"[{section}]"
+    in_section = False
+    section_found = False
+    key_written = False
+    out: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if in_section and not key_written:
+                out.append(f"{key}={value}")
+                key_written = True
+            in_section = stripped == target_hdr
+            if in_section:
+                section_found = True
+            out.append(line)
+            continue
+        if in_section and "=" in line and line.split("=", 1)[0].strip() == key:
+            if not key_written:
+                out.append(f"{key}={value}")
+                key_written = True
+            continue
+        out.append(line)
+    if not section_found:
+        if out and out[-1].strip():
+            out.append("")
+        out.append(target_hdr)
+        out.append(f"{key}={value}")
+    elif in_section and not key_written:
+        out.append(f"{key}={value}")
+    _write_atomic(ini_path, "\n".join(out).rstrip() + "\n")
+
+
+def sync_icon_theme(
+    icon_theme: str,
+    *,
+    gtk3_ini: Path | None = None,
+    gtk4_ini: Path | None = None,
+    qt6ct_conf: Path | None = None,
+) -> str:
+    """Apply a desktop icon theme to GTK 3/4, gsettings, and existing qt6ct config."""
+    cleaned = icon_theme.strip()
+    if not cleaned:
+        return "Icon theme left at desktop default"
+    if "\n" in cleaned or "\x00" in cleaned:
+        raise ValueError("Invalid icon theme name")
+    cfg_root = Path.home() / ".config"
+    _upsert_ini_key(
+        gtk3_ini or (cfg_root / "gtk-3.0" / "settings.ini"),
+        "Settings",
+        "gtk-icon-theme-name",
+        cleaned,
+    )
+    _upsert_ini_key(
+        gtk4_ini or (cfg_root / "gtk-4.0" / "settings.ini"),
+        "Settings",
+        "gtk-icon-theme-name",
+        cleaned,
+    )
+    qt_path = qt6ct_conf or (cfg_root / "qt6ct" / "qt6ct.conf")
+    if qt_path.is_file():
+        _upsert_ini_key(qt_path, "Appearance", "icon_theme", cleaned)
+    try:
+        schemas = subprocess.run(
+            ["gsettings", "list-schemas"], capture_output=True, text=True, check=False
+        ).stdout.splitlines()
+        if "org.gnome.desktop.interface" in schemas:
+            subprocess.run(
+                ["gsettings", "set", "org.gnome.desktop.interface", "icon-theme", cleaned],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+    except OSError:
+        pass
+    return f"Desktop icon theme set to {cleaned}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -294,15 +376,18 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--disable", action="store_true")
     parser.add_argument("--palette-json")
     parser.add_argument("--gtk-scheme", choices=("dark", "light", "disable"))
+    parser.add_argument("--icon-theme")
     args = parser.parse_args(argv)
     try:
-        if args.gtk_scheme:
+        if args.icon_theme is not None:
+            print(sync_icon_theme(args.icon_theme))
+        elif args.gtk_scheme:
             print(sync_gtk_scheme(args.gtk_scheme))
         elif args.enable or args.disable:
             palette = json.loads(args.palette_json) if args.palette_json else None
             print(sync_qt6ct(args.enable, palette))
         else:
-            parser.error("choose --enable, --disable, or --gtk-scheme")
+            parser.error("choose --enable, --disable, --gtk-scheme, or --icon-theme")
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"Qt6ct theme sync failed: {exc}", file=sys.stderr)
         return 1

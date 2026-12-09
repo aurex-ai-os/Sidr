@@ -54,6 +54,24 @@ ShellRoot {
 
     Binding {
         target: Tokens
+        property: "iconPreset"
+        value: cfgStore.themeIconPreset
+    }
+
+    Binding {
+        target: Tokens
+        property: "iconTintMode"
+        value: cfgStore.themeIconTintMode
+    }
+
+    Binding {
+        target: Tokens
+        property: "iconTintColor"
+        value: cfgStore.themeIconTintColor
+    }
+
+    Binding {
+        target: Tokens
         property: "glassOpacity"
         value: cfgStore.glassOpacity
     }

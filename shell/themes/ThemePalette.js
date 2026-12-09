@@ -137,3 +137,62 @@ function bestForeground(background) {
     return contrastRatio("#FFFFFF", background) > contrastRatio("#000000", background)
         ? "#FFFFFF" : "#000000"
 }
+
+var iconPresets = [
+    { id: "adaptive-mono",  name: "Adaptive Mono",  mode: "theme",  dark: "#F3F4FF", light: "#222744" },
+    { id: "accent-glow",    name: "Accent Glow",    mode: "accent", dark: "#7C83FF", light: "#4F46E5" },
+    { id: "cyber-cyan",     name: "Cyber Cyan",     mode: "preset", dark: "#22D3EE", light: "#0369A1" },
+    { id: "royal-violet",   name: "Royal Violet",   mode: "preset", dark: "#C084FC", light: "#6D28D9" },
+    { id: "emerald-mint",   name: "Emerald Mint",   mode: "preset", dark: "#34D399", light: "#047857" },
+    { id: "sunset-coral",   name: "Sunset Coral",   mode: "preset", dark: "#FB7185", light: "#BE123C" },
+    { id: "warm-amber",     name: "Warm Amber",     mode: "preset", dark: "#FBBF24", light: "#B45309" },
+    { id: "nordic-slate",   name: "Nordic Slate",   mode: "preset", dark: "#CBD5E1", light: "#334155" }
+]
+
+function iconPresetById(id) {
+    for (var i = 0; i < iconPresets.length; i++) {
+        if (iconPresets[i].id === id) return iconPresets[i]
+    }
+    return iconPresets[0]
+}
+
+function ensureReadableColor(fg, bg, minRatio) {
+    var candidate = isValidHex(fg) ? fg : "#7C83FF"
+    var surface = isValidHex(bg) ? bg : "#14172A"
+    var ratio = contrastRatio(candidate, surface)
+    if (ratio >= (minRatio || 3.0)) return candidate
+    var fallback = luminance(surface) > 0.45 ? "#1A1D29" : "#F4F6FF"
+    return mix(candidate, fallback, 0.55)
+}
+
+function iconColorsFor(iconPresetId, tintMode, customColor, themePalette, mode) {
+    var light = mode === "light"
+    var tp = themePalette || paletteFor("midnight", mode, "#7C83FF", ({}))
+    var resolvedMode = tintMode || "theme"
+    if (resolvedMode === "theme") {
+        return {
+            primary: tp.textPrimary,
+            secondary: tp.textSecondary
+        }
+    }
+    var baseHex = tp.accent
+    if (resolvedMode === "preset") {
+        var preset = iconPresetById(iconPresetId)
+        if (preset.mode === "theme") {
+            return { primary: tp.textPrimary, secondary: tp.textSecondary }
+        }
+        if (preset.mode === "accent") {
+            baseHex = tp.accent
+        } else {
+            baseHex = light ? preset.light : preset.dark
+        }
+    } else if (resolvedMode === "custom") {
+        baseHex = isValidHex(customColor) ? customColor : tp.accent
+    }
+    var safePrimary = ensureReadableColor(baseHex, tp.surface, 3.0)
+    var safeSecondary = mix(safePrimary, tp.textSecondary, 0.42)
+    return {
+        primary: safePrimary,
+        secondary: ensureReadableColor(safeSecondary, tp.surface, 2.8)
+    }
+}

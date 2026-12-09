@@ -11,23 +11,40 @@ PanelWindow {
 
     required property BluetoothService service
     property bool open: false
+    property bool _shown: false
 
     function show() {
+        btCloseTimer.stop();
         win.open = true;
+        win._shown = true;
         if (win.service) win.service.refresh();
         Qt.callLater(function() { rootItem.forceActiveFocus(); });
     }
 
     function hide() {
-        win.open = false;
+        win._shown = false;
         if (win.service && win.service.discovering) {
             win.service.setDiscovering(false);
+        }
+        if (Tokens.reducedMotion) {
+            win.open = false;
+        } else {
+            btCloseTimer.restart();
         }
     }
 
     function toggle() {
-        if (win.open) win.hide();
+        if (win.open && win._shown) win.hide();
         else win.show();
+    }
+
+    Timer {
+        id: btCloseTimer
+        interval: Tokens.animFast
+        repeat: false
+        onTriggered: {
+            if (!win._shown) win.open = false;
+        }
     }
 
     function deviceGlyph(iconName) {
@@ -77,6 +94,30 @@ PanelWindow {
             }
             variant: "popup"
             radius: 18
+            opacity: win._shown ? 1.0 : 0.0
+            scale: win._shown ? 1.0 : 0.95
+            transformOrigin: Item.TopRight
+
+            transform: Translate {
+                y: win._shown ? 0 : -10
+                Behavior on y {
+                    enabled: !Tokens.reducedMotion
+                    NumberAnimation { duration: Tokens.animNormal; easing.type: Easing.OutCubic }
+                }
+            }
+
+            Behavior on implicitHeight {
+                enabled: !Tokens.reducedMotion
+                NumberAnimation { duration: Tokens.animNormal; easing.type: Easing.OutCubic }
+            }
+            Behavior on opacity {
+                enabled: !Tokens.reducedMotion
+                NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
+            }
+            Behavior on scale {
+                enabled: !Tokens.reducedMotion
+                NumberAnimation { duration: Tokens.animNormal; easing.type: Easing.OutCubic }
+            }
 
             MouseArea {
                 anchors.fill: parent

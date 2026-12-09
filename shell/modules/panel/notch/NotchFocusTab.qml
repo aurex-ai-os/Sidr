@@ -22,7 +22,13 @@ ColumnLayout {
     readonly property real fraction: root.totalSecs > 0
                                      ? Math.max(0.0, Math.min(1.0, root.remainingSecs / root.totalSecs))
                                      : 0.0
+    property real animFraction: root.fraction
     readonly property color ringColor: root.presetLabel === "Focus" ? Tokens.accentMauve : Tokens.green
+
+    Behavior on animFraction {
+        enabled: !Tokens.reducedMotion
+        NumberAnimation { duration: 320; easing.type: Easing.OutCubic }
+    }
 
     function formatClock(secs) {
         const s = Math.max(0, Math.floor(secs));
@@ -31,7 +37,7 @@ ColumnLayout {
         return (m < 10 ? "0" + m : "" + m) + ":" + (rem < 10 ? "0" + rem : "" + rem);
     }
 
-    onFractionChanged: timerCanvas.requestPaint()
+    onAnimFractionChanged: timerCanvas.requestPaint()
     onRingColorChanged: timerCanvas.requestPaint()
 
     spacing: Tokens.spaceSm
@@ -57,9 +63,13 @@ ColumnLayout {
                 radius: 14
                 color: presetChip.selected
                        ? Tokens.accent
-                       : (chipMouse.containsMouse ? Tokens.hover : Tokens.hover)
+                       : (chipMouse.containsMouse ? Tokens.hover : Tokens.surface)
                 border.color: presetChip.selected ? "transparent" : Tokens.border
                 border.width: 1
+                scale: chipMouse.pressed ? 0.94 : (chipMouse.containsMouse ? 1.03 : 1.0)
+
+                Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                 Text {
                     anchors.centerIn: parent
@@ -112,7 +122,7 @@ ColumnLayout {
                         const cy = height / 2;
                         const r = 46;
                         const start = -Math.PI / 2;
-                        const end = start + Math.PI * 2 * root.fraction;
+                        const end = start + Math.PI * 2 * root.animFraction;
 
                         ctx.strokeStyle = Qt.rgba(root.ringColor.r, root.ringColor.g, root.ringColor.b, 0.18);
                         ctx.lineWidth = 7;
@@ -121,7 +131,7 @@ ColumnLayout {
                         ctx.arc(cx, cy, r, 0, Math.PI * 2);
                         ctx.stroke();
 
-                        if (root.fraction > 0.005) {
+                        if (root.animFraction > 0.005) {
                             ctx.strokeStyle = root.ringColor;
                             ctx.lineWidth = 7;
                             ctx.lineCap = "round";
@@ -169,7 +179,11 @@ ColumnLayout {
                         Layout.fillWidth: true
                         implicitHeight: 26
                         radius: 13
-                        color: minusMouse.containsMouse ? Tokens.hover : Tokens.hover
+                        color: minusMouse.containsMouse ? Tokens.hover : Tokens.glassRecessed
+                        scale: minusMouse.pressed ? 0.94 : (minusMouse.containsMouse ? 1.03 : 1.0)
+
+                        Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                        Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                         Text {
                             anchors.centerIn: parent
@@ -194,7 +208,11 @@ ColumnLayout {
                         Layout.fillWidth: true
                         implicitHeight: 26
                         radius: 13
-                        color: plusMouse.containsMouse ? Tokens.hover : Tokens.hover
+                        color: plusMouse.containsMouse ? Tokens.hover : Tokens.glassRecessed
+                        scale: plusMouse.pressed ? 0.94 : (plusMouse.containsMouse ? 1.03 : 1.0)
+
+                        Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                        Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                         Text {
                             anchors.centerIn: parent
@@ -227,6 +245,10 @@ ColumnLayout {
                         color: root.timerRunning
                                ? Tokens.warning
                                : (startPauseMouse.containsMouse ? Tokens.accentHover : Tokens.accent)
+                        scale: startPauseMouse.pressed ? 0.95 : (startPauseMouse.containsMouse ? 1.03 : 1.0)
+
+                        Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                        Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                         Text {
                             anchors.centerIn: parent
@@ -250,7 +272,11 @@ ColumnLayout {
                         Layout.preferredWidth: resetLabel.implicitWidth + 22
                         implicitHeight: 32
                         radius: 16
-                        color: resetMouse.containsMouse ? Tokens.hover : Tokens.hover
+                        color: resetMouse.containsMouse ? Tokens.hover : Tokens.glassRecessed
+                        scale: resetMouse.pressed ? 0.94 : (resetMouse.containsMouse ? 1.03 : 1.0)
+
+                        Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                        Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                         Text {
                             id: resetLabel
@@ -276,9 +302,13 @@ ColumnLayout {
                     Layout.fillWidth: true
                     implicitHeight: 26
                     radius: 13
-                    color: autoLoopMouse.containsMouse ? Tokens.hover : Tokens.hover
+                    color: autoLoopMouse.containsMouse ? Tokens.hover : Tokens.glassRecessed
                     border.width: 1
                     border.color: Tokens.border
+                    scale: autoLoopMouse.pressed ? 0.96 : (autoLoopMouse.containsMouse ? 1.02 : 1.0)
+
+                    Behavior on color { enabled: !Tokens.reducedMotion; ColorAnimation { duration: Tokens.animFast } }
+                    Behavior on scale { enabled: !Tokens.reducedMotion; NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic } }
 
                     Row {
                         anchors.centerIn: parent

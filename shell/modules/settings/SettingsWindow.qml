@@ -267,6 +267,9 @@ FloatingWindow {
         win.configStore.themeAccentColor = preset.accent;
         win.configStore.themePaletteOverrides = ({});
         win.configStore.themeWallpaperSync = false;
+        win.configStore.themeIconPreset = "adaptive-mono";
+        win.configStore.themeIconTintMode = "theme";
+        win.configStore.themeIconTintColor = "#7C83FF";
         win.configStore.saveConfig();
     }
 
@@ -1921,7 +1924,7 @@ FloatingWindow {
                                         visible: !(navItem.modelData.id === "profile" && win.profileAvatarUrl !== "")
                                         name: navItem.modelData.icon || ""
                                         size: 15
-                                        color: navItem.selected ? Tokens.textPrimary : Tokens.textSecondary
+                                        color: navItem.selected ? Tokens.iconPrimary : Tokens.iconSecondary
                                     }
 
                                     Text {
@@ -2045,7 +2048,7 @@ FloatingWindow {
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     name: subTabBtn.modelData.icon
                                                     size: 13
-                                                    color: subTabBtn.active ? Tokens.accentText : Tokens.text
+                                                    color: subTabBtn.active ? Tokens.accentText : Tokens.iconPrimary
                                                 }
 
                                                 Text {
@@ -2118,7 +2121,7 @@ FloatingWindow {
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     name: aiSubBtn.modelData.icon
                                                     size: 13
-                                                    color: aiSubBtn.active ? Tokens.accentText : Tokens.text
+                                                    color: aiSubBtn.active ? Tokens.accentText : Tokens.iconPrimary
                                                 }
 
                                                 Text {
@@ -3910,6 +3913,14 @@ FloatingWindow {
                                         }
                                     }
                                 }
+                            }
+
+                            // 5A2. PERSONALISATION -> ICON THEMES & TINTING PANEL
+                            IconThemeCard {
+                                id: iconThemeCard
+                                Layout.fillWidth: true
+                                settingsWin: win
+                                visible: win.matchesSearch("personalisation", "icon icons theme tint color pack monochrome accent papirus breeze adwaita tela fingerprint gesture", "theming")
                             }
 
                             // 5B. PERSONALISATION -> LOCK SCREEN CUSTOMIZER SUB-TAB

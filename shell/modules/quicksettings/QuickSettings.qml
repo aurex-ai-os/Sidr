@@ -14,6 +14,7 @@ PanelWindow {
     property var configStore: null
     property var notificationService: null
     property bool open: false
+    property bool _shown: false
     property bool wifiExpanded: false
     property bool wifiScanning: false
     property string wifiStatusMsg: ""
@@ -52,7 +53,9 @@ PanelWindow {
     }
 
     function show() {
+        qsCloseTimer.stop();
         qs.open = true;
+        qs._shown = true;
         qs.refreshNetworkInfo();
         if (qs.wifiExpanded) {
             qs.refreshWifi(false);
@@ -68,11 +71,25 @@ PanelWindow {
     }
 
     function hide() {
-        qs.open = false;
+        qs._shown = false;
+        if (Tokens.reducedMotion) {
+            qs.open = false;
+        } else {
+            qsCloseTimer.restart();
+        }
     }
 
     function toggle() {
-        if (qs.open) qs.hide(); else qs.show();
+        if (qs.open && qs._shown) qs.hide(); else qs.show();
+    }
+
+    Timer {
+        id: qsCloseTimer
+        interval: Tokens.animFast
+        repeat: false
+        onTriggered: {
+            if (!qs._shown) qs.open = false;
+        }
     }
 
     function signalIcon(sig) {
@@ -342,6 +359,30 @@ PanelWindow {
                 right: parent.right
                 topMargin: Tokens.panelMarginTop + Tokens.panelHeight + Tokens.spaceXs
                 rightMargin: Tokens.panelMarginSide
+            }
+            opacity: qs._shown ? 1.0 : 0.0
+            scale: qs._shown ? 1.0 : 0.95
+            transformOrigin: Item.TopRight
+
+            transform: Translate {
+                y: qs._shown ? 0 : -10
+                Behavior on y {
+                    enabled: !Tokens.reducedMotion
+                    NumberAnimation { duration: Tokens.animNormal; easing.type: Easing.OutCubic }
+                }
+            }
+
+            Behavior on implicitHeight {
+                enabled: !Tokens.reducedMotion
+                NumberAnimation { duration: Tokens.animNormal; easing.type: Easing.OutCubic }
+            }
+            Behavior on opacity {
+                enabled: !Tokens.reducedMotion
+                NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
+            }
+            Behavior on scale {
+                enabled: !Tokens.reducedMotion
+                NumberAnimation { duration: Tokens.animNormal; easing.type: Easing.OutCubic }
             }
 
             MouseArea {

@@ -20,7 +20,7 @@ Rectangle {
     readonly property int totalCount: root.service && root.service.historyItems ? root.service.historyItems.length : 0
     readonly property bool dnd: root.service ? root.service.dndEnabled : false
 
-    color: Qt.rgba(0.035, 0.039, 0.051, 0.96)
+    color: Qt.rgba(Tokens.background.r, Tokens.background.g, Tokens.background.b, 0.96)
     radius: 22
     border.color: Tokens.border
     border.width: 1

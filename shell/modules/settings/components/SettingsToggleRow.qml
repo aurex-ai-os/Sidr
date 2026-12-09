@@ -24,7 +24,7 @@ Item {
             visible: rowRoot.iconName !== ""
             name: rowRoot.iconName
             size: 16
-            color: rowRoot.checked ? Tokens.accentMauve : Tokens.subtext1
+            color: rowRoot.checked ? Tokens.accentMauve : Tokens.iconSecondary
         }
 
         ColumnLayout {

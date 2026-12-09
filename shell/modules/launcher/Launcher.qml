@@ -2121,7 +2121,7 @@ PanelWindow {
                                 }
                                 font.family: Tokens.fontSans
                                 font.pixelSize: Tokens.fontSizeLg
-                                color: Tokens.hover
+                                color: Tokens.overlay0
                                 elide: Text.ElideRight
                             }
 
@@ -2390,7 +2390,7 @@ PanelWindow {
                             anchors.centerIn: parent
                             name: modeOrb.modelData.icon
                             size: 18
-                            color: modeOrb.activeOrb ? Tokens.accentText : Tokens.hover
+                            color: modeOrb.activeOrb ? Tokens.accentText : Tokens.iconPrimary
                         }
 
                         ToolTip.visible: orbMouse.containsMouse

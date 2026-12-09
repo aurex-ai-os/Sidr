@@ -25,6 +25,10 @@ Item {
     property bool themeWallpaperSync: false
     property bool themeSyncGtkQt: false
     property bool themeSyncHyprlandBorder: false
+    property string themeIconPreset: "adaptive-mono"
+    property string themeIconTintMode: "theme"
+    property string themeIconTintColor: "#7C83FF"
+    property string themeSystemIconTheme: ""
     property var themeUserPresets: []
     property string themeFontSans: "Inter"
     property string themeFontMono: "JetBrainsMono Nerd Font"
@@ -219,6 +223,15 @@ Item {
         return mode === "auto" || mode === "light" || mode === "dark";
     }
 
+    function isValidIconTintMode(mode) {
+        return mode === "theme" || mode === "accent" || mode === "preset" || mode === "custom";
+    }
+
+    function isValidIconPreset(preset) {
+        return ["adaptive-mono", "accent-glow", "cyber-cyan", "royal-violet",
+                "emerald-mint", "sunset-coral", "warm-amber", "nordic-slate"].indexOf(preset) >= 0;
+    }
+
     function sanitizePaletteOverrides(raw) {
         const clean = {};
         if (!raw || typeof raw !== "object" || Array.isArray(raw)) return clean;
@@ -280,6 +293,10 @@ Item {
         store.themeWallpaperSync = false;
         store.themeSyncGtkQt = false;
         store.themeSyncHyprlandBorder = false;
+        store.themeIconPreset = "adaptive-mono";
+        store.themeIconTintMode = "theme";
+        store.themeIconTintColor = "#7C83FF";
+        store.themeSystemIconTheme = "";
         store.themeUserPresets = [];
         store.themeFontSans = "Inter";
         store.themeFontMono = "JetBrainsMono Nerd Font";
@@ -478,6 +495,10 @@ Item {
             store.themeWallpaperSync = theme.wallpaper_sync === true;
             store.themeSyncGtkQt = theme.sync_gtk_qt === true;
             store.themeSyncHyprlandBorder = theme.sync_hyprland_border === true;
+            store.themeIconPreset = store.isValidIconPreset(theme.icon_preset) ? theme.icon_preset : "adaptive-mono";
+            store.themeIconTintMode = store.isValidIconTintMode(theme.icon_tint_mode) ? theme.icon_tint_mode : "theme";
+            store.themeIconTintColor = ThemePalette.isValidHex(theme.icon_tint_color) ? theme.icon_tint_color : "#7C83FF";
+            store.themeSystemIconTheme = (typeof theme.system_icon_theme === "string") ? theme.system_icon_theme.trim() : "";
             store.themeUserPresets = Array.isArray(theme.user_presets) ? theme.user_presets.filter(entry =>
                 entry && typeof entry === "object" && typeof entry.name === "string" &&
                 typeof entry.preset === "string" && store.isValidTheme(entry.preset) &&
@@ -794,6 +815,10 @@ Item {
         baseObj.theme.wallpaper_sync = store.themeWallpaperSync;
         baseObj.theme.sync_gtk_qt = store.themeSyncGtkQt;
         baseObj.theme.sync_hyprland_border = store.themeSyncHyprlandBorder;
+        baseObj.theme.icon_preset = store.themeIconPreset;
+        baseObj.theme.icon_tint_mode = store.themeIconTintMode;
+        baseObj.theme.icon_tint_color = store.themeIconTintColor;
+        baseObj.theme.system_icon_theme = store.themeSystemIconTheme;
         baseObj.theme.user_presets = store.themeUserPresets;
         baseObj.theme.font_sans = store.themeFontSans;
         baseObj.theme.font_mono = store.themeFontMono;
@@ -1274,6 +1299,17 @@ Item {
         if (enabled) qtThemeProc.command = qtThemeProc.command.concat(["--palette-json", JSON.stringify(Tokens.palette)]);
         qtThemeProc.running = false;
         qtThemeProc.running = true;
+    }
+
+    function applySystemIconTheme(iconThemeName) {
+        const cleaned = String(iconThemeName || "").trim();
+        store.themeSystemIconTheme = cleaned;
+        store.saveConfig();
+        if (cleaned !== "") {
+            gtkThemeProc.command = ["python3", store.qtThemeSyncScript, "--icon-theme", cleaned];
+            gtkThemeProc.running = false;
+            gtkThemeProc.running = true;
+        }
     }
 
     function setSkillEnabled(skillName, enabled) {

@@ -11,6 +11,7 @@ PanelWindow {
 
     required property ParcelService service
     property bool open: false
+    property bool _shown: false
     property string activeFilter: "updates" // "updates" | "installed" | "search"
     property bool showLogs: false
 
@@ -22,7 +23,9 @@ PanelWindow {
     }
 
     function show() {
+        parcelCloseTimer.stop();
         win.open = true;
+        win._shown = true;
         if (win.service) {
             if (win.service.updateCount === 0 && win.service.query === "") {
                 win.activeFilter = "installed";
@@ -34,12 +37,26 @@ PanelWindow {
     }
 
     function hide() {
-        win.open = false;
+        win._shown = false;
+        if (Tokens.reducedMotion) {
+            win.open = false;
+        } else {
+            parcelCloseTimer.restart();
+        }
     }
 
     function toggle() {
-        if (win.open) win.hide();
+        if (win.open && win._shown) win.hide();
         else win.show();
+    }
+
+    Timer {
+        id: parcelCloseTimer
+        interval: Tokens.animFast
+        repeat: false
+        onTriggered: {
+            if (!win._shown) win.open = false;
+        }
     }
 
     visible: win.open
@@ -78,6 +95,26 @@ PanelWindow {
             }
             variant: "popup"
             radius: 18
+            opacity: win._shown ? 1.0 : 0.0
+            scale: win._shown ? 1.0 : 0.95
+            transformOrigin: Item.TopRight
+
+            transform: Translate {
+                y: win._shown ? 0 : -10
+                Behavior on y {
+                    enabled: !Tokens.reducedMotion
+                    NumberAnimation { duration: Tokens.animNormal; easing.type: Easing.OutCubic }
+                }
+            }
+
+            Behavior on opacity {
+                enabled: !Tokens.reducedMotion
+                NumberAnimation { duration: Tokens.animFast; easing.type: Easing.OutCubic }
+            }
+            Behavior on scale {
+                enabled: !Tokens.reducedMotion
+                NumberAnimation { duration: Tokens.animNormal; easing.type: Easing.OutCubic }
+            }
 
             MouseArea {
                 anchors.fill: parent
