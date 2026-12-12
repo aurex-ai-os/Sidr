@@ -28,6 +28,10 @@ Item {
         return popupList.length > 0 ? popupList[0] : null;
     }
 
+    function activePopupList() {
+        return (root.service && root.service.activePopups) ? root.service.activePopups : [];
+    }
+
     implicitWidth: hovered ? 420 : 320
     implicitHeight: mainColumn.implicitHeight
 
@@ -92,21 +96,86 @@ Item {
     }
 
     function navigateToNext() {
-        if (root.popupList.length > 1) {
+        const popups = root.activePopupList();
+        if (popups.length > 1) {
             root.isNavigating = true;
             navigationHoverTimer.restart();
-            const nextIndex = (root.currentIndex + 1) % root.popupList.length;
+            const nextIndex = (root.currentIndex + 1) % popups.length;
             notificationStack.navigateToNotification(nextIndex);
         }
     }
 
     function navigateToPrevious() {
-        if (root.popupList.length > 1) {
+        const popups = root.activePopupList();
+        if (popups.length > 1) {
             root.isNavigating = true;
             navigationHoverTimer.restart();
-            const prevIndex = root.currentIndex > 0 ? root.currentIndex - 1 : root.popupList.length - 1;
+            const prevIndex = root.currentIndex > 0 ? root.currentIndex - 1 : popups.length - 1;
             notificationStack.navigateToNotification(prevIndex);
         }
+    }
+
+    function syncWithPopups() {
+        if (!root.visible) {
+            if (notificationStack.depth > 0) {
+                notificationStack.clear(StackView.Immediate);
+            }
+            root.timestampUpdateCounter = 0;
+            return;
+        }
+
+        const popups = root.activePopupList();
+        if (popups.length === 0) {
+            if (notificationStack.depth > 0) {
+                notificationStack.clear(StackView.Immediate);
+            }
+            root.currentIndex = 0;
+            root.lastNotificationCount = 0;
+            return;
+        }
+
+        if (notificationStack.depth === 0) {
+            if (root.currentIndex < 0 || root.currentIndex >= popups.length) {
+                root.currentIndex = Math.max(0, popups.length - 1);
+            }
+            root.lastNotificationCount = popups.length;
+            notificationStack.push(notificationComponent, {
+                "notification": popups[root.currentIndex]
+            }, StackView.Immediate);
+            return;
+        }
+
+        if (popups.length > root.lastNotificationCount && !root.hovered) {
+            const newIndex = popups.length - 1;
+            root.currentIndex = newIndex;
+            notificationStack.navigateToNotification(newIndex, StackView.PushTransition);
+            root.lastNotificationCount = popups.length;
+            return;
+        }
+
+        root.lastNotificationCount = popups.length;
+
+        const currentId = notificationStack.currentItem && notificationStack.currentItem.notification
+                          ? notificationStack.currentItem.notification.notifId
+                          : -1;
+        const oldIndex = root.currentIndex;
+
+        if (root.currentIndex >= popups.length || root.currentIndex < 0) {
+            root.currentIndex = Math.max(0, popups.length - 1);
+        }
+
+        const nextNotif = popups[root.currentIndex];
+        let forceDirection = null;
+
+        if (currentId !== -1 && nextNotif && currentId !== nextNotif.notifId) {
+            if (oldIndex > 0 && root.currentIndex < oldIndex) {
+                forceDirection = StackView.PopTransition;
+            } else if (root.currentIndex === oldIndex) {
+                forceDirection = StackView.PushTransition;
+            }
+        }
+
+        notificationStack.navigateToNotification(root.currentIndex, forceDirection);
     }
 
     onHoveredChanged: {
@@ -118,24 +187,8 @@ Item {
         }
     }
 
-    onVisibleChanged: {
-        if (root.visible && root.popupList.length > 0) {
-            if (root.currentIndex >= root.popupList.length) {
-                root.currentIndex = Math.max(0, root.popupList.length - 1);
-            }
-            root.lastNotificationCount = root.popupList.length;
-            if (notificationStack.depth === 0) {
-                notificationStack.push(notificationComponent, {
-                    "notification": root.popupList[root.currentIndex]
-                }, StackView.Immediate);
-            }
-        } else if (!root.visible) {
-            if (notificationStack.depth > 0) {
-                notificationStack.clear(StackView.Immediate);
-            }
-            root.timestampUpdateCounter = 0;
-        }
-    }
+    onVisibleChanged: root.syncWithPopups()
+    onPopupListChanged: root.syncWithPopups()
 
     Column {
         id: mainColumn
@@ -163,17 +216,12 @@ Item {
                     height: implicitHeight
                     clip: true
 
-                    Component.onCompleted: {
-                        if (root.popupList.length > 0) {
-                            push(notificationComponent, {
-                                "notification": root.popupList[0]
-                            }, StackView.Immediate);
-                        }
-                    }
+                    Component.onCompleted: root.syncWithPopups()
 
                     function navigateToNotification(index, forceDirection) {
-                        if (index >= 0 && index < root.popupList.length) {
-                            const newNotification = root.popupList[index];
+                        const popups = root.activePopupList();
+                        if (index >= 0 && index < popups.length) {
+                            const newNotification = popups[index];
                             const cur = notificationStack.currentItem;
 
                             if (!cur || !cur.notification || cur.notification.notifId !== newNotification.notifId) {
@@ -194,56 +242,9 @@ Item {
                     }
 
                     Connections {
-                        target: root.visible && root.service ? root.service : null
+                        target: root.service ? root.service : null
                         function onActivePopupsChanged() {
-                            const popups = root.popupList;
-                            if (popups.length === 0) {
-                                notificationStack.clear(StackView.Immediate);
-                                root.currentIndex = 0;
-                                root.lastNotificationCount = 0;
-                                return;
-                            }
-
-                            if (notificationStack.depth === 0) {
-                                notificationStack.push(notificationComponent, {
-                                    "notification": popups[0]
-                                }, StackView.Immediate);
-                                root.currentIndex = 0;
-                                root.lastNotificationCount = popups.length;
-                                return;
-                            }
-
-                            if (popups.length > root.lastNotificationCount && !root.hovered) {
-                                const newIndex = popups.length - 1;
-                                root.currentIndex = newIndex;
-                                notificationStack.navigateToNotification(newIndex, StackView.PushTransition);
-                                root.lastNotificationCount = popups.length;
-                                return;
-                            }
-
-                            root.lastNotificationCount = popups.length;
-
-                            const currentId = notificationStack.currentItem && notificationStack.currentItem.notification
-                                              ? notificationStack.currentItem.notification.notifId
-                                              : -1;
-                            const oldIndex = root.currentIndex;
-
-                            if (root.currentIndex >= popups.length) {
-                                root.currentIndex = Math.max(0, popups.length - 1);
-                            }
-
-                            const nextNotif = popups[root.currentIndex];
-                            let forceDirection = null;
-
-                            if (currentId !== -1 && nextNotif && currentId !== nextNotif.notifId) {
-                                if (oldIndex > 0 && root.currentIndex < oldIndex) {
-                                    forceDirection = StackView.PopTransition;
-                                } else if (root.currentIndex === oldIndex) {
-                                    forceDirection = StackView.PushTransition;
-                                }
-                            }
-
-                            notificationStack.navigateToNotification(root.currentIndex, forceDirection);
+                            root.syncWithPopups();
                         }
                     }
 
