@@ -64,3 +64,24 @@ jobs:
         run: |
           grep -Eq 'EUID.*-eq 0' install.sh
           grep -q -- '--dry-run' install.sh
+
+      - name: Exercise non-mutating installer previews
+        run: |
+          ./install.sh --config-only --dry-run --no-deps --no-sddm --no-hermes --no-zen --no-wine
+          ./install.sh --uninstall --dry-run --no-deps
+
+  qml-unit:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Qt Quick Test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qt6-declarative-dev-tools qml6-module-qttest
+
+      - name: Run headless QML logic tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: /usr/lib/qt6/bin/qmltestrunner -input services/tests/qml -o -,txt
