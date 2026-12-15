@@ -1,12 +1,12 @@
 """Tests for scripts/sidr-shortcuts.py Hyprland keybinds manager."""
 
+# The embedded sample is Lua; preserve its realistic single-line statements.
+# ruff: noqa: E501
+
 from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
-
-import pytest
-
 
 SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "sidr-shortcuts.py"
 
