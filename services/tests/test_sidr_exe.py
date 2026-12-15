@@ -21,8 +21,8 @@ from sidr_exe.manager import (
     DXVK_DLL_OVERRIDES,
     WinePrefixManager,
     _effective_dll_overrides,
-    compute_exe_mtime,
     compute_dedup_tree_bytes,
+    compute_exe_mtime,
     detect_display_dpi,
     detect_theme_mode,
     extract_exe_icon,
@@ -32,9 +32,7 @@ from sidr_exe.manager import (
 from ai_shell.config import ConfigValidationError, ExeConfig, ShellConfig
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SPOTLIGHT_SCRIPT = (
-    REPO_ROOT / "integrations" / "hyprland" / "scripts" / "spotlight-search.py"
-)
+SPOTLIGHT_SCRIPT = REPO_ROOT / "integrations" / "hyprland" / "scripts" / "spotlight-search.py"
 
 
 def _load_spotlight_module() -> Any:
@@ -169,9 +167,12 @@ def test_wayland_graphics_preference_for_layered_windows(
     monkeypatch.setattr(manager_module, "_wine_wayland_driver_available", lambda _arch: True)
     monkeypatch.setattr(manager_module, "find_wine_bin", lambda: "/usr/bin/wine")
 
-    assert manager_module._ensure_wayland_graphics_preferred(
-        prefix, env={"WAYLAND_DISPLAY": "wayland-1"}, wine_bin="/usr/bin/wine"
-    ) is True
+    assert (
+        manager_module._ensure_wayland_graphics_preferred(
+            prefix, env={"WAYLAND_DISPLAY": "wayland-1"}, wine_bin="/usr/bin/wine"
+        )
+        is True
+    )
     assert '"Graphics"="wayland,x11"' in user_reg.read_text(encoding="utf-8")
 
     # Never override a user's explicit per-prefix graphics-driver selection.
@@ -179,17 +180,23 @@ def test_wayland_graphics_preference_for_layered_windows(
         'WINE REGISTRY Version 2\n\n[Software\\\\Wine\\\\Drivers] 1\n"Graphics"="x11"\n',
         encoding="utf-8",
     )
-    assert manager_module._ensure_wayland_graphics_preferred(
-        prefix, env={"WAYLAND_DISPLAY": "wayland-1"}, wine_bin="/usr/bin/wine"
-    ) is False
+    assert (
+        manager_module._ensure_wayland_graphics_preferred(
+            prefix, env={"WAYLAND_DISPLAY": "wayland-1"}, wine_bin="/usr/bin/wine"
+        )
+        is False
+    )
     assert '"Graphics"="x11"' in user_reg.read_text(encoding="utf-8")
 
     # A deliberate environment override is stronger than a saved prefix preference.
-    assert manager_module._ensure_wayland_graphics_preferred(
-        prefix,
-        env={"WAYLAND_DISPLAY": "wayland-1", "SIDR_WINE_GRAPHICS_DRIVER": "x11"},
-        wine_bin="/usr/bin/wine",
-    ) is True
+    assert (
+        manager_module._ensure_wayland_graphics_preferred(
+            prefix,
+            env={"WAYLAND_DISPLAY": "wayland-1", "SIDR_WINE_GRAPHICS_DRIVER": "x11"},
+            wine_bin="/usr/bin/wine",
+        )
+        is True
+    )
     assert '"Graphics"="x11"' in user_reg.read_text(encoding="utf-8")
 
     # Prefix refresh is the migration point used by the normal hybrid-run path.
@@ -201,15 +208,13 @@ def test_wayland_graphics_preference_for_layered_windows(
     monkeypatch.setattr(mgr, "sync_theme_and_dpi", lambda *_args, **_kwargs: ("dark", 96))
     monkeypatch.setattr(mgr, "sync_user_xdg_and_safe_drives", lambda *_args, **_kwargs: None)
     mgr.refresh_prefix(refresh_prefix, isolate_home=False)
-    assert '"Graphics"="wayland,x11"' in (refresh_prefix / "user.reg").read_text(
-        encoding="utf-8"
-    )
+    assert '"Graphics"="wayland,x11"' in (refresh_prefix / "user.reg").read_text(encoding="utf-8")
 
 
 def test_wayland_graphics_migration_invalidates_fastpath() -> None:
     script = (REPO_ROOT / "bin" / "hybrid-run").read_text(encoding="utf-8")
     assert '"$FP_SCHEMA" == "4"' in script
-    assert "FASTPATH_SCHEMA = \"4\"" in (
+    assert 'FASTPATH_SCHEMA = "4"' in (
         REPO_ROOT / "services" / "sidr_exe" / "manager.py"
     ).read_text(encoding="utf-8")
 
@@ -310,9 +315,7 @@ def test_wine_prefix_manager_cow_isolation_quota_and_cleanup(
     assert mgr.list_prefixes() == []
 
 
-def test_disk_ceiling_prunes_oldest_prefix(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_disk_ceiling_prunes_oldest_prefix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     bin_dir = _make_mock_wine_env(tmp_path, exit_code=0)
     monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ.get('PATH', '')}")
 
@@ -910,12 +913,7 @@ def test_appdata_roaming_discovery_and_nonzero_installer_registration(
 ) -> None:
     fake_home = tmp_path / "home"
     pfx = (
-        fake_home
-        / ".local"
-        / "share"
-        / "sidr"
-        / "prefixes"
-        / "tlauncher-installer-2-1-1-0-9f18e5"
+        fake_home / ".local" / "share" / "sidr" / "prefixes" / "tlauncher-installer-2-1-1-0-9f18e5"
     )
     mc_dir = pfx / "drive_c" / "users" / "hell" / "AppData" / "Roaming" / ".minecraft"
     mc_dir.mkdir(parents=True)
@@ -1079,9 +1077,13 @@ def test_fastpath_env_cache_hit_and_invalidation(
     fail_bin = _make_mock_wine_env(tmp_path / "fail", exit_code=1)
     fail_env = {**env, "PATH": f"{fail_bin}:{os.environ.get('PATH', '')}"}
     # Update WINE_BIN to fail_bin/wine64 to force fastpath hit -> exit 1 -> Python fallback
-    updated_fp = fastpath_files[0].read_text().replace(
-        str(bin_dir / "wine64"),
-        str(fail_bin / "wine64"),
+    updated_fp = (
+        fastpath_files[0]
+        .read_text()
+        .replace(
+            str(bin_dir / "wine64"),
+            str(fail_bin / "wine64"),
+        )
     )
     fastpath_files[0].write_text(updated_fp, encoding="utf-8")
     p5 = subprocess.run(
@@ -1134,7 +1136,9 @@ def test_tier15_msix_bundle_unpack_and_zero_vm_launch(
 
 def test_exit_53_and_store_stub_never_propose_prune(tmp_path: Path) -> None:
     stub = _make_synthetic_pe(tmp_path / "WhatsApp Installer.exe")
-    stub.write_bytes(stub.read_bytes() + b"\x00ms-windows-store://pdp\x00Windows.ApplicationModel\x00")
+    stub.write_bytes(
+        stub.read_bytes() + b"\x00ms-windows-store://pdp\x00Windows.ApplicationModel\x00"
+    )
 
     analysis = analyze_exe(stub)
     assert analysis.is_msix_or_store_stub is True
@@ -1283,12 +1287,8 @@ def test_ms_and_adobe_recipes_win32_win10_and_dx12_vkd3d_routing(
         tmp_path / "Photoshop.exe",
         imports=["vcruntime140.dll", "d3d12.dll"],
     )
-    acrobat_exe = _make_synthetic_pe(
-        tmp_path / "AcroRd32.exe", machine=0x014C, magic=0x10B
-    )
-    office_exe = _make_synthetic_pe(
-        tmp_path / "Office2016Setup.exe", machine=0x014C, magic=0x10B
-    )
+    acrobat_exe = _make_synthetic_pe(tmp_path / "AcroRd32.exe", machine=0x014C, magic=0x10B)
+    office_exe = _make_synthetic_pe(tmp_path / "Office2016Setup.exe", machine=0x014C, magic=0x10B)
     teams_exe = _make_synthetic_pe(tmp_path / "MSTeamsSetup.exe")
 
     r_ps = match_app_recipe(ps_exe, ["d3d12.dll"])
@@ -1601,7 +1601,3 @@ def test_chromium_sfx_helper_skip_runtime_prompt_and_installer(
     assert res["ok"] is True
     assert (data_dir / "dxvk" / "x64" / "d3d11.dll").is_file()
     assert (data_dir / "dxvk" / "x32" / "d3d11.dll").is_file()
-
-
-
-
