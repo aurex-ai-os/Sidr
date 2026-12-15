@@ -6,7 +6,6 @@ import importlib.util
 import sys
 from pathlib import Path
 
-import libevdev
 from libevdev import EV_ABS, EV_KEY
 
 SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "sidr-gamepad.py"
@@ -24,26 +23,67 @@ def _load_mod():
 def test_classify_xbox_ps5_switch_and_cheap_generic():
     mod = _load_mod()
 
-    std_keys = {EV_KEY.BTN_SOUTH.value, EV_KEY.BTN_EAST.value, EV_KEY.BTN_WEST.value, EV_KEY.BTN_NORTH.value}
-    std_abs = {EV_ABS.ABS_X.value, EV_ABS.ABS_Y.value, EV_ABS.ABS_RX.value, EV_ABS.ABS_RY.value, EV_ABS.ABS_Z.value, EV_ABS.ABS_RZ.value}
+    std_keys = {
+        EV_KEY.BTN_SOUTH.value,
+        EV_KEY.BTN_EAST.value,
+        EV_KEY.BTN_WEST.value,
+        EV_KEY.BTN_NORTH.value,
+    }
+    std_abs = {
+        EV_ABS.ABS_X.value,
+        EV_ABS.ABS_Y.value,
+        EV_ABS.ABS_RX.value,
+        EV_ABS.ABS_RY.value,
+        EV_ABS.ABS_Z.value,
+        EV_ABS.ABS_RZ.value,
+    }
 
-    xbox = mod.classify_controller_info("Microsoft X-Box 360 pad", 0x045E, 0x028E, std_keys, std_abs)
+    xbox = mod.classify_controller_info(
+        "Microsoft X-Box 360 pad", 0x045E, 0x028E, std_keys, std_abs
+    )
     assert xbox["is_gamepad"] and xbox["family"] == "xbox"
     assert not xbox["uses_legacy_dinput_buttons"]
 
-    ps5 = mod.classify_controller_info("Sony Interactive Entertainment DualSense Wireless Controller", 0x054C, 0x0CE6, std_keys, std_abs)
+    ps5 = mod.classify_controller_info(
+        "Sony Interactive Entertainment DualSense Wireless Controller",
+        0x054C,
+        0x0CE6,
+        std_keys,
+        std_abs,
+    )
     assert ps5["is_gamepad"] and ps5["family"] == "playstation"
     assert ps5["has_analog_triggers"]
 
     switch_abs = {EV_ABS.ABS_X.value, EV_ABS.ABS_Y.value, EV_ABS.ABS_RX.value, EV_ABS.ABS_RY.value}
-    switch = mod.classify_controller_info("Nintendo Switch Pro Controller", 0x057E, 0x2009, std_keys | {EV_KEY.BTN_TL2.value, EV_KEY.BTN_TR2.value}, switch_abs)
+    switch = mod.classify_controller_info(
+        "Nintendo Switch Pro Controller",
+        0x057E,
+        0x2009,
+        std_keys | {EV_KEY.BTN_TL2.value, EV_KEY.BTN_TR2.value},
+        switch_abs,
+    )
     assert switch["is_gamepad"] and switch["family"] == "nintendo"
     assert not switch["has_analog_triggers"]
 
-    cheap_keys = {EV_KEY.BTN_TRIGGER.value, EV_KEY.BTN_THUMB.value, EV_KEY.BTN_THUMB2.value, EV_KEY.BTN_TOP.value}
+    cheap_keys = {
+        EV_KEY.BTN_TRIGGER.value,
+        EV_KEY.BTN_THUMB.value,
+        EV_KEY.BTN_THUMB2.value,
+        EV_KEY.BTN_TOP.value,
+    }
     # DragonRise 0079:0006 exposes ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RZ (without ABS_RY)
-    cheap_abs = {EV_ABS.ABS_X.value, EV_ABS.ABS_Y.value, EV_ABS.ABS_Z.value, EV_ABS.ABS_RX.value, EV_ABS.ABS_RZ.value, EV_ABS.ABS_HAT0X.value, EV_ABS.ABS_HAT0Y.value}
-    cheap = mod.classify_controller_info("DragonRise Inc.   Generic   USB  Joystick  ", 0x0079, 0x0006, cheap_keys, cheap_abs)
+    cheap_abs = {
+        EV_ABS.ABS_X.value,
+        EV_ABS.ABS_Y.value,
+        EV_ABS.ABS_Z.value,
+        EV_ABS.ABS_RX.value,
+        EV_ABS.ABS_RZ.value,
+        EV_ABS.ABS_HAT0X.value,
+        EV_ABS.ABS_HAT0Y.value,
+    }
+    cheap = mod.classify_controller_info(
+        "DragonRise Inc.   Generic   USB  Joystick  ", 0x0079, 0x0006, cheap_keys, cheap_abs
+    )
     assert cheap["is_gamepad"] and cheap["family"] == "generic"
     assert cheap["uses_legacy_dinput_buttons"]
     assert cheap["right_stick_on_z_rz"]
@@ -55,9 +95,24 @@ def test_reject_non_gamepad_and_virtual_devices():
 
     kbd_keys = {EV_KEY.KEY_A.value, EV_KEY.KEY_Z.value, EV_KEY.BTN_SOUTH.value}
     std_abs = {EV_ABS.ABS_X.value, EV_ABS.ABS_Y.value}
-    assert not mod.classify_controller_info("USB Keyboard", 0x1A2C, 0x2124, kbd_keys, std_abs)["is_gamepad"]
-    assert not mod.classify_controller_info("DualSense Wireless Controller Motion Sensors", 0x054C, 0x0CE6, {EV_KEY.BTN_SOUTH.value}, std_abs)["is_gamepad"]
-    assert not mod.classify_controller_info(mod.VIRTUAL_PAD_NAME, 0x045E, 0x028E, {EV_KEY.BTN_SOUTH.value}, std_abs, "sidr-virtual-xinput")["is_gamepad"]
+    assert not mod.classify_controller_info("USB Keyboard", 0x1A2C, 0x2124, kbd_keys, std_abs)[
+        "is_gamepad"
+    ]
+    assert not mod.classify_controller_info(
+        "DualSense Wireless Controller Motion Sensors",
+        0x054C,
+        0x0CE6,
+        {EV_KEY.BTN_SOUTH.value},
+        std_abs,
+    )["is_gamepad"]
+    assert not mod.classify_controller_info(
+        mod.VIRTUAL_PAD_NAME,
+        0x045E,
+        0x028E,
+        {EV_KEY.BTN_SOUTH.value},
+        std_abs,
+        "sidr-virtual-xinput",
+    )["is_gamepad"]
 
 
 def test_deadzone_curves_and_triggers():
