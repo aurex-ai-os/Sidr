@@ -176,8 +176,10 @@ def _run_capture_to_path(
         if not is_valid_geometry(resolved_geom):
             return (False, "", resolved_geom, None, f"Invalid slurp geometry: {resolved_geom}")
 
-    # Prefer XDG ScreenCast portal hook when available for screen captures or explicit portal hook
-    if portal_hook is not None and (mode == "screen" or caps.portals.screencast_available):
+    # An injected portal hook is an explicit backend choice (and is used by
+    # tests and callers with their own portal session), so don't gate it on a
+    # second capability probe. The production hook itself reports failures.
+    if portal_hook is not None:
         try:
             ok_portal = portal_hook(dest_path, mode, resolved_geom)
             if ok_portal and dest_path.is_file() and dest_path.stat().st_size > 0:
