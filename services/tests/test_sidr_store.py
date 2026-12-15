@@ -18,6 +18,7 @@ from sidr_store.catalog import (
     search_store,
 )
 from sidr_store.installer import install_store_item, uninstall_store_item
+from sidr_store.jobs import control_job, job_status
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
@@ -80,6 +81,68 @@ def test_catalog_filtering_by_engine_and_live_search(tmp_path: Path) -> None:
         it["engine"] == "webapp" and it["package_id"] == "https://docs.python.org"
         for it in url_res["items"]
     )
+
+
+def test_full_native_catalog_categories_icons_and_recommendations(tmp_path: Path) -> None:
+    def fake_runner(cmd: list[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
+        if cmd == ["pacman", "-Sl"]:
+            return subprocess.CompletedProcess(
+                cmd, 0, "extra firefox 146.0-1\nextra gimp 3.0.0-1\n", ""
+            )
+        if cmd[:3] == ["flatpak", "remote-ls", "--app"]:
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                "flathub\torg.mozilla.firefox\tFirefox\tWeb browser\n"
+                "flathub\torg.gimp.GIMP\tGIMP\tImage editor\n"
+                "flathub\torg.inkscape.Inkscape\tInkscape\tVector graphics editor\n",
+                "",
+            )
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    result = search_store(
+        "",
+        engine="native_linux",
+        home_dir=tmp_path,
+        data_dir=tmp_path / "state",
+        runner=fake_runner,
+        which_fn=lambda name: name if name in {"pacman", "flatpak"} else None,
+    )
+    assert {item["package_id"] for item in result["items"]} >= {
+        "firefox",
+        "gimp",
+        "org.mozilla.firefox",
+        "org.gimp.GIMP",
+    }
+    gimp = next(item for item in result["items"] if item["package_id"] == "org.gimp.GIMP")
+    assert gimp["category"] == "Graphics"
+    assert gimp["icon"]
+    assert gimp["recommendations"]
+
+
+def test_store_jobs_pause_resume_cancel_and_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sidr_store import jobs
+
+    job_dir = jobs._jobs_dir(tmp_path) / "a"  # deterministic valid job id
+    job_dir.mkdir(parents=True)
+    (job_dir / "job.json").write_text(
+        json.dumps({"id": "a", "pid": 98765, "status": "running"}), encoding="utf-8"
+    )
+    (job_dir / "output.jsonl").write_text(
+        '{"event":"progress","percent":55,"message":"Installing"}\n', encoding="utf-8"
+    )
+    calls: list[tuple[int, int]] = []
+    monkeypatch.setattr(jobs.os, "killpg", lambda pid, sig: calls.append((pid, sig)))
+    import signal
+
+    assert control_job("a", "pause", home_dir=tmp_path)["ok"]
+    assert control_job("a", "resume", home_dir=tmp_path)["ok"]
+    assert control_job("a", "cancel", home_dir=tmp_path)["ok"]
+    assert [sig for _, sig in calls] == [signal.SIGSTOP, signal.SIGCONT, signal.SIGINT]
+    status = job_status("a", home_dir=tmp_path)
+    assert status["ok"] and status["job"]["progress"]["percent"] == 55
 
 
 def test_library_aggregation_across_all_engines(tmp_path: Path) -> None:
@@ -213,6 +276,28 @@ def test_install_uninstall_routing_and_disk_cap_guard(
         "org.localsend.localsend_app",
     ]
 
+    custom_remote = install_store_item(
+        {
+            "id": "flatpak-example",
+            "name": "Example App",
+            "engine": "native_linux",
+            "source": "flatpak",
+            "remote": "community",
+            "package_id": "org.example.App",
+        },
+        runner=fake_runner,
+        which_fn=lambda n: "/usr/bin/flatpak" if n == "flatpak" else None,
+    )
+    assert custom_remote["ok"]
+    assert calls[-1] == [
+        "flatpak",
+        "install",
+        "-y",
+        "--noninteractive",
+        "community",
+        "org.example.App",
+    ]
+
     rm_fp = uninstall_store_item(
         "org.localsend.localsend_app",
         runner=fake_runner,
@@ -220,6 +305,15 @@ def test_install_uninstall_routing_and_disk_cap_guard(
     )
     assert rm_fp["ok"] is True
     assert calls[-1] == ["flatpak", "uninstall", "-y", "org.localsend.localsend_app"]
+
+    rm_aur = uninstall_store_item(
+        "localsend-bin",
+        source_override="aur",
+        runner=fake_runner,
+        which_fn=lambda n: f"/usr/bin/{n}" if n in {"pkexec", "pacman"} else None,
+    )
+    assert rm_aur["ok"]
+    assert calls[-1] == ["pkexec", "pacman", "-Rns", "--noconfirm", "localsend-bin"]
 
     # Tier-1 <= 1024 MB disk cap check blocks oversized Windows install
     mgr = WinePrefixManager(data_dir=data_dir)
