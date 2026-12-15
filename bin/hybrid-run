@@ -36,6 +36,27 @@ compute_theme_hash() {
     fi
 }
 
+mtime_matches() {
+    local stored="$1" current="$2"
+    local stored_sec stored_frac current_sec current_frac stored_ns current_ns delta
+    [[ "$stored" =~ ^([0-9]+)\.([0-9]{1,9})$ ]] || return 1
+    stored_sec="${BASH_REMATCH[1]}"
+    stored_frac="${BASH_REMATCH[2]}000000000"
+    stored_frac="${stored_frac:0:9}"
+    [[ "$current" =~ ^([0-9]+)\.([0-9]{1,9})$ ]] || return 1
+    current_sec="${BASH_REMATCH[1]}"
+    current_frac="${BASH_REMATCH[2]}000000000"
+    current_frac="${current_frac:0:9}"
+    stored_ns=$((10#$stored_sec * 1000000000 + 10#$stored_frac))
+    current_ns=$((10#$current_sec * 1000000000 + 10#$current_frac))
+    if (( stored_ns >= current_ns )); then
+        delta=$((stored_ns - current_ns))
+    else
+        delta=$((current_ns - stored_ns))
+    fi
+    (( delta <= 1000 ))
+}
+
 compute_prefix_id() {
     local target="$1"
     local base stem slug digest
@@ -154,12 +175,16 @@ if $FASTPATH_ELIGIBLE && [[ -n "$TARGET_EXE" ]]; then
 
         CUR_MTIME="$(stat -L -c '%.9Y' "$TARGET_EXE" 2>/dev/null || printf '')"
         CUR_THEME_HASH="$(compute_theme_hash)"
+        FASTPATH_MTIME_VALID=false
+        if mtime_matches "$FP_EXE_MTIME" "$CUR_MTIME"; then
+            FASTPATH_MTIME_VALID=true
+        fi
 
         if [[ "${SIDR_EXE_TRACE_FASTPATH:-0}" == "1" ]]; then
             printf 'sidr fast-path: prefix=%s schema=%s mtime=%s(%s/%s) theme=%s exe=%s wine=%s target=%s server=%s\n' \
                 "$([[ -d "$FP_WINEPREFIX" ]] && printf ok || printf missing)" \
                 "$([[ "$FP_SCHEMA" == "4" ]] && printf ok || printf mismatch)" \
-                "$([[ "$FP_EXE_MTIME" == "$CUR_MTIME" ]] && printf ok || printf mismatch)" \
+                "$(mtime_matches "$FP_EXE_MTIME" "$CUR_MTIME" && printf ok || printf mismatch)" \
                 "$FP_EXE_MTIME" "$CUR_MTIME" \
                 "$([[ "$FP_THEME_HASH" == "$CUR_THEME_HASH" ]] && printf ok || printf mismatch)" \
                 "$([[ "$FP_EXE_PATH" == "$TARGET_EXE" ]] && printf ok || printf mismatch)" \
@@ -172,7 +197,7 @@ if $FASTPATH_ELIGIBLE && [[ -n "$TARGET_EXE" ]]; then
             && -n "$FP_WINE_BIN" && -x "$FP_WINE_BIN" \
             && -n "$FP_WINE_TARGET" \
             && "$FP_SCHEMA" == "4" \
-            && "$FP_EXE_MTIME" == "$CUR_MTIME" \
+            && "$FASTPATH_MTIME_VALID" == true \
             && "$FP_THEME_HASH" == "$CUR_THEME_HASH" \
             && "$FP_EXE_PATH" == "$TARGET_EXE" ]]; then
             export WINEPREFIX="$FP_WINEPREFIX"
