@@ -1032,7 +1032,7 @@ def test_fastpath_env_cache_hit_and_invalidation(
     )
     assert p2.returncode == 0
     log2 = log_file.read_text(encoding="utf-8")
-    assert "wineserver:['-p15']" in log2
+    assert "wineserver:['-p15']" in log2, f"fast-path cache: {fp_text}\ninvocations: {log2}"
     assert "wineserver:['-k']" not in log2  # bash fastpath did not enter Python run_exe
 
     # 3. Binary mtime change invalidates fastpath and falls back to Python sidr_exe
