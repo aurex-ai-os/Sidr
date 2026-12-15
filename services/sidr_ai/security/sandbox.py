@@ -610,7 +610,17 @@ class SandboxedShellExecutor:
                 argv = self.build_bwrap_argv(command, cwd=cwd)
                 backend = "bwrap"
             else:
-                fallback_reason = "bwrap_unavailable"
+                return SandboxRunResult(
+                    ok=False,
+                    returncode=125,
+                    output=(
+                        "Command not executed: bubblewrap isolation is required but "
+                        "unavailable. Install/configure bwrap or explicitly select "
+                        "sandbox_mode='process' for a trusted development context."
+                    ),
+                    backend="error",
+                    fallback_reason="bwrap_unavailable",
+                )
         elif self.sandbox_mode == "systemd":
             if shutil.which("systemd-run"):
                 argv = self.build_systemd_argv(command, cwd=cwd)
@@ -622,7 +632,17 @@ class SandboxedShellExecutor:
                 argv = self.build_bwrap_argv(command, cwd=cwd)
                 backend = "bwrap"
             else:
-                fallback_reason = "bwrap_unavailable_safe_process_fallback"
+                return SandboxRunResult(
+                    ok=False,
+                    returncode=125,
+                    output=(
+                        "Command not executed: bubblewrap isolation is required but "
+                        "unavailable. Install/configure bwrap or explicitly select "
+                        "sandbox_mode='process' for a trusted development context."
+                    ),
+                    backend="error",
+                    fallback_reason="bwrap_unavailable",
+                )
 
         if cancel_check is None and on_spawn is None:
             try:
