@@ -1026,13 +1026,15 @@ def test_fastpath_env_cache_hit_and_invalidation(
     log_file.write_text("", encoding="utf-8")
     p2 = subprocess.run(
         [str(hybrid_bin), str(exe_path), "--arg1"],
-        env=env,
+        env={**env, "SIDR_EXE_TRACE_FASTPATH": "1"},
         capture_output=True,
         text=True,
     )
     assert p2.returncode == 0
     log2 = log_file.read_text(encoding="utf-8")
-    assert "wineserver:['-p15']" in log2, f"fast-path cache: {fp_text}\ninvocations: {log2}"
+    assert "wineserver:['-p15']" in log2, (
+        f"fast-path cache: {fp_text}\ninvocations: {log2}\ntrace: {p2.stderr}"
+    )
     assert "wineserver:['-k']" not in log2  # bash fastpath did not enter Python run_exe
 
     # 3. Binary mtime change invalidates fastpath and falls back to Python sidr_exe
