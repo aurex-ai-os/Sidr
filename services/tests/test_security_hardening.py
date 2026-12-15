@@ -102,6 +102,24 @@ def test_sensitive_credential_dotfiles_and_hmac_key_blocked(tmp_path: Path) -> N
     assert "EXAMPLE_KEY" in res["output"]
 
 
+@pytest.mark.parametrize("mode", ["auto", "bwrap"])
+def test_shell_execution_fails_closed_without_bwrap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """AI shell execution must not silently become unsandboxed when bwrap is unavailable."""
+    marker = tmp_path / "must-not-exist"
+    executor = SandboxedShellExecutor(working_dir=tmp_path, sandbox_mode=mode)
+    monkeypatch.setattr(executor, "_probe_bwrap", lambda: False)
+
+    result = executor.run(f"touch {marker}")
+
+    assert result.ok is False
+    assert result.backend == "error"
+    assert result.returncode == 125
+    assert result.fallback_reason == "bwrap_unavailable"
+    assert not marker.exists()
+
+
 def test_outbound_secret_redaction_before_non_local_dispatch_and_audit_chain(
     tmp_path: Path,
 ) -> None:
