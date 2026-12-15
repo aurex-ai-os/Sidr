@@ -25,7 +25,9 @@ function hasLaptopPanel(outputs) {
 }
 
 function mirrored(m, source) {
-    return !!m && !!source && (String(m.mirrorOf) === source.name || String(m.mirrorOf) === String(source.id));
+    if (!m || !source || m.mirrorOf === undefined || m.mirrorOf === null) return false;
+    return String(m.mirrorOf) === source.name
+           || (source.id !== undefined && source.id !== null && String(m.mirrorOf) === String(source.id));
 }
 
 function mode(outputs, target) {
