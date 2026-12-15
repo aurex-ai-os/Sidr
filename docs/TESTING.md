@@ -9,10 +9,10 @@
 Run all commands from the repository root:
 
 ```bash
-# 1. Python unit, schema, security, and integration tests (37 tests)
+# 1. Python unit, schema, security, and integration tests
 PYTHONPATH=services:services/src services/.venv/bin/pytest -q
 
-# 2. Python linting and strict static typing (17 source files)
+# 2. Python linting and strict static typing
 services/.venv/bin/ruff check services/src services/sidr_ai services/tests
 services/.venv/bin/mypy services/src services/sidr_ai services/tests
 
@@ -43,11 +43,12 @@ find shell -name '*.qml' -print0 | xargs -0 -n1 qmllint
 | **2** | **AI Runtime & Router Unit Tests** | `services/tests/test_sidr_ai.py`: validates `ProviderRouter` cascade, `SkillLoader` header budget/matching, `MemoryStore`, `ConversationStore`, AST math sandbox, and mocked Pydantic AI turn behavior | **Automated (`pytest`)** |
 | **3** | **Security & Adversarial Tests** | `services/tests/test_security_and_integration.py`: prompt injection, SHA-256 `args_digest` parameter tampering, Tier 3 root/destructive blocks, regex secret redaction, malicious `SKILL.md` isolation | **Automated (`pytest`)** |
 | **4** | **End-to-End Backend Integration** | `test_e2e_config_edit_diff_approval_snapshot_audit_and_rollback` + `test_e2e_scout_search_backend_files_and_recovery` | **Automated (`pytest`)** |
-| **5** | **Static Typing & Python Linting** | `ruff check` (`E,F,I,UP,B,SIM`) + `mypy --strict` across all 17 files in `services/` | **Automated (`CI` + local)** |
-| **6** | **Shell & Config Validation** | `bash -n` across `install.sh` and `scripts/*.sh`; `Hyprland --verify-config` | **Automated (`bash -n` in CI; `Hyprland` on host)** |
-| **7** | **QML Static Lint (`qmllint`)** | `qmllint` against all files in `shell/` | **Local desktop (`QMLLINT_RC=0`; Quickshell compositor warnings remain informational)** |
-| **8** | **Interactive Compositor / Visual UI** | Launching `quickshell`, pressing hotkeys, dragging files, multi-tab Notch & capture HUD verification | **Manual on Garuda host only** (not headless in CI) |
-| **9** | **Multi-Distro Installer Runs** | `install.sh --dry-run` & `--uninstall --dry-run` automated; live OS installs on non-Garuda distributions | **Partial** (`Garuda Linux` host live + `--dry-run`; Arch/Fedora/Ubuntu/Debian/openSUSE/Void/NixOS **untested live**) |
+| **5** | **Static Typing & Python Linting** | `ruff check` + `mypy --strict` across `services/` | **Automated (`CI` + local)** |
+| **6** | **Shell & Installer Validation** | `bash -n`, root-guard checks, and non-mutating config-only/uninstall installer previews | **Automated on Ubuntu CI**; package installs remain host-specific |
+| **7** | **QML Logic Tests** | `qmltestrunner` over `services/tests/qml/` on Qt Quick Test | **Automated on Ubuntu CI**; currently covers theme palette logic |
+| **8** | **QML Static Lint (`qmllint`)** | `qmllint` against `shell/` | **Local Quickshell environment**; Quickshell-specific modules are not installed in generic CI |
+| **9** | **Interactive Compositor / Visual UI** | Launching `quickshell`, pressing hotkeys, dragging files, multi-tab Notch & capture HUD verification | **Manual on Garuda host only**; no headless Wayland screenshot suite |
+| **10** | **Multi-Distro Installer Runs** | Full dependency installation and deployment on clean operating systems | **Untested live** outside the documented Garuda reference host; CI previews are Ubuntu-only and do not validate package-manager branches |
 
 ---
 
@@ -70,5 +71,5 @@ find shell -name '*.qml' -print0 | xargs -0 -n1 qmllint
 ## 4. Regression Policy
 
 1. Every bug fix in `services/sidr_ai` or `services/src/ai_shell` must add or extend a deterministic test in `services/tests/` before merging.
-2. Live visual/compositor changes in `shell/` must pass `qmllint` without fatal errors and be verified inside a running `dev-shell.sh --replace` Wayland session before updating `STATUS.md` from **Implemented** to **Desktop-Verified**.
+2. Live visual/compositor changes in `shell/` must pass `qmllint` without fatal errors and be verified inside a running `dev-shell.sh --replace` Wayland session before updating `STATUS.md` from **Implemented** to **Desktop-Verified**. QML logic tests do not replace compositor interaction or screenshot verification.
 3. Security boundaries (`SafetyBroker`, secret redaction, `args_digest`, Tier 3 rules) may never have assertions relaxed to make CI pass.
