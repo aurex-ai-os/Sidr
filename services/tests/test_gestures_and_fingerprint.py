@@ -122,6 +122,24 @@ def test_fingerprint_usb_hardware_diagnostic(tmp_path: Path) -> None:
     assert "synaTudor" in found[0]["note"]
 
 
+def test_fingerprint_pam_edits_preserve_unmanaged_rules() -> None:
+    original = (
+        "#%PAM-1.0\n"
+        "auth sufficient pam_fprintd.so\n"
+        "auth include system-auth # distro rule\n"
+    )
+    enabled = fp_mod.update_pam_file_content(original, True)
+    assert enabled.count("pam_fprintd.so") == 1
+    assert "auth sufficient pam_fprintd.so\n" in enabled
+    assert "auth include system-auth # distro rule" in enabled
+
+    disabled = fp_mod.update_pam_file_content(
+        enabled + "auth sufficient pam_fprintd.so # sidr-managed\n", False
+    )
+    assert "auth sufficient pam_fprintd.so\n" in disabled
+    assert "# sidr-managed" not in disabled
+
+
 def test_gestures_hyprland_loader_uses_dofile_when_present(tmp_path: Path) -> None:
     lua_entry = tmp_path / "hyprland.lua"
     lua_entry.write_text('dofile(luaDir .. "/input.lua")\n', encoding="utf-8")

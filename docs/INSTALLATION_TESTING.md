@@ -17,7 +17,9 @@
 | **Void Linux** | `void` | `xbps-install` | **Untested live** | Yes (`bash -n install.sh`) | Warns that `quickshell` may require building from source |
 | **NixOS** | `nixos` | Declarative `configuration.nix` / `nix profile` | **Untested live** | Yes (`bash -n install.sh`) | Prints package snippet instead of mutating `/nix/store` |
 
-> The syntax/live-check entries above describe earlier revisions. The installer safety changes documented here have not yet been run; distro branches outside Garuda Linux have not been executed end-to-end on clean virtual machines. Community test logs from clean installs on Fedora, Ubuntu, Debian, openSUSE, Void, and NixOS are welcome via pull requests.
+> The syntax/live-check entries above describe earlier revisions. At the time of the last documented verification, the newer installer safety changes had not been run; distro branches outside Garuda Linux have not been executed end-to-end on clean virtual machines. Community test logs from clean installs on Fedora, Ubuntu, Debian, openSUSE, Void, and NixOS are welcome via pull requests.
+
+GitHub Actions runs non-mutating `--config-only --dry-run` and `--uninstall --dry-run` previews on Ubuntu. These checks cover the preview paths only; they do not validate dependency installation, repository setup, service integration, or distro-specific package names.
 
 ---
 

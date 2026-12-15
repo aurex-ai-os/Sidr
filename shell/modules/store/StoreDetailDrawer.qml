@@ -96,6 +96,16 @@ StyledRect {
             wrapMode: Text.WordWrap
         }
 
+        Text {
+            Layout.fillWidth: true
+            visible: Boolean(drawer.item && drawer.item.recommendations && drawer.item.recommendations.length)
+            text: "Similar apps: " + ((drawer.item && drawer.item.recommendations) || []).map(function(app) { return String(app.name || ""); }).join(" · ")
+            font.family: Tokens.fontSans
+            font.pixelSize: Tokens.fontSizeXs
+            color: Tokens.accentBlue
+            wrapMode: Text.WordWrap
+        }
+
         // Footprint & metadata box
         StyledRect {
             variant: "internal"

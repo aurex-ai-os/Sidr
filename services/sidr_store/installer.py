@@ -44,6 +44,8 @@ def install_store_item(
     *,
     engine: str = "",
     name: str = "",
+    source_override: str = "",
+    remote_override: str = "",
     home_dir: Path | None = None,
     data_dir: Path | None = None,
     catalog_path: Path | None = None,
@@ -65,7 +67,7 @@ def install_store_item(
         )
     )
     eff_engine = str(item.get("engine") or engine or "native_linux")
-    source = str(item.get("source") or "")
+    source = source_override or str(item.get("source") or "")
     pkg_id = str(item.get("package_id") or item.get("id") or "")
     display_name = name.strip() or str(item.get("name") or pkg_id)
 
@@ -121,9 +123,9 @@ def install_store_item(
         if (
             not target_path.is_file()
             and pkg_id.startswith(("https://", "http://"))
-            and urllib.parse.urlsplit(pkg_id).path.lower().endswith(
-                (".exe", ".msi", ".msix", ".msixbundle", ".appinstaller")
-            )
+            and urllib.parse.urlsplit(pkg_id)
+            .path.lower()
+            .endswith((".exe", ".msi", ".msix", ".msixbundle", ".appinstaller"))
         ):
             dl_dir = (home_dir or Path.home()) / "Downloads"
             dl_dir.mkdir(parents=True, exist_ok=True)
@@ -226,7 +228,14 @@ def install_store_item(
             stream_stdout=stream_stdout,
         )
         proc = runner(
-            ["flatpak", "install", "-y", "--noninteractive", "flathub", pkg_id],
+            [
+                "flatpak",
+                "install",
+                "-y",
+                "--noninteractive",
+                remote_override or str(item.get("remote") or "flathub"),
+                pkg_id,
+            ],
             timeout=180.0,
         )
         ok = proc.returncode == 0
@@ -247,8 +256,21 @@ def install_store_item(
         }
 
     aur_helper = next((m for m in ("paru", "yay") if which_fn(m)), None)
-    if source == "aur" and aur_helper:
-        cmd = [aur_helper, "-S", "--noconfirm", pkg_id]
+    if source == "aur" and not aur_helper:
+        return {"ok": False, "engine": "native_linux", "error": "AUR installs require paru or yay"}
+    if source == "aur":
+        aur_cmd = [str(aur_helper), "-S", "--noconfirm", pkg_id]
+        terminal = next(
+            (term for term in ("kitty", "foot", "alacritty", "xterm") if which_fn(term)), None
+        )
+        if terminal == "kitty":
+            cmd = [terminal, "--title", f"Installing {display_name}", "-e", *aur_cmd]
+        elif terminal == "foot":
+            cmd = [terminal, "--title", f"Installing {display_name}", *aur_cmd]
+        elif terminal:
+            cmd = [terminal, "-e", *aur_cmd]
+        else:
+            cmd = aur_cmd
     elif which_fn("pkexec") and which_fn("pacman"):
         cmd = ["pkexec", "pacman", "-S", "--noconfirm", pkg_id]
     elif which_fn("pacman"):
@@ -290,6 +312,7 @@ def uninstall_store_item(
     item_or_id: str | dict[str, Any],
     *,
     engine: str = "",
+    source_override: str = "",
     home_dir: Path | None = None,
     data_dir: Path | None = None,
     catalog_path: Path | None = None,
@@ -311,7 +334,7 @@ def uninstall_store_item(
         )
     )
     eff_engine = str(item.get("engine") or engine or "native_linux")
-    source = str(item.get("source") or "")
+    source = source_override or str(item.get("source") or "")
     pkg_id = str(item.get("package_id") or item.get("id") or "")
     display_name = str(item.get("name") or pkg_id)
 
@@ -325,9 +348,7 @@ def uninstall_store_item(
             _, _, slug = resolve_target(slug, display_name)
         res = remove_webapp(slug, home_dir=home_dir)
         msg = (
-            f"Removed {display_name}"
-            if res.get("ok")
-            else str(res.get("error") or "Remove failed")
+            f"Removed {display_name}" if res.get("ok") else str(res.get("error") or "Remove failed")
         )
         _emit(
             stream_cb,
@@ -390,7 +411,29 @@ def uninstall_store_item(
             "error": "" if ok else (proc.stderr or "Uninstall failed"),
         }
 
-    if which_fn("pkexec") and which_fn("pacman"):
+    if source == "aur" and which_fn("pkexec") and which_fn("pacman"):
+        cmd = ["pkexec", "pacman", "-Rns", "--noconfirm", pkg_id]
+    elif source == "aur":
+        aur_helper = next((manager for manager in ("paru", "yay") if which_fn(manager)), None)
+        if not aur_helper:
+            return {
+                "ok": False,
+                "engine": "native_linux",
+                "error": "AUR removal requires paru or yay",
+            }
+        terminal = next(
+            (term for term in ("kitty", "foot", "alacritty", "xterm") if which_fn(term)), None
+        )
+        aur_cmd = [aur_helper, "-Rns", "--noconfirm", pkg_id]
+        if terminal == "kitty":
+            cmd = [terminal, "--title", f"Removing {display_name}", "-e", *aur_cmd]
+        elif terminal == "foot":
+            cmd = [terminal, "--title", f"Removing {display_name}", *aur_cmd]
+        elif terminal:
+            cmd = [terminal, "-e", *aur_cmd]
+        else:
+            cmd = aur_cmd
+    elif which_fn("pkexec") and which_fn("pacman"):
         cmd = ["pkexec", "pacman", "-Rns", "--noconfirm", pkg_id]
     elif which_fn("pacman"):
         cmd = ["pacman", "-Rns", "--noconfirm", pkg_id]

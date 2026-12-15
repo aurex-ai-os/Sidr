@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
+import Quickshell.Widgets
 import "../../themes"
 import "../../components"
 
@@ -74,15 +76,16 @@ StyledRect {
                 readonly property string rawIcon: String(card.item.icon || "")
                 readonly property bool isFileIcon: rawIcon.indexOf("/") === 0 || rawIcon.indexOf("file://") === 0
 
-                Image {
+                IconImage {
                     id: appImg
                     anchors.fill: parent
                     anchors.margins: 5
-                    visible: iconBox.isFileIcon && status === Image.Ready
-                    source: iconBox.isFileIcon ? (iconBox.rawIcon.indexOf("file://") === 0 ? iconBox.rawIcon : ("file://" + iconBox.rawIcon)) : ""
-                    fillMode: Image.PreserveAspectFit
-                    smooth: true
-                    mipmap: true
+                    visible: source !== ""
+                    source: {
+                        if (!iconBox.rawIcon) return "";
+                        if (iconBox.isFileIcon) return iconBox.rawIcon.indexOf("file://") === 0 ? iconBox.rawIcon : ("file://" + iconBox.rawIcon);
+                        return Quickshell.iconPath(iconBox.rawIcon, "application-x-executable");
+                    }
                 }
 
                 Text {

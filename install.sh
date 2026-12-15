@@ -391,6 +391,7 @@ audit_dependencies() {
         "brightnessctl|brightnessctl"
         "playerctl|playerctl"
         "pipewire|pw-play paplay wpctl"
+        "fprintd|fprintd-list"
     )
     local entry label bins
     for entry in "${req_checks[@]}"; do
@@ -498,6 +499,7 @@ _map_tool_to_pkg() {
         arch:brightnessctl) echo "brightnessctl" ;;
         arch:playerctl)     echo "playerctl" ;;
         arch:pipewire)      echo "pipewire wireplumber" ;;
+        arch:fprintd)       echo "fprintd" ;;
         arch:wine)           echo "wine" ;;
         arch:wine-gecko)     echo "wine-gecko" ;;
         arch:winetricks)     echo "winetricks" ;;
@@ -518,6 +520,7 @@ _map_tool_to_pkg() {
         fedora:brightnessctl) echo "brightnessctl" ;;
         fedora:playerctl)     echo "playerctl" ;;
         fedora:pipewire)      echo "pipewire wireplumber pipewire-utils" ;;
+        fedora:fprintd)       echo "fprintd" ;;
         fedora:wine)           echo "wine" ;;
         fedora:wine-gecko)     echo "mingw32-wine-gecko mingw64-wine-gecko" ;;
         fedora:winetricks)     echo "winetricks" ;;
@@ -538,6 +541,7 @@ _map_tool_to_pkg() {
         ubuntu:brightnessctl|debian:brightnessctl) echo "brightnessctl" ;;
         ubuntu:playerctl|debian:playerctl)         echo "playerctl" ;;
         ubuntu:pipewire|debian:pipewire)           echo "pipewire wireplumber pulseaudio-utils" ;;
+        ubuntu:fprintd|debian:fprintd)              echo "fprintd" ;;
         ubuntu:wine|debian:wine)                   echo "wine" ;;
         ubuntu:winetricks|debian:winetricks)       echo "winetricks" ;;
         ubuntu:wtype|debian:wtype)                 echo "wtype" ;;
@@ -557,6 +561,7 @@ _map_tool_to_pkg() {
         opensuse:brightnessctl) echo "brightnessctl" ;;
         opensuse:playerctl)     echo "playerctl" ;;
         opensuse:pipewire)      echo "pipewire wireplumber" ;;
+        opensuse:fprintd)       echo "fprintd" ;;
         opensuse:wine)           echo "wine" ;;
         opensuse:wine-gecko)     echo "wine-gecko" ;;
         opensuse:winetricks)     echo "winetricks" ;;
@@ -577,6 +582,7 @@ _map_tool_to_pkg() {
         nixos:brightnessctl) echo "brightnessctl" ;;
         nixos:playerctl)     echo "playerctl" ;;
         nixos:pipewire)      echo "pipewire wireplumber" ;;
+        nixos:fprintd)       echo "fprintd" ;;
         nixos:wine)           echo "wineWowPackages.stable" ;;
         nixos:winetricks)     echo "winetricks" ;;
         nixos:wtype)          echo "wtype" ;;
@@ -595,6 +601,7 @@ _map_tool_to_pkg() {
         void:brightnessctl) echo "brightnessctl" ;;
         void:playerctl)     echo "playerctl" ;;
         void:pipewire)      echo "pipewire wireplumber" ;;
+        void:fprintd)       echo "fprintd" ;;
         void:wine)           echo "wine" ;;
         void:wine-gecko)     echo "wine-gecko" ;;
         void:winetricks)     echo "winetricks" ;;
@@ -673,6 +680,11 @@ install_deps() {
     local t mapped p
     for t in "${MISSING_REQ_TOOLS[@]}"; do
         mapped="$(_map_tool_to_pkg "$DISTRO_FAMILY" "$t")"
+        if [[ -z "$mapped" ]]; then
+            err "No package mapping for required dependency '$t' on $DISTRO_NAME."
+            err "Install it for this distribution, then rerun ./install.sh --deps-only."
+            return 1
+        fi
         for p in $mapped; do
             [[ " ${batch_pkgs[*]} " != *" $p "* ]] && batch_pkgs+=("$p")
         done
@@ -736,7 +748,8 @@ install_deps() {
         elif _prompt_yn "${C_BOLD}Required Dependencies:${C_RESET} Install (${batch_pkgs[*]}) in a single batched command via $PKG_MGR? [Y/n]: " "true"; then
             do_req=true
         else
-            warn "Skipped required dependency install per user choice."
+            err "Required dependencies remain missing: ${batch_pkgs[*]}"
+            return 1
         fi
     fi
 
@@ -811,7 +824,8 @@ install_deps() {
                     fi
                 else
                     warn "No AUR helper (paru/yay) found for: ${aur_needed[*]}"
-                    warn "Install manually when ready: paru -S ${aur_needed[*]}"
+                    err "Required dependencies are unavailable from configured repositories: ${aur_needed[*]}"
+                    return 1
                 fi
             fi
             ;;
@@ -881,9 +895,15 @@ install_deps() {
             warn "On Void Linux, build quickshell from source if not packaged in xbps."
             ;;
         *)
-            warn "Unrecognized distro ($DISTRO_NAME). Install manually: ${all_pkgs[*]}"
+            err "Unrecognized distro ($DISTRO_NAME); cannot install required packages: ${all_pkgs[*]}"
+            return 1
             ;;
     esac
+    audit_dependencies
+    if (( ${#MISSING_REQ_TOOLS[@]} > 0 )); then
+        err "Dependency installation did not provide required tools: ${MISSING_REQ_TOOLS[*]}"
+        return 1
+    fi
     ok "Dependency phase complete."
 }
 

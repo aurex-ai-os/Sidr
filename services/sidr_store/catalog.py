@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import contextlib
+import functools
+import gzip
 import json
+import platform
 import re
 import shutil
 import subprocess
+import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -116,7 +120,7 @@ def filter_catalog(
 def search_native_linux(
     query: str,
     *,
-    limit: int = 12,
+    limit: int = 250,
     runner: CommandRunner = _default_runner,
     which_fn: Callable[[str], str | None] = shutil.which,
 ) -> list[dict[str, Any]]:
@@ -148,13 +152,15 @@ def search_native_linux(
                         is_installed = "[installed" in head.lower()
                         if pkg_name not in seen:
                             seen.add(pkg_name)
+                            metadata = _appstream_metadata(pkg_name)
+                            category = metadata.get("category") or _guess_category(pkg_name, desc)
                             results.append(
                                 {
                                     "id": f"pkg-{slugify(pkg_name)}",
                                     "name": pkg_name,
                                     "summary": desc[:110],
                                     "description": f"{repo}/{pkg_name} — {desc}",
-                                    "category": "Utilities",
+                                    "category": category,
                                     "engine": "native_linux",
                                     "engine_badge": "Native Linux",
                                     "source": "aur" if repo == "aur" else "pacman",
@@ -164,7 +170,7 @@ def search_native_linux(
                                     "ram_mb": 0,
                                     "featured": False,
                                     "hero_color": "#89B4FA",
-                                    "icon": pkg_name,
+                                    "icon": metadata.get("icon") or _find_app_icon(pkg_name),
                                     "installed": is_installed,
                                 }
                             )
@@ -175,7 +181,7 @@ def search_native_linux(
     if which_fn("flatpak") and len(results) < limit:
         with contextlib.suppress(Exception):
             res = runner(
-                ["flatpak", "search", "--columns=name,description,application", q],
+                ["flatpak", "search", "--columns=name,description,application,remotes", q],
                 timeout=4.0,
             )
             if res.returncode == 0 and res.stdout:
@@ -184,6 +190,7 @@ def search_native_linux(
                     if len(parts) < 3:
                         continue
                     fname, fdesc, app_id = parts[0], parts[1], parts[2]
+                    remote = parts[3].split(",")[0].strip() if len(parts) > 3 else "flathub"
                     if not app_id or app_id in seen:
                         continue
                     seen.add(app_id)
@@ -193,22 +200,252 @@ def search_native_linux(
                             "name": fname or app_id,
                             "summary": (fdesc or "Flatpak application")[:110],
                             "description": fdesc or f"Flatpak ({app_id})",
-                            "category": "Utilities",
+                            "category": _guess_category(fname or app_id, fdesc or ""),
                             "engine": "native_linux",
                             "engine_badge": "Native Linux",
                             "source": "flatpak",
+                            "remote": remote or "flathub",
                             "package_id": app_id,
                             "launch_cmd": f"flatpak run {app_id}",
                             "disk_mb": 180,
                             "ram_mb": 0,
                             "featured": False,
                             "hero_color": "#94E2D5",
-                            "icon": app_id,
+                            "icon": _find_app_icon(app_id),
                             "installed": False,
                         }
                     )
                     if len(results) >= limit:
                         break
+    return results
+
+
+def _guess_category(name: str, summary: str) -> str:
+    text = f"{name} {summary}".lower()
+    for category, terms in (
+        ("Graphics", ("image", "photo", "graphics", "paint", "design", "drawing")),
+        ("Development", ("editor", "ide", "code", "compiler", "programming", "git")),
+        ("Media", ("video", "audio", "music", "player", "stream", "camera")),
+        ("Internet", ("browser", "web", "mail", "chat", "messenger", "network")),
+        ("Office", ("office", "document", "spreadsheet", "presentation", "calendar")),
+        ("Games", ("game", "gaming", "steam")),
+        ("Education", ("education", "learn", "course", "science")),
+    ):
+        if any(term in text for term in terms):
+            return category
+    return "Utilities"
+
+
+@functools.lru_cache(maxsize=1)
+def _desktop_icon_index() -> dict[str, str]:
+    index: dict[str, str] = {}
+    roots = (Path("/usr/share/applications"), Path.home() / ".local/share/applications")
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for desktop in root.glob("*.desktop"):
+            try:
+                content = desktop.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            match = re.search(r"(?m)^Icon=(.+)$", content)
+            if not match:
+                continue
+            icon = match.group(1).strip()
+            index[desktop.stem.lower()] = icon
+            name_match = re.search(r"(?m)^Name=(.+)$", content)
+            if name_match:
+                index[slugify(name_match.group(1)).lower()] = icon
+    return index
+
+
+@functools.lru_cache(maxsize=1)
+def _flatpak_icon_index() -> dict[str, str]:
+    home = Path.home()
+    flatpak_roots = (
+        Path("/var/lib/flatpak/appstream"),
+        home / ".local/share/flatpak/appstream",
+    )
+    arch = {"x86_64": "x86_64", "aarch64": "aarch64"}.get(platform.machine(), platform.machine())
+    index: dict[str, str] = {}
+    for root in flatpak_roots:
+        with contextlib.suppress(OSError):
+            for candidate in root.glob(f"*/{arch}/active/icons/*/*"):
+                if (
+                    candidate.suffix.lower() in {".png", ".svg", ".jpg", ".jpeg"}
+                    and candidate.is_file()
+                ):
+                    index.setdefault(candidate.stem.lower(), str(candidate))
+    return index
+
+
+@functools.lru_cache(maxsize=1)
+def _appstream_index() -> dict[str, dict[str, str]]:
+    """Index cached AppStream app metadata supplied by the distribution."""
+    xml_root = Path("/usr/share/swcatalog/xml")
+    catalogs = sorted(xml_root.glob("*.xml.gz"))
+    signature = []
+    for catalog in catalogs:
+        with contextlib.suppress(OSError):
+            stat = catalog.stat()
+            signature.append([catalog.name, stat.st_mtime_ns, stat.st_size])
+    cache_path = Path.home() / ".cache/sidr/store/appstream-index.json"
+    try:
+        cached = json.loads(cache_path.read_text(encoding="utf-8"))
+        if cached.get("signature") == signature and isinstance(cached.get("index"), dict):
+            return cached["index"]
+    except (OSError, ValueError, AttributeError):
+        pass
+
+    index: dict[str, dict[str, str]] = {}
+    category_names = {
+        "AudioVideo": "Media",
+        "Graphics": "Graphics",
+        "Photography": "Graphics",
+        "Development": "Development",
+        "IDE": "Development",
+        "Office": "Office",
+        "Game": "Games",
+        "Network": "Internet",
+        "WebBrowser": "Internet",
+        "Education": "Education",
+        "Utility": "Utilities",
+        "System": "System",
+    }
+    for catalog in catalogs:
+        try:
+            with gzip.open(catalog, "rb") as stream:
+                root = ET.parse(stream).getroot()
+        except (OSError, ET.ParseError):
+            continue
+        origin = str(root.get("origin") or catalog.stem)
+        for component in root.findall("component"):
+            pkg = (component.findtext("pkgname") or "").strip().lower()
+            app_id = (component.findtext("id") or "").strip().lower()
+            categories = [node.text or "" for node in component.findall("./categories/category")]
+            category = next(
+                (category_names[value] for value in categories if value in category_names), ""
+            )
+            icon_value = ""
+            cached_icon = component.find("icon[@type='cached']")
+            if cached_icon is not None and cached_icon.text:
+                filename = cached_icon.text.strip()
+                for size in ("128x128", "64x64", "48x48"):
+                    candidate = Path("/usr/share/swcatalog/icons") / origin / size / filename
+                    if candidate.is_file():
+                        icon_value = str(candidate)
+                        break
+            icon_value = icon_value or (component.findtext("icon[@type='stock']") or "").strip()
+            entry = {
+                "id": app_id,
+                "package_id": pkg,
+                "engine": "native_linux",
+                "source": "pacman",
+                "name": (component.findtext("name") or "").strip(),
+                "summary": (component.findtext("summary") or "").strip(),
+                "category": category,
+                "icon": icon_value,
+            }
+            if pkg:
+                index.setdefault(pkg, entry)
+            if app_id:
+                index.setdefault(app_id, entry)
+    with contextlib.suppress(OSError):
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = cache_path.with_suffix(".tmp")
+        tmp_path.write_text(
+            json.dumps({"signature": signature, "index": index}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        tmp_path.replace(cache_path)
+    return index
+
+
+def _appstream_metadata(app_id: str) -> dict[str, str]:
+    return _appstream_index().get(app_id.lower(), {})
+
+
+@functools.lru_cache(maxsize=4096)
+def _find_app_icon(app_id: str) -> str:
+    """Find a cached app icon or return a desktop theme icon fallback."""
+    key = app_id.lower()
+    return _flatpak_icon_index().get(key) or _desktop_icon_index().get(key) or app_id
+
+
+def list_native_linux(
+    *,
+    runner: CommandRunner = _default_runner,
+    which_fn: Callable[[str], str | None] = shutil.which,
+) -> list[dict[str, Any]]:
+    """Enumerate packages from enabled pacman repositories and configured Flatpak remotes."""
+    results: list[dict[str, Any]] = []
+    if which_fn("pacman"):
+        with contextlib.suppress(Exception):
+            res = runner(["pacman", "-Sl"], timeout=30.0)
+            if res.returncode == 0:
+                for line in res.stdout.splitlines():
+                    parts = line.split()
+                    if len(parts) < 2:
+                        continue
+                    repo, pkg = parts[:2]
+                    installed = "[installed" in line
+                    metadata = _appstream_metadata(pkg)
+                    results.append(
+                        {
+                            "id": f"pkg-{slugify(pkg)}",
+                            "name": metadata.get("name") or pkg,
+                            "summary": metadata.get("summary") or f"{repo} repository package",
+                            "description": f"{repo}/{pkg}",
+                            "category": metadata.get("category")
+                            or _guess_category(pkg, metadata.get("summary", "")),
+                            "engine": "native_linux",
+                            "engine_badge": "Native Linux",
+                            "source": "pacman",
+                            "repository": repo,
+                            "package_id": pkg,
+                            "launch_cmd": pkg,
+                            "disk_mb": 0,
+                            "ram_mb": 0,
+                            "featured": False,
+                            "hero_color": "#89B4FA",
+                            "icon": metadata.get("icon") or _find_app_icon(pkg),
+                            "installed": installed,
+                        }
+                    )
+    if which_fn("flatpak"):
+        with contextlib.suppress(Exception):
+            res = runner(
+                ["flatpak", "remote-ls", "--app", "--columns=origin,application,name,description"],
+                timeout=30.0,
+            )
+            if res.returncode == 0:
+                for line in res.stdout.splitlines():
+                    parts = [p.strip() for p in line.split("\t")]
+                    if len(parts) < 3 or not parts[1]:
+                        continue
+                    remote, app_id, name = parts[:3]
+                    summary = parts[3] if len(parts) > 3 else "Flatpak application"
+                    results.append(
+                        {
+                            "id": f"flatpak-{slugify(app_id)}",
+                            "name": name or app_id,
+                            "summary": summary[:160],
+                            "description": summary or f"Flatpak ({app_id})",
+                            "category": _guess_category(name or app_id, summary),
+                            "engine": "native_linux",
+                            "engine_badge": "Native Linux",
+                            "source": "flatpak",
+                            "remote": remote or "flathub",
+                            "package_id": app_id,
+                            "launch_cmd": f"flatpak run {app_id}",
+                            "disk_mb": 0,
+                            "ram_mb": 0,
+                            "featured": False,
+                            "hero_color": "#94E2D5",
+                            "icon": _find_app_icon(app_id),
+                            "installed": False,
+                        }
+                    )
     return results
 
 
@@ -466,7 +703,7 @@ def get_library(
         with contextlib.suppress(Exception):
             res = runner(["pacman", "-Qe"], timeout=3.0)
             if res.returncode == 0 and res.stdout:
-                for line in res.stdout.splitlines()[:60]:
+                for line in res.stdout.splitlines():
                     parts = line.split()
                     if not parts:
                         continue
@@ -555,15 +792,9 @@ def search_store(
 
     lib = get_library(home_dir=home_dir, data_dir=data_dir, runner=runner, which_fn=which_fn)
     installed_pkgs = {
-        str(it.get("package_id") or "").lower()
-        for it in lib["items"]
-        if it.get("installed")
+        str(it.get("package_id") or "").lower() for it in lib["items"] if it.get("installed")
     }
-    installed_slugs = {
-        str(it.get("slug") or "").lower()
-        for it in lib["items"]
-        if it.get("slug")
-    }
+    installed_slugs = {str(it.get("slug") or "").lower() for it in lib["items"] if it.get("slug")}
 
     combined: list[dict[str, Any]] = []
     seen_keys: set[tuple[str, str]] = set()
@@ -575,8 +806,10 @@ def search_store(
         if key in seen_keys:
             return
         seen_keys.add(key)
-        is_inst = bool(item.get("installed")) or (pkg_low in installed_pkgs) or (
-            item.get("engine") == "webapp" and slug_low in installed_slugs
+        is_inst = (
+            bool(item.get("installed"))
+            or (pkg_low in installed_pkgs)
+            or (item.get("engine") == "webapp" and slug_low in installed_slugs)
         )
         item_copy = dict(item)
         item_copy["installed"] = is_inst
@@ -585,17 +818,78 @@ def search_store(
     for item in filtered:
         add_item(item)
 
+    if include_live and not query.strip() and _engine_matches("native_linux", engine):
+        for item in list_native_linux(runner=runner, which_fn=which_fn):
+            if category in ("", "all") or str(item.get("category", "")).lower() == category.lower():
+                add_item(item)
+
     if include_live and query.strip():
         if _engine_matches("native_linux", engine):
             for item in search_native_linux(query, runner=runner, which_fn=which_fn):
-                add_item(item)
+                if (
+                    category in ("", "all")
+                    or str(item.get("category", "")).lower() == category.lower()
+                ):
+                    add_item(item)
         if _engine_matches("windows_tier1", engine) or _engine_matches("windows_msix", engine):
             for item in search_windows_local(query, home_dir=home_dir, data_dir=data_dir):
-                if _engine_matches(str(item["engine"]), engine):
+                if _engine_matches(str(item["engine"]), engine) and (
+                    category in ("", "all")
+                    or str(item.get("category", "")).lower() == category.lower()
+                ):
                     add_item(item)
         if _engine_matches("webapp", engine):
             for item in search_webapps_catalog(query, home_dir=home_dir):
-                add_item(item)
+                if (
+                    category in ("", "all")
+                    or str(item.get("category", "")).lower() == category.lower()
+                ):
+                    add_item(item)
+
+    # Category peers make useful recommendations without sending package names to a service.
+    by_category: dict[str, list[dict[str, Any]]] = {}
+    recommendation_pool = [*combined, *featured]
+    recommendation_pool.extend(search_webapps_catalog("", home_dir=home_dir))
+    for candidate in recommendation_pool:
+        by_category.setdefault(str(candidate.get("category") or "Other"), []).append(candidate)
+    for candidate in _appstream_index().values():
+        if candidate.get("package_id") and candidate.get("category"):
+            by_category.setdefault(str(candidate["category"]), []).append(candidate)
+    for item in combined:
+        peers = []
+        seen_peer_packages = {
+            str(item.get("package_id") or "").lower(),
+            str(item.get("id") or "").lower(),
+        }
+        for peer in by_category.get(str(item.get("category") or "Other"), []):
+            peer_package = str(peer.get("package_id") or "").lower()
+            peer_id = str(peer.get("id") or "").lower()
+            if (
+                peer is item
+                or not peer_package
+                or peer_package in seen_peer_packages
+                or peer_id in seen_peer_packages
+            ):
+                continue
+            seen_peer_packages.add(peer_package)
+            if peer_id:
+                seen_peer_packages.add(peer_id)
+            peers.append(peer)
+            if len(peers) == 4:
+                break
+        item["recommendations"] = [
+            {
+                "id": peer.get("id"),
+                "name": peer.get("name"),
+                "package_id": peer.get("package_id"),
+                "category": peer.get("category"),
+                "engine": peer.get("engine"),
+                "installed": peer.get("installed"),
+                "icon": peer.get("icon"),
+                "summary": peer.get("summary"),
+            }
+            for peer in peers
+        ]
 
     return {
         "ok": True,
