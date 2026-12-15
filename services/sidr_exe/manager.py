@@ -283,11 +283,10 @@ def compute_theme_hash(config_path: Path | None = None) -> str:
 
 
 def compute_exe_mtime(exe_path: Path) -> str:
-    """Return a microsecond-rounded mtime matching GNU `stat -L -c '%.9Y'`."""
+    """Return the file's nanosecond mtime in the format used by `hybrid-run`."""
     try:
         ns = exe_path.stat().st_mtime_ns
-        rounded_ns = ((ns + 500) // 1_000) * 1_000
-        return f"{rounded_ns // 1_000_000_000}.{rounded_ns % 1_000_000_000:09d}"
+        return f"{ns // 1_000_000_000}.{ns % 1_000_000_000:09d}"
     except OSError:
         return "0"
 
