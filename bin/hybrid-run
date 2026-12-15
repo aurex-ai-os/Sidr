@@ -188,8 +188,12 @@ if $FASTPATH_ELIGIBLE && [[ -n "$TARGET_EXE" ]]; then
             fi
 
             # 15-second wineserver linger window -> returns to 0 MB idle RAM afterward
-            if [[ -n "$FP_WINESERVER_BIN" && -x "$FP_WINESERVER_BIN" ]]; then
-                "$FP_WINESERVER_BIN" -p15 >/dev/null 2>&1 || true
+            LINGER_WINESERVER_BIN="$FP_WINESERVER_BIN"
+            if [[ -z "$LINGER_WINESERVER_BIN" || ! -x "$LINGER_WINESERVER_BIN" ]]; then
+                LINGER_WINESERVER_BIN="$(command -v wineserver 2>/dev/null || true)"
+            fi
+            if [[ -n "$LINGER_WINESERVER_BIN" && -x "$LINGER_WINESERVER_BIN" ]]; then
+                "$LINGER_WINESERVER_BIN" -p15 >/dev/null 2>&1 || true
             fi
 
             set +e
