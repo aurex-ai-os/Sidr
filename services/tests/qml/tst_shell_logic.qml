@@ -6,7 +6,7 @@ import "../../../shell/modules/lockscreen/LockscreenPlacement.js" as Placement
 TestCase {
     name: "ShellLogic"
 
-    function throws(callback) {
+    function raisesError(callback) {
         try {
             callback()
         } catch (error) {
@@ -36,8 +36,8 @@ TestCase {
     function test_display_specs_reject_unsafe_names_and_modes() {
         verify(DisplayLogic.spec({ name: "DP-1", width: 0, height: 0, availableModes: ["1920x1080@60Hz"] },
                                  { disabled: false }).mode === "1920x1080@60")
-        verify(throws(function() { DisplayLogic.safeName("DP-1;exec") }))
-        verify(throws(function() {
+        verify(raisesError(function() { DisplayLogic.safeName("DP-1;exec") }))
+        verify(raisesError(function() {
             DisplayLogic.spec({ name: "DP-1", width: 0, height: 0, availableModes: ["not-a-mode"] },
                               { disabled: false })
         }))
