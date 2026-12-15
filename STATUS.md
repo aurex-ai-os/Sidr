@@ -19,7 +19,7 @@
 | **Environment Doctor** | `./scripts/doctor.sh` & `scripts/sidr doctor` | `[READY]` — verifies `wine`, `winetricks`, `7z`, `ttf-liberation`, `DXVK`, `VKD3D-Proton`, `FASTPATH_SCHEMA=3`, `binfmt_misc`, XDG `.exe` MIME, `ShellConfig`, SQLite DBs & safety chain |
 | **Hyprland Config Syntax** | `Hyprland -c ~/.config/hypr/hyprland.lua --verify-config` | `config ok` |
 | **QML Static Lint** | `qmllint shell/modules/dock/ScreenAnnotationOverlay.qml shell/shell.qml shell/modules/dock/AiDockPill.qml shell/modules/dock/VisualResponseCard.qml` | Exit `0` (Quickshell C++ `PanelWindow` / `Quickshell.Hyprland` plugin warnings only) |
-| **QML Logic Test** | `QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input services/tests/qml -o -,txt` | Added to GitHub Actions; covers theme palette, display mode classification, and lock-screen placement helpers; latest CI result pending |
+| **QML Logic Test** | `QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input services/tests/qml -o -,txt` | Passed on Ubuntu 24.04 / Qt 6.4.2 in GitHub Actions run 68; covers theme palette, display mode classification, and lock-screen placement helpers |
 | **Benchmarks** | `scripts/sidr` (`os.wait4` `n=5`) + `./scripts/bench.sh` | Recorded in [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
 
 ---
