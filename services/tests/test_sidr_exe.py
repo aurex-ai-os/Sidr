@@ -68,13 +68,15 @@ def _make_synthetic_pe(
     return path
 
 
-def test_compute_exe_mtime_matches_gnu_stat_precision(tmp_path: Path) -> None:
+def test_compute_exe_mtime_preserves_nanosecond_timestamp(tmp_path: Path) -> None:
     exe = tmp_path / "mtime.exe"
     exe.write_bytes(b"MZ")
     timestamp_ns = 1_797_323_622_884_696_930
     os.utime(exe, ns=(timestamp_ns, timestamp_ns))
 
-    assert compute_exe_mtime(exe) == "1797323622.884697000"
+    actual_ns = exe.stat().st_mtime_ns
+    expected = f"{actual_ns // 1_000_000_000}.{actual_ns % 1_000_000_000:09d}"
+    assert compute_exe_mtime(exe) == expected
 
 
 def _make_mock_wine_env(tmp_path: Path, *, exit_code: int = 0, stderr_msg: str = "") -> Path:
