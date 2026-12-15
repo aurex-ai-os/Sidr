@@ -24,6 +24,7 @@ TestCase {
         verify(DisplayLogic.enabled(panel))
         compare(DisplayLogic.mode([panel], "DP-1"), 0)
         compare(DisplayLogic.mode([panel, external], "DP-1"), 2)
+        verify(!DisplayLogic.mirrored(external, panel))
 
         const mirrored = Object.assign({}, external, { mirrorOf: "eDP-1" })
         compare(DisplayLogic.mode([panel, mirrored], "DP-1"), 1)
