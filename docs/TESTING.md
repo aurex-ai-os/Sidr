@@ -45,7 +45,7 @@ find shell -name '*.qml' -print0 | xargs -0 -n1 qmllint
 | **4** | **End-to-End Backend Integration** | `test_e2e_config_edit_diff_approval_snapshot_audit_and_rollback` + `test_e2e_scout_search_backend_files_and_recovery` | **Automated (`pytest`)** |
 | **5** | **Static Typing & Python Linting** | `ruff check` + `mypy --strict` across `services/` | **Automated (`CI` + local)** |
 | **6** | **Shell & Installer Validation** | `bash -n`, root-guard checks, and non-mutating config-only/uninstall installer previews | **Automated on Ubuntu CI**; package installs remain host-specific |
-| **7** | **QML Logic Tests** | `qmltestrunner` over `services/tests/qml/` on Qt Quick Test | **Automated on Ubuntu CI**; currently covers theme palette logic |
+| **7** | **QML Logic Tests** | `qmltestrunner` over `services/tests/qml/` on Qt Quick Test | **Automated on Ubuntu CI**; covers theme palettes, display arrangement classification, and lock-screen placement helpers |
 | **8** | **QML Static Lint (`qmllint`)** | `qmllint` against `shell/` | **Local Quickshell environment**; Quickshell-specific modules are not installed in generic CI |
 | **9** | **Interactive Compositor / Visual UI** | Launching `quickshell`, pressing hotkeys, dragging files, multi-tab Notch & capture HUD verification | **Manual on Garuda host only**; no headless Wayland screenshot suite |
 | **10** | **Multi-Distro Installer Runs** | Full dependency installation and deployment on clean operating systems | **Untested live** outside the documented Garuda reference host; CI previews are Ubuntu-only and do not validate package-manager branches |
