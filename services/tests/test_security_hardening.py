@@ -120,6 +120,28 @@ def test_shell_execution_fails_closed_without_bwrap(
     assert not marker.exists()
 
 
+def test_shell_execution_fails_closed_without_systemd_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An explicitly requested systemd backend must never silently run directly."""
+    marker = tmp_path / "must-not-exist"
+    executor = SandboxedShellExecutor(working_dir=tmp_path, sandbox_mode="systemd")
+    monkeypatch.setattr("sidr_ai.security.sandbox.shutil.which", lambda _: None)
+
+    result = executor.run(f"touch {marker}")
+
+    assert result.ok is False
+    assert result.backend == "error"
+    assert result.returncode == 125
+    assert result.fallback_reason == "systemd_run_unavailable"
+    assert not marker.exists()
+
+
+def test_unknown_shell_sandbox_mode_is_rejected() -> None:
+    with pytest.raises(ValueError, match="Unsupported sandbox_mode"):
+        SandboxedShellExecutor(sandbox_mode="typo")
+
+
 def test_outbound_secret_redaction_before_non_local_dispatch_and_audit_chain(
     tmp_path: Path,
 ) -> None:
