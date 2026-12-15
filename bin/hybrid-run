@@ -156,10 +156,11 @@ if $FASTPATH_ELIGIBLE && [[ -n "$TARGET_EXE" ]]; then
         CUR_THEME_HASH="$(compute_theme_hash)"
 
         if [[ "${SIDR_EXE_TRACE_FASTPATH:-0}" == "1" ]]; then
-            printf 'sidr fast-path: prefix=%s schema=%s mtime=%s theme=%s exe=%s wine=%s target=%s server=%s\n' \
+            printf 'sidr fast-path: prefix=%s schema=%s mtime=%s(%s/%s) theme=%s exe=%s wine=%s target=%s server=%s\n' \
                 "$([[ -d "$FP_WINEPREFIX" ]] && printf ok || printf missing)" \
                 "$([[ "$FP_SCHEMA" == "4" ]] && printf ok || printf mismatch)" \
                 "$([[ "$FP_EXE_MTIME" == "$CUR_MTIME" ]] && printf ok || printf mismatch)" \
+                "$FP_EXE_MTIME" "$CUR_MTIME" \
                 "$([[ "$FP_THEME_HASH" == "$CUR_THEME_HASH" ]] && printf ok || printf mismatch)" \
                 "$([[ "$FP_EXE_PATH" == "$TARGET_EXE" ]] && printf ok || printf mismatch)" \
                 "$([[ -n "$FP_WINE_BIN" && -x "$FP_WINE_BIN" ]] && printf ok || printf missing)" \
