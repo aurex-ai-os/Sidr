@@ -19,7 +19,7 @@
 | **Environment Doctor** | `./scripts/doctor.sh` & `scripts/sidr doctor` | `[READY]` — verifies `wine`, `winetricks`, `7z`, `ttf-liberation`, `DXVK`, `VKD3D-Proton`, `FASTPATH_SCHEMA=3`, `binfmt_misc`, XDG `.exe` MIME, `ShellConfig`, SQLite DBs & safety chain |
 | **Hyprland Config Syntax** | `Hyprland -c ~/.config/hypr/hyprland.lua --verify-config` | `config ok` |
 | **QML Static Lint** | `qmllint shell/modules/dock/ScreenAnnotationOverlay.qml shell/shell.qml shell/modules/dock/AiDockPill.qml shell/modules/dock/VisualResponseCard.qml` | Exit `0` (Quickshell C++ `PanelWindow` / `Quickshell.Hyprland` plugin warnings only) |
-| **QML Logic Test** | `QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input services/tests/qml -o -,txt` | Added to GitHub Actions; latest CI result pending |
+| **QML Logic Test** | `QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input services/tests/qml -o -,txt` | Added to GitHub Actions; covers theme palette, display mode classification, and lock-screen placement helpers; latest CI result pending |
 | **Benchmarks** | `scripts/sidr` (`os.wait4` `n=5`) + `./scripts/bench.sh` | Recorded in [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
 
 ---
@@ -186,7 +186,7 @@
   - [x] Search backend latency (`77 ms` `--files`, `62 ms` `--fx`) and Quickshell IPC toggle round-trip (`97 ms` open+close) measured via `scripts/bench.sh`.
   - [x] QML launcher UI with Sidr Mochi avatar states verified interactively on Garuda desktop and statically checked with `qmllint`.
 - **Unverified / Known Limitations**:
-  - [ ] The CI QML suite currently covers pure theme palette logic. Launcher keyboard navigation, drag-and-drop, and Quick Look rendering still lack automated UI coverage (manual verification only).
+  - [ ] The CI QML suite covers pure theme, display classification, and lock-screen placement logic. Launcher keyboard navigation, drag-and-drop, and Quick Look rendering still lack automated UI coverage (manual verification only).
   - Config JSON schema keys retain internal `spotlight.*` names for backward compatibility.
 - **Evidence**: [`docs/decisions/0003-search-architecture.md`](docs/decisions/0003-search-architecture.md), [`assets/screenshots/01-desktop-overview.png`](assets/screenshots/01-desktop-overview.png)
 
@@ -198,7 +198,7 @@
   - [x] Modular Relocatable/Resizable/Toggleable Desktop Widgets (`shell/modules/widgets/DesktopWidgetWrapper.qml`, `DesktopWidgets.qml`): `Super + Shift + E` Liquid Glass edit mode (`widget-layout.json`), drag-to-reposition with optional grid snap, `Compact`/`Medium`/`Expanded` presets + corner resize handles, per-widget `Loader` unloading (`0` scene memory when disabled), and **Settings -> Desktop & Widgets** controls.
   - [x] `qmllint` cleanly validates all QML modules (excluding expected standalone `Quickshell.Hyprland` C++ plugin warnings).
 - **Unverified / Known Limitations**:
-  - [ ] No automated headless QML / Wayland screenshot CI harness yet; interactive desktop canvas & drag behaviors were statically verified and live-reloaded on Garuda Wayland. CI currently tests pure QML palette logic only.
+  - [ ] No automated headless QML / Wayland screenshot CI harness yet; interactive desktop canvas & drag behaviors were statically verified and live-reloaded on Garuda Wayland. CI tests pure QML logic only.
 - **Evidence**: [`assets/screenshots/02-dynamic-notch-bento.png`](assets/screenshots/02-dynamic-notch-bento.png), [`assets/screenshots/03-mission-control.png`](assets/screenshots/03-mission-control.png), [`assets/screenshots/04-settings-hub.png`](assets/screenshots/04-settings-hub.png)
 
 ### Installer, SDDM Login Theme & Multi-Distro Support (`install.sh`, `integrations/sddm/sidr/`, `scripts/doctor.sh`)
@@ -242,5 +242,5 @@
 ## 3. Summary of Open Hardening Priorities
 
 1. Clean-VM automated install/uninstall verification across Fedora, Ubuntu, Debian, and vanilla Arch.
-2. Headless QtTest / QML component tests and Wayland screenshot coverage for Scout, Dock, Notch, and desktop drag states. Current CI covers only pure theme-palette logic.
+2. Headless QtTest / QML component tests and Wayland screenshot coverage for Scout, Dock, Notch, and desktop drag states. Current CI covers pure theme, display-classification, and lock-screen-placement logic only.
 3. Optional persistent Unix socket mode for sub-100ms AI turn cold starts if users opt into resident Python memory.
