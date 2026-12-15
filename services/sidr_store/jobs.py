@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import signal
@@ -111,6 +112,30 @@ def job_status(job_id: str, *, home_dir: Path | None = None) -> dict[str, Any]:
     return {"ok": True, "job": metadata}
 
 
+def _signal_job_processes(pid: int, sig: signal.Signals) -> None:
+    """Signal the job's process group and descendants that created their own groups."""
+    descendants: list[int] = []
+    pending = [pid]
+    while pending:
+        parent = pending.pop()
+        try:
+            children = Path(f"/proc/{parent}/task/{parent}/children").read_text().split()
+        except OSError:
+            continue
+        for child in children:
+            with contextlib.suppress(ValueError):
+                child_pid = int(child)
+                descendants.append(child_pid)
+                pending.append(child_pid)
+    os.killpg(pid, sig)
+    for child_pid in reversed(descendants):
+        try:
+            if os.getpgid(child_pid) != pid:
+                os.kill(child_pid, sig)
+        except ProcessLookupError:
+            pass
+
+
 def control_job(job_id: str, action: str, *, home_dir: Path | None = None) -> dict[str, Any]:
     found = _read_job(job_id, home_dir)
     if not found:
@@ -119,13 +144,13 @@ def control_job(job_id: str, action: str, *, home_dir: Path | None = None) -> di
     try:
         pid = int(metadata["pid"])
         if action == "pause":
-            os.killpg(pid, signal.SIGSTOP)
+            _signal_job_processes(pid, signal.SIGSTOP)
             metadata["status"] = "paused"
         elif action == "resume":
-            os.killpg(pid, signal.SIGCONT)
+            _signal_job_processes(pid, signal.SIGCONT)
             metadata["status"] = "running"
         elif action == "cancel":
-            os.killpg(pid, signal.SIGINT)
+            _signal_job_processes(pid, signal.SIGINT)
             metadata["status"] = "cancelling"
         else:
             return {"ok": False, "error": "Action must be pause, resume, or cancel"}
