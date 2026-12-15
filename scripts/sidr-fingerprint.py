@@ -278,12 +278,19 @@ def inspect_pam_status(pam_files: dict[str, Path] | None = None) -> dict[str, di
 
 
 def update_pam_file_content(text: str, enable: bool) -> str:
-    """Idempotently insert or remove Sidr's pam_fprintd.so line while preserving existing PAM rules."""
+    """Update only Sidr's own PAM rule and leave distro/admin rules intact."""
     lines = text.splitlines()
-    # Remove any existing Sidr-managed pam_fprintd line
-    cleaned = [ln for ln in lines if "# sidr-managed" not in ln and "pam_fprintd.so" not in ln]
+    cleaned = [ln for ln in lines if "# sidr-managed" not in ln]
 
     if not enable:
+        return "\n".join(cleaned).rstrip() + "\n"
+
+    # A distro may already have enabled fingerprint auth. Do not add a second
+    # module invocation in that case.
+    if any(
+        ln.strip() and not ln.lstrip().startswith("#") and "pam_fprintd.so" in ln
+        for ln in cleaned
+    ):
         return "\n".join(cleaned).rstrip() + "\n"
 
     # Insert before the first auth rule so fingerprint is tried first with password fallback
@@ -318,7 +325,7 @@ def apply_pam_policy(
         if next_text != orig:
             tmp = path.with_name(path.name + ".sidr-tmp")
             tmp.write_text(next_text, encoding="utf-8")
-            os.chmod(tmp, 0o644)
+            os.chmod(tmp, path.stat().st_mode & 0o777)
             os.replace(tmp, path)
             updated.append(key)
     return {"ok": True, "updated": updated, "pam": inspect_pam_status(targets)}
