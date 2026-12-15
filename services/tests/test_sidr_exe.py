@@ -21,6 +21,7 @@ from sidr_exe.manager import (
     DXVK_DLL_OVERRIDES,
     WinePrefixManager,
     _effective_dll_overrides,
+    compute_exe_mtime,
     compute_dedup_tree_bytes,
     detect_display_dpi,
     detect_theme_mode,
@@ -65,6 +66,15 @@ def _make_synthetic_pe(
     struct.pack_into("<H", buf, opt_off + 68, subsystem)
     path.write_bytes(bytes(buf))
     return path
+
+
+def test_compute_exe_mtime_matches_gnu_stat_precision(tmp_path: Path) -> None:
+    exe = tmp_path / "mtime.exe"
+    exe.write_bytes(b"MZ")
+    timestamp_ns = 1_797_323_622_884_696_930
+    os.utime(exe, ns=(timestamp_ns, timestamp_ns))
+
+    assert compute_exe_mtime(exe) == "1797323622.884697000"
 
 
 def _make_mock_wine_env(tmp_path: Path, *, exit_code: int = 0, stderr_msg: str = "") -> Path:
