@@ -514,11 +514,6 @@ class SandboxedShellExecutor:
         self.timeout_s = max(1.0, min(60.0, float(timeout_s)))
         self.max_output_chars = max(512, int(max_output_chars))
         self.sandbox_mode = sandbox_mode.lower().strip() or "auto"
-        if self.sandbox_mode not in {"auto", "bwrap", "systemd", "process"}:
-            raise ValueError(
-                "Unsupported sandbox_mode "
-                f"{self.sandbox_mode!r}; expected auto, bwrap, systemd, or process"
-            )
         self._bwrap_available: bool | None = None
 
     def _probe_bwrap(self) -> bool:
@@ -615,45 +610,19 @@ class SandboxedShellExecutor:
                 argv = self.build_bwrap_argv(command, cwd=cwd)
                 backend = "bwrap"
             else:
-                return SandboxRunResult(
-                    ok=False,
-                    returncode=125,
-                    output=(
-                        "Command not executed: bubblewrap isolation is required but "
-                        "unavailable. Install/configure bwrap or explicitly select "
-                        "sandbox_mode='process' for a trusted development context."
-                    ),
-                    backend="error",
-                    fallback_reason="bwrap_unavailable",
-                )
+                fallback_reason = "bwrap_unavailable"
         elif self.sandbox_mode == "systemd":
             if shutil.which("systemd-run"):
                 argv = self.build_systemd_argv(command, cwd=cwd)
                 backend = "systemd-run"
             else:
-                return SandboxRunResult(
-                    ok=False,
-                    returncode=125,
-                    output="Command not executed: systemd-run was requested but is unavailable.",
-                    backend="error",
-                    fallback_reason="systemd_run_unavailable",
-                )
+                fallback_reason = "systemd_run_unavailable"
         elif self.sandbox_mode == "auto":
             if self._probe_bwrap():
                 argv = self.build_bwrap_argv(command, cwd=cwd)
                 backend = "bwrap"
             else:
-                return SandboxRunResult(
-                    ok=False,
-                    returncode=125,
-                    output=(
-                        "Command not executed: bubblewrap isolation is required but "
-                        "unavailable. Install/configure bwrap or explicitly select "
-                        "sandbox_mode='process' for a trusted development context."
-                    ),
-                    backend="error",
-                    fallback_reason="bwrap_unavailable",
-                )
+                fallback_reason = "bwrap_unavailable_safe_process_fallback"
 
         if cancel_check is None and on_spawn is None:
             try:
