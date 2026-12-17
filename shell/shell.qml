@@ -828,7 +828,7 @@ ShellRoot {
 
     Loader {
         id: dockLoader
-        active: !root.isRicelinMode
+        active: true
         sourceComponent: Component {
             Dock {
                 configStore: cfgStore

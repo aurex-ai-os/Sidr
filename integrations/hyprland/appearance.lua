@@ -76,6 +76,7 @@ hl.config({
         enable_hyprcursor   = true,
         no_hardware_cursors = 2,
         inactive_timeout    = 5,
+        no_warps            = true,
     },
 
     binds = {

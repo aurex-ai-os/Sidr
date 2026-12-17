@@ -19,6 +19,8 @@ PanelWindow {
     property bool _cancelled: false
     property var ipcClients: []
     property bool _clientsRepollPending: false
+    property var mruAddresses: []
+    property string lastActiveAddr: ""
 
     readonly property var selectedItem: (switcher.selectedIndex >= 0 && switcher.selectedIndex < switcher.items.length)
                                         ? switcher.items[switcher.selectedIndex]
@@ -46,7 +48,12 @@ PanelWindow {
         clientsPollProc.running = true;
     }
 
-    Component.onCompleted: switcher.triggerClientsPoll()
+    Component.onCompleted: {
+        if (Hyprland.activeToplevel && Hyprland.activeToplevel.address) {
+            switcher.recordMruFocus(Hyprland.activeToplevel.address);
+        }
+        switcher.triggerClientsPoll();
+    }
 
     Process {
         id: clientsPollProc
@@ -66,9 +73,10 @@ PanelWindow {
                     const arr = JSON.parse((text || "").trim() || "[]");
                     if (Array.isArray(arr)) {
                         switcher.ipcClients = arr;
+                        switcher.syncMruFromClients(arr);
                         if (switcher.open) {
                             const prevAddr = switcher.selectedItem ? switcher.selectedItem.addr : "";
-                            switcher.rebuildItems();
+                            switcher.rebuildItems(true);
                             if (prevAddr !== "") {
                                 for (let i = 0; i < switcher.items.length; i++) {
                                     if (switcher.items[i].addr === prevAddr) {
@@ -106,7 +114,24 @@ PanelWindow {
         function onRawEvent(event) {
             if (!event) return;
             const en = String(event.name || "");
-            if (en === "activewindowv2" || en === "openwindow" || en === "closewindow" || en === "movewindow" || en === "changefloatingmode" || en === "minimized" || en.indexOf("tag") >= 0) {
+            if (en === "activewindowv2") {
+                const rawAddr = String(event.data || "").trim();
+                if (rawAddr === "") {
+                    switcher.lastActiveAddr = "";
+                } else {
+                    switcher.recordMruFocus(rawAddr);
+                }
+                Hyprland.refreshToplevels();
+                switcher.triggerClientsPoll();
+                return;
+            }
+            if (en === "closewindow") {
+                switcher.removeMruAddr(event.data || "");
+                Hyprland.refreshToplevels();
+                switcher.triggerClientsPoll();
+                return;
+            }
+            if (en === "openwindow" || en === "movewindow" || en === "changefloatingmode" || en === "minimized" || en.indexOf("tag") >= 0) {
                 Hyprland.refreshToplevels();
                 switcher.triggerClientsPoll();
                 return;
@@ -144,6 +169,70 @@ PanelWindow {
         let s = String(raw).trim().toLowerCase();
         if (s !== "" && !s.startsWith("0x")) s = "0x" + s;
         return s;
+    }
+
+    function recordMruFocus(rawAddr) {
+        const addr = switcher.normalizeAddr(rawAddr);
+        if (addr === "") return;
+        switcher.lastActiveAddr = addr;
+        if (switcher.mruAddresses.length > 0 && switcher.mruAddresses[0] === addr) {
+            return;
+        }
+        const next = [addr];
+        for (let i = 0; i < switcher.mruAddresses.length; i++) {
+            if (switcher.mruAddresses[i] !== addr) {
+                next.push(switcher.mruAddresses[i]);
+            }
+        }
+        switcher.mruAddresses = next;
+    }
+
+    function removeMruAddr(rawAddr) {
+        const addr = switcher.normalizeAddr(rawAddr);
+        if (addr === "") return;
+        switcher.mruAddresses = switcher.mruAddresses.filter(function(a) { return a !== addr; });
+        if (switcher.lastActiveAddr === addr) {
+            switcher.lastActiveAddr = switcher.mruAddresses.length > 0 ? switcher.mruAddresses[0] : "";
+        }
+    }
+
+    function syncMruFromClients(list) {
+        if (!Array.isArray(list) || list.length === 0) return;
+        const sorted = list.slice().sort(function(a, b) {
+            const fa = (a && typeof a.focusHistoryID === "number") ? a.focusHistoryID : 999;
+            const fb = (b && typeof b.focusHistoryID === "number") ? b.focusHistoryID : 999;
+            return fa - fb;
+        });
+        if (switcher.mruAddresses.length === 0) {
+            const init = [];
+            for (let i = 0; i < sorted.length; i++) {
+                const addr = switcher.normalizeAddr(sorted[i] ? sorted[i].address : "");
+                if (addr !== "" && init.indexOf(addr) < 0) init.push(addr);
+            }
+            switcher.mruAddresses = init;
+            if (init.length > 0 && switcher.lastActiveAddr === "") {
+                switcher.lastActiveAddr = init[0];
+            }
+            return;
+        }
+        const next = switcher.mruAddresses.slice();
+        let changed = false;
+        for (let i = 0; i < sorted.length; i++) {
+            const addr = switcher.normalizeAddr(sorted[i] ? sorted[i].address : "");
+            if (addr !== "" && next.indexOf(addr) < 0) {
+                next.push(addr);
+                changed = true;
+            }
+        }
+        if (changed) switcher.mruAddresses = next;
+    }
+
+    function focusRankFor(addr, isCurrentActive, ipcFocusHistoryId) {
+        if (isCurrentActive) return -1;
+        const mruIdx = switcher.mruAddresses.indexOf(addr);
+        if (mruIdx >= 0) return mruIdx;
+        const fid = (typeof ipcFocusHistoryId === "number") ? ipcFocusHistoryId : 999;
+        return 1000 + fid;
     }
 
     function normalizeAppId(raw) {
@@ -216,14 +305,18 @@ PanelWindow {
         return map;
     }
 
-    function rebuildItems() {
+    function rebuildItems(skipPoll) {
         Hyprland.refreshToplevels();
-        switcher.triggerClientsPoll();
+        if (!skipPoll) {
+            switcher.triggerClientsPoll();
+        }
         const activeWsId = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1;
         const activeMonId = (Hyprland.focusedMonitor && typeof Hyprland.focusedMonitor.id === "number")
                             ? Hyprland.focusedMonitor.id
                             : -1;
-        const activeAddr = Hyprland.activeToplevel ? switcher.normalizeAddr(Hyprland.activeToplevel.address) : "";
+        const activeAddr = (switcher.lastActiveAddr !== "")
+                           ? switcher.lastActiveAddr
+                           : (Hyprland.activeToplevel ? switcher.normalizeAddr(Hyprland.activeToplevel.address) : "");
         const originWsMap = switcher.parseSpecialMinOriginMap();
         const ipcByAddr = {};
         const ipcList = switcher.ipcClients || [];
@@ -266,7 +359,7 @@ PanelWindow {
 
             const entry = switcher.lookupDesktopEntry(aid);
             const isCurrentActive = (!isMin) && ((activeAddr !== "" && addr === activeAddr) || (activeAddr === "" && !!tl.activated));
-            const focusId = isCurrentActive ? -1 : ((typeof ipc.focusHistoryID === "number") ? ipc.focusHistoryID : 999);
+            const focusId = switcher.focusRankFor(addr, isCurrentActive, ipc.focusHistoryID);
 
             visibleList.push({
                 tl: tl,
@@ -309,7 +402,7 @@ PanelWindow {
             const aid = switcher.normalizeAppId(c.initialClass || c.class || "");
             const entry = switcher.lookupDesktopEntry(aid);
             const isCurrentActive = (!isMin) && (activeAddr !== "" && addr === activeAddr);
-            const focusId = isCurrentActive ? -1 : ((typeof c.focusHistoryID === "number") ? c.focusHistoryID : 999);
+            const focusId = switcher.focusRankFor(addr, isCurrentActive, c.focusHistoryID);
 
             visibleList.push({
                 tl: null,
@@ -458,6 +551,9 @@ PanelWindow {
             Hyprland.dispatch(Hyprland.usingLua ? "hl.dsp.submap(\"reset\")" : "submap reset");
         }
         if (rec) {
+            if (rec.addr) {
+                switcher.recordMruFocus(rec.addr);
+            }
             switcher.focusRecord(rec);
         }
     }
