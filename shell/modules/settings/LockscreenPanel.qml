@@ -126,6 +126,66 @@ Control {
         setDraft(next);
     }
 
+    function applyMondMinimalPreset() {
+        root.edit({
+            clockVisible: false,
+            mediaVisible: false,
+            visualizerVisible: false,
+            mondClockVisible: true,
+            mondClockX: 0.5,
+            mondClockY: 0.08,
+            mondClockScale: 100,
+            mondClockFrame: "{}",
+            mondClockAppearance: "{}",
+            mondMediaVisible: true,
+            mondMediaX: 0.5,
+            mondMediaY: 0.44,
+            mondMediaScale: 100,
+            mondMediaFrame: "{}",
+            mondMediaAppearance: "{}",
+            mondWeatherVisible: true,
+            mondWeatherX: 0.04,
+            mondWeatherY: 0.92,
+            mondWeatherScale: 100,
+            mondWeatherFrame: "{}",
+            mondWeatherAppearance: "{}",
+            mondTrashVisible: true,
+            mondTrashX: 0.96,
+            mondTrashY: 0.92,
+            mondTrashScale: 100,
+            mondTrashAlign: "right",
+            mondTrashFrame: "{}",
+            mondTrashAppearance: "{}",
+            loginStyle: "line",
+            loginAvatar: false,
+            loginPosition: "legacy",
+            loginX: 0.5,
+            loginY: 0.70,
+            loginScale: 92,
+            loginFrame: "{}",
+            loginAnchor: "{}"
+        });
+    }
+
+    function applyClassicSidrPreset() {
+        root.edit({
+            clockVisible: true,
+            mediaVisible: true,
+            mondClockVisible: false,
+            mondMediaVisible: false,
+            mondWeatherVisible: false,
+            mondTrashVisible: false,
+            loginStyle: "bg",
+            loginAvatar: true,
+            loginPosition: "legacy",
+            loginX: -1.0,
+            loginY: -1.0,
+            loginScale: 100,
+            loginFrame: "{}",
+            loginAnchor: "{}"
+        });
+    }
+
     function setSetting(key, value) {
         edit({ [key]: value });
     }
@@ -1267,7 +1327,11 @@ Control {
                                 preset.modelData.builtin ? { [grid.kind + "Frame"]: "{}" } : {}, preset.modelData.values)
                             sourceComponent: grid.kind === "clock" ? clockSample
                                 : grid.kind === "media" ? mediaSample
-                                : grid.kind === "visualizer" ? visualizerSample : loginSample
+                                : grid.kind === "visualizer" ? visualizerSample
+                                : grid.kind === "mondClock" ? mondClockSample
+                                : grid.kind === "mondMedia" ? mondMediaSample
+                                : grid.kind === "mondWeather" ? mondWeatherSample
+                                : grid.kind === "mondTrash" ? mondTrashSample : loginSample
 
                             Component {
                                 id: clockSample
@@ -1309,6 +1373,64 @@ Control {
                                         anchors.margins: 8
                                         settings: sample.settings
                                         sample: true
+                                    }
+                                }
+                            }
+
+                            Component {
+                                id: mondClockSample
+
+                                Item {
+                                    Widgets.LockscreenMondClock {
+                                        anchors.centerIn: parent
+                                        settings: sample.settings
+                                        live: false
+                                        renderScale: Math.max(0.01, Math.min((parent.width - 8) / Math.max(1, baseWidth),
+                                                                             (parent.height - 8) / Math.max(1, baseHeight)))
+                                    }
+                                }
+                            }
+
+                            Component {
+                                id: mondMediaSample
+
+                                Item {
+                                    Widgets.LockscreenMondMedia {
+                                        anchors.centerIn: parent
+                                        settings: sample.settings
+                                        sample: true
+                                        interactive: false
+                                        renderScale: Math.max(0.01, Math.min((parent.width - 8) / Math.max(1, baseWidth),
+                                                                             (parent.height - 8) / Math.max(1, baseHeight)))
+                                    }
+                                }
+                            }
+
+                            Component {
+                                id: mondWeatherSample
+
+                                Item {
+                                    Widgets.LockscreenMondWeather {
+                                        anchors.centerIn: parent
+                                        settings: sample.settings
+                                        sample: true
+                                        interactive: false
+                                        renderScale: Math.max(0.01, Math.min((parent.width - 8) / Math.max(1, baseWidth),
+                                                                             (parent.height - 8) / Math.max(1, baseHeight)))
+                                    }
+                                }
+                            }
+
+                            Component {
+                                id: mondTrashSample
+
+                                Item {
+                                    Widgets.LockscreenMondTrash {
+                                        anchors.centerIn: parent
+                                        settings: sample.settings
+                                        sample: true
+                                        renderScale: Math.max(0.01, Math.min((parent.width - 8) / Math.max(1, baseWidth),
+                                                                             (parent.height - 8) / Math.max(1, baseHeight)))
                                     }
                                 }
                             }
@@ -1382,8 +1504,8 @@ Control {
         Repeater {
             model: root.editorPages.filter(page => {
                 if (page[1] === "content")
-                    return root.editorWidget === "clock" || root.editorWidget === "media";
-                return page[1] !== "parts" || root.editorWidget !== "visualizer";
+                    return root.editorWidget === "clock" || root.editorWidget === "media" || root.editorWidget.startsWith("mond");
+                return page[1] !== "parts" || Boolean(Customization.parts[root.editorWidget]);
             })
 
             ActionButton {
@@ -1487,6 +1609,36 @@ Control {
                     glyph: Icons.edit
                     Accessible.name: label
                     onClicked: root.openOverlay(true)
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: previewSection.previewWidth
+                    Layout.alignment: Qt.AlignHCenter
+                    uniformCellSizes: true
+                    spacing: 8
+
+                    ActionButton {
+                        Layout.fillWidth: true
+                        implicitHeight: 34
+                        label: "Mond Minimal"
+                        accent: root.settings.mondClockVisible && root.settings.mondMediaVisible
+                            && root.settings.mondWeatherVisible && root.settings.mondTrashVisible
+                            && !root.settings.clockVisible && !root.settings.mediaVisible
+                        helpText: "Apply the Mond Minimal lock screen layout (top clock, center media, bottom weather & recycle bin)."
+                        onClicked: root.applyMondMinimalPreset()
+                    }
+
+                    ActionButton {
+                        Layout.fillWidth: true
+                        implicitHeight: 34
+                        label: "Classic Sidr"
+                        accent: root.settings.clockVisible && root.settings.mediaVisible
+                            && !root.settings.mondClockVisible && !root.settings.mondMediaVisible
+                            && !root.settings.mondWeatherVisible && !root.settings.mondTrashVisible
+                        helpText: "Restore the classic Sidr clock & media lock screen layout."
+                        onClicked: root.applyClassicSidrPreset()
+                    }
                 }
 
                 Label {
@@ -1714,6 +1866,107 @@ Control {
             }
 
             Section {
+                id: widgetsOverviewSection
+                title: "Widgets & Mond Suite"
+                visible: !root.editorWidget
+                contentSpacing: 8
+
+                WidgetToggle { label: "Clock (Classic)"; key: "clockVisible"; helpText: "Show the classic Sidr lock screen clock." }
+                WidgetToggle { label: "Media player (Classic)"; key: "mediaVisible"; helpText: "Show the classic Sidr media card." }
+                WidgetToggle { label: "Audio visualizer"; key: "visualizerVisible"; helpText: "Show the audio spectrum visualizer." }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: Colors.outlineVariant
+                }
+
+                WidgetToggle { label: "Mond Day & Clock"; key: "mondClockVisible"; helpText: "Geometric stencil weekday, date, and time." }
+                ClockGroup {
+                    visible: root.settings.mondClockVisible
+
+                    OptionChoice {
+                        label: "Weekday font"
+                        selectedValue: root.settings.mondClockFontStyle
+                        options: [["Geometric Stencil", "stencil"], ["Clean Sans", "sans"]]
+                        onValueSelected: value => root.setSetting("mondClockFontStyle", value)
+                    }
+                    WidgetToggle { label: "12-hour format"; key: "mondClockUse12h" }
+                    WidgetToggle { label: "Time dashes (- 11:30 AM -)"; key: "mondClockShowDashes" }
+                    WidgetSlider { label: "Scale"; key: "mondClockScale"; minimum: 50; maximum: 200 }
+                }
+
+                WidgetToggle { label: "Mond Media"; key: "mondMediaVisible"; helpText: "Minimalist linear progress bar & outline transport controls." }
+                ClockGroup {
+                    visible: root.settings.mondMediaVisible
+
+                    WidgetToggle { label: "Show elapsed & remaining times"; key: "mondMediaShowTimes" }
+                    WidgetToggle { label: "Show playback controls"; key: "mondMediaShowControls" }
+                    WidgetSlider { label: "Scale"; key: "mondMediaScale"; minimum: 50; maximum: 200 }
+                }
+
+                WidgetToggle { label: "Mond Weather"; key: "mondWeatherVisible"; helpText: "Crisp weather icon, city, condition, and temperature." }
+                ClockGroup {
+                    visible: root.settings.mondWeatherVisible
+
+                    OptionChoice {
+                        label: "Temperature unit"
+                        selectedValue: root.settings.mondWeatherUnit
+                        options: [["Fahrenheit (°F)", "F"], ["Celsius (°C)", "C"]]
+                        onValueSelected: value => root.setSetting("mondWeatherUnit", value)
+                    }
+                    SettingRow {
+                        label: "City override"
+                        Basic.TextField {
+                            Layout.preferredWidth: 152
+                            text: root.settings.mondWeatherCity
+                            placeholderText: "Shell default"
+                            maximumLength: 64
+                            color: Colors.overSurface
+                            placeholderTextColor: Colors.overSurfaceVariant
+                            background: Rectangle {
+                                radius: 6
+                                color: Colors.surfaceContainerHigh
+                                border.color: Colors.outline
+                            }
+                            onTextEdited: root.setSetting("mondWeatherCity", text)
+                        }
+                    }
+                    WidgetSlider { label: "Scale"; key: "mondWeatherScale"; minimum: 50; maximum: 200 }
+                }
+
+                WidgetToggle { label: "Mond Recycle Bin"; key: "mondTrashVisible"; helpText: "Read-only trash file count and size indicator." }
+                ClockGroup {
+                    visible: root.settings.mondTrashVisible
+
+                    SettingRow {
+                        label: "Label"
+                        Basic.TextField {
+                            Layout.preferredWidth: 152
+                            text: root.settings.mondTrashLabel
+                            placeholderText: "RECYCLE BIN"
+                            maximumLength: 32
+                            color: Colors.overSurface
+                            placeholderTextColor: Colors.overSurfaceVariant
+                            background: Rectangle {
+                                radius: 6
+                                color: Colors.surfaceContainerHigh
+                                border.color: Colors.outline
+                            }
+                            onTextEdited: root.setSetting("mondTrashLabel", text)
+                        }
+                    }
+                    OptionChoice {
+                        label: "Icon alignment"
+                        selectedValue: root.settings.mondTrashAlign
+                        options: [["Right", "right"], ["Left", "left"]]
+                        onValueSelected: value => root.setSetting("mondTrashAlign", value)
+                    }
+                    WidgetSlider { label: "Scale"; key: "mondTrashScale"; minimum: 50; maximum: 200 }
+                }
+            }
+
+            Section {
                 title: "Presets"
                 visible: root.editorWidget !== "" && root.editorPage === "presets"
                 presets: editorPresets
@@ -1752,6 +2005,22 @@ Control {
                         { name: "Mirrored bars", values: { visualizerStyle: "mirror" } },
                         { name: "Ripple ring", values: { visualizerStyle: "ring" } },
                         { name: "Spectrum dots", values: { visualizerStyle: "dots" } }
+                    ],
+                        mondClock: [
+                        { id: "stencil", name: "Mond Minimal", values: { mondClockFontStyle: "stencil", mondClockUse12h: true, mondClockShowDashes: true, mondClockTextColor: "#ffffff", mondClockAccentColor: "#e87d1e", mondClockScale: 100, mondClockShadow: true } },
+                        { id: "sans", name: "Clean Sans", values: { mondClockFontStyle: "sans", mondClockUse12h: false, mondClockShowDashes: false, mondClockTextColor: "#ffffff", mondClockAccentColor: "#e87d1e", mondClockScale: 100, mondClockShadow: true } }
+                    ],
+                        mondMedia: [
+                        { id: "linear", name: "Mond Minimal", values: { mondMediaShowTimes: true, mondMediaShowControls: true, mondMediaTextColor: "#ffffff", mondMediaAccentColor: "#e87d1e", mondMediaScale: 100, mondMediaShadow: true } },
+                        { id: "clean", name: "Track Only", values: { mondMediaShowTimes: false, mondMediaShowControls: false, mondMediaTextColor: "#ffffff", mondMediaAccentColor: "#e87d1e", mondMediaScale: 100, mondMediaShadow: true } }
+                    ],
+                        mondWeather: [
+                        { id: "imperial", name: "Mond Minimal (°F)", values: { mondWeatherUnit: "F", mondWeatherTextColor: "#ffffff", mondWeatherAccentColor: "#e87d1e", mondWeatherScale: 100, mondWeatherShadow: true } },
+                        { id: "metric", name: "Metric (°C)", values: { mondWeatherUnit: "C", mondWeatherTextColor: "#ffffff", mondWeatherAccentColor: "#e87d1e", mondWeatherScale: 100, mondWeatherShadow: true } }
+                    ],
+                        mondTrash: [
+                        { id: "right", name: "Mond Minimal", values: { mondTrashAlign: "right", mondTrashLabel: "RECYCLE BIN", mondTrashTextColor: "#ffffff", mondTrashAccentColor: "#e87d1e", mondTrashScale: 100, mondTrashShadow: true } },
+                        { id: "left", name: "Left Aligned", values: { mondTrashAlign: "left", mondTrashLabel: "TRASH", mondTrashTextColor: "#ffffff", mondTrashAccentColor: "#e87d1e", mondTrashScale: 100, mondTrashShadow: true } }
                     ]
                     })[kind] ?? []
                 }
@@ -2202,6 +2471,102 @@ Control {
             }
 
             Section {
+                id: mondClockSection
+                title: "Mond Day & Clock"
+                visible: root.editorWidget === "mondClock" && root.editorPage === "content"
+
+                OptionChoice {
+                    label: "Weekday font"
+                    selectedValue: root.settings.mondClockFontStyle
+                    options: [["Geometric Stencil", "stencil"], ["Clean Sans", "sans"]]
+                    helpText: "Switch between geometric stencil lettering and clean sans-serif."
+                    onValueSelected: value => root.setSetting("mondClockFontStyle", value)
+                }
+
+                WidgetToggle { label: "12-hour format"; key: "mondClockUse12h"; helpText: "Use 12-hour AM/PM time or 24-hour time." }
+                WidgetToggle { label: "Show dashes around time"; key: "mondClockShowDashes"; helpText: "Display '- 11:30 AM -' framing dashes." }
+                WidgetSlider { label: "Scale"; key: "mondClockScale"; minimum: 50; maximum: 200 }
+            }
+
+            Section {
+                id: mondMediaSection
+                title: "Mond Media"
+                visible: root.editorWidget === "mondMedia" && root.editorPage === "content"
+
+                WidgetToggle { label: "Show elapsed & remaining times"; key: "mondMediaShowTimes"; helpText: "Display timestamps on left and right of the progress track." }
+                WidgetToggle { label: "Show playback controls"; key: "mondMediaShowControls"; helpText: "Display previous, play/pause, and next outline controls." }
+                WidgetSlider { label: "Scale"; key: "mondMediaScale"; minimum: 50; maximum: 200 }
+            }
+
+            Section {
+                id: mondWeatherSection
+                title: "Mond Weather"
+                visible: root.editorWidget === "mondWeather" && root.editorPage === "content"
+
+                OptionChoice {
+                    label: "Temperature unit"
+                    selectedValue: root.settings.mondWeatherUnit
+                    options: [["Fahrenheit (°F)", "F"], ["Celsius (°C)", "C"]]
+                    helpText: "Choose Fahrenheit or Celsius display."
+                    onValueSelected: value => root.setSetting("mondWeatherUnit", value)
+                }
+
+                SettingRow {
+                    label: "City override"
+                    Basic.TextField {
+                        Layout.preferredWidth: 160
+                        text: root.settings.mondWeatherCity
+                        placeholderText: "Shell default"
+                        maximumLength: 64
+                        color: Colors.overSurface
+                        placeholderTextColor: Colors.overSurfaceVariant
+                        background: Rectangle {
+                            radius: 6
+                            color: Colors.surfaceContainerHigh
+                            border.color: Colors.outline
+                        }
+                        onTextEdited: root.setSetting("mondWeatherCity", text)
+                    }
+                }
+
+                WidgetSlider { label: "Scale"; key: "mondWeatherScale"; minimum: 50; maximum: 200 }
+            }
+
+            Section {
+                id: mondTrashSection
+                title: "Mond Recycle Bin"
+                visible: root.editorWidget === "mondTrash" && root.editorPage === "content"
+
+                SettingRow {
+                    label: "Label"
+                    Basic.TextField {
+                        Layout.preferredWidth: 160
+                        text: root.settings.mondTrashLabel
+                        placeholderText: "RECYCLE BIN"
+                        maximumLength: 32
+                        color: Colors.overSurface
+                        placeholderTextColor: Colors.overSurfaceVariant
+                        background: Rectangle {
+                            radius: 6
+                            color: Colors.surfaceContainerHigh
+                            border.color: Colors.outline
+                        }
+                        onTextEdited: root.setSetting("mondTrashLabel", text)
+                    }
+                }
+
+                OptionChoice {
+                    label: "Icon alignment"
+                    selectedValue: root.settings.mondTrashAlign
+                    options: [["Right", "right"], ["Left", "left"]]
+                    helpText: "Place the trash bin icon on the right or left side."
+                    onValueSelected: value => root.setSetting("mondTrashAlign", value)
+                }
+
+                WidgetSlider { label: "Scale"; key: "mondTrashScale"; minimum: 50; maximum: 200 }
+            }
+
+            Section {
                 id: appearanceSection
                 title: "Appearance"
                 visible: root.editorWidget !== "" && root.editorPage === "appearance"
@@ -2296,6 +2661,38 @@ Control {
                     update: value => appearanceSection.change("radius", value)
                 }
 
+                Basic.Label {
+                    visible: root.editorWidget.startsWith("mond")
+                    Layout.topMargin: 3
+                    text: "Mond Colors"
+                    color: Colors.overSurfaceVariant
+                    font.bold: true
+                }
+
+                ColorActions {
+                    visible: root.editorWidget.startsWith("mond")
+                    overridden: (root.settings[root.editorWidget + "TextColor"] ?? "#ffffff") !== "#ffffff"
+                    currentColor: Config.resolveColor(root.settings[root.editorWidget + "TextColor"], "#ffffff")
+                    customLabel: "Text color"
+                    onResetColor: root.setSetting(root.editorWidget + "TextColor", "#ffffff")
+                    onChooseColor: {
+                        const key = root.editorWidget + "TextColor";
+                        customColorPicker.openFor(currentColor, "Mond text color", color => root.setSetting(key, color));
+                    }
+                }
+
+                ColorActions {
+                    visible: root.editorWidget.startsWith("mond")
+                    overridden: (root.settings[root.editorWidget + "AccentColor"] ?? "#e87d1e") !== "#e87d1e"
+                    currentColor: Config.resolveColor(root.settings[root.editorWidget + "AccentColor"], "#e87d1e")
+                    customLabel: "Accent color"
+                    onResetColor: root.setSetting(root.editorWidget + "AccentColor", "#e87d1e")
+                    onChooseColor: {
+                        const key = root.editorWidget + "AccentColor";
+                        customColorPicker.openFor(currentColor, "Mond accent color", color => root.setSetting(key, color));
+                    }
+                }
+
                 WidgetToggle {
                     label: "Drop shadow"
                     helpText: "Add a soft shadow behind this widget."
@@ -2305,8 +2702,22 @@ Control {
                 ActionButton {
                     Layout.alignment: Qt.AlignRight
                     label: "Reset appearance"
-                    visible: Object.keys(appearanceSection.style).length > 0 || root.settings[root.editorWidget + "Shadow"] === true
-                    onClicked: root.edit({ [appearanceSection.setting]: "{}", [root.editorWidget + "Shadow"]: false })
+                    visible: Object.keys(appearanceSection.style).length > 0
+                        || root.settings[root.editorWidget + "Shadow"] === (root.editorWidget.startsWith("mond") ? false : true)
+                        || (root.editorWidget.startsWith("mond")
+                            && ((root.settings[root.editorWidget + "TextColor"] ?? "#ffffff") !== "#ffffff"
+                                || (root.settings[root.editorWidget + "AccentColor"] ?? "#e87d1e") !== "#e87d1e"))
+                    onClicked: {
+                        const patch = {
+                            [appearanceSection.setting]: "{}",
+                            [root.editorWidget + "Shadow"]: root.editorWidget.startsWith("mond")
+                        };
+                        if (root.editorWidget.startsWith("mond")) {
+                            patch[root.editorWidget + "TextColor"] = "#ffffff";
+                            patch[root.editorWidget + "AccentColor"] = "#e87d1e";
+                        }
+                        root.edit(patch);
+                    }
                 }
             }
 

@@ -980,7 +980,8 @@ PanelWindow {
         return null;
     }
 
-    visible: dock.configStore ? dock.configStore.dockEnabled : true
+    readonly property bool isRicelinMode: dock.configStore ? (dock.configStore.barStyle === "ricelin") : false
+    visible: (dock.configStore ? dock.configStore.dockEnabled : true) && !dock.isRicelinMode
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
     implicitWidth: Math.max(260, dockCard.implicitWidth + 40)
@@ -1242,7 +1243,7 @@ PanelWindow {
     PanelWindow {
         id: tooltipWin
 
-        visible: dock.revealed && dock.hoveredItem !== null && !dock.menuOpen
+        visible: !dock.isRicelinMode && dock.revealed && dock.hoveredItem !== null && !dock.menuOpen
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
         implicitHeight: tooltipCard.implicitHeight
@@ -1345,7 +1346,7 @@ PanelWindow {
     PanelWindow {
         id: menuWin
 
-        visible: dock.menuOpen && dock.menuItem !== null
+        visible: !dock.isRicelinMode && dock.menuOpen && dock.menuItem !== null
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
 

@@ -232,7 +232,11 @@ def test_rejects_invalid_theme_preset() -> None:
         ShellConfig.from_dict({"theme": {"preset": "unknown-theme"}})
 
 
-def test_rejects_invalid_bar_style() -> None:
+def test_accepts_all_bar_styles_and_rejects_invalid() -> None:
+    for style in ("minimal-pills", "liquid", "ricelin"):
+        cfg = ShellConfig.from_dict({"panel": {"bar_style": style}})
+        assert cfg.panel.bar_style == style
+
     with pytest.raises(ConfigValidationError, match="panel.bar_style"):
         ShellConfig.from_dict({"panel": {"bar_style": "floating-giant"}})
 
@@ -426,6 +430,83 @@ def test_theme_icon_theming_validation() -> None:
         ShellConfig.from_dict({"theme": {"icon_tint_mode": "neon"}})
     with pytest.raises(ConfigValidationError, match="icon_tint_color"):
         ShellConfig.from_dict({"theme": {"icon_tint_color": "blue"}})
+
+
+def test_mond_desktop_widgets_validation_and_round_trip() -> None:
+    defaults = ShellConfig.from_dict({})
+    assert defaults.panel.widget_mond_clock_enabled is False
+    assert defaults.panel.widget_mond_media_enabled is False
+    assert defaults.panel.widget_mond_weather_enabled is False
+    assert defaults.panel.widget_mond_trash_enabled is False
+    assert defaults.panel.widget_mond_clock_size == "medium"
+    assert defaults.panel.mond_frameless is True
+    assert defaults.panel.mond_accent_color == "#e87d1e"
+    assert defaults.panel.mond_text_color == ""
+    assert defaults.panel.mond_clock_stencil is True
+    assert defaults.panel.mond_clock_12h is True
+    assert defaults.panel.mond_clock_dashes is True
+    assert defaults.panel.mond_weather_unit == "F"
+    assert defaults.panel.mond_weather_city == ""
+    assert defaults.panel.mond_media_show_times is True
+    assert defaults.panel.mond_media_show_controls is True
+    assert defaults.panel.mond_trash_label == "RECYCLE BIN"
+    assert defaults.panel.mond_trash_align == "right"
+
+    cfg = ShellConfig.from_dict(
+        {
+            "panel": {
+                "widget_mond_clock_enabled": True,
+                "widget_mond_media_enabled": True,
+                "widget_mond_weather_enabled": True,
+                "widget_mond_trash_enabled": True,
+                "widget_mond_clock_size": "expanded",
+                "widget_mond_media_size": "compact",
+                "widget_mond_weather_size": "medium",
+                "widget_mond_trash_size": "compact",
+                "mond_frameless": False,
+                "mond_accent_color": "#FFD21E",
+                "mond_text_color": "#F5F5F5",
+                "mond_clock_stencil": False,
+                "mond_clock_12h": False,
+                "mond_clock_dashes": False,
+                "mond_weather_unit": "C",
+                "mond_weather_city": "Madrid",
+                "mond_media_show_times": False,
+                "mond_media_show_controls": False,
+                "mond_trash_label": "TRASH",
+                "mond_trash_align": "left",
+            }
+        }
+    )
+    restored = ShellConfig.from_dict(cfg.to_dict())
+    assert restored.panel.widget_mond_clock_enabled is True
+    assert restored.panel.widget_mond_clock_size == "expanded"
+    assert restored.panel.widget_mond_media_size == "compact"
+    assert restored.panel.mond_frameless is False
+    assert restored.panel.mond_accent_color == "#FFD21E"
+    assert restored.panel.mond_text_color == "#F5F5F5"
+    assert restored.panel.mond_clock_stencil is False
+    assert restored.panel.mond_clock_12h is False
+    assert restored.panel.mond_clock_dashes is False
+    assert restored.panel.mond_weather_unit == "C"
+    assert restored.panel.mond_weather_city == "Madrid"
+    assert restored.panel.mond_media_show_times is False
+    assert restored.panel.mond_media_show_controls is False
+    assert restored.panel.mond_trash_label == "TRASH"
+    assert restored.panel.mond_trash_align == "left"
+
+    with pytest.raises(ConfigValidationError, match="mond_accent_color"):
+        ShellConfig.from_dict({"panel": {"mond_accent_color": "orange"}})
+    with pytest.raises(ConfigValidationError, match="mond_text_color"):
+        ShellConfig.from_dict({"panel": {"mond_text_color": "white"}})
+    with pytest.raises(ConfigValidationError, match="mond_weather_unit"):
+        ShellConfig.from_dict({"panel": {"mond_weather_unit": "K"}})
+    with pytest.raises(ConfigValidationError, match="mond_trash_label"):
+        ShellConfig.from_dict({"panel": {"mond_trash_label": "   "}})
+    with pytest.raises(ConfigValidationError, match="mond_trash_align"):
+        ShellConfig.from_dict({"panel": {"mond_trash_align": "center"}})
+    with pytest.raises(ConfigValidationError, match="widget_mond_clock_size"):
+        ShellConfig.from_dict({"panel": {"widget_mond_clock_size": "huge"}})
 
 
 

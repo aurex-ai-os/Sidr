@@ -35,8 +35,9 @@ Rectangle {
     function icon(key) {
         return ({
             clock: Icons.clock, media: Icons.play, login: Icons.lock, visualizer: Icons.waveform,
+            mondClock: Icons.clock, mondMedia: Icons.player, mondWeather: "󰖐", mondTrash: "󰆴",
             "shortcut:poweroff": Icons.shutdown, "shortcut:reboot": Icons.reboot
-        })[key];
+        })[key] ?? Icons.squaresFour;
     }
 
     function moveKey(keys, key, to) {

@@ -19,6 +19,7 @@ PanelWindow {
         objects: Pipewire.defaultAudioSink ? [Pipewire.defaultAudioSink] : []
     }
 
+    readonly property bool isRicelinMode: osd.configStore ? (osd.configStore.barStyle === "ricelin") : false
     readonly property var audioSink: Pipewire.defaultAudioSink
     readonly property bool audioReady: audioSink !== null && audioSink.ready && audioSink.audio !== null
     readonly property real currentVolume: audioReady ? (audioSink.audio.volume || 0) : 0
@@ -26,9 +27,20 @@ PanelWindow {
     readonly property int volumePercent: Math.round(Math.max(0, Math.min(1.5, currentVolume)) * 100)
 
     function trigger() {
+        if (osd.isRicelinMode) return;
         if (osd.configStore && !osd.configStore.osdEnabled) return;
         osd.showing = true;
         hideTimer.restart();
+    }
+
+    onIsRicelinModeChanged: {
+        if (osd.isRicelinMode) {
+            hideTimer.stop();
+            osd.showing = false;
+        } else if (osd.audioReady) {
+            osd._lastVolume = osd.currentVolume;
+            osd._lastMuted = osd.currentMuted;
+        }
     }
 
     onAudioReadyChanged: {
@@ -73,7 +85,7 @@ PanelWindow {
         onTriggered: osd.showing = false
     }
 
-    visible: osd.showing
+    visible: osd.showing && !osd.isRicelinMode
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
     implicitWidth: 296

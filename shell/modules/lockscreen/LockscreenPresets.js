@@ -11,7 +11,15 @@ const fields = {
             "mediaArtwork", "mediaShadow", "mediaRadius", "mediaThumbnailRatio", "mediaThumbnailRadius", "mediaLayoutOptions", "mediaFrame"],
     login: ["loginPosition", "loginScale", "loginX", "loginY", "loginAvatar", "loginStyle", "loginShadow", "loginArrangement", "loginFrame"],
     visualizer: ["visualizerX", "visualizerY", "visualizerWidth", "visualizerHeight", "visualizerStyle",
-                 "visualizerUseShellColors", "visualizerColor", "visualizerShadow"]
+                 "visualizerUseShellColors", "visualizerColor", "visualizerShadow"],
+    mondClock: ["mondClockX", "mondClockY", "mondClockScale", "mondClockTextColor", "mondClockAccentColor",
+                "mondClockFontStyle", "mondClockUse12h", "mondClockShowDashes", "mondClockShadow", "mondClockFrame"],
+    mondMedia: ["mondMediaX", "mondMediaY", "mondMediaScale", "mondMediaTextColor", "mondMediaAccentColor",
+                "mondMediaShowTimes", "mondMediaShowControls", "mondMediaShadow", "mondMediaFrame"],
+    mondWeather: ["mondWeatherX", "mondWeatherY", "mondWeatherScale", "mondWeatherTextColor", "mondWeatherAccentColor",
+                  "mondWeatherUnit", "mondWeatherCity", "mondWeatherShadow", "mondWeatherFrame"],
+    mondTrash: ["mondTrashX", "mondTrashY", "mondTrashScale", "mondTrashTextColor", "mondTrashAccentColor",
+                "mondTrashLabel", "mondTrashAlign", "mondTrashShadow", "mondTrashFrame"]
 };
 
 function valuesFor(widget, settings, defaults) {

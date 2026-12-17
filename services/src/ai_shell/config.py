@@ -65,11 +65,13 @@ _THEME_PALETTE_KEYS = frozenset(
         "hover",
     }
 )
-_VALID_BAR_STYLES = frozenset({"minimal-pills", "liquid"})
+_VALID_BAR_STYLES = frozenset({"minimal-pills", "liquid", "ricelin"})
 _VALID_BAR_POSITIONS = frozenset({"top", "bottom"})
 _VALID_CLOCK_POSITIONS = frozenset({"top-left", "top-center", "top-right"})
 _VALID_WALLPAPER_MODES = frozenset({"static", "live"})
 _VALID_WIDGET_SIZES = frozenset({"compact", "medium", "expanded"})
+_VALID_MOND_WEATHER_UNITS = frozenset({"F", "C"})
+_VALID_MOND_TRASH_ALIGNS = frozenset({"left", "right"})
 _VALID_DESKTOP_SORT_MODES = frozenset({"none", "name", "kind", "modified", "size"})
 _DEFAULT_WALLPAPER = "/usr/share/wallpapers/Mokka-tree/contents/images/3840x2160.jpg"
 
@@ -254,11 +256,31 @@ class PanelConfig:
     widget_weather_enabled: bool = True
     widget_scratchpad_enabled: bool = True
     widget_rings_enabled: bool = True
+    widget_mond_clock_enabled: bool = False
+    widget_mond_media_enabled: bool = False
+    widget_mond_weather_enabled: bool = False
+    widget_mond_trash_enabled: bool = False
     widget_clock_size: str = "medium"
     widget_media_size: str = "medium"
     widget_weather_size: str = "medium"
     widget_scratchpad_size: str = "medium"
     widget_rings_size: str = "medium"
+    widget_mond_clock_size: str = "medium"
+    widget_mond_media_size: str = "medium"
+    widget_mond_weather_size: str = "medium"
+    widget_mond_trash_size: str = "medium"
+    mond_frameless: bool = True
+    mond_accent_color: str = "#e87d1e"
+    mond_text_color: str = ""
+    mond_clock_stencil: bool = True
+    mond_clock_12h: bool = True
+    mond_clock_dashes: bool = True
+    mond_weather_unit: str = "F"
+    mond_weather_city: str = ""
+    mond_media_show_times: bool = True
+    mond_media_show_controls: bool = True
+    mond_trash_label: str = "RECYCLE BIN"
+    mond_trash_align: str = "right"
     show_desktop_icons: bool = True
     desktop_icon_size: int = 56
     desktop_grid_spacing: int = 24
@@ -322,6 +344,16 @@ class PanelConfig:
             "widget_weather_enabled",
             "widget_scratchpad_enabled",
             "widget_rings_enabled",
+            "widget_mond_clock_enabled",
+            "widget_mond_media_enabled",
+            "widget_mond_weather_enabled",
+            "widget_mond_trash_enabled",
+            "mond_frameless",
+            "mond_clock_stencil",
+            "mond_clock_12h",
+            "mond_clock_dashes",
+            "mond_media_show_times",
+            "mond_media_show_controls",
             "show_desktop_icons",
             "desktop_use_stacks",
             "desktop_show_item_info",
@@ -334,12 +366,55 @@ class PanelConfig:
             "widget_weather_size",
             "widget_scratchpad_size",
             "widget_rings_size",
+            "widget_mond_clock_size",
+            "widget_mond_media_size",
+            "widget_mond_weather_size",
+            "widget_mond_trash_size",
         ):
             val = getattr(self, size_name)
             if not isinstance(val, str) or val not in _VALID_WIDGET_SIZES:
                 raise ConfigValidationError(
                     f"panel.{size_name} must be one of {sorted(_VALID_WIDGET_SIZES)}, got {val!r}"
                 )
+        if not isinstance(self.mond_accent_color, str) or not _HEX_COLOR_RE.match(
+            self.mond_accent_color
+        ):
+            raise ConfigValidationError(
+                f"panel.mond_accent_color must be #RRGGBB or #RRGGBBAA, got {self.mond_accent_color!r}"
+            )
+        if not isinstance(self.mond_text_color, str) or (
+            self.mond_text_color != "" and not _HEX_COLOR_RE.match(self.mond_text_color)
+        ):
+            raise ConfigValidationError(
+                f"panel.mond_text_color must be empty or #RRGGBB/#RRGGBBAA, got {self.mond_text_color!r}"
+            )
+        if not isinstance(self.mond_weather_unit, str) or (
+            self.mond_weather_unit not in _VALID_MOND_WEATHER_UNITS
+        ):
+            raise ConfigValidationError(
+                f"panel.mond_weather_unit must be 'F' or 'C', got {self.mond_weather_unit!r}"
+            )
+        if (
+            not isinstance(self.mond_weather_city, str)
+            or "\n" in self.mond_weather_city
+            or "\x00" in self.mond_weather_city
+        ):
+            raise ConfigValidationError("panel.mond_weather_city must be a single-line string")
+        self.mond_weather_city = self.mond_weather_city.strip()
+        if (
+            not isinstance(self.mond_trash_label, str)
+            or "\n" in self.mond_trash_label
+            or "\x00" in self.mond_trash_label
+            or not self.mond_trash_label.strip()
+        ):
+            raise ConfigValidationError("panel.mond_trash_label must be a non-empty single-line string")
+        self.mond_trash_label = self.mond_trash_label.strip()
+        if not isinstance(self.mond_trash_align, str) or (
+            self.mond_trash_align not in _VALID_MOND_TRASH_ALIGNS
+        ):
+            raise ConfigValidationError(
+                f"panel.mond_trash_align must be 'left' or 'right', got {self.mond_trash_align!r}"
+            )
         if isinstance(self.desktop_icon_size, bool) or not 36 <= self.desktop_icon_size <= 96:
             raise ConfigValidationError(
                 f"panel.desktop_icon_size must be in 36..96, got {self.desktop_icon_size}"

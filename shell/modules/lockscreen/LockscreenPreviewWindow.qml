@@ -33,7 +33,7 @@ PanelWindow {
             return;
         const baselines = {};
         const stored = Array.from(settings.widgetPresetBaselines ?? []);
-        for (const widget of ["clock", "media", "login", "visualizer"]) {
+        for (const widget of ["clock", "media", "login", "visualizer", "mondClock", "mondMedia", "mondWeather", "mondTrash"]) {
             const values = stored.find(entry => entry?.widget === widget)?.values ?? settings;
             baselines[widget] = Presets.valuesFor(widget, values, Defaults.data);
         }

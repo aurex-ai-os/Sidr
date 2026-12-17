@@ -2470,7 +2470,7 @@ FloatingWindow {
 
                             // 1. QUICK TAB
                             SettingsCard {
-                                visible: win.matchesSearch("quick", "quick wallpaper theme preset bar style")
+                                visible: win.matchesSearch("quick", "quick wallpaper theme preset bar style ricelin")
                                 title: "Quick Controls"
                                 subtitle: "Instant theme and top bar preferences"
 
@@ -2495,7 +2495,8 @@ FloatingWindow {
                                     currentValue: win.configStore ? win.configStore.barStyle : "minimal-pills"
                                     options: [
                                         { value: "minimal-pills", label: "Minimal Pills" },
-                                        { value: "liquid", label: "Liquid Bar" }
+                                        { value: "liquid", label: "Liquid Bar" },
+                                        { value: "ricelin", label: "Ricelin" }
                                     ]
                                     onSelected: function(v) {
                                         if (win.configStore) {
@@ -3082,7 +3083,7 @@ FloatingWindow {
 
                             // 3. BAR TAB
                             SettingsCard {
-                                visible: win.matchesSearch("bar", "bar panel top bottom style minimal liquid workspaces empty active title dynamic notch clock mpris")
+                                visible: win.matchesSearch("bar", "bar panel top bottom style minimal liquid ricelin workspaces empty active title dynamic notch clock mpris")
                                 title: "Top Bar & Workspaces"
                                 subtitle: "Configure bar geometry, workspace visibility, and center notch"
 
@@ -3091,7 +3092,8 @@ FloatingWindow {
                                     currentValue: win.configStore ? win.configStore.barStyle : "minimal-pills"
                                     options: [
                                         { value: "minimal-pills", label: "Minimal Pills" },
-                                        { value: "liquid", label: "Liquid Full Bar" }
+                                        { value: "liquid", label: "Liquid Full Bar" },
+                                        { value: "ricelin", label: "Ricelin" }
                                     ]
                                     onSelected: function(v) {
                                         if (win.configStore) {
@@ -3287,9 +3289,9 @@ FloatingWindow {
                             }
 
                             SettingsCard {
-                                visible: win.matchesSearch("background", "background desktop icons stacks size widgets edit layout clock position wallpaper brush media weather scratchpad rings")
+                                visible: win.matchesSearch("background", "background desktop icons stacks size widgets edit layout clock position wallpaper brush media weather scratchpad rings mond stencil recycle bin trash")
                                 title: "Desktop & Widgets"
-                                subtitle: "Configure interactive desktop icons, stacks, and relocatable Liquid Glass widgets"
+                                subtitle: "Configure interactive desktop icons, stacks, and relocatable Liquid Glass or Mond widgets"
 
                                 SettingsToggleRow {
                                     label: "Show Desktop Icons"
@@ -3445,11 +3447,15 @@ FloatingWindow {
 
                                 Repeater {
                                     model: [
-                                        { key: "clock", label: "Editorial Clock", desc: "Translucent date & clock card", enabledKey: "widgetClockEnabled", sizeKey: "widgetClockSize" },
-                                        { key: "media", label: "Brush Media Card", desc: "Music player with album & particle effects", enabledKey: "widgetMediaEnabled", sizeKey: "widgetMediaSize" },
-                                        { key: "weather", label: "Weather", desc: "Current temperature, hi/low, wind & humidity", enabledKey: "widgetWeatherEnabled", sizeKey: "widgetWeatherSize" },
-                                        { key: "scratchpad", label: "Scratchpad", desc: "Focus notes synced with scratchpad.md", enabledKey: "widgetScratchpadEnabled", sizeKey: "widgetScratchpadSize" },
-                                        { key: "rings", label: "System Monitor", desc: "CPU, RAM, and RTX GPU telemetry gauges", enabledKey: "widgetRingsEnabled", sizeKey: "widgetRingsSize" }
+                                        { key: "clock", label: "Editorial Clock", desc: "Translucent date & clock card", enabledKey: "widgetClockEnabled", sizeKey: "widgetClockSize", defaultOn: true },
+                                        { key: "media", label: "Brush Media Card", desc: "Music player with album & particle effects", enabledKey: "widgetMediaEnabled", sizeKey: "widgetMediaSize", defaultOn: true },
+                                        { key: "weather", label: "Weather", desc: "Current temperature, hi/low, wind & humidity", enabledKey: "widgetWeatherEnabled", sizeKey: "widgetWeatherSize", defaultOn: true },
+                                        { key: "scratchpad", label: "Scratchpad", desc: "Focus notes synced with scratchpad.md", enabledKey: "widgetScratchpadEnabled", sizeKey: "widgetScratchpadSize", defaultOn: true },
+                                        { key: "rings", label: "System Monitor", desc: "CPU, RAM, and RTX GPU telemetry gauges", enabledKey: "widgetRingsEnabled", sizeKey: "widgetRingsSize", defaultOn: true },
+                                        { key: "mond_clock", label: "Mond Day & Clock", desc: "Wide-spaced stencil weekday, date, and centered clock", enabledKey: "widgetMondClockEnabled", sizeKey: "widgetMondClockSize", defaultOn: false },
+                                        { key: "mond_media", label: "Mond Media Player", desc: "Minimal progress bar, elapsed/remaining time, and outline controls", enabledKey: "widgetMondMediaEnabled", sizeKey: "widgetMondMediaSize", defaultOn: false },
+                                        { key: "mond_weather", label: "Mond Weather", desc: "Flat sun/cloud glyph with city, condition, and °F/°C", enabledKey: "widgetMondWeatherEnabled", sizeKey: "widgetMondWeatherSize", defaultOn: false },
+                                        { key: "mond_trash", label: "Mond Recycle Bin", desc: "Trash file count and size with interactive open/empty actions", enabledKey: "widgetMondTrashEnabled", sizeKey: "widgetMondTrashSize", defaultOn: false }
                                     ]
 
                                     delegate: ColumnLayout {
@@ -3458,7 +3464,7 @@ FloatingWindow {
                                         Layout.fillWidth: true
                                         spacing: 4
 
-                                        readonly property bool widgetEnabled: win.configStore ? Boolean(win.configStore[modelData.enabledKey]) : true
+                                        readonly property bool widgetEnabled: win.configStore ? Boolean(win.configStore[modelData.enabledKey]) : Boolean(modelData.defaultOn)
                                         readonly property string sizePreset: win.configStore ? String(win.configStore[modelData.sizeKey] || "medium") : "medium"
 
                                         SettingsToggleRow {
@@ -3486,6 +3492,312 @@ FloatingWindow {
                                                     win.configStore.setWidgetSizePreset(widgetPrefItem.modelData.key, v);
                                                 }
                                             }
+                                        }
+                                    }
+                                }
+                            }
+
+                            SettingsCard {
+                                visible: win.matchesSearch("background", "mond widget suite customization frameless stencil 12h dashes weather fahrenheit celsius media controls recycle bin trash accent color")
+                                title: "Mond Widget Customization"
+                                subtitle: "Apply the full Rainmeter-style Mond desktop suite and customize typography, colors, and layout"
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 10
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 34
+                                        radius: 10
+                                        color: applyMondSuiteMouse.containsMouse ? Qt.rgba(0.910, 0.490, 0.118, 0.28) : Qt.rgba(0.910, 0.490, 0.118, 0.16)
+                                        border.color: Qt.rgba(0.910, 0.490, 0.118, 0.45)
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "Apply Mond Desktop Suite"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.DemiBold
+                                            color: "#e87d1e"
+                                        }
+
+                                        MouseArea {
+                                            id: applyMondSuiteMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (win.configStore) {
+                                                    win.configStore.applyMondDesktopSuite(true);
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        implicitWidth: 152
+                                        implicitHeight: 34
+                                        radius: 10
+                                        color: removeMondSuiteMouse.containsMouse ? Tokens.pillHover : Tokens.hover
+                                        border.color: Tokens.border
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "Remove Mond Suite"
+                                            font.family: Tokens.fontSans
+                                            font.pixelSize: Tokens.fontSizeXs
+                                            font.weight: Font.DemiBold
+                                            color: Tokens.text
+                                        }
+
+                                        MouseArea {
+                                            id: removeMondSuiteMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (win.configStore) {
+                                                    win.configStore.applyMondDesktopSuite(false);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Frameless Transparent Look"
+                                    description: "Float Mond widgets directly on the wallpaper instead of a frosted glass card"
+                                    checked: win.configStore ? win.configStore.mondStyleFrameless : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.mondStyleFrameless = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsSegmentedRow {
+                                    label: "Clock Font Style"
+                                    currentValue: (win.configStore ? win.configStore.mondClockStencil : true) ? "stencil" : "sans"
+                                    options: [
+                                        { value: "stencil", label: "Stencil" },
+                                        { value: "sans", label: "Clean Sans" }
+                                    ]
+                                    onSelected: function(v) {
+                                        if (win.configStore) {
+                                            win.configStore.mondClockStencil = (v === "stencil");
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "12-Hour Clock (AM/PM)"
+                                    description: "Show 12-hour time with AM/PM suffix on Mond Clock"
+                                    checked: win.configStore ? win.configStore.mondClockUse12h : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.mondClockUse12h = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Clock Side Dashes"
+                                    description: "Wrap time as - 11:30 AM - on Mond Clock"
+                                    checked: win.configStore ? win.configStore.mondClockShowDashes : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.mondClockShowDashes = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsSegmentedRow {
+                                    label: "Weather Temperature Unit"
+                                    currentValue: win.configStore ? win.configStore.mondWeatherUnit : "F"
+                                    options: [
+                                        { value: "F", label: "°F Fahrenheit" },
+                                        { value: "C", label: "°C Celsius" }
+                                    ]
+                                    onSelected: function(v) {
+                                        if (win.configStore) {
+                                            win.configStore.mondWeatherUnit = v;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Media Elapsed & Remaining Times"
+                                    description: "Display timestamps at both ends of the Mond Media progress bar"
+                                    checked: win.configStore ? win.configStore.mondMediaShowTimes : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.mondMediaShowTimes = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsToggleRow {
+                                    label: "Media Transport Controls"
+                                    description: "Show previous, play/pause, and next buttons on Mond Media"
+                                    checked: win.configStore ? win.configStore.mondMediaShowControls : true
+                                    onToggled: function(val) {
+                                        if (win.configStore) {
+                                            win.configStore.mondMediaShowControls = val;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsSegmentedRow {
+                                    label: "Recycle Bin Alignment"
+                                    currentValue: win.configStore ? win.configStore.mondTrashAlign : "right"
+                                    options: [
+                                        { value: "right", label: "Right" },
+                                        { value: "left", label: "Left" }
+                                    ]
+                                    onSelected: function(v) {
+                                        if (win.configStore) {
+                                            win.configStore.mondTrashAlign = v;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "Mond Accent Presets"
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: Tokens.fontSizeSm
+                                        font.weight: Font.Medium
+                                        color: Tokens.text
+                                    }
+
+                                    Repeater {
+                                        model: ["#e87d1e", "#FFD21E", "#FFFFFF", "#CBA6F7", "#7C83FF", "#34D399"]
+
+                                        delegate: Rectangle {
+                                            id: mondSwatch
+                                            required property string modelData
+                                            readonly property bool selected: win.configStore && win.configStore.mondAccentColor.toLowerCase() === mondSwatch.modelData.toLowerCase()
+                                            implicitWidth: 24
+                                            implicitHeight: 24
+                                            radius: 12
+                                            color: mondSwatch.modelData
+                                            border.width: mondSwatch.selected ? 2 : 1
+                                            border.color: mondSwatch.selected ? Tokens.text : Tokens.border
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    if (win.configStore) {
+                                                        win.configStore.mondAccentColor = mondSwatch.modelData;
+                                                        win.configStore.saveConfig();
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                SettingsTextFieldRow {
+                                    label: "Custom Mond Accent Color"
+                                    description: "Hex color (#RRGGBB) for media controls and recycle bin outline"
+                                    value: win.configStore ? win.configStore.mondAccentColor : "#e87d1e"
+                                    placeholderText: "#e87d1e"
+                                    buttonLabel: "Apply"
+                                    secondaryButtonLabel: "Reset"
+                                    onSubmitted: function(txt) {
+                                        const cleaned = String(txt || "").trim();
+                                        if (win.configStore && /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(cleaned)) {
+                                            win.configStore.mondAccentColor = cleaned;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                    onSecondaryClicked: {
+                                        if (win.configStore) {
+                                            win.configStore.mondAccentColor = "#e87d1e";
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsTextFieldRow {
+                                    label: "Mond Text Color Override"
+                                    description: "Optional #RRGGBB override; leave blank for auto white/theme text"
+                                    value: win.configStore ? win.configStore.mondTextColor : ""
+                                    placeholderText: "Auto (white / theme)"
+                                    buttonLabel: "Apply"
+                                    secondaryButtonLabel: "Auto"
+                                    onSubmitted: function(txt) {
+                                        const cleaned = String(txt || "").trim();
+                                        if (win.configStore && (cleaned === "" || /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(cleaned))) {
+                                            win.configStore.mondTextColor = cleaned;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                    onSecondaryClicked: {
+                                        if (win.configStore) {
+                                            win.configStore.mondTextColor = "";
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsTextFieldRow {
+                                    label: "Mond Weather City Override"
+                                    description: "Optional display city for Mond Weather; blank uses global weather city"
+                                    mono: false
+                                    value: win.configStore ? win.configStore.mondWeatherCity : ""
+                                    placeholderText: win.configStore ? win.configStore.weatherLocation : "Udaipur"
+                                    buttonLabel: "Save"
+                                    secondaryButtonLabel: "Clear"
+                                    onSubmitted: function(txt) {
+                                        if (win.configStore) {
+                                            win.configStore.mondWeatherCity = String(txt || "").trim();
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                    onSecondaryClicked: {
+                                        if (win.configStore) {
+                                            win.configStore.mondWeatherCity = "";
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                }
+
+                                SettingsTextFieldRow {
+                                    label: "Recycle Bin Label"
+                                    description: "Header label rendered above file count and size"
+                                    mono: false
+                                    value: win.configStore ? win.configStore.mondTrashLabel : "RECYCLE BIN"
+                                    placeholderText: "RECYCLE BIN"
+                                    buttonLabel: "Save"
+                                    secondaryButtonLabel: "Reset"
+                                    onSubmitted: function(txt) {
+                                        const cleaned = String(txt || "").trim();
+                                        if (win.configStore && cleaned !== "") {
+                                            win.configStore.mondTrashLabel = cleaned;
+                                            win.configStore.saveConfig();
+                                        }
+                                    }
+                                    onSecondaryClicked: {
+                                        if (win.configStore) {
+                                            win.configStore.mondTrashLabel = "RECYCLE BIN";
+                                            win.configStore.saveConfig();
                                         }
                                     }
                                 }

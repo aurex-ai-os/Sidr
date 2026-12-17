@@ -38,7 +38,21 @@ PanelWindow {
     readonly property bool weatherEnabled: widgets.configStore ? widgets.configStore.widgetWeatherEnabled : true
     readonly property bool scratchpadEnabled: widgets.configStore ? widgets.configStore.widgetScratchpadEnabled : true
     readonly property bool ringsEnabled: widgets.configStore ? widgets.configStore.widgetRingsEnabled : true
-    readonly property bool anyCardEnabled: widgets.clockEnabled || widgets.mediaEnabled || widgets.weatherEnabled || widgets.scratchpadEnabled || widgets.ringsEnabled
+    readonly property bool mondClockEnabled: widgets.configStore ? Boolean(widgets.configStore.widgetMondClockEnabled) : false
+    readonly property bool mondMediaEnabled: widgets.configStore ? Boolean(widgets.configStore.widgetMondMediaEnabled) : false
+    readonly property bool mondWeatherEnabled: widgets.configStore ? Boolean(widgets.configStore.widgetMondWeatherEnabled) : false
+    readonly property bool mondTrashEnabled: widgets.configStore ? Boolean(widgets.configStore.widgetMondTrashEnabled) : false
+    readonly property bool mondFrameless: (widgets.configStore && widgets.configStore.mondStyleFrameless !== undefined)
+                                          ? Boolean(widgets.configStore.mondStyleFrameless)
+                                          : true
+    readonly property var registeredWidgetIds: [
+        "clock", "media", "weather", "scratchpad", "rings",
+        "mond_clock", "mond_media", "mond_weather", "mond_trash"
+    ]
+    readonly property bool anyCardEnabled: widgets.clockEnabled || widgets.mediaEnabled || widgets.weatherEnabled
+                                           || widgets.scratchpadEnabled || widgets.ringsEnabled
+                                           || widgets.mondClockEnabled || widgets.mondMediaEnabled
+                                           || widgets.mondWeatherEnabled || widgets.mondTrashEnabled
 
     readonly property bool scratchpadFocused: scratchpadLoader.item ? Boolean((scratchpadLoader.item as ScratchpadWidget).editorActiveFocus) : false
     readonly property real targetDimOpacity: (widgets.hasActiveWindow && !widgets.editMode && !widgets.scratchpadFocused) ? 0.80 : 1.0
@@ -57,15 +71,19 @@ PanelWindow {
     // Precise multi-widget mask in normal mode so desktop canvas receives clicks on bare wallpaper
     mask: Region {
         id: rootMask
-        Region { id: regClock;      item: clockLoader.active ? clockWrap : null }
-        Region { id: regMedia;      item: mediaLoader.active ? mediaWrap : null }
-        Region { id: regWeather;    item: weatherLoader.active ? weatherWrap : null }
-        Region { id: regScratch;    item: scratchpadLoader.active ? scratchpadWrap : null }
-        Region { id: regRings;      item: ringsLoader.active ? ringsWrap : null }
-        Region { id: regFull;       item: (widgets.editMode || widgets.scratchpadFocused || widgets.widgetMenuOpen) ? dismissBackdrop : null }
+        Region { id: regClock;       item: clockLoader.active ? clockWrap : null }
+        Region { id: regMedia;       item: mediaLoader.active ? mediaWrap : null }
+        Region { id: regWeather;     item: weatherLoader.active ? weatherWrap : null }
+        Region { id: regScratch;     item: scratchpadLoader.active ? scratchpadWrap : null }
+        Region { id: regRings;       item: ringsLoader.active ? ringsWrap : null }
+        Region { id: regMondClock;   item: mondClockLoader.active ? mondClockWrap : null }
+        Region { id: regMondMedia;   item: mondMediaLoader.active ? mondMediaWrap : null }
+        Region { id: regMondWeather; item: mondWeatherLoader.active ? mondWeatherWrap : null }
+        Region { id: regMondTrash;   item: mondTrashLoader.active ? mondTrashWrap : null }
+        Region { id: regFull;        item: (widgets.editMode || widgets.scratchpadFocused || widgets.widgetMenuOpen) ? dismissBackdrop : null }
         regions: (widgets.editMode || widgets.scratchpadFocused || widgets.widgetMenuOpen)
                  ? [regFull]
-                 : [regClock, regMedia, regWeather, regScratch, regRings]
+                 : [regClock, regMedia, regWeather, regScratch, regRings, regMondClock, regMondMedia, regMondWeather, regMondTrash]
     }
 
     WlrLayershell.layer: WlrLayer.Bottom
@@ -83,19 +101,25 @@ PanelWindow {
 
     function computeDefaultLayout() {
         const ax = widgets.defaultAnchorX();
+        const availW = widgets.width > 0 ? widgets.width : 1920;
+        const availH = widgets.height > 0 ? widgets.height : 1080;
         return {
-            clock:      { x: ax, y: 54,  w: 0, h: 0, size: widgets.configStore ? widgets.configStore.widgetClockSize : "medium" },
-            media:      { x: ax, y: 158, w: 0, h: 0, size: widgets.configStore ? widgets.configStore.widgetMediaSize : "medium" },
-            weather:    { x: ax, y: 312, w: 0, h: 0, size: widgets.configStore ? widgets.configStore.widgetWeatherSize : "medium" },
-            scratchpad: { x: ax, y: 468, w: 0, h: 0, size: widgets.configStore ? widgets.configStore.widgetScratchpadSize : "medium" },
-            rings:      { x: ax, y: 612, w: 0, h: 0, size: widgets.configStore ? widgets.configStore.widgetRingsSize : "medium" }
+            clock:        { x: ax, y: 54,  w: 0, h: 0, size: widgets.configStore ? widgets.configStore.widgetClockSize : "medium" },
+            media:        { x: ax, y: 158, w: 0, h: 0, size: widgets.configStore ? widgets.configStore.widgetMediaSize : "medium" },
+            weather:      { x: ax, y: 312, w: 0, h: 0, size: widgets.configStore ? widgets.configStore.widgetWeatherSize : "medium" },
+            scratchpad:   { x: ax, y: 468, w: 0, h: 0, size: widgets.configStore ? widgets.configStore.widgetScratchpadSize : "medium" },
+            rings:        { x: ax, y: 612, w: 0, h: 0, size: widgets.configStore ? widgets.configStore.widgetRingsSize : "medium" },
+            mond_clock:   { x: Math.max(24, Math.round((availW - 420) / 2)), y: 92, w: 0, h: 0, size: widgets.configStore ? widgets.configStore.widgetMondClockSize : "medium" },
+            mond_media:   { x: Math.max(24, Math.round((availW - 340) / 2)), y: Math.max(260, Math.round(availH * 0.46)), w: 0, h: 0, size: widgets.configStore ? widgets.configStore.widgetMondMediaSize : "medium" },
+            mond_weather: { x: 48, y: Math.max(120, availH - 180), w: 0, h: 0, size: widgets.configStore ? widgets.configStore.widgetMondWeatherSize : "medium" },
+            mond_trash:   { x: Math.max(24, availW - 256 - 48), y: Math.max(120, availH - 180), w: 0, h: 0, size: widgets.configStore ? widgets.configStore.widgetMondTrashSize : "medium" }
         };
     }
 
-    function widgetX(id, fallbackY) {
+    function widgetX(id, fallbackX) {
         const rec = widgets.layoutMap && widgets.layoutMap[id];
         if (rec && typeof rec.x === "number") return rec.x;
-        return widgets.defaultAnchorX();
+        return (typeof fallbackX === "number") ? fallbackX : widgets.defaultAnchorX();
     }
 
     function widgetY(id, fallbackY) {
@@ -125,6 +149,10 @@ PanelWindow {
             if (id === "weather") return widgets.configStore.widgetWeatherSize;
             if (id === "scratchpad") return widgets.configStore.widgetScratchpadSize;
             if (id === "rings") return widgets.configStore.widgetRingsSize;
+            if (id === "mond_clock") return widgets.configStore.widgetMondClockSize;
+            if (id === "mond_media") return widgets.configStore.widgetMondMediaSize;
+            if (id === "mond_weather") return widgets.configStore.widgetMondWeatherSize;
+            if (id === "mond_trash") return widgets.configStore.widgetMondTrashSize;
         }
         return "medium";
     }
@@ -137,7 +165,11 @@ PanelWindow {
             { en: widgets.mediaEnabled, item: mediaWrap },
             { en: widgets.weatherEnabled, item: weatherWrap },
             { en: widgets.scratchpadEnabled, item: scratchpadWrap },
-            { en: widgets.ringsEnabled, item: ringsWrap }
+            { en: widgets.ringsEnabled, item: ringsWrap },
+            { en: widgets.mondClockEnabled, item: mondClockWrap },
+            { en: widgets.mondMediaEnabled, item: mondMediaWrap },
+            { en: widgets.mondWeatherEnabled, item: mondWeatherWrap },
+            { en: widgets.mondTrashEnabled, item: mondTrashWrap }
         ];
         if (widgets.configStore.showDesktopWidgets) {
             for (let i = 0; i < pairs.length; i++) {
@@ -196,7 +228,7 @@ PanelWindow {
             const parsed = JSON.parse(rawText);
             if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
                 const merged = {};
-                const keys = ["clock", "media", "weather", "scratchpad", "rings"];
+                const keys = widgets.registeredWidgetIds;
                 for (let i = 0; i < keys.length; i++) {
                     const k = keys[i];
                     const rec = parsed[k];
@@ -223,9 +255,19 @@ PanelWindow {
 
     function openWidgetContextMenu(id, gx, gy) {
         widgets.widgetMenuTargetId = id;
-        widgets.widgetMenuX = Math.max(12, Math.min((widgets.width || 1920) - 220, gx));
-        widgets.widgetMenuY = Math.max(48, Math.min((widgets.height || 1080) - 230, gy));
+        widgets.widgetMenuX = Math.max(12, Math.min((widgets.width || 1920) - 228, gx));
+        widgets.widgetMenuY = Math.max(48, Math.min((widgets.height || 1080) - 340, gy));
         widgets.widgetMenuOpen = true;
+    }
+
+    function toggleMondFrameless() {
+        if (!widgets.configStore) return;
+        widgets.configStore.mondStyleFrameless = !widgets.configStore.mondStyleFrameless;
+        widgets.configStore.saveConfig();
+    }
+
+    function openWidgetSettings() {
+        Quickshell.execDetached([Tokens.repoRoot + "/scripts/open-settings.sh", "background"]);
     }
 
     function checkActiveWorkspaceWindows() {
@@ -245,6 +287,10 @@ PanelWindow {
     onWeatherEnabledChanged: Qt.callLater(widgets.publishWidgetRects)
     onScratchpadEnabledChanged: Qt.callLater(widgets.publishWidgetRects)
     onRingsEnabledChanged: Qt.callLater(widgets.publishWidgetRects)
+    onMondClockEnabledChanged: Qt.callLater(widgets.publishWidgetRects)
+    onMondMediaEnabledChanged: Qt.callLater(widgets.publishWidgetRects)
+    onMondWeatherEnabledChanged: Qt.callLater(widgets.publishWidgetRects)
+    onMondTrashEnabledChanged: Qt.callLater(widgets.publishWidgetRects)
 
     Connections {
         target: widgets.configStore
@@ -265,6 +311,10 @@ PanelWindow {
         function onWidgetWeatherSizeChanged() { widgets.publishWidgetRects(); }
         function onWidgetScratchpadSizeChanged() { widgets.publishWidgetRects(); }
         function onWidgetRingsSizeChanged() { widgets.publishWidgetRects(); }
+        function onWidgetMondClockSizeChanged() { widgets.publishWidgetRects(); }
+        function onWidgetMondMediaSizeChanged() { widgets.publishWidgetRects(); }
+        function onWidgetMondWeatherSizeChanged() { widgets.publishWidgetRects(); }
+        function onWidgetMondTrashSizeChanged() { widgets.publishWidgetRects(); }
         function onShowDesktopWidgetsChanged() { Qt.callLater(widgets.publishWidgetRects); }
     }
 
@@ -506,7 +556,7 @@ PanelWindow {
             snapToGrid: widgets.snapToGrid
             boundsWidth: widgets.width > 0 ? widgets.width : 1920
             boundsHeight: widgets.height > 0 ? widgets.height : 1080
-            x: widgets.widgetX("clock", 54)
+            x: widgets.widgetX("clock", widgets.defaultAnchorX())
             y: widgets.widgetY("clock", 54)
             sizePreset: widgets.widgetPreset("clock")
             customWidth: widgets.widgetW("clock")
@@ -578,7 +628,7 @@ PanelWindow {
             snapToGrid: widgets.snapToGrid
             boundsWidth: widgets.width > 0 ? widgets.width : 1920
             boundsHeight: widgets.height > 0 ? widgets.height : 1080
-            x: widgets.widgetX("media", 158)
+            x: widgets.widgetX("media", widgets.defaultAnchorX())
             y: widgets.widgetY("media", 158)
             sizePreset: widgets.widgetPreset("media")
             customWidth: widgets.widgetW("media")
@@ -609,7 +659,7 @@ PanelWindow {
             snapToGrid: widgets.snapToGrid
             boundsWidth: widgets.width > 0 ? widgets.width : 1920
             boundsHeight: widgets.height > 0 ? widgets.height : 1080
-            x: widgets.widgetX("weather", 312)
+            x: widgets.widgetX("weather", widgets.defaultAnchorX())
             y: widgets.widgetY("weather", 312)
             sizePreset: widgets.widgetPreset("weather")
             customWidth: widgets.widgetW("weather")
@@ -639,7 +689,7 @@ PanelWindow {
             snapToGrid: widgets.snapToGrid
             boundsWidth: widgets.width > 0 ? widgets.width : 1920
             boundsHeight: widgets.height > 0 ? widgets.height : 1080
-            x: widgets.widgetX("scratchpad", 468)
+            x: widgets.widgetX("scratchpad", widgets.defaultAnchorX())
             y: widgets.widgetY("scratchpad", 468)
             sizePreset: widgets.widgetPreset("scratchpad")
             customWidth: widgets.widgetW("scratchpad")
@@ -670,7 +720,7 @@ PanelWindow {
             snapToGrid: widgets.snapToGrid
             boundsWidth: widgets.width > 0 ? widgets.width : 1920
             boundsHeight: widgets.height > 0 ? widgets.height : 1080
-            x: widgets.widgetX("rings", 612)
+            x: widgets.widgetX("rings", widgets.defaultAnchorX())
             y: widgets.widgetY("rings", 612)
             sizePreset: widgets.widgetPreset("rings")
             customWidth: widgets.widgetW("rings")
@@ -689,6 +739,159 @@ PanelWindow {
                 }
             }
         }
+
+        // 6. Mond Day & Clock Widget
+        DesktopWidgetWrapper {
+            id: mondClockWrap
+            widgetId: "mond_clock"
+            title: "Mond Clock"
+            visible: mondClockLoader.active
+            editMode: widgets.editMode
+            snapToGrid: widgets.snapToGrid
+            frameless: widgets.mondFrameless
+            showFramelessToggle: true
+            compactWidth: 320
+            mediumWidth: 420
+            expandedWidth: 520
+            defaultHeight: 112
+            boundsWidth: widgets.width > 0 ? widgets.width : 1920
+            boundsHeight: widgets.height > 0 ? widgets.height : 1080
+            x: widgets.widgetX("mond_clock", Math.max(24, Math.round(((widgets.width > 0 ? widgets.width : 1920) - 420) / 2)))
+            y: widgets.widgetY("mond_clock", 92)
+            sizePreset: widgets.widgetPreset("mond_clock")
+            customWidth: widgets.widgetW("mond_clock")
+            customHeight: widgets.widgetH("mond_clock")
+            onGeometryCommitted: function(id, nx, ny, nw, nh, p) { widgets.applyGeometryCommit(id, nx, ny, nw, nh, p); }
+            onDisableRequested: function(id) { if (widgets.configStore) widgets.configStore.setWidgetEnabled(id, false); }
+            onToggleFramelessRequested: widgets.toggleMondFrameless()
+            onContextMenuRequested: function(id, gx, gy) { widgets.openWidgetContextMenu(id, gx, gy); }
+
+            Loader {
+                id: mondClockLoader
+                active: widgets.mondClockEnabled
+                width: mondClockWrap.width
+                sourceComponent: MondClockWidget {
+                    width: mondClockWrap.width
+                    configStore: widgets.configStore
+                    sizePreset: mondClockWrap.sizePreset
+                }
+            }
+        }
+
+        // 7. Mond Media Player Widget
+        DesktopWidgetWrapper {
+            id: mondMediaWrap
+            widgetId: "mond_media"
+            title: "Mond Media"
+            visible: mondMediaLoader.active
+            editMode: widgets.editMode
+            snapToGrid: widgets.snapToGrid
+            frameless: widgets.mondFrameless
+            showFramelessToggle: true
+            compactWidth: 280
+            mediumWidth: 340
+            expandedWidth: 420
+            defaultHeight: 116
+            boundsWidth: widgets.width > 0 ? widgets.width : 1920
+            boundsHeight: widgets.height > 0 ? widgets.height : 1080
+            x: widgets.widgetX("mond_media", Math.max(24, Math.round(((widgets.width > 0 ? widgets.width : 1920) - 340) / 2)))
+            y: widgets.widgetY("mond_media", Math.max(260, Math.round((widgets.height > 0 ? widgets.height : 1080) * 0.46)))
+            sizePreset: widgets.widgetPreset("mond_media")
+            customWidth: widgets.widgetW("mond_media")
+            customHeight: widgets.widgetH("mond_media")
+            onGeometryCommitted: function(id, nx, ny, nw, nh, p) { widgets.applyGeometryCommit(id, nx, ny, nw, nh, p); }
+            onDisableRequested: function(id) { if (widgets.configStore) widgets.configStore.setWidgetEnabled(id, false); }
+            onToggleFramelessRequested: widgets.toggleMondFrameless()
+            onContextMenuRequested: function(id, gx, gy) { widgets.openWidgetContextMenu(id, gx, gy); }
+
+            Loader {
+                id: mondMediaLoader
+                active: widgets.mondMediaEnabled
+                width: mondMediaWrap.width
+                sourceComponent: MondMediaWidget {
+                    width: mondMediaWrap.width
+                    configStore: widgets.configStore
+                    mediaService: widgets.mediaService
+                    sizePreset: mondMediaWrap.sizePreset
+                }
+            }
+        }
+
+        // 8. Mond Weather Widget
+        DesktopWidgetWrapper {
+            id: mondWeatherWrap
+            widgetId: "mond_weather"
+            title: "Mond Weather"
+            visible: mondWeatherLoader.active
+            editMode: widgets.editMode
+            snapToGrid: widgets.snapToGrid
+            frameless: widgets.mondFrameless
+            showFramelessToggle: true
+            compactWidth: 220
+            mediumWidth: 268
+            expandedWidth: 340
+            defaultHeight: 72
+            boundsWidth: widgets.width > 0 ? widgets.width : 1920
+            boundsHeight: widgets.height > 0 ? widgets.height : 1080
+            x: widgets.widgetX("mond_weather", 48)
+            y: widgets.widgetY("mond_weather", Math.max(120, (widgets.height > 0 ? widgets.height : 1080) - 180))
+            sizePreset: widgets.widgetPreset("mond_weather")
+            customWidth: widgets.widgetW("mond_weather")
+            customHeight: widgets.widgetH("mond_weather")
+            onGeometryCommitted: function(id, nx, ny, nw, nh, p) { widgets.applyGeometryCommit(id, nx, ny, nw, nh, p); }
+            onDisableRequested: function(id) { if (widgets.configStore) widgets.configStore.setWidgetEnabled(id, false); }
+            onToggleFramelessRequested: widgets.toggleMondFrameless()
+            onContextMenuRequested: function(id, gx, gy) { widgets.openWidgetContextMenu(id, gx, gy); }
+
+            Loader {
+                id: mondWeatherLoader
+                active: widgets.mondWeatherEnabled
+                width: mondWeatherWrap.width
+                sourceComponent: MondWeatherWidget {
+                    width: mondWeatherWrap.width
+                    configStore: widgets.configStore
+                    sizePreset: mondWeatherWrap.sizePreset
+                }
+            }
+        }
+
+        // 9. Mond Recycle Bin Widget
+        DesktopWidgetWrapper {
+            id: mondTrashWrap
+            widgetId: "mond_trash"
+            title: "Mond Trash"
+            visible: mondTrashLoader.active
+            editMode: widgets.editMode
+            snapToGrid: widgets.snapToGrid
+            frameless: widgets.mondFrameless
+            showFramelessToggle: true
+            compactWidth: 210
+            mediumWidth: 256
+            expandedWidth: 320
+            defaultHeight: 74
+            boundsWidth: widgets.width > 0 ? widgets.width : 1920
+            boundsHeight: widgets.height > 0 ? widgets.height : 1080
+            x: widgets.widgetX("mond_trash", Math.max(24, (widgets.width > 0 ? widgets.width : 1920) - 256 - 48))
+            y: widgets.widgetY("mond_trash", Math.max(120, (widgets.height > 0 ? widgets.height : 1080) - 180))
+            sizePreset: widgets.widgetPreset("mond_trash")
+            customWidth: widgets.widgetW("mond_trash")
+            customHeight: widgets.widgetH("mond_trash")
+            onGeometryCommitted: function(id, nx, ny, nw, nh, p) { widgets.applyGeometryCommit(id, nx, ny, nw, nh, p); }
+            onDisableRequested: function(id) { if (widgets.configStore) widgets.configStore.setWidgetEnabled(id, false); }
+            onToggleFramelessRequested: widgets.toggleMondFrameless()
+            onContextMenuRequested: function(id, gx, gy) { widgets.openWidgetContextMenu(id, gx, gy); }
+
+            Loader {
+                id: mondTrashLoader
+                active: widgets.mondTrashEnabled
+                width: mondTrashWrap.width
+                sourceComponent: MondTrashWidget {
+                    width: mondTrashWrap.width
+                    configStore: widgets.configStore
+                    sizePreset: mondTrashWrap.sizePreset
+                }
+            }
+        }
     }
 
     // Per-Widget Liquid Glass Right-Click Menu
@@ -700,7 +903,7 @@ PanelWindow {
         z: 60
         x: widgets.widgetMenuX
         y: widgets.widgetMenuY
-        width: 212
+        width: 220
         height: ctxCol.implicitHeight + 12
 
         ColumnLayout {
@@ -710,14 +913,29 @@ PanelWindow {
             spacing: 2
 
             Repeater {
-                model: [
-                    { id: "edit",     label: widgets.editMode ? "Exit Edit Widgets" : "Edit Widgets (Super+Shift+E)" },
-                    { id: "compact",  label: "Size: Compact" },
-                    { id: "medium",   label: "Size: Medium" },
-                    { id: "expanded", label: "Size: Expanded" },
-                    { id: "disable",  label: "Hide This Widget" },
-                    { id: "reset",    label: "Reset All Widget Positions" }
-                ]
+                model: {
+                    const wid = widgets.widgetMenuTargetId;
+                    const isMond = wid.indexOf("mond_") === 0;
+                    const items = [
+                        { id: "edit", label: widgets.editMode ? "Exit Edit Widgets" : "Edit Widgets (Super+Shift+E)" }
+                    ];
+                    if (isMond) {
+                        items.push({ id: "toggle_frameless", label: widgets.mondFrameless ? "Style: Glass Card" : "Style: Frameless" });
+                    }
+                    if (wid === "mond_trash") {
+                        items.push({ id: "open_trash", label: "Open Trash" });
+                        items.push({ id: "empty_trash", label: "Empty Trash" });
+                    }
+                    items.push(
+                        { id: "compact",  label: "Size: Compact" },
+                        { id: "medium",   label: "Size: Medium" },
+                        { id: "expanded", label: "Size: Expanded" },
+                        { id: "settings", label: "Desktop Widget Settings…" },
+                        { id: "disable",  label: "Hide This Widget" },
+                        { id: "reset",    label: "Reset All Widget Positions" }
+                    );
+                    return items;
+                }
 
                 delegate: Rectangle {
                     id: wMenuRow
@@ -734,7 +952,7 @@ PanelWindow {
                         text: wMenuRow.modelData.label
                         font.family: Tokens.fontSans
                         font.pixelSize: 12
-                        color: wMenuRow.modelData.id === "disable" ? Tokens.red : Tokens.text
+                        color: (wMenuRow.modelData.id === "disable" || wMenuRow.modelData.id === "empty_trash") ? Tokens.red : Tokens.text
                     }
 
                     MouseArea {
@@ -748,9 +966,18 @@ PanelWindow {
                             widgets.widgetMenuOpen = false;
                             if (act === "edit") {
                                 if (widgets.configStore) widgets.configStore.widgetEditMode = !widgets.configStore.widgetEditMode;
+                            } else if (act === "toggle_frameless") {
+                                widgets.toggleMondFrameless();
+                            } else if (act === "open_trash") {
+                                if (mondTrashLoader.item) (mondTrashLoader.item as MondTrashWidget).openTrash();
+                            } else if (act === "empty_trash") {
+                                if (mondTrashLoader.item) (mondTrashLoader.item as MondTrashWidget).emptyTrash();
                             } else if (act === "compact" || act === "medium" || act === "expanded") {
-                                const rec = widgets.layoutMap[wid] || { x: widgets.defaultAnchorX(), y: 54 };
+                                const defs = widgets.computeDefaultLayout();
+                                const rec = widgets.layoutMap[wid] || defs[wid] || { x: widgets.defaultAnchorX(), y: 54 };
                                 widgets.applyGeometryCommit(wid, rec.x, rec.y, 0, 0, act);
+                            } else if (act === "settings") {
+                                widgets.openWidgetSettings();
                             } else if (act === "disable") {
                                 if (widgets.configStore) widgets.configStore.setWidgetEnabled(wid, false);
                             } else if (act === "reset") {

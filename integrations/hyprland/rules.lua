@@ -158,6 +158,14 @@ hl.window_rule({
     float = true,
 })
 
+-- Ricelin Settings standalone FloatingWindow: float and center
+hl.window_rule({
+    name   = "ricelin-settings-floating",
+    match  = { class = "^org\\.quickshell$", title = "^Ricelin Settings$" },
+    float  = true,
+    center = true,
+})
+
 -- Layer rules for shell surfaces
 hl.layer_rule({
     name         = "blur-waybar",
@@ -212,6 +220,14 @@ hl.layer_rule({
     name            = "hide-recording-indicator-from-recording",
     match           = { namespace = "^ai-native-shell-recording-indicator$" },
     no_screen_share = true,
+})
+
+-- Ricelin pill layers: disable layer animation and blur (prevents full-screen shadow mask from blurring the screen)
+hl.layer_rule({
+    name    = "ricelin-pill-surfaces",
+    match   = { namespace = "^(pill|pill-tray)$" },
+    no_anim = true,
+    blur    = false,
 })
 
 -- Edge-to-edge seamless fill when a window is maximized (fullscreen 1): zero gaps, zero rounding

@@ -13,8 +13,9 @@ PanelWindow {
     property bool notchExpanded: false
     property int notchExpandedHeight: 0
 
+    readonly property bool isRicelinMode: popups.configStore ? (popups.configStore.barStyle === "ricelin") : false
     readonly property var items: popups.service ? popups.service.activePopups : []
-    readonly property bool hasPopups: popups.service && !popups.service.dndEnabled && !popups.notchExpanded && popups.items.length > 0
+    readonly property bool hasPopups: !popups.isRicelinMode && popups.service && !popups.service.dndEnabled && !popups.notchExpanded && popups.items.length > 0
     readonly property bool isBottom: popups.configStore && popups.configStore.barPosition === "bottom"
 
     visible: popups.hasPopups

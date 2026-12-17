@@ -36,6 +36,9 @@ PanelWindow {
     property string activeConnName: ""
     property string activeIpAddress: ""
     property bool netOnline: false
+    property bool wifiAdapterAvailable: false
+    property bool wifiConnected: false
+    property string wifiDeviceName: ""
     property var wifiNetworks: []
 
     function refreshNetworkInfo() {
@@ -49,7 +52,39 @@ PanelWindow {
         wifiListProc.command = rescan
             ? ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", "yes"]
             : ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"];
+        if (wifiListProc.running) return;
         wifiListProc.running = true;
+    }
+
+    function splitNmcliTerse(line) {
+        const fields = [];
+        let value = "";
+        let escaped = false;
+        for (let i = 0; i < line.length; i++) {
+            const ch = line.charAt(i);
+            if (escaped) {
+                value += ch;
+                escaped = false;
+            } else if (ch === "\\") {
+                escaped = true;
+            } else if (ch === ":") {
+                fields.push(value);
+                value = "";
+            } else {
+                value += ch;
+            }
+        }
+        if (escaped) value += "\\";
+        fields.push(value);
+        return fields;
+    }
+
+    function retryWifi() {
+        if (!qs.wifiAdapterAvailable || !qs.wifiDeviceName || wifiActionProc.running) return;
+        qs.wifiStatusMsg = "Reconnecting to Wi-Fi...";
+        wifiActionProc._errText = "";
+        wifiActionProc.command = ["nmcli", "device", "connect", qs.wifiDeviceName];
+        wifiActionProc.running = true;
     }
 
     function show() {
@@ -100,13 +135,14 @@ PanelWindow {
     }
 
     function toggleWifiConnection(net) {
-        if (!net || !net.ssid) return;
+        if (!net || !net.ssid || !qs.wifiAdapterAvailable || wifiActionProc.running) return;
+        wifiActionProc._errText = "";
         if (net.inUse) {
             qs.wifiStatusMsg = "Disconnecting " + net.ssid + "...";
-            wifiActionProc.command = ["nmcli", "con", "down", "id", net.ssid];
+            wifiActionProc.command = ["nmcli", "device", "disconnect", qs.wifiDeviceName];
         } else {
             qs.wifiStatusMsg = "Connecting to " + net.ssid + "...";
-            wifiActionProc.command = ["nmcli", "dev", "wifi", "connect", net.ssid];
+            wifiActionProc.command = ["nmcli", "dev", "wifi", "connect", net.ssid, "ifname", qs.wifiDeviceName];
         }
         wifiActionProc.running = true;
     }
@@ -127,7 +163,7 @@ PanelWindow {
 
     Process {
         id: nmPoll
-        command: ["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "device", "status"]
+        command: ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"]
         running: false
 
         stdout: StdioCollector {
@@ -136,19 +172,42 @@ PanelWindow {
                 let status = "Disconnected";
                 let conn = "";
                 let online = false;
+                let hasWifi = false;
+                let wifiConnected = false;
+                let wifiDevice = "";
                 for (let i = 0; i < lines.length; i++) {
-                    const parts = lines[i].split(":");
-                    if (parts.length < 3) continue;
-                    if (parts[1] === "connected") {
+                    const parts = qs.splitNmcliTerse(lines[i]);
+                    if (parts.length < 4) continue;
+                    const device = parts[0];
+                    const type = parts[1];
+                    const state = parts[2];
+                    const connection = parts.slice(3).join(":");
+                    if (type === "wifi") {
+                        hasWifi = true;
+                        if (wifiDevice === "" || state === "connected") wifiDevice = device;
+                        if (state === "connected") wifiConnected = true;
+                    }
+                    if (state === "connected") {
                         online = true;
-                        conn = parts.slice(2).join(":") || parts[0];
-                        status = parts[0] + " · " + conn;
-                        break;
+                        if (conn === "") {
+                            conn = connection || device;
+                            status = type + " · " + conn;
+                        }
                     }
                 }
                 qs.netOnline = online;
                 qs.activeConnName = conn;
                 qs.netStatusText = status;
+                qs.wifiAdapterAvailable = hasWifi;
+                qs.wifiConnected = wifiConnected;
+                qs.wifiDeviceName = wifiDevice;
+                if (!hasWifi) {
+                    qs.wifiNetworks = [];
+                    if (!wifiActionProc.running) qs.wifiStatusMsg = "Wi-Fi adapter not detected; waiting for it to return...";
+                } else if (qs.wifiStatusMsg.indexOf("adapter not detected") >= 0) {
+                    qs.wifiStatusMsg = "";
+                    if (qs.wifiExpanded) qs.refreshWifi(false);
+                }
             }
         }
     }
@@ -194,7 +253,7 @@ PanelWindow {
                 for (let i = 0; i < lines.length; i++) {
                     const raw = lines[i];
                     if (!raw) continue;
-                    const parts = raw.split(":");
+                    const parts = qs.splitNmcliTerse(raw);
                     if (parts.length < 4) continue;
                     const inUse = parts[0].trim() === "*";
                     const ssid = parts[1].trim();
@@ -228,21 +287,46 @@ PanelWindow {
                 }
             }
         }
+        onExited: function(exitCode) {
+            qs.wifiScanning = false;
+            if (exitCode !== 0 && qs.wifiAdapterAvailable && qs.wifiStatusMsg === "") {
+                qs.wifiStatusMsg = "Could not scan Wi-Fi networks; try Scan again.";
+            }
+        }
     }
 
     Process {
         id: wifiActionProc
         command: ["true"]
         running: false
+        property string _errText: ""
+
+        stderr: StdioCollector {
+            onStreamFinished: wifiActionProc._errText = (text || "").trim()
+        }
 
         onExited: function(exitCode) {
             if (exitCode !== 0) {
-                qs.wifiStatusMsg = "Connection failed (check saved profile/credentials)";
+                qs.wifiStatusMsg = wifiActionProc._errText || "Connection failed (check the saved profile and credentials)";
             } else {
                 qs.wifiStatusMsg = "";
             }
+            wifiActionProc._errText = "";
             qs.refreshNetworkInfo();
             qs.refreshWifi(false);
+        }
+    }
+
+    Timer {
+        interval: 4000
+        running: qs.open
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            qs.refreshNetworkInfo();
+            if (qs.wifiExpanded && !wifiListProc.running && !qs.wifiScanning) {
+                qs.refreshWifi(false);
+            }
         }
     }
 
@@ -537,9 +621,9 @@ PanelWindow {
                             spacing: Tokens.spaceSm
 
                             MonoIcon {
-                                name: qs.netOnline ? "wifi" : "wifi-off"
+                                name: qs.wifiAdapterAvailable && qs.wifiConnected ? "wifi" : "wifi-off"
                                 size: 16
-                                color: qs.netOnline ? Tokens.green : Tokens.red
+                                color: qs.wifiAdapterAvailable && qs.wifiConnected ? Tokens.green : Tokens.red
                             }
 
                             ColumnLayout {
@@ -549,7 +633,9 @@ PanelWindow {
                                 Text {
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
-                                    text: qs.netOnline ? qs.netStatusText : "Wi-Fi Disconnected"
+                                    text: !qs.wifiAdapterAvailable
+                                          ? "Wi-Fi adapter not detected"
+                                          : (qs.wifiConnected ? qs.netStatusText : "Wi-Fi Disconnected")
                                     font.family: Tokens.fontSans
                                     font.pixelSize: Tokens.fontSizeSm
                                     font.weight: Font.DemiBold
@@ -642,6 +728,33 @@ PanelWindow {
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: qs.refreshWifi(true)
+                                    }
+                                }
+
+                                StyledRect {
+                                    visible: qs.wifiAdapterAvailable && !qs.wifiConnected
+                                    variant: "pill"
+                                    hovered: retryMouse.containsMouse
+                                    implicitHeight: 22
+                                    implicitWidth: retryLabel.implicitWidth + Tokens.spaceSm * 2
+
+                                    Text {
+                                        id: retryLabel
+                                        anchors.centerIn: parent
+                                        text: wifiActionProc.running ? "Reconnecting..." : "Reconnect"
+                                        font.family: Tokens.fontSans
+                                        font.pixelSize: 10
+                                        font.weight: Font.DemiBold
+                                        color: Tokens.accentBlue
+                                    }
+
+                                    MouseArea {
+                                        id: retryMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        enabled: !wifiActionProc.running
+                                        onClicked: qs.retryWifi()
                                     }
                                 }
                             }
@@ -1060,7 +1173,8 @@ PanelWindow {
                             Repeater {
                                 model: [
                                     { id: "minimal-pills", label: "Minimal Pills" },
-                                    { id: "liquid", label: "Liquid Bar" }
+                                    { id: "liquid", label: "Liquid Bar" },
+                                    { id: "ricelin", label: "Ricelin" }
                                 ]
 
                                 delegate: StyledRect {
@@ -1092,6 +1206,7 @@ PanelWindow {
                                         onClicked: {
                                             if (qs.configStore) {
                                                 qs.configStore.barStyle = barBtn.modelData.id;
+                                                qs.configStore.saveConfig();
                                             }
                                         }
                                     }

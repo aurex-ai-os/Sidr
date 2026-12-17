@@ -46,8 +46,8 @@ Item {
                                           : Object.assign({}, Defaults.data)
     property var _pendingWrite: null
 
-    function resolveColor(c) {
-        if (!c) return "transparent";
+    function resolveColor(c, fallback) {
+        if (!c) return fallback !== undefined ? fallback : "transparent";
         if (typeof c === "string") {
             if (c.startsWith("#")) return Qt.color(c);
             if (LockscreenColors.availableColorNames.indexOf(c) >= 0) return LockscreenColors[c];
@@ -72,6 +72,27 @@ Item {
             } else {
                 out[k] = String(val);
             }
+        }
+        const mondKeys = ["mondClock", "mondMedia", "mondWeather", "mondTrash"];
+        for (let i = 0; i < mondKeys.length; i++) {
+            const mk = mondKeys[i];
+            out[mk + "Scale"] = Math.max(50, Math.min(200, Math.round(out[mk + "Scale"])));
+            out[mk + "X"] = out[mk + "X"] < 0 ? -1.0 : Math.max(0, Math.min(1, out[mk + "X"]));
+            out[mk + "Y"] = out[mk + "Y"] < 0 ? -1.0 : Math.max(0, Math.min(1, out[mk + "Y"]));
+            if (String(out[mk + "TextColor"]).trim() === "") out[mk + "TextColor"] = Defaults.data[mk + "TextColor"];
+            if (String(out[mk + "AccentColor"]).trim() === "") out[mk + "AccentColor"] = Defaults.data[mk + "AccentColor"];
+        }
+        if (out.mondClockFontStyle !== "stencil" && out.mondClockFontStyle !== "sans") {
+            out.mondClockFontStyle = "stencil";
+        }
+        if (out.mondWeatherUnit !== "F" && out.mondWeatherUnit !== "C") {
+            out.mondWeatherUnit = "F";
+        }
+        if (out.mondTrashAlign !== "left" && out.mondTrashAlign !== "right") {
+            out.mondTrashAlign = "right";
+        }
+        if (String(out.mondTrashLabel).trim() === "") {
+            out.mondTrashLabel = Defaults.data.mondTrashLabel;
         }
         return out;
     }

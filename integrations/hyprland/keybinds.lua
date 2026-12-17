@@ -14,6 +14,7 @@ local qsIpc       = "quickshell ipc -p " .. qsShell .. " call shell "
 hl.bind(mainMod .. " + Super_L", hl.dsp.exec_cmd(qsIpc .. "toggleLauncher"),            { release = true, desc = "Toggle application launcher (Super tap)" })
 hl.bind(mainMod .. " + Space",   hl.dsp.exec_cmd(qsIpc .. "toggleLauncher"),            { desc = "Toggle application launcher" })
 hl.bind(mainMod .. " + comma",   hl.dsp.exec_cmd(qsIpc .. "toggleQuickSettings"),       { desc = "Toggle Quick Settings" })
+hl.bind(mainMod .. " + ALT + R", hl.dsp.exec_cmd(qsIpc .. "cycleBarStyle"),             { desc = "Cycle bar style (Minimal Pills / Liquid / Ricelin)" })
 hl.bind(mainMod .. " + I",         hl.dsp.exec_cmd(home .. "/projects/ai-native-shell/scripts/open-settings.sh"), { desc = "Open Sidr Settings app" })
 hl.bind(mainMod .. " + CTRL + S",  hl.dsp.exec_cmd(qsIpc .. "toggleStore"), { desc = "Toggle Sidr Store" })
 hl.bind(mainMod .. " + N",       hl.dsp.exec_cmd(qsIpc .. "toggleNotifications"),       { desc = "Toggle Notification Center" })

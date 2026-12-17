@@ -641,8 +641,21 @@ PanelWindow {
             opProc.running = true;
         } else if (actionId === "wallpaper") {
             canvas.wallpaperSettingsRequested();
+        } else if (actionId === "customize_widgets") {
+            if (canvas.configStore && !canvas.configStore.showDesktopWidgets) {
+                canvas.configStore.showDesktopWidgets = true;
+                canvas.configStore.saveConfig();
+            }
+            canvas.wallpaperSettingsRequested();
         } else if (actionId === "edit_widgets") {
-            if (canvas.configStore) canvas.configStore.widgetEditMode = !canvas.configStore.widgetEditMode;
+            if (canvas.configStore) {
+                const next = !canvas.configStore.widgetEditMode;
+                if (next && !canvas.configStore.showDesktopWidgets) {
+                    canvas.configStore.showDesktopWidgets = true;
+                    canvas.configStore.saveConfig();
+                }
+                canvas.configStore.widgetEditMode = next;
+            }
         } else if (actionId === "use_stacks") {
             if (canvas.configStore) {
                 canvas.configStore.desktopUseStacks = !canvas.configStore.desktopUseStacks;
@@ -1453,6 +1466,7 @@ PanelWindow {
 
     // Context Menus, View Options & Get Info Modals
     DesktopContextMenu {
+        id: contextMenu
         visible: canvas.menuOpen
         x: canvas.menuX
         y: canvas.menuY
@@ -1474,6 +1488,59 @@ PanelWindow {
             canvas.rebuildDisplayItems();
         }
         onCloseRequested: canvas.menuOpen = false
+    }
+
+    StyledRect {
+        visible: canvas.menuOpen && canvas.menuMode === "wallpaper"
+        x: contextMenu.x
+        y: (contextMenu.y + contextMenu.height + 40 <= canvas.height)
+           ? (contextMenu.y + contextMenu.height + 4)
+           : Math.max(8, contextMenu.y - 40)
+        width: contextMenu.width
+        height: 36
+        variant: "popup"
+        radius: 12
+        z: 90
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 4
+            radius: 8
+            color: customizeWidgetsMouse.containsMouse ? Tokens.hover : "transparent"
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                spacing: 8
+
+                MonoIcon {
+                    name: "sliders"
+                    size: 13
+                    color: Tokens.accentMauve
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "Customize Desktop Widgets…"
+                    font.family: Tokens.fontSans
+                    font.pixelSize: 12
+                    color: Tokens.accentMauve
+                    elide: Text.ElideRight
+                }
+            }
+
+            MouseArea {
+                id: customizeWidgetsMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    canvas.menuOpen = false;
+                    canvas.handleMenuAction("customize_widgets", "");
+                }
+            }
+        }
     }
 
     DesktopViewOptions {

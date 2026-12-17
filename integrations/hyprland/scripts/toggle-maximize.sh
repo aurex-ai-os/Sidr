@@ -68,17 +68,29 @@ if mon is None:
     sys.exit(0)
 
 bar_pos = "top"
+bar_style = "minimal-pills"
 if os.path.exists(cfg_path):
     try:
         with open(cfg_path, "r", encoding="utf-8") as fh:
             cfg = json.load(fh)
-        bp = (cfg.get("panel") or {}).get("bar_position")
+        p_cfg = cfg.get("panel") or {}
+        bp = p_cfg.get("bar_position")
         if bp in ("top", "bottom"):
             bar_pos = bp
+        bs = p_cfg.get("bar_style")
+        if isinstance(bs, str) and bs:
+            bar_style = bs
     except Exception:
         pass
 
-bar_h = 34
+if bar_style == "ricelin":
+    # Ricelin's pill is top-anchored (38px height + 8px top gap = 46px); leave clear margin
+    bar_pos = "top"
+    reserved = mon.get("reserved") or [0, 0, 0, 0]
+    reserved_top = int(reserved[1]) if len(reserved) > 1 else 0
+    bar_h = max(48, reserved_top)
+else:
+    bar_h = 34
 hyprbar_h = 28
 mon_x = int(mon.get("x", 0))
 mon_y = int(mon.get("y", 0))

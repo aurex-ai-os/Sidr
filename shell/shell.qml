@@ -44,14 +44,95 @@ ShellRoot {
     property string _pendingUpdateTarget: ""
     readonly property string updaterScriptPath: Tokens.repoRoot + "/scripts/sidr-updater.py"
     readonly property string reloadShellScriptPath: Tokens.repoRoot + "/integrations/hyprland/scripts/reload-shell.sh"
+    readonly property string ricelinWallpaperScript: Tokens.repoRoot + "/scripts/ricelin/wallpaper.sh"
+    readonly property string ricelinWallcolorsScript: Tokens.repoRoot + "/scripts/ricelin/wallcolors.py"
+    readonly property bool isRicelinMode: cfgStore.barStyle === "ricelin"
+    property bool _ricelinModeActive: false
 
     function applyNightLightRuntime(enabled) {
         brightnessService.applyNightLight(enabled);
     }
 
+    function closeNativePanelPopovers() {
+        quickSettings.hide();
+        root.notchPinned = false;
+        soundPopover.hide();
+        bluetoothPopover.hide();
+        parcelPopover.hide();
+        powerPopover.hide();
+        snapOverlay.hideAll();
+    }
+
+    function seedRicelinWallpaper(forceIfDiffers) {
+        const curWp = (cfgStore.wallpaperMode === "live" && cfgStore.liveWallpaperPath && cfgStore.liveWallpaperPath.trim() !== "")
+                      ? cfgStore.liveWallpaperPath.trim()
+                      : (cfgStore.wallpaperPath || "").trim();
+        const script = ""
+            + "import json, os, subprocess, sys\n"
+            + "from pathlib import Path\n"
+            + "cur_wp, wp_sh, wc_py, force = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == '1'\n"
+            + "state = Path(os.environ.get('XDG_STATE_HOME') or str(Path.home() / '.local/state'))\n"
+            + "cache = Path(os.environ.get('XDG_CACHE_HOME') or str(Path.home() / '.cache'))\n"
+            + "state.mkdir(parents=True, exist_ok=True)\n"
+            + "wp_file = state / 'ricelin-wallpaper'\n"
+            + "existing = wp_file.read_text(errors='ignore').strip() if wp_file.is_file() else ''\n"
+            + "palette_mode = 'static'\n"
+            + "flags_p = state / 'ricelin' / 'flags.json'\n"
+            + "if flags_p.is_file():\n"
+            + "    try:\n"
+            + "        palette_mode = json.loads(flags_p.read_text()).get('paletteMode', 'static')\n"
+            + "    except Exception:\n"
+            + "        pass\n"
+            + "cur_ok = bool(cur_wp) and Path(cur_wp).is_file()\n"
+            + "ext_ok = bool(existing) and Path(existing).is_file()\n"
+            + "should_seed = cur_ok and ((not ext_ok) or (force and existing != cur_wp))\n"
+            + "if should_seed:\n"
+            + "    wp_file.write_text(cur_wp + '\\n')\n"
+            + "    if Path(wp_sh).is_file():\n"
+            + "        subprocess.run(['bash', wp_sh, 'set', cur_wp], check=False)\n"
+            + "    elif palette_mode == 'dynamic' and Path(wc_py).is_file():\n"
+            + "        subprocess.run(['python3', wc_py, cur_wp], check=False)\n"
+            + "elif palette_mode == 'dynamic' and Path(wc_py).is_file():\n"
+            + "    target = cur_wp if (force and cur_ok) else (existing if ext_ok else (cur_wp if cur_ok else ''))\n"
+            + "    if target and (force or not (cache / 'ricelin' / 'colors.json').is_file()):\n"
+            + "        subprocess.run(['python3', wc_py, target], check=False)\n";
+        ricelinWallpaperSyncProc.command = [
+            "python3", "-c", script,
+            curWp,
+            root.ricelinWallpaperScript,
+            root.ricelinWallcolorsScript,
+            forceIfDiffers ? "1" : "0"
+        ];
+        ricelinWallpaperSyncProc.running = false;
+        ricelinWallpaperSyncProc.running = true;
+    }
+
+    onIsRicelinModeChanged: {
+        if (!cfgStore.loadedFromFile || !root._initialRuntimeRestored) return;
+        if (root.isRicelinMode === root._ricelinModeActive) return;
+        root._ricelinModeActive = root.isRicelinMode;
+        if (root.isRicelinMode) {
+            nativeRestoreTimer.stop();
+            root.closeNativePanelPopovers();
+            root.seedRicelinWallpaper(true);
+        } else {
+            nativeRestoreTimer.restart();
+            Quickshell.execDetached([
+                (Quickshell.env("HOME") || "/home/hell") + "/.config/hypr/scripts/set-wallpaper.sh",
+                "--restore"
+            ]);
+        }
+    }
+
     function syncRuntimeStateAfterReload() {
-        cfgStore.applyHyprDecoration();
         root.applyNightLightRuntime(cfgStore.nightLightEnabled);
+        if (root.isRicelinMode) {
+            if (ricelinLoader.item && typeof ricelinLoader.item.applyHyprVisualAccents === "function") {
+                ricelinLoader.item.applyHyprVisualAccents();
+            }
+            return;
+        }
+        cfgStore.applyHyprDecoration();
         if (cfgStore.wallpaperMode === "live" && cfgStore.liveWallpaperPath !== "") {
             Quickshell.execDetached([
                 (Quickshell.env("HOME") || "/home/hell") + "/.config/hypr/scripts/set-wallpaper.sh",
@@ -280,11 +361,15 @@ ShellRoot {
         function onLoadedFromFileChanged() {
             if (cfgStore.loadedFromFile && !root._initialRuntimeRestored) {
                 root._initialRuntimeRestored = true;
+                root._ricelinModeActive = root.isRicelinMode;
                 if (notifService.dndEnabled !== cfgStore.doNotDisturb) {
                     notifService.dndEnabled = cfgStore.doNotDisturb;
                 }
                 if (cfgStore.clipboardHistoryEnabled) {
                     Quickshell.execDetached(["sh", "-c", "\"$HOME/.config/hypr/scripts/sidr-clip-watch.sh\""]);
+                }
+                if (root.isRicelinMode) {
+                    root.seedRicelinWallpaper(false);
                 }
                 root.syncRuntimeStateAfterReload();
             }
@@ -377,6 +462,24 @@ ShellRoot {
 
     Process {
         id: nightLightApplyProc
+        command: ["true"]
+        running: false
+    }
+
+    Timer {
+        id: nativeRestoreTimer
+        interval: 120
+        repeat: false
+        onTriggered: {
+            if (!root.isRicelinMode) {
+                cfgStore.applyHyprDecoration();
+                cfgStore.applyThemeBorderSync();
+            }
+        }
+    }
+
+    Process {
+        id: ricelinWallpaperSyncProc
         command: ["true"]
         running: false
     }
@@ -546,7 +649,7 @@ ShellRoot {
         configStore: cfgStore
         onWallpaperSettingsRequested: root.launchSettingsApp("background")
         onAiSendRequested: function(promptText) {
-            dock.openAiWithPrompt(promptText);
+            if (dockLoader.item) dockLoader.item.openAiWithPrompt(promptText);
         }
         onWebAppRemoved: function(_slug) {
             launcher.refreshWebApps();
@@ -558,165 +661,207 @@ ShellRoot {
         mediaService: mediaService
     }
 
-    Variants {
-        model: Quickshell.screens
+    Loader {
+        id: topPanelLoader
+        active: !root.isRicelinMode
+        onActiveChanged: {
+            if (!active) {
+                root.notchPinned = false;
+                root.notchExpanded = false;
+                root.notchExpandedHeight = 0;
+            }
+        }
+        sourceComponent: Component {
+            Variants {
+                model: Quickshell.screens
 
-        TopPanel {
-            required property var modelData
-            screen: modelData
-            configStore: cfgStore
-            notificationService: notifService
-            kdeConnectService: kdeConnectService
-            bluetoothService: bluetoothService
-            parcelService: parcelService
-            brightnessService: brightnessService
-            powerService: powerService
-            windowSyncRevision: root.windowSyncRevision
-            forceNotchOpen: root.notchPinned
-            requestedNotchTab: root.requestedNotchTab
-            onNotchStateChanged: function(expanded, expandedHeight) {
-                root.notchExpanded = expanded;
-                root.notchExpandedHeight = expandedHeight;
-            }
-            onPinnedStateChanged: function(pinned) {
-                root.notchPinned = pinned;
-            }
-            onLauncherRequested: launcher.toggle()
-            onOverviewRequested: {
-                launcher.hide();
-                quickSettings.hide();
-                root.notchPinned = false;
-                soundPopover.hide();
-                bluetoothPopover.hide();
-                parcelPopover.hide();
-                powerPopover.hide();
-                displayModeSwitcher.close();
-                snapOverlay.hideAll();
-                missionControl.toggle();
-            }
-            onNotificationsRequested: {
-                quickSettings.hide();
-                soundPopover.hide();
-                bluetoothPopover.hide();
-                parcelPopover.hide();
-                powerPopover.hide();
-                root.notchPinned = !root.notchPinned;
-                if (root.notchPinned) {
-                    notifService.markAllRead();
+                TopPanel {
+                    required property var modelData
+                    screen: modelData
+                    configStore: cfgStore
+                    notificationService: notifService
+                    kdeConnectService: kdeConnectService
+                    bluetoothService: bluetoothService
+                    parcelService: parcelService
+                    brightnessService: brightnessService
+                    powerService: powerService
+                    windowSyncRevision: root.windowSyncRevision
+                    forceNotchOpen: root.notchPinned
+                    requestedNotchTab: root.requestedNotchTab
+                    onNotchStateChanged: function(expanded, expandedHeight) {
+                        root.notchExpanded = expanded;
+                        root.notchExpandedHeight = expandedHeight;
+                    }
+                    onPinnedStateChanged: function(pinned) {
+                        root.notchPinned = pinned;
+                    }
+                    onLauncherRequested: launcher.toggle()
+                    onOverviewRequested: {
+                        launcher.hide();
+                        quickSettings.hide();
+                        root.notchPinned = false;
+                        soundPopover.hide();
+                        bluetoothPopover.hide();
+                        parcelPopover.hide();
+                        powerPopover.hide();
+                        displayModeSwitcher.close();
+                        snapOverlay.hideAll();
+                        missionControl.toggle();
+                    }
+                    onNotificationsRequested: {
+                        quickSettings.hide();
+                        soundPopover.hide();
+                        bluetoothPopover.hide();
+                        parcelPopover.hide();
+                        powerPopover.hide();
+                        root.notchPinned = !root.notchPinned;
+                        if (root.notchPinned) {
+                            notifService.markAllRead();
+                        }
+                    }
+                    onQuickSettingsRequested: {
+                        root.notchPinned = false;
+                        soundPopover.hide();
+                        bluetoothPopover.hide();
+                        parcelPopover.hide();
+                        powerPopover.hide();
+                        quickSettings.toggle();
+                    }
+                    onSettingsRequested: {
+                        quickSettings.hide();
+                        root.notchPinned = false;
+                        soundPopover.hide();
+                        powerPopover.hide();
+                        root.launchSettingsApp("");
+                    }
+                    onSettingsBackgroundRequested: {
+                        quickSettings.hide();
+                        root.notchPinned = false;
+                        soundPopover.hide();
+                        powerPopover.hide();
+                        root.launchSettingsApp("background");
+                    }
+                    onSettingsTabRequested: function(tabId) {
+                        quickSettings.hide();
+                        root.notchPinned = false;
+                        soundPopover.hide();
+                        powerPopover.hide();
+                        root.launchSettingsApp(tabId);
+                    }
+                    onLockRequested: {
+                        launcher.hide();
+                        quickSettings.hide();
+                        root.notchPinned = false;
+                        soundPopover.hide();
+                        bluetoothPopover.hide();
+                        parcelPopover.hide();
+                        powerPopover.hide();
+                        displayModeSwitcher.close();
+                        capturePanel.hide();
+                        windowSwitcher.cancel(false);
+                        lockOverlay.lock();
+                    }
+                    onWifiRequested: {
+                        root.notchPinned = false;
+                        soundPopover.hide();
+                        bluetoothPopover.hide();
+                        powerPopover.hide();
+                        quickSettings.showWifi();
+                    }
+                    onBluetoothRequested: {
+                        quickSettings.hide();
+                        root.notchPinned = false;
+                        soundPopover.hide();
+                        powerPopover.hide();
+                        bluetoothPopover.toggle();
+                    }
+                    onAskAiRequested: {
+                        quickSettings.hide();
+                        root.notchPinned = false;
+                        soundPopover.hide();
+                        powerPopover.hide();
+                        launcher.showWithQuery("ai: ");
+                    }
+                    onSendNoteToAiRequested: function(noteText) {
+                        quickSettings.hide();
+                        root.notchPinned = false;
+                        soundPopover.hide();
+                        powerPopover.hide();
+                        const cleaned = (noteText || "").trim();
+                        launcher.showWithQuery(cleaned !== "" ? ("ai: " + cleaned) : "ai: ");
+                    }
+                    onSnapLayoutsRequested: function(anchorX, anchorY) {
+                        quickSettings.hide();
+                        root.notchPinned = false;
+                        soundPopover.hide();
+                        powerPopover.hide();
+                        snapOverlay.toggleLayouts(anchorX, anchorY);
+                    }
+                    onSoundPopoverRequested: function(expandMic) {
+                        quickSettings.hide();
+                        root.notchPinned = false;
+                        bluetoothPopover.hide();
+                        parcelPopover.hide();
+                        powerPopover.hide();
+                        soundPopover.toggle(expandMic);
+                    }
+                    onParcelRequested: {
+                        quickSettings.hide();
+                        root.notchPinned = false;
+                        soundPopover.hide();
+                        bluetoothPopover.hide();
+                        powerPopover.hide();
+                        parcelPopover.toggle();
+                    }
+                    onPowerRequested: {
+                        quickSettings.hide();
+                        root.notchPinned = false;
+                        soundPopover.hide();
+                        bluetoothPopover.hide();
+                        parcelPopover.hide();
+                        powerPopover.toggle();
+                    }
                 }
-            }
-            onQuickSettingsRequested: {
-                root.notchPinned = false;
-                soundPopover.hide();
-                bluetoothPopover.hide();
-                parcelPopover.hide();
-                powerPopover.hide();
-                quickSettings.toggle();
-            }
-            onSettingsRequested: {
-                quickSettings.hide();
-                root.notchPinned = false;
-                soundPopover.hide();
-                powerPopover.hide();
-                root.launchSettingsApp("");
-            }
-            onSettingsBackgroundRequested: {
-                quickSettings.hide();
-                root.notchPinned = false;
-                soundPopover.hide();
-                powerPopover.hide();
-                root.launchSettingsApp("background");
-            }
-            onSettingsTabRequested: function(tabId) {
-                quickSettings.hide();
-                root.notchPinned = false;
-                soundPopover.hide();
-                powerPopover.hide();
-                root.launchSettingsApp(tabId);
-            }
-            onLockRequested: {
-                launcher.hide();
-                quickSettings.hide();
-                root.notchPinned = false;
-                soundPopover.hide();
-                bluetoothPopover.hide();
-                parcelPopover.hide();
-                powerPopover.hide();
-                displayModeSwitcher.close();
-                capturePanel.hide();
-                windowSwitcher.cancel(false);
-                lockOverlay.lock();
-            }
-            onWifiRequested: {
-                root.notchPinned = false;
-                soundPopover.hide();
-                bluetoothPopover.hide();
-                powerPopover.hide();
-                quickSettings.showWifi();
-            }
-            onBluetoothRequested: {
-                quickSettings.hide();
-                root.notchPinned = false;
-                soundPopover.hide();
-                powerPopover.hide();
-                bluetoothPopover.toggle();
-            }
-            onAskAiRequested: {
-                quickSettings.hide();
-                root.notchPinned = false;
-                soundPopover.hide();
-                powerPopover.hide();
-                launcher.showWithQuery("ai: ");
-            }
-            onSendNoteToAiRequested: function(noteText) {
-                quickSettings.hide();
-                root.notchPinned = false;
-                soundPopover.hide();
-                powerPopover.hide();
-                const cleaned = (noteText || "").trim();
-                launcher.showWithQuery(cleaned !== "" ? ("ai: " + cleaned) : "ai: ");
-            }
-            onSnapLayoutsRequested: function(anchorX, anchorY) {
-                quickSettings.hide();
-                root.notchPinned = false;
-                soundPopover.hide();
-                powerPopover.hide();
-                snapOverlay.toggleLayouts(anchorX, anchorY);
-            }
-            onSoundPopoverRequested: function(expandMic) {
-                quickSettings.hide();
-                root.notchPinned = false;
-                bluetoothPopover.hide();
-                parcelPopover.hide();
-                powerPopover.hide();
-                soundPopover.toggle(expandMic);
-            }
-            onParcelRequested: {
-                quickSettings.hide();
-                root.notchPinned = false;
-                soundPopover.hide();
-                bluetoothPopover.hide();
-                powerPopover.hide();
-                parcelPopover.toggle();
-            }
-            onPowerRequested: {
-                quickSettings.hide();
-                root.notchPinned = false;
-                soundPopover.hide();
-                bluetoothPopover.hide();
-                parcelPopover.hide();
-                powerPopover.toggle();
             }
         }
     }
 
-    Dock {
-        id: dock
-        configStore: cfgStore
-        mediaService: mediaService
-        windowSyncRevision: root.windowSyncRevision
-        onAiScreenAnnotationRequested: function(payload) {
-            screenAnnotationOverlay.handleEvent(payload);
+    Loader {
+        id: dockLoader
+        active: !root.isRicelinMode
+        sourceComponent: Component {
+            Dock {
+                configStore: cfgStore
+                mediaService: mediaService
+                windowSyncRevision: root.windowSyncRevision
+                onAiScreenAnnotationRequested: function(payload) {
+                    screenAnnotationOverlay.handleEvent(payload);
+                }
+            }
+        }
+    }
+
+    Loader {
+        id: ricelinLoader
+        active: root.isRicelinMode
+        source: "ricelin/RicelinRoot.qml"
+        onLoaded: {
+            if (!item) return;
+            item.configStore = cfgStore;
+            item.notifService = notifService;
+        }
+    }
+
+    Connections {
+        target: ricelinLoader.item
+        ignoreUnknownSignals: true
+        function onRequestBarStyle(style) {
+            if (cfgStore.isValidBarStyle(style)) {
+                cfgStore.setBarStyle(style);
+            }
+        }
+        function onRequestOpenNativeSettings() {
+            root.launchSettingsApp("");
         }
     }
 
@@ -738,8 +883,8 @@ ShellRoot {
     SidrCompanionStage {
         id: companionStage
         configStore: cfgStore
-        buddyState: dock.aiBuddyState
-        toolName: dock.aiBuddyTool
+        buddyState: dockLoader.item ? dockLoader.item.aiBuddyState : "idle"
+        toolName: dockLoader.item ? dockLoader.item.aiBuddyTool : ""
         sidebarOpen: cfgStore.aiGameModeSidebar
         onToggleAskRequested: cursorAskBar.open = !cursorAskBar.open
         onTogglePanelRequested: companionPanel.open = !companionPanel.open
@@ -769,7 +914,7 @@ ShellRoot {
         }
         onOpenInDockRequested: function(promptText) {
             cursorAskBar.open = false;
-            dock.openAiWithPrompt(promptText);
+            if (dockLoader.item) dockLoader.item.openAiWithPrompt(promptText);
         }
     }
 
@@ -813,7 +958,7 @@ ShellRoot {
             capturePanel.show();
         }
         onAiAskRequested: function(promptText) {
-            dock.openAiWithPrompt(promptText);
+            if (dockLoader.item) dockLoader.item.openAiWithPrompt(promptText);
         }
         onWebAppChanged: desktopCanvas.refreshDesktopMetadata()
     }
@@ -852,10 +997,10 @@ ShellRoot {
         id: lockOverlay
         configStore: cfgStore
         mediaService: mediaService
-        aiPendingApproval: dock.aiPendingApproval
-        aiPendingApprovalCount: dock.aiPendingApprovalCount
-        aiBuddyState: dock.aiBuddyState
-        aiBuddyTool: dock.aiBuddyTool
+        aiPendingApproval: dockLoader.item ? dockLoader.item.aiPendingApproval : false
+        aiPendingApprovalCount: dockLoader.item ? dockLoader.item.aiPendingApprovalCount : 0
+        aiBuddyState: dockLoader.item ? dockLoader.item.aiBuddyState : "idle"
+        aiBuddyTool: dockLoader.item ? dockLoader.item.aiBuddyTool : ""
     }
 
     SoundPopover {
@@ -867,7 +1012,7 @@ ShellRoot {
         id: trafficLights
         configStore: cfgStore
         windowSyncRevision: root.windowSyncRevision
-        suppressed: quickSettings.open || root.notchExpanded || launcher.open || capturePanel.open || soundPopover.open || powerPopover.open || bluetoothPopover.open || parcelPopover.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen || missionControl.open || dock.aiPopupOpen || storeLoader.active
+        suppressed: quickSettings.open || root.notchExpanded || launcher.open || capturePanel.open || soundPopover.open || powerPopover.open || bluetoothPopover.open || parcelPopover.open || snapOverlay.layoutsOpen || snapOverlay.assistOpen || missionControl.open || (dockLoader.item ? dockLoader.item.aiPopupOpen : false) || storeLoader.active
     }
 
     MissionControl {
@@ -1013,13 +1158,33 @@ ShellRoot {
             launcher.hide();
         }
 
+        function setBarStyle(style: string): void {
+            const norm = String(style || "").trim();
+            if (!cfgStore.isValidBarStyle(norm)) return;
+            cfgStore.setBarStyle(norm);
+        }
+
+        function cycleBarStyle(): void {
+            const styles = ["minimal-pills", "liquid", "ricelin"];
+            const idx = styles.indexOf(cfgStore.barStyle);
+            const next = styles[(idx + 1) % styles.length];
+            cfgStore.setBarStyle(next);
+        }
+
         function showVolumeOsd(): void {
+            if (root.isRicelinMode) return;
             volumeOsd.trigger();
         }
 
         function toggleNotifications(): void {
             quickSettings.hide();
             soundPopover.hide();
+            if (root.isRicelinMode) {
+                if (ricelinLoader.item && typeof ricelinLoader.item.toggleSurface === "function") {
+                    ricelinLoader.item.toggleSurface("", "link");
+                }
+                return;
+            }
             root.notchPinned = !root.notchPinned;
             if (root.notchPinned) {
                 notifService.markAllRead();
@@ -1160,7 +1325,7 @@ ShellRoot {
         }
 
         function toggleMusicPopup(): void {
-            dock.toggleMusicPopup();
+            if (dockLoader.item) dockLoader.item.toggleMusicPopup();
         }
 
         function toggleSoundPopover(expandMic: bool): void {
@@ -1198,7 +1363,7 @@ ShellRoot {
             root.notchPinned = false;
             launcher.hide();
             soundPopover.hide();
-            dock.toggleAiPopup();
+            if (dockLoader.item) dockLoader.item.toggleAiPopup();
         }
 
         function openAiOverlayWith(noteText: string): void {
@@ -1206,7 +1371,7 @@ ShellRoot {
             root.notchPinned = false;
             launcher.hide();
             soundPopover.hide();
-            dock.openAiWithPrompt((noteText || "").trim());
+            if (dockLoader.item) dockLoader.item.openAiWithPrompt((noteText || "").trim());
         }
 
         function handleAiAgentEvent(payloadJson: string): void {
@@ -1244,7 +1409,7 @@ ShellRoot {
                     }
                 }
             } catch (e) {}
-            dock.handleAiAgentEvent(raw);
+            if (dockLoader.item) dockLoader.item.handleAiAgentEvent(raw);
         }
 
         function toggleCompanionBar(): void {
@@ -1359,7 +1524,7 @@ ShellRoot {
         }
 
         function dockTargetFor(spec: string): string {
-            return dock.targetPointForSpec(spec);
+            return dockLoader.item ? dockLoader.item.targetPointForSpec(spec) : "";
         }
 
         function lockScreen(): void {

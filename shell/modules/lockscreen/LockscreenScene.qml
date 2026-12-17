@@ -32,10 +32,14 @@ Item {
         { key: "media", title: "Media player" },
         { key: "login", title: "Login" },
         { key: "visualizer", title: "Audio visualizer" },
+        { key: "mondClock", title: "Mond Day & Clock" },
+        { key: "mondMedia", title: "Mond Media" },
+        { key: "mondWeather", title: "Mond Weather" },
+        { key: "mondTrash", title: "Mond Recycle Bin" },
         ...Actions.available.map(action => ({ key: "shortcut:" + action.id, title: action.label }))
     ]
     readonly property var widgetStack: {
-        const defaults = ["login", "media", "clock",
+        const defaults = ["login", "media", "clock", "mondMedia", "mondClock", "mondWeather", "mondTrash",
             ...Actions.available.map(action => "shortcut:" + action.id).reverse(), "visualizer"];
         return [...new Set([...Array.from(settings.widgetOrder ?? []), ...defaults])].filter(key => defaults.includes(key));
     }
@@ -106,6 +110,10 @@ Item {
         case "media": return playerContainer;
         case "login": return passwordContainer;
         case "visualizer": return visualizer;
+        case "mondClock": return mondClockContainer;
+        case "mondMedia": return mondMediaContainer;
+        case "mondWeather": return mondWeatherContainer;
+        case "mondTrash": return mondTrashContainer;
         default: return shortcutWidgets[key.slice(9)];
         }
     }
@@ -126,7 +134,8 @@ Item {
         if (activeEditHandle?.widget === widget)
             return activeEditHandle.draft;
 
-        const bounds = key === "clock" ? Qt.rect(widget.baseX, widget.baseY, widget.width, widget.height)
+        const bounds = (key === "clock" || key.startsWith("mond"))
+            ? Qt.rect(widget.baseX, widget.baseY, widget.width, widget.height)
             : Qt.rect(widget.baseX, widget.baseY, widget.baseWidth * widget.baseScale, widget.baseHeight * widget.baseScale);
         if (!Customization.parts[key])
             return bounds;
@@ -182,6 +191,15 @@ Item {
         }
         if (key.startsWith("shortcut:")) {
             placeShortcut(key.slice(9), widget, x, y, requestedWidth);
+            return;
+        }
+        if (key.startsWith("mond")) {
+            const nextScale = Math.max(50, Math.min(200, Math.round(requestedWidth * 100 / (Math.max(1, widget.baseWidth) * designScale))));
+            const scalePatch = resizing ? { [key + "Scale"]: nextScale, [key + "Frame"]: "{}" } : {};
+            layoutEdited(Object.assign(anchorChange, scalePatch, {
+                [key + "X"]: Math.max(0, Math.min(1, x / Math.max(1, width - requestedWidth))),
+                [key + "Y"]: Math.max(0, Math.min(1, y / Math.max(1, height - requestedHeight)))
+            }));
             return;
         }
         const frameSize = key === "clock"
@@ -341,6 +359,76 @@ Item {
         }
 
         onRejectionFinished: root.rejectionFinished()
+    }
+
+    Widgets.LockscreenMondClock {
+        id: mondClockContainer
+        z: root.widgetDepth("mondClock")
+        settings: root.settings
+        visible: root.settings.mondClockVisible === true
+        live: !root.miniature
+        readonly property real baseScale: Placement.fit(baseWidth, baseHeight, parent.width, parent.height,
+            root.designScale * requestedScale, 32 * root.designScale)
+        readonly property real baseX: root.coordinate(root.settings.mondClockX, "center", parent.width, width)
+        readonly property real baseY: root.coordinate(root.settings.mondClockY, "top", parent.height, height)
+        readonly property rect bounds: root.visualBounds("mondClock", mondClockContainer)
+        x: bounds.x
+        y: bounds.y
+        renderScale: root.activeEditHandle?.widget === mondClockContainer && root.activeEditHandle.resizing
+            ? root.activeEditHandle.draft.width / Math.max(1, baseWidth) : baseScale
+    }
+
+    Widgets.LockscreenMondMedia {
+        id: mondMediaContainer
+        z: root.widgetDepth("mondMedia")
+        settings: root.settings
+        sample: root.preview
+        interactive: !root.editing && !root.miniature
+        visible: root.settings.mondMediaVisible === true && (sample || hasPlayer)
+        readonly property real baseScale: Placement.fit(baseWidth, baseHeight, parent.width, parent.height,
+            root.designScale * requestedScale, 32 * root.designScale)
+        readonly property real baseX: root.coordinate(root.settings.mondMediaX, "center", parent.width, width)
+        readonly property real baseY: root.coordinate(root.settings.mondMediaY, "center", parent.height, height)
+        readonly property rect bounds: root.visualBounds("mondMedia", mondMediaContainer)
+        x: bounds.x
+        y: bounds.y
+        renderScale: root.activeEditHandle?.widget === mondMediaContainer && root.activeEditHandle.resizing
+            ? root.activeEditHandle.draft.width / Math.max(1, baseWidth) : baseScale
+    }
+
+    Widgets.LockscreenMondWeather {
+        id: mondWeatherContainer
+        z: root.widgetDepth("mondWeather")
+        settings: root.settings
+        sample: root.preview
+        interactive: !root.editing && !root.miniature
+        visible: root.settings.mondWeatherVisible === true
+        readonly property real baseScale: Placement.fit(baseWidth, baseHeight, parent.width, parent.height,
+            root.designScale * requestedScale, 32 * root.designScale)
+        readonly property real baseX: root.coordinate(root.settings.mondWeatherX, "left", parent.width, width)
+        readonly property real baseY: root.coordinate(root.settings.mondWeatherY, "bottom", parent.height, height)
+        readonly property rect bounds: root.visualBounds("mondWeather", mondWeatherContainer)
+        x: bounds.x
+        y: bounds.y
+        renderScale: root.activeEditHandle?.widget === mondWeatherContainer && root.activeEditHandle.resizing
+            ? root.activeEditHandle.draft.width / Math.max(1, baseWidth) : baseScale
+    }
+
+    Widgets.LockscreenMondTrash {
+        id: mondTrashContainer
+        z: root.widgetDepth("mondTrash")
+        settings: root.settings
+        sample: root.preview
+        visible: root.settings.mondTrashVisible === true
+        readonly property real baseScale: Placement.fit(baseWidth, baseHeight, parent.width, parent.height,
+            root.designScale * requestedScale, 32 * root.designScale)
+        readonly property real baseX: root.coordinate(root.settings.mondTrashX, "right", parent.width, width)
+        readonly property real baseY: root.coordinate(root.settings.mondTrashY, "bottom", parent.height, height)
+        readonly property rect bounds: root.visualBounds("mondTrash", mondTrashContainer)
+        x: bounds.x
+        y: bounds.y
+        renderScale: root.activeEditHandle?.widget === mondTrashContainer && root.activeEditHandle.resizing
+            ? root.activeEditHandle.draft.width / Math.max(1, baseWidth) : baseScale
     }
 
     Repeater {
@@ -508,9 +596,9 @@ Item {
                         else if (root.activeEditHandle === handle)
                             root.activeEditHandle = null;
                     }
-                    freeResize: modelData.key !== "clock" && !modelData.key.startsWith("shortcut:")
-                    minimumWidth: root.designScale * ({ media: 210, login: 168, clock: 28 }[modelData.key] ?? 36)
-                    minimumHeight: root.designScale * ({ media: 76, login: 58, clock: 34 }[modelData.key] ?? 36)
+                    freeResize: modelData.key !== "clock" && !modelData.key.startsWith("mond") && !modelData.key.startsWith("shortcut:")
+                    minimumWidth: root.designScale * ({ media: 210, login: 168, clock: 28, mondClock: 140, mondMedia: 140, mondWeather: 100, mondTrash: 90 }[modelData.key] ?? 36)
+                    minimumHeight: root.designScale * ({ media: 76, login: 58, clock: 34, mondClock: 60, mondMedia: 48, mondWeather: 36, mondTrash: 36 }[modelData.key] ?? 36)
                     onDone: (x, y, width, height, resizing) => root.placeWidget(modelData.key, widget, x, y, width, height, resizing)
                 }
             }

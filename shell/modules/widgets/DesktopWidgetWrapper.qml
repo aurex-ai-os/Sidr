@@ -14,22 +14,28 @@ Item {
     property int gridSize: 16
     property real boundsWidth: 1920
     property real boundsHeight: 1080
-    property real minWidgetWidth: 236
-    property real maxWidgetWidth: 520
+    property real minWidgetWidth: 220
+    property real maxWidgetWidth: 640
     property real defaultHeight: 140
     property string sizePreset: "medium" // "compact" | "medium" | "expanded"
     property real customWidth: 0
     property real customHeight: 0
+    property bool frameless: false
+    property bool showFramelessToggle: false
+    property real compactWidth: 264
+    property real mediumWidth: 316
+    property real expandedWidth: 388
 
     default property alias content: contentSlot.data
 
     signal geometryCommitted(string id, real nx, real ny, real nw, real nh, string preset)
     signal disableRequested(string id)
+    signal toggleFramelessRequested(string id)
     signal editModeRequested()
     signal resetLayoutRequested()
     signal contextMenuRequested(string id, real gx, real gy)
 
-    readonly property real presetWidth: wrap.sizePreset === "compact" ? 264 : (wrap.sizePreset === "expanded" ? 388 : 316)
+    readonly property real presetWidth: wrap.sizePreset === "compact" ? wrap.compactWidth : (wrap.sizePreset === "expanded" ? wrap.expandedWidth : wrap.mediumWidth)
     readonly property real targetWidth: wrap.customWidth > 0 ? Math.max(wrap.minWidgetWidth, Math.min(wrap.maxWidgetWidth, wrap.customWidth)) : wrap.presetWidth
     readonly property real naturalContentHeight: contentSlot.childrenRect.height > 0 ? contentSlot.childrenRect.height : wrap.defaultHeight
 
@@ -60,7 +66,7 @@ Item {
     Item {
         id: contentSlot
         anchors.fill: parent
-        clip: true
+        clip: !wrap.frameless
     }
 
     // Normal state right-click listener for per-widget context menu
@@ -197,6 +203,31 @@ Item {
                 }
 
                 Rectangle {
+                    visible: wrap.showFramelessToggle
+                    implicitWidth: frameTxt.implicitWidth + 10
+                    implicitHeight: 18
+                    radius: 6
+                    color: wrap.frameless ? Tokens.accentMauve : Tokens.hover
+
+                    Text {
+                        id: frameTxt
+                        anchors.centerIn: parent
+                        text: wrap.frameless ? "Flat" : "Card"
+                        font.family: Tokens.fontMono
+                        font.pixelSize: 9
+                        font.weight: Font.Bold
+                        color: wrap.frameless ? Tokens.accentText : Tokens.subtext1
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: wrap.toggleFramelessRequested(wrap.widgetId)
+                    }
+                }
+
+                Rectangle {
                     implicitWidth: 18
                     implicitHeight: 18
                     radius: 9
@@ -272,7 +303,9 @@ Item {
                 }
                 onReleased: function() {
                     const snapW = wrap.customWidth;
-                    wrap.sizePreset = snapW <= 285 ? "compact" : (snapW >= 355 ? "expanded" : "medium");
+                    const midLow = (wrap.compactWidth + wrap.mediumWidth) * 0.5;
+                    const midHigh = (wrap.mediumWidth + wrap.expandedWidth) * 0.5;
+                    wrap.sizePreset = snapW <= midLow ? "compact" : (snapW >= midHigh ? "expanded" : "medium");
                     wrap.geometryCommitted(wrap.widgetId, wrap.x, wrap.y, wrap.customWidth, wrap.customHeight, wrap.sizePreset);
                 }
             }

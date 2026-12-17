@@ -51,7 +51,7 @@ Item {
     property bool showDynamicNotch: true
     property bool clock24h: true
     property string clockFormat: "HH:mm"
-    property string barStyle: "minimal-pills"        // "minimal-pills" | "liquid"
+    property string barStyle: "minimal-pills"        // "minimal-pills" | "liquid" | "ricelin"
     property bool showAiPlaceholder: true
     property bool showDesktopWidgets: true
     property string desktopClockPosition: "top-left" // "top-left" | "top-center" | "top-right"
@@ -60,11 +60,34 @@ Item {
     property bool widgetWeatherEnabled: true
     property bool widgetScratchpadEnabled: true
     property bool widgetRingsEnabled: true
+    property bool widgetMondClockEnabled: false
+    property bool widgetMondMediaEnabled: false
+    property bool widgetMondWeatherEnabled: false
+    property bool widgetMondTrashEnabled: false
     property string widgetClockSize: "medium"
     property string widgetMediaSize: "medium"
     property string widgetWeatherSize: "medium"
     property string widgetScratchpadSize: "medium"
     property string widgetRingsSize: "medium"
+    property string widgetMondClockSize: "medium"
+    property string widgetMondMediaSize: "medium"
+    property string widgetMondWeatherSize: "medium"
+    property string widgetMondTrashSize: "medium"
+    property bool mondStyleFrameless: true
+    property alias mondFrameless: store.mondStyleFrameless
+    property string mondAccentColor: "#e87d1e"
+    property string mondTextColor: ""
+    property bool mondClockStencil: true
+    property bool mondClockUse12h: true
+    property alias mondClock12h: store.mondClockUse12h
+    property bool mondClockShowDashes: true
+    property alias mondClockDashes: store.mondClockShowDashes
+    property string mondWeatherUnit: "F"
+    property string mondWeatherCity: ""
+    property bool mondMediaShowTimes: true
+    property bool mondMediaShowControls: true
+    property string mondTrashLabel: "RECYCLE BIN"
+    property string mondTrashAlign: "right"
     property bool widgetEditMode: false
     property bool showDesktopIcons: true
     property int desktopIconSize: 56
@@ -244,7 +267,17 @@ Item {
     }
 
     function isValidBarStyle(style) {
-        return style === "minimal-pills" || style === "liquid";
+        return style === "minimal-pills" || style === "liquid" || style === "ricelin";
+    }
+
+    function setBarStyle(style) {
+        const norm = String(style || "").trim();
+        if (!store.isValidBarStyle(norm)) return false;
+        if (store.barStyle !== norm) {
+            store.barStyle = norm;
+        }
+        store.saveConfig();
+        return true;
     }
 
     function isValidBarPosition(pos) {
@@ -328,11 +361,31 @@ Item {
         store.widgetWeatherEnabled = true;
         store.widgetScratchpadEnabled = true;
         store.widgetRingsEnabled = true;
+        store.widgetMondClockEnabled = false;
+        store.widgetMondMediaEnabled = false;
+        store.widgetMondWeatherEnabled = false;
+        store.widgetMondTrashEnabled = false;
         store.widgetClockSize = "medium";
         store.widgetMediaSize = "medium";
         store.widgetWeatherSize = "medium";
         store.widgetScratchpadSize = "medium";
         store.widgetRingsSize = "medium";
+        store.widgetMondClockSize = "medium";
+        store.widgetMondMediaSize = "medium";
+        store.widgetMondWeatherSize = "medium";
+        store.widgetMondTrashSize = "medium";
+        store.mondStyleFrameless = true;
+        store.mondAccentColor = "#e87d1e";
+        store.mondTextColor = "";
+        store.mondClockStencil = true;
+        store.mondClockUse12h = true;
+        store.mondClockShowDashes = true;
+        store.mondWeatherUnit = "F";
+        store.mondWeatherCity = "";
+        store.mondMediaShowTimes = true;
+        store.mondMediaShowControls = true;
+        store.mondTrashLabel = "RECYCLE BIN";
+        store.mondTrashAlign = "right";
         store.showDesktopIcons = true;
         store.desktopIconSize = 56;
         store.desktopGridSpacing = 24;
@@ -552,11 +605,33 @@ Item {
             store.widgetWeatherEnabled = (typeof panel.widget_weather_enabled === "boolean") ? panel.widget_weather_enabled : true;
             store.widgetScratchpadEnabled = (typeof panel.widget_scratchpad_enabled === "boolean") ? panel.widget_scratchpad_enabled : true;
             store.widgetRingsEnabled = (typeof panel.widget_rings_enabled === "boolean") ? panel.widget_rings_enabled : true;
+            store.widgetMondClockEnabled = (typeof panel.widget_mond_clock_enabled === "boolean") ? panel.widget_mond_clock_enabled : false;
+            store.widgetMondMediaEnabled = (typeof panel.widget_mond_media_enabled === "boolean") ? panel.widget_mond_media_enabled : false;
+            store.widgetMondWeatherEnabled = (typeof panel.widget_mond_weather_enabled === "boolean") ? panel.widget_mond_weather_enabled : false;
+            store.widgetMondTrashEnabled = (typeof panel.widget_mond_trash_enabled === "boolean") ? panel.widget_mond_trash_enabled : false;
             store.widgetClockSize = (panel.widget_clock_size === "compact" || panel.widget_clock_size === "expanded") ? panel.widget_clock_size : "medium";
             store.widgetMediaSize = (panel.widget_media_size === "compact" || panel.widget_media_size === "expanded") ? panel.widget_media_size : "medium";
             store.widgetWeatherSize = (panel.widget_weather_size === "compact" || panel.widget_weather_size === "expanded") ? panel.widget_weather_size : "medium";
             store.widgetScratchpadSize = (panel.widget_scratchpad_size === "compact" || panel.widget_scratchpad_size === "expanded") ? panel.widget_scratchpad_size : "medium";
             store.widgetRingsSize = (panel.widget_rings_size === "compact" || panel.widget_rings_size === "expanded") ? panel.widget_rings_size : "medium";
+            store.widgetMondClockSize = (panel.widget_mond_clock_size === "compact" || panel.widget_mond_clock_size === "expanded") ? panel.widget_mond_clock_size : "medium";
+            store.widgetMondMediaSize = (panel.widget_mond_media_size === "compact" || panel.widget_mond_media_size === "expanded") ? panel.widget_mond_media_size : "medium";
+            store.widgetMondWeatherSize = (panel.widget_mond_weather_size === "compact" || panel.widget_mond_weather_size === "expanded") ? panel.widget_mond_weather_size : "medium";
+            store.widgetMondTrashSize = (panel.widget_mond_trash_size === "compact" || panel.widget_mond_trash_size === "expanded") ? panel.widget_mond_trash_size : "medium";
+            store.mondStyleFrameless = (typeof panel.mond_frameless === "boolean") ? panel.mond_frameless : true;
+            store.mondAccentColor = ThemePalette.isValidHex(panel.mond_accent_color) ? panel.mond_accent_color : "#e87d1e";
+            store.mondTextColor = (typeof panel.mond_text_color === "string" && (panel.mond_text_color === "" || ThemePalette.isValidHex(panel.mond_text_color)))
+                                  ? panel.mond_text_color : "";
+            store.mondClockStencil = (typeof panel.mond_clock_stencil === "boolean") ? panel.mond_clock_stencil : true;
+            store.mondClockUse12h = (typeof panel.mond_clock_12h === "boolean") ? panel.mond_clock_12h : true;
+            store.mondClockShowDashes = (typeof panel.mond_clock_dashes === "boolean") ? panel.mond_clock_dashes : true;
+            store.mondWeatherUnit = (panel.mond_weather_unit === "C") ? "C" : "F";
+            store.mondWeatherCity = (typeof panel.mond_weather_city === "string") ? panel.mond_weather_city.trim() : "";
+            store.mondMediaShowTimes = (typeof panel.mond_media_show_times === "boolean") ? panel.mond_media_show_times : true;
+            store.mondMediaShowControls = (typeof panel.mond_media_show_controls === "boolean") ? panel.mond_media_show_controls : true;
+            store.mondTrashLabel = (typeof panel.mond_trash_label === "string" && panel.mond_trash_label.trim() !== "")
+                                   ? panel.mond_trash_label.trim() : "RECYCLE BIN";
+            store.mondTrashAlign = (panel.mond_trash_align === "left") ? "left" : "right";
             store.showDesktopIcons = (typeof panel.show_desktop_icons === "boolean") ? panel.show_desktop_icons : true;
             const dIconSz = panel.desktop_icon_size;
             store.desktopIconSize = (typeof dIconSz === "number" && dIconSz >= 36 && dIconSz <= 96) ? Math.round(dIconSz) : 56;
@@ -853,11 +928,31 @@ Item {
         baseObj.panel.widget_weather_enabled = store.widgetWeatherEnabled;
         baseObj.panel.widget_scratchpad_enabled = store.widgetScratchpadEnabled;
         baseObj.panel.widget_rings_enabled = store.widgetRingsEnabled;
+        baseObj.panel.widget_mond_clock_enabled = store.widgetMondClockEnabled;
+        baseObj.panel.widget_mond_media_enabled = store.widgetMondMediaEnabled;
+        baseObj.panel.widget_mond_weather_enabled = store.widgetMondWeatherEnabled;
+        baseObj.panel.widget_mond_trash_enabled = store.widgetMondTrashEnabled;
         baseObj.panel.widget_clock_size = store.widgetClockSize;
         baseObj.panel.widget_media_size = store.widgetMediaSize;
         baseObj.panel.widget_weather_size = store.widgetWeatherSize;
         baseObj.panel.widget_scratchpad_size = store.widgetScratchpadSize;
         baseObj.panel.widget_rings_size = store.widgetRingsSize;
+        baseObj.panel.widget_mond_clock_size = store.widgetMondClockSize;
+        baseObj.panel.widget_mond_media_size = store.widgetMondMediaSize;
+        baseObj.panel.widget_mond_weather_size = store.widgetMondWeatherSize;
+        baseObj.panel.widget_mond_trash_size = store.widgetMondTrashSize;
+        baseObj.panel.mond_frameless = store.mondStyleFrameless;
+        baseObj.panel.mond_accent_color = ThemePalette.isValidHex(store.mondAccentColor) ? store.mondAccentColor : "#e87d1e";
+        baseObj.panel.mond_text_color = (store.mondTextColor === "" || ThemePalette.isValidHex(store.mondTextColor)) ? store.mondTextColor : "";
+        baseObj.panel.mond_clock_stencil = store.mondClockStencil;
+        baseObj.panel.mond_clock_12h = store.mondClockUse12h;
+        baseObj.panel.mond_clock_dashes = store.mondClockShowDashes;
+        baseObj.panel.mond_weather_unit = (store.mondWeatherUnit === "C") ? "C" : "F";
+        baseObj.panel.mond_weather_city = String(store.mondWeatherCity || "").trim();
+        baseObj.panel.mond_media_show_times = store.mondMediaShowTimes;
+        baseObj.panel.mond_media_show_controls = store.mondMediaShowControls;
+        baseObj.panel.mond_trash_label = (String(store.mondTrashLabel || "").trim() !== "") ? String(store.mondTrashLabel).trim() : "RECYCLE BIN";
+        baseObj.panel.mond_trash_align = (store.mondTrashAlign === "left") ? "left" : "right";
         baseObj.panel.show_desktop_icons = store.showDesktopIcons;
         baseObj.panel.desktop_icon_size = store.desktopIconSize;
         baseObj.panel.desktop_grid_spacing = store.desktopGridSpacing;
@@ -1100,6 +1195,10 @@ Item {
         else if (widgetId === "weather") store.widgetWeatherEnabled = val;
         else if (widgetId === "scratchpad") store.widgetScratchpadEnabled = val;
         else if (widgetId === "rings") store.widgetRingsEnabled = val;
+        else if (widgetId === "mond_clock") store.widgetMondClockEnabled = val;
+        else if (widgetId === "mond_media") store.widgetMondMediaEnabled = val;
+        else if (widgetId === "mond_weather") store.widgetMondWeatherEnabled = val;
+        else if (widgetId === "mond_trash") store.widgetMondTrashEnabled = val;
         store.scheduleSave();
     }
 
@@ -1110,7 +1209,21 @@ Item {
         else if (widgetId === "weather") store.widgetWeatherSize = p;
         else if (widgetId === "scratchpad") store.widgetScratchpadSize = p;
         else if (widgetId === "rings") store.widgetRingsSize = p;
+        else if (widgetId === "mond_clock") store.widgetMondClockSize = p;
+        else if (widgetId === "mond_media") store.widgetMondMediaSize = p;
+        else if (widgetId === "mond_weather") store.widgetMondWeatherSize = p;
+        else if (widgetId === "mond_trash") store.widgetMondTrashSize = p;
         store.scheduleSave();
+    }
+
+    function applyMondDesktopSuite(enabled) {
+        const on = !!enabled;
+        if (on) store.showDesktopWidgets = true;
+        store.widgetMondClockEnabled = on;
+        store.widgetMondMediaEnabled = on;
+        store.widgetMondWeatherEnabled = on;
+        store.widgetMondTrashEnabled = on;
+        store.saveConfig();
     }
 
     function resetWidgetLayout() {
@@ -1119,11 +1232,19 @@ Item {
         store.widgetWeatherEnabled = true;
         store.widgetScratchpadEnabled = true;
         store.widgetRingsEnabled = true;
+        store.widgetMondClockEnabled = false;
+        store.widgetMondMediaEnabled = false;
+        store.widgetMondWeatherEnabled = false;
+        store.widgetMondTrashEnabled = false;
         store.widgetClockSize = "medium";
         store.widgetMediaSize = "medium";
         store.widgetWeatherSize = "medium";
         store.widgetScratchpadSize = "medium";
         store.widgetRingsSize = "medium";
+        store.widgetMondClockSize = "medium";
+        store.widgetMondMediaSize = "medium";
+        store.widgetMondWeatherSize = "medium";
+        store.widgetMondTrashSize = "medium";
         store.saveConfig();
         store.widgetActionName = "reset";
         store.widgetActionSeq++;
