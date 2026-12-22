@@ -1,10 +1,7 @@
-name: Attach the update counter
-# Settings > About's "Anonymous telemetry": Update & restart downloads `updated` from the latest release, and that file's
-# download count is how many people update. Every release needs the file, so it is attached here as each one is published.
-# A release that already has it is left alone: uploading it again would start its count over.
+name: Attach the update counter (disabled in Sidr fork)
+# Disabled by default in Sidr: logic/updates.luau keeps COUNT_URL empty and about_count=false.
+# Kept as manual workflow_dispatch only so releases do not publish or ping an unused counter asset.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:
@@ -26,6 +23,6 @@ jobs:
           if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx updated; then
             echo "$TAG already has updated: left alone"; exit 0
           fi
-          printf 'Vitreus update counter. See the README: "Counting users".\n' > updated
+          printf 'Sidr update counter (disabled by default).\n' > updated
           gh release upload "$TAG" updated
           echo "attached updated to $TAG"

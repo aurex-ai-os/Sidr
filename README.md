@@ -31,6 +31,12 @@ It runs on **Hyprland**, **niri**, **Umbriel** and **pleamar-wm**.
 ./install.sh
 ```
 
+**Install on other devices:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/aurex-ai-os/Sidr/main/install.sh | sh
+```
+
 Run it again to update. To try Sidr without changing your setup, add `--test` (`./install.sh --test`). More in **[docs/INSTALL.md](docs/INSTALL.md)**.
 
 > **Upstream telemetry disabled:** this Sidr fork disables the upstream `natepayn3/Vitreus` GitHub release download counter ping by default. Nothing is sent to upstream release counters unless explicitly re-enabled.
@@ -66,7 +72,7 @@ Run it again to update. To try Sidr without changing your setup, add `--test` (`
 ./bin/vitreus-report
 ```
 
-It writes a plain-text report with personal details blanked out. If reporting an upstream engine/shell issue, note that you are running the Sidr fork of [natepayn3/Vitreus](https://github.com/natepayn3/Vitreus/issues/new/choose).
+It writes a plain-text report with personal details blanked out. Open an issue at [aurex-ai-os/Sidr](https://github.com/aurex-ai-os/Sidr/issues/new/choose) and attach the report.
 
 ## 📄 License
 
@@ -75,10 +81,10 @@ It writes a plain-text report with personal details blanked out. If reporting an
 ## ⭐ Star History
 
 
-<a href="https://www.star-history.com/?repos=natepayn3%2Fvitreus&type=date&legend=top-left">
+<a href="https://www.star-history.com/?repos=aurex-ai-os%2FSidr&type=date&legend=top-left">
  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=natepayn3/vitreus&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=natepayn3/vitreus&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=natepayn3/vitreus&type=date&legend=top-left" />
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=aurex-ai-os/Sidr&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=aurex-ai-os/Sidr&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=aurex-ai-os/Sidr&type=date&legend=top-left" />
  </picture>
 </a>

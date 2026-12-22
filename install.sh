@@ -48,7 +48,8 @@
 # It never installs a compositor: Vitreus is developed on Hyprland, and needs one that has layer-shell.
 set -eu
 
-repo="${VITREUS_REPO:-https://github.com/natepayn3/Vitreus.git}"
+repo="${SIDR_REPO:-${VITREUS_REPO:-https://github.com/aurex-ai-os/Sidr.git}}"
+branch="${SIDR_BRANCH:-${VITREUS_BRANCH:-main}}"
 # Peek Run, the game: a program of its own, in its own repository (built here with cargo, from its newest release).
 peekrun_repo="${PEEKRUN_REPO:-https://github.com/natepayn3/peekrun.git}"
 pleamar_installer="${PLEAMAR_INSTALLER:-https://raw.githubusercontent.com/k4ditano/pleamar/main/install.sh}"
@@ -1124,7 +1125,7 @@ elif [ -e "$dest" ]; then
 else
     say "fetching Vitreus into $dest"
     run mkdir -p "$(dirname "$dest")"
-    run git clone --quiet --depth 1 "$repo" "$dest"
+    run git clone --quiet --depth 1 --branch "$branch" "$repo" "$dest"
 fi
 
 # ── 4b. the add-ons that live in their own repositories ────────────────────

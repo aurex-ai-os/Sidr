@@ -13,10 +13,9 @@
 # monitors' connector names are blanked out of the file. Read it before you send it: it is plain text.
 set -u
 
-# Upstream Vitreus reference (this build is a Sidr fork — only report upstream issues if reproduced on upstream Vitreus).
-UPSTREAM_REPO_URL="https://github.com/natepayn3/Vitreus/issues/new"
-REPORT_TO=""
-REPO_URL=""
+# Upstream base: MIT-licensed natepayn3/Vitreus.
+REPORT_TO="https://github.com/aurex-ai-os/Sidr/issues/new"
+REPO_URL="https://github.com/aurex-ai-os/Sidr/issues/new"
 
 to_stdout=false
 for a in "$@"; do
@@ -97,7 +96,7 @@ on_exit() {
         {
             printf '\nvitreus-report stopped before it finished, and wrote no report. The last lines it got to:\n'
             tail -n 5 "$raw" 2> /dev/null | redact
-            printf 'Please attach these lines when reporting this Sidr issue (upstream base: natepayn3/Vitreus).\n'
+            printf 'Please attach these lines at %s\n' "$REPO_URL"
         } >&3
     fi
     rm -f "$raw" "$raw.run"
@@ -337,7 +336,6 @@ say ""
 say "It is plain text: open it with any text editor to see exactly what it holds. Your user name, computer name,"
 say "network addresses and monitors' names have been blanked out of it."
 say ""
-say "Note: This build is Sidr (forked from natepayn3/Vitreus). Do not file Sidr-specific"
-say "bugs on the upstream Vitreus tracker unless reproduced on upstream Vitreus:"
-say "    $UPSTREAM_REPO_URL"
+say "To report a Sidr issue, attach this file on GitHub:"
+say "    $REPO_URL"
 say ""

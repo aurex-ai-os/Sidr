@@ -999,11 +999,12 @@ fn main() {
             let bus = Connection::session().expect("session bus");
             let id = notify(&bus, &a, &m).expect("Notify");
             println!("notified: {id}");
+            let owner = notif_owner(&bus);
             let mut builder = MatchRule::builder()
                 .msg_type(zbus::message::Type::Signal)
                 .interface("org.freedesktop.Notifications").unwrap();
-            if let Some(owner) = notif_owner(&bus) {
-                builder = builder.sender(owner.as_str()).unwrap();
+            if let Some(owner) = owner.as_deref() {
+                builder = builder.sender(owner).unwrap();
             }
             let rule = builder.build();
             for msg in MessageIterator::for_match_rule(rule, &bus, None).expect("listen").flatten() {

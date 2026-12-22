@@ -63,7 +63,7 @@ and lists what to add by hand.
 > needed to see what went wrong, and a report is very welcome.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/natepayn3/Vitreus/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/aurex-ai-os/Sidr/main/install.sh | sh
 ```
 
 It asks before each step (`--yes` answers them all, `--dry-run` only says what it would do, `--help` lists the rest),
@@ -87,7 +87,7 @@ For compatibility with upstream paths, Sidr installs into pleamar's shells folde
 it keeps are found from there.
 
 ```sh
-git clone https://github.com/natepayn3/Vitreus.git ~/.config/pleamar/shells/vitreus   # upstream base
+git clone https://github.com/aurex-ai-os/Sidr.git ~/.config/pleamar/shells/vitreus
 cd ~/.config/pleamar/shells/vitreus
 cp palette.default.plm palette.plm          # the lock screen's colours; Sidr rewrites this file from your wallpaper
 cp wm-palette.default.plm wm-palette.plm    # pleamar-wm's window borders; the same

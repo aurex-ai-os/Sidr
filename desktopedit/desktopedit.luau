@@ -1,18 +1,17 @@
 -- The desktop editor's logic: it does what the tiles say, by telling Vitreus (which knows how to start a desktop card that is not running) and the widgets' own scenes.
--- A tile is a position: 0 clock, 1 system monitor, 2 audio visualiser (the bottom edge rising into the music), 3 the Sun Clock, 6 a new sticky note.
--- (the calendar and the reminders, 4 and 5, are cards of desktopcards.plm: they are switched by its own facts, `cal_shown` and `rem_shown`)
+-- A tile is a position: 0 clock, 1 system monitor, 2 audio visualiser (the bottom edge rising into the music), 3 the Sun Clock, 4 calendar, 5 reminders, 6 new sticky note,
+-- 7 Weather (desktopweather), 8 Media (desktopmedia), 9 Trash (desktopcards: tr_shown).
 local EVENTS = { "dclock_toggle", "dsys_toggle", "fw_toggle", "dsun_toggle", false, false, "sticky_new" }
-local CARD_FACT = { [4] = "cal_shown", [5] = "rem_shown" }
+local CARD_FACT = { [4] = "cal_shown", [5] = "rem_shown", [9] = "tr_shown" }
 local SCENES = { "desktopclock", "desktopsysmon", "vitreus", "desktopsun" }
 local SHOWN = { "shown", "shown", "fw_on", "shown" }      -- the fact that says whether each is on (the audio visualiser is Vitreus's own: the bottom edge)
 -- The scenes whose cards can be dragged in place (`fact edit`): they show the cells they take while the editor is open.
 local MOVABLE = { "desktopclock", "desktopsysmon", "desktopsun", "desktopweather", "desktopmedia", "desktopcards", "desktopnotes", "vitreus" }      -- (vitreus: the kept visible clock pill)
--- Native Sidr widget scenes (Weather/Media live in their own scenes; Trash is folded into desktopcards as `tr_shown`).
--- NOTE: desktopedit.plm currently declares shelf tiles on0..on5 only; add shelf tile slots in desktopedit.plm to toggle these directly from the shelf UI.
+-- Native Sidr widget scenes wired to shelf tiles 7 (on6), 8 (on7), and 9 (on8).
 local SIDR_WIDGETS = {
-    { scene = "desktopweather", entry = "desktopweather/desktopweather.plm", label = "Weather", fact = "shown" },
-    { scene = "desktopmedia",   entry = "desktopmedia/desktopmedia.plm",     label = "Media",   fact = "shown" },
-    { scene = "desktopcards",   entry = "desktopcards/desktopcards.plm",     label = "Trash",   fact = "tr_shown" },
+    [7] = { scene = "desktopweather", entry = "desktopweather/desktopweather.plm", label = "Weather", fact = "shown",    on_fact = "on6" },
+    [8] = { scene = "desktopmedia",   entry = "desktopmedia/desktopmedia.plm",     label = "Media",   fact = "shown",    on_fact = "on7" },
+    [9] = { scene = "desktopcards",   entry = "desktopcards/desktopcards.plm",     label = "Trash",   fact = "tr_shown", on_fact = "on8" },
 }
 
 local function refresh()
@@ -21,16 +20,27 @@ local function refresh()
             fact["on" .. (i - 1)] = code == 0 and (out or ""):match("true") ~= nil
         end)
     end
+    for tile, w in pairs(SIDR_WIDGETS) do
+        if tile ~= 9 then
+            run("pleamar", { "--say", w.scene, "get " .. w.fact }, function(out, code)
+                fact[w.on_fact] = code == 0 and (out or ""):match("true") ~= nil
+            end)
+        end
+    end
 end
 
-local CARDS_PLM = '$HOME/.config/pleamar/shells/vitreus/desktopcards/desktopcards.plm'
+local SHELL_DIR = '$HOME/.config/pleamar/shells/vitreus/'
+local function start_scene(rel_plm)
+    run("sh", { "-c", 'PATH="$HOME/.local/bin:$PATH" vitreus-keep "' .. SHELL_DIR .. rel_plm .. '" >/dev/null 2>&1 &' }, function() end)
+end
 local function start_cards()
-    run("sh", { "-c", 'PATH="$HOME/.local/bin:$PATH" vitreus-keep "' .. CARDS_PLM .. '" >/dev/null 2>&1 &' }, function() end)
+    start_scene("desktopcards/desktopcards.plm")
 end
 local function refresh_cards()
     for tile, key in pairs(CARD_FACT) do
+        local on_key = (tile == 9) and "on8" or ("on" .. tile)
         run("pleamar", { "--say", "desktopcards", "get " .. key }, function(out, code)
-            fact["on" .. tile] = code == 0 and (out or ""):match("true") ~= nil
+            fact[on_key] = code == 0 and (out or ""):match("true") ~= nil
         end)
     end
 end
@@ -126,7 +136,7 @@ on("tile_do", function(i)
     local n = math.floor((tonumber(i) or 0) + 0.5)
     local key = CARD_FACT[n]
     if key then
-        -- a card of the calendar / reminders scene: ask how it is, switch it (starting the scene first when it is not running)
+        -- a card of desktopcards (calendar, reminders, or Sidr Mond Trash): ask how it is, switch it (starting the scene first when not running)
         run("pleamar", { "--say", "desktopcards", "get " .. key }, function(out, code)
             if code ~= 0 then
                 start_cards()
@@ -144,6 +154,26 @@ on("tile_do", function(i)
             local on = (out or ""):match("true") ~= nil
             run("pleamar", { "--say", "desktopcards", "fact " .. key .. " " .. (on and "false" or "true") }, function() end)
             after(300, refresh_cards)
+        end)
+        return
+    end
+    local sidr = SIDR_WIDGETS[n]
+    if sidr then
+        run("pleamar", { "--say", sidr.scene, "get " .. sidr.fact }, function(out, code)
+            if code ~= 0 then
+                start_scene(sidr.entry)
+                local function when_up(tries)
+                    run("pleamar", { "--say", sidr.scene, "fact " .. sidr.fact .. " true", "fact edit true" }, function(o, c)
+                        if c == 0 and (o or ""):find("?", 1, true) ~= 1 then return after(400, refresh) end
+                        if tries < 30 then after(300, function() when_up(tries + 1) end) end
+                    end)
+                end
+                after(500, function() when_up(0) end)
+                return
+            end
+            local on = (out or ""):match("true") ~= nil
+            run("pleamar", { "--say", sidr.scene, "fact " .. sidr.fact .. " " .. (on and "false" or "true") }, function() end)
+            after(300, refresh)
         end)
         return
     end

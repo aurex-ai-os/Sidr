@@ -60,13 +60,16 @@ scene DesktopEdit {
     fact shy0 = 0
     fact emon = -1             // which monitor shows the shelf (`screen.index`; -1: the first)
     text emon_name = ""        // the monitor by name, when the one asking numbers them otherwise (pleamar-wm): the logic turns it into `emon`
-    fact hov = -1              // the tile under the pointer (-1 none, 5 Done)
+    fact hov = -1              // the tile under the pointer (-1 none, 10 Done, 11+ add-ons)
     fact on0 = false           // what each tile shows: the clock, the system monitor, the audio visualiser, the Sun Clock
     fact on1 = false
     fact on2 = false
     fact on3 = false
     fact on4 = false          // the calendar
     fact on5 = false          // the reminders
+    fact on6 = false          // Weather (Sidr desktopweather)
+    fact on7 = false          // Media (Sidr desktopmedia)
+    fact on8 = false          // Trash (Sidr Mond Trash inside desktopcards)
     fact obs = false           // Vitreus has its glass off: the shelf is flat obsidian
     event tile_do ->           // a tile, by position
     //  Add-ons with a desktop widget (`[widget]` in their addon.toml): a tile each after the shell's own, with the add-on's name and picture (the logic reads the list from
@@ -87,8 +90,8 @@ scene DesktopEdit {
     prop ed_under = 1 ~663ms             // how much water is still over it (1 just under, 0 out)
     prop ed_rq = 0 ~850ms               // the ripples round its rim: how far they have run…
     prop ed_rh = 0 ~1ms                  // …and how strong they started
-    repeat i in 0..8 {
-        prop ec.$i = 0 ~357ms            // each tile firming up (the seventh is Done)
+    repeat i in 0..11 {
+        prop ec.$i = 0 ~357ms            // each tile firming up (ec.10 is Done)
     }
     on change open while open {
         eo: 1 after 40ms
@@ -97,23 +100,29 @@ scene DesktopEdit {
         ed_rh: 12
         ed_rq: 1 after 250ms
         ec.0: 1 after 200ms
-        ec.1: 1 after 235ms
-        ec.2: 1 after 270ms
-        ec.3: 1 after 305ms
-        ec.4: 1 after 340ms
-        ec.5: 1 after 375ms
-        ec.6: 1 after 410ms
-        ec.7: 1 after 445ms
+        ec.1: 1 after 230ms
+        ec.2: 1 after 260ms
+        ec.3: 1 after 290ms
+        ec.4: 1 after 320ms
+        ec.5: 1 after 350ms
+        ec.6: 1 after 380ms
+        ec.7: 1 after 410ms
+        ec.8: 1 after 440ms
+        ec.9: 1 after 470ms
+        ec.10: 1 after 500ms
     }
     on change open while not open {
-        ec.7: 0 ~272ms
-        ec.6: 0 ~272ms after 30ms
-        ec.5: 0 ~272ms after 60ms
-        ec.4: 0 ~272ms after 90ms
-        ec.3: 0 ~272ms after 120ms
-        ec.2: 0 ~272ms after 150ms
-        ec.1: 0 ~272ms after 180ms
-        ec.0: 0 ~272ms after 210ms
+        ec.10: 0 ~272ms
+        ec.9: 0 ~272ms after 25ms
+        ec.8: 0 ~272ms after 50ms
+        ec.7: 0 ~272ms after 75ms
+        ec.6: 0 ~272ms after 100ms
+        ec.5: 0 ~272ms after 125ms
+        ec.4: 0 ~272ms after 150ms
+        ec.3: 0 ~272ms after 175ms
+        ec.2: 0 ~272ms after 200ms
+        ec.1: 0 ~272ms after 225ms
+        ec.0: 0 ~272ms after 250ms
         ed_under: 1 ~497ms after 75ms
         ed_rq: 0 ~1ms
         ed_rh: 12
@@ -133,7 +142,7 @@ scene DesktopEdit {
     prop ppk = 0 ~calm
     follow ppk = if(look == 6, 1, 0)
     follow ob = if(obs or pl > 0.5, 1, 0)
-    repeat i in 0..6 {
+    repeat i in 0..9 {
         prop tn.$i = 0 ~calm
     }
     follow tn.0 = if(on0, 1, 0)
@@ -142,19 +151,22 @@ scene DesktopEdit {
     follow tn.3 = if(on3, 1, 0)
     follow tn.4 = if(on4, 1, 0)
     follow tn.5 = if(on5, 1, 0)
+    follow tn.6 = if(on6, 1, 0)
+    follow tn.7 = if(on7, 1, 0)
+    follow tn.8 = if(on8, 1, 0)
 
     let mine = if(emon < 0, screen.index == 0, screen.index == emon)
     let sw = max(screen.width, 800)
     let sh = max(screen.height, 600)
     //  The add-ons' tiles (up to four): the shelf grows by a tile for each, up to the screen's width less 80 px. Past that the tiles get narrower, down to 74 px
     //  (84 a tile); an add-on that would need them narrower still has no tile, and a line over Done says how many (Vitreus's log names add-ons past the fourth).
-    //  The shelf is 422 px of its own (the hints, the gaps and Done) and a pitch for each tile: 1220 with the shell's seven at 114.
-    let awn = clamp(min(aw.count, floor((sw - 80 - 422) / 84) - 7), 0, 4)
-    let shw = min(sw - 80, 1220 + 114 * awn)
+    //  The shelf is 422 px of its own (the hints, the gaps and Done) and a pitch for each tile: 10 built-in tiles (0..9) + up to 4 add-on tiles.
+    let awn = clamp(min(aw.count, floor((sw - 80 - 422) / 84) - 10), 0, 4)
+    let shw = min(sw - 80, 422 + 114 * (10 + awn))
     let shh = 150
     let sx0 = clamp((sw - shw) / 2 + shx, 8, max(8, sw - shw - 8))      // dragged by its bare parts (`shx`, `shy`), and kept on the screen
     let sy0 = clamp(sh - shh - 48 + shy, 8, max(8, sh - shh - 8))
-    let tp = min(114, (shw - 422) / (7 + awn))       // a tile's pitch: 114, less on a narrow monitor
+    let tp = min(114, (shw - 422) / (10 + awn))       // a tile's pitch: 114, less on a narrow monitor
     let tw = tp - 10
     let tx0 = sx0 + 262
     let ed.still = ed_under < 0.002 and (ed_rh < 0.01 or ed_rq >= 0.999)
@@ -186,21 +198,21 @@ scene DesktopEdit {
     on press right shelf { }
     on press shelf { shx0 = shx; shy0 = shy }
     on drag shelf { shx = clamp(shx0 + drag.dx, 8 - (sw - shw) / 2, (sw - shw) / 2 - 8); shy = clamp(shy0 + drag.dy, 8 - (sh - shh - 48), sh - shh - 8 - (sh - shh - 48)) }
-    repeat i in 0..7 {
-        zone box tz.$i { at: tx0 + i * tp + tw / 2, sy0 + 26 + 52; size: tw, 104; corner: 16; cursor: pointer; active: open and eo > 0.6 and mine; label: pick(i, "Clock", "System monitor", "Audio visualiser", "Sun clock", "Calendar", "Reminders", "New sticky note") }
+    repeat i in 0..10 {
+        zone box tz.$i { at: tx0 + i * tp + tw / 2, sy0 + 26 + 52; size: tw, 104; corner: 16; cursor: pointer; active: open and eo > 0.6 and mine; label: pick(i, "Clock", "System monitor", "Audio visualiser", "Sun clock", "Calendar", "Reminders", "New sticky note", "Weather", "Media", "Trash") }
         on press tz.$i { emit tile_do(i) }
         on hover tz.$i for 1ms { hov = i }
         on leave tz.$i { hov = -1 }
     }
     repeat k in 0..4 {
-        zone box atz.$k { at: tx0 + (7 + k) * tp + tw / 2, sy0 + 26 + 52; size: tw, 104; corner: 16; cursor: pointer; active: open and eo > 0.6 and mine and k < awn; label: "{aw.$k.name}" }
-        on press atz.$k { awx = round(tx0 + (7 + k) * tp + tw / 2); awy = round(sy0); emit aw_do(k) }
-        on hover atz.$k for 1ms { hov = 8 + k }
+        zone box atz.$k { at: tx0 + (10 + k) * tp + tw / 2, sy0 + 26 + 52; size: tw, 104; corner: 16; cursor: pointer; active: open and eo > 0.6 and mine and k < awn; label: "{aw.$k.name}" }
+        on press atz.$k { awx = round(tx0 + (10 + k) * tp + tw / 2); awy = round(sy0); emit aw_do(k) }
+        on hover atz.$k for 1ms { hov = 11 + k }
         on leave atz.$k { hov = -1 }
     }
     zone box donez { at: sx0 + shw - 82, sy0 + shh / 2; size: 124, 44; corner: 22; cursor: pointer; active: open and eo > 0.6 and mine; label: "Done" }
     on press donez { open = false }
-    on hover donez for 1ms { hov = 7 }
+    on hover donez for 1ms { hov = 10 }
     on leave donez { hov = -1 }
     on key Escape while open { open = false }
 
@@ -279,12 +291,12 @@ scene DesktopEdit {
         text if(aw.count - awn == 1, "1 add-on has no room here", "{aw.count - awn} add-ons have no room here") { at: sx0 + shw - 82, sy0 + 24; anchor: center center; size: 9.5; weight: 600; color: faint; show: aw.count > awn; family: "Space Grotesk" }
 
         //  the tiles
-        repeat i in 0..7 {
+        repeat i in 0..10 {
             let cx = tx0 + i * tp + tw / 2
             let cy = sy0 + 26 + 52
             let hv = if(hov == i, 1, 0)
-            let on = pick(i, tn.0, tn.1, tn.2, tn.3, tn.4, tn.5, 0)
-            let ec = pick(i, ec.0, ec.1, ec.2, ec.3, ec.4, ec.5, ec.6)
+            let on = pick(i, tn.0, tn.1, tn.2, tn.3, tn.4, tn.5, 0, tn.6, tn.7, tn.8)
+            let ec = pick(i, ec.0, ec.1, ec.2, ec.3, ec.4, ec.5, ec.6, ec.7, ec.8, ec.9)
             group {
             pivot: cx, cy
             scale: 0.9 + 0.1 * ec
@@ -350,7 +362,32 @@ scene DesktopEdit {
                 box { at: cx, cy - 8; size: 18, 3; corner: 1.5; color: ink }
                 box { at: cx, cy - 8; size: 3, 18; corner: 1.5; color: ink }
             }
-            text pick(i, "CLOCK", "SYSTEM", "VISUALISER", "SUN CLOCK", "CALENDAR", "REMINDERS", "STICKY NOTE") { at: cx, cy + 38; anchor: center center; size: 10; weight: 700; color: mix(ink, mint, on); family: "Space Grotesk" }
+            group {
+                //  Weather (Sidr desktopweather): sun behind cloud
+                show: i == 7
+                ellipse { at: cx - 8, cy - 15; radius: 9; color: mix(faint, mint, on) }
+                ellipse { at: cx - 4, cy - 2; radius: 10; color: mix(ink, mint, on * 0.4) }
+                ellipse { at: cx + 7, cy - 5; radius: 12; color: mix(ink, mint, on * 0.4) }
+                box { at: cx + 2, cy + 4; size: 28, 10; corner: 5; color: mix(ink, mint, on * 0.4) }
+            }
+            group {
+                //  Media (Sidr desktopmedia): music note & spectrum bars
+                show: i == 8
+                text "♪" { at: cx - 10, cy - 8; anchor: center center; size: 28; weight: 700; color: mix(faint, mint, on); family: "Space Grotesk" }
+                repeat q in 0..3 {
+                    box { at: cx + 12 + q * 7, cy - 4; size: 4, pick(q, 14, 24, 18); corner: 2; color: mix(faint, mint, on) }
+                }
+            }
+            group {
+                //  Trash (Sidr Mond Trash inside desktopcards): minimal bin glyph
+                show: i == 9
+                box { at: cx, cy - 4; size: 24, 28; corner: 4; stroke: 1.8; color: mix(faint, mint, on) }
+                box { at: cx, cy - 21; size: 30, 3.2; corner: 1.6; color: mix(faint, mint, on) }
+                box { at: cx, cy - 25; size: 12, 3; corner: 1.5; color: mix(faint, mint, on) }
+                line { from: cx - 5, cy - 12; to: cx - 5, cy + 4; width: 1.6; color: mix(faint, mint, on) }
+                line { from: cx + 5, cy - 12; to: cx + 5, cy + 4; width: 1.6; color: mix(faint, mint, on) }
+            }
+            text pick(i, "CLOCK", "SYSTEM", "VISUALISER", "SUN CLOCK", "CALENDAR", "REMINDERS", "STICKY NOTE", "WEATHER", "MEDIA", "TRASH") { at: cx, cy + 38; anchor: center center; size: 10; weight: 700; color: mix(ink, mint, on); family: "Space Grotesk" }
             //  the badge at the corner: a tick when it is on the desktop, a plus when it is not (the sticky note always has the plus)
             let bon = if(i == 6, 0, on)
             ellipse { at: cx + tw / 2 - 6, cy - 46; radius: 11; color: mix(deep, mint, 0.2 + 0.8 * bon); }
@@ -362,15 +399,15 @@ scene DesktopEdit {
 
         //  the add-ons' tiles: their own picture (tinted like the shell's pictures) and name, and the same badge
         repeat k in 0..4 {
-            let cx = tx0 + (7 + k) * tp + tw / 2
+            let cx = tx0 + (10 + k) * tp + tw / 2
             let cy = sy0 + 26 + 52
-            let hv = if(hov == 8 + k, 1, 0)
+            let hv = if(hov == 11 + k, 1, 0)
             let on = if(aw.$k.on, 1, 0)
             group {
                 show: k < awn
                 pivot: cx, cy
-                scale: 0.9 + 0.1 * ec.6
-                opacity: ec.6
+                scale: 0.9 + 0.1 * ec.9
+                opacity: ec.9
                 box { at: cx, cy; size: tw, 104; corner: 16; color: deep; opacity: 55% + 10% * hv }
                 box { at: cx, cy; size: tw, 104; corner: 16; stroke: 1.6; color: mint; opacity: 12% + 18% * hv + 70% * on }
                 image aw.$k.icon { at: cx - 22, cy - 30; size: 44, 44; tint: mix(faint, mint, on) }
@@ -385,9 +422,9 @@ scene DesktopEdit {
         //  Done
         group {
             pivot: sx0 + shw - 82, sy0 + shh / 2
-            scale: 0.9 + 0.1 * ec.7
-            opacity: ec.7
-            box { at: sx0 + shw - 82, sy0 + shh / 2; size: 124, 44; corner: 22; color: mint; opacity: 80% + 20% * if(hov == 7, 1, 0) }
+            scale: 0.9 + 0.1 * ec.10
+            opacity: ec.10
+            box { at: sx0 + shw - 82, sy0 + shh / 2; size: 124, 44; corner: 22; color: mint; opacity: 80% + 20% * if(hov == 10, 1, 0) }
             text "✓  DONE" { at: sx0 + shw - 82, sy0 + shh / 2; anchor: center center; size: 14; weight: 700; color: onmint; family: "Space Grotesk" }
         }
     }
