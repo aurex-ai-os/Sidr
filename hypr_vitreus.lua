@@ -35,7 +35,7 @@ hl.bind("SUPER + TAB", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar 
 hl.unbind("SUPER + F")
 hl.bind("SUPER + F", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit hints_toggle\""))
 
--- Screenshots and recording are Vitreus's Capture: a region, or the whole screen (copied, and saved in ~/Pictures/Screenshots).
+-- Screenshots and recording are Sidr's Capture: a region, or the whole screen (copied, and saved in ~/Pictures/Screenshots).
 -- SUPER + C opens or closes the Control Center.
 hl.unbind("SUPER + C")
 hl.bind("SUPER + C", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit controls_toggle\""))
@@ -51,6 +51,13 @@ hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pl
 -- It replaces hyprland.lua's "move the window to the special workspace" on this key.
 hl.unbind("SUPER + SHIFT + S")
 hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd([[g=$(slurp) || exit 0; grim -g "$g" - | wl-copy --type image/png]]))
+-- Print keys: mirror Sidr Capture actions (Snap region editor, full screen, region recording with RecFrame).
+hl.unbind("Print")
+hl.bind("Print", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit shot 0\""))
+hl.unbind("CTRL + Print")
+hl.bind("CTRL + Print", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit shot 1\""))
+hl.unbind("SHIFT + Print")
+hl.bind("SHIFT + Print", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit rec_toggle\""))
 
 -- The brightness keys, again: the same brightnessctl step as hyprland.lua's, and then the new level told to the shell at once (as a share of the
 -- backlight's maximum), so its pop-up follows each press; the brightness service only looks every 700 ms.

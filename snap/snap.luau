@@ -450,7 +450,7 @@ local function finish(script, message)
             run("sh", { "-c", 'd="' .. dir .. '"; ' .. script }, function(_, code)
                 if code == 3 then say_quit() return end      -- Vitreus has it, and says so itself (do_save)
                 if code ~= 0 then fail("The picture could not be kept.") return end
-                run("notify-send", { "-a", "Snap", message }, function() say_quit() end)
+                run("notify-send", { "-a", "Sidr Snap", message }, function() say_quit() end)
             end, { output = false })
         end)
     end)
