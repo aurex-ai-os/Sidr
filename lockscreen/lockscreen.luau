@@ -290,7 +290,9 @@ local function prepare_wallpaper()
         local key = hash(string.format("6 %g %s ", sigma, geo) .. path .. " " .. ((stamp or ""):match("[^\n]*") or ""))
         -- (`failed_key`: a wallpaper magick cannot read was tried again, both commands, every five seconds for as long as it was set)
         if key == made_key or key == failed_key then return done() end
-        local src = path:lower():match("%.gif$") and (path .. "[0]") or path     -- an animated GIF is its first frame, not every frame
+        -- Never feed animated WebP caches to ImageMagick (decodes every frame: 13+ GB RAM).
+        local src = path:match("/awww%-webp/[^/]+%.webp$") and path:gsub("%.webp$", ".poster.jpg")
+            or (path:lower():match("%.gif$") and (path .. "[0]") or path)
         local s, b = dir .. "/sharp-" .. key .. ".jpg", dir .. "/blur-" .. key .. ".jpg"
         -- the pictures of every earlier wallpaper are of no use any more (the two the scene draws are not theirs)
         local function forget_old()

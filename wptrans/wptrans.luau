@@ -37,6 +37,10 @@ end
 local PREP, RING, ring_at, prep_wait, AS_IS = {}, {}, 0, {}, {}
 local make
 local function prep(path, done)
+    -- Never feed animated WebP caches to ImageMagick (decodes every frame into RAM).
+    if type(path) == "string" and path:match("/awww%-webp/[^/]+%.webp$") then
+        path = path:gsub("%.webp$", ".poster.jpg")
+    end
     if PREP[path] then done(PREP[path]) return end
     if AS_IS[path] then done(path) return end
     if AS_IS[path] == false or path:find("?", 1, true) then make(path, done) return end

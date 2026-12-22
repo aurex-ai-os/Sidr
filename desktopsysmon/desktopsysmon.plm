@@ -368,9 +368,9 @@ scene DesktopSysmon {
                 arc { at: g1, ry; radius: 36; span: 270deg; width: 8; rotate: 0deg; color: mix(ink, off, pl); opacity: 16% + 14% * pl }
                 arc { at: g2, ry; radius: 36; span: 270deg; width: 8; rotate: 0deg; color: mix(ink, off, pl); opacity: 16% + 14% * pl; show: gpu_on }
                 box { at: 200, 206; size: 340, 2.4; corner: 1.2; color: mix(ink, off, pl); opacity: 16% + 14% * pl }
-                text host { at: 30, 30; anchor: left center; size: 17; weight: 700; width: 190; lines: 1; color: tx; family: "Space Grotesk"; shadow: 0, 1, 5, 70% * (1 - pl) }
-                text up { at: 370, 30; anchor: right center; size: 13; weight: 600; width: 120; lines: 1; color: tx; family: "Space Grotesk"; align: right; opacity: 80%; shadow: 0, 1, 5, 70% * (1 - pl) }
-                text aur_txt { at: 212, 30; anchor: center center; size: 12; weight: 600; width: 150; lines: 1; color: mint; opacity: 90%; family: "Space Grotesk"; align: center; show: aur_on; shadow: 0, 1, 5, 70% * (1 - pl) }
+                text host { at: 30, 30; anchor: left center; size: 15.5; weight: 700; width: 108; lines: 1; color: tx; family: "Space Grotesk"; shadow: 0, 1, 5, 70% * (1 - pl) }
+                text up { at: 370, 30; anchor: right center; size: 12; weight: 600; width: 70; lines: 1; color: tx; family: "Space Grotesk"; align: right; opacity: 80%; shadow: 0, 1, 5, 70% * (1 - pl) }
+                text aur_txt { at: 146, 30; anchor: left center; size: 11.5; weight: 600; width: 146; lines: 1; color: mint; opacity: 90%; family: "Space Grotesk"; align: left; show: aur_on; shadow: 0, 1, 5, 70% * (1 - pl) }
 
                 group {
                     glow: 7, 26% * (1 - pl)
@@ -380,13 +380,13 @@ scene DesktopSysmon {
                 }
                 text cpu_txt { at: g0, ry - 4; anchor: center center; size: 20; weight: 700; width: 60; lines: 1; color: tx; family: "Space Grotesk"; align: center; shadow: 0, 1, 6, 70% * (1 - pl) }
                 text "CPU" { at: g0, ry + 13; anchor: center center; size: 10; weight: 700; color: tx; opacity: 75%; family: "Space Grotesk"; shadow: 0, 1, 5, 70% * (1 - pl) }
-                text cpu_meta { at: g0, 146; anchor: center center; size: 11.5; weight: 600; width: 112; lines: 1; color: tx; opacity: 85%; family: "Space Grotesk"; align: center; shadow: 0, 1, 5, 70% * (1 - pl) }
+                text cpu_meta { at: g0, 146; anchor: center center; size: 10.5; weight: 600; width: 108; lines: 1; color: tx; opacity: 85%; family: "Space Grotesk"; align: center; shadow: 0, 1, 5, 70% * (1 - pl) }
                 text mem_txt { at: g1, ry - 4; anchor: center center; size: 20; weight: 700; width: 60; lines: 1; color: tx; family: "Space Grotesk"; align: center; shadow: 0, 1, 6, 70% * (1 - pl) }
                 text "MEMORY" { at: g1, ry + 13; anchor: center center; size: 10; weight: 700; color: tx; opacity: 75%; family: "Space Grotesk"; shadow: 0, 1, 5, 70% * (1 - pl) }
-                text mem_meta { at: g1, 146; anchor: center center; size: 11.5; weight: 600; width: 112; lines: 1; color: tx; opacity: 85%; family: "Space Grotesk"; align: center; shadow: 0, 1, 5, 70% * (1 - pl) }
+                text mem_meta { at: g1, 146; anchor: center center; size: 10.5; weight: 600; width: 108; lines: 1; color: tx; opacity: 85%; family: "Space Grotesk"; align: center; shadow: 0, 1, 5, 70% * (1 - pl) }
                 text gpu_txt { at: g2, ry - 4; anchor: center center; size: 20; weight: 700; width: 60; lines: 1; color: tx; family: "Space Grotesk"; align: center; show: gpu_on; shadow: 0, 1, 6, 70% * (1 - pl) }
                 text "GRAPHICS" { at: g2, ry + 13; anchor: center center; size: 10; weight: 700; color: tx; opacity: 75%; family: "Space Grotesk"; show: gpu_on; shadow: 0, 1, 5, 70% * (1 - pl) }
-                text gpu_meta { at: g2, 146; anchor: center center; size: 11.5; weight: 600; width: 112; lines: 1; color: tx; opacity: 85%; family: "Space Grotesk"; align: center; show: gpu_on; shadow: 0, 1, 5, 70% * (1 - pl) }
+                text gpu_meta { at: g2, 146; anchor: center center; size: 10.5; weight: 600; width: 108; lines: 1; color: tx; opacity: 85%; family: "Space Grotesk"; align: center; show: gpu_on; shadow: 0, 1, 5, 70% * (1 - pl) }
 
                 text "NETWORK" { at: 30, 172; anchor: left center; size: 11; weight: 700; color: tx; opacity: 75%; family: "Space Grotesk"; shadow: 0, 1, 5, 70% * (1 - pl) }
                 text rx_txt { at: 140, 172; anchor: left center; size: 12.5; weight: 700; width: 112; lines: 1; color: tx; family: "Space Grotesk"; shadow: 0, 1, 5, 70% * (1 - pl) }
