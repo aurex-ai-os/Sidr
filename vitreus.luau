@@ -4403,16 +4403,12 @@ function wpv.poster(f)
 end
 
 -- The video a poster was taken from, or nil when `path` is not a poster.
+wpv.sources = wpv.sources or {}
 function wpv.from_poster(path)
-    -- MP4 wallpapers are played by awww as cached animated WebP files; their
-    -- sidecar keeps the original file path so the watcher still recognizes them.
-    if path then
-        local source = io.open(path .. ".source", "r")
-        if source then
-            local original = source:read("*l")
-            source:close()
-            if wpv.is_mp4(original) then return original end
-        end
+    -- MP4 wallpapers are played by awww as cached animated WebP files; check_wallpaper() reads
+    -- the `.source` sidecar asynchronously into wpv.sources (pleamar Luau has no `io` library).
+    if path and wpv.sources[path] and wpv.is_mp4(wpv.sources[path]) then
+        return wpv.sources[path]
     end
     -- a stream's poster is named by the link's hash: the one playing (or coming) is the only one that can be asked about
     if wpv.frames and path then
@@ -4611,23 +4607,34 @@ local function check_wallpaper()
         end
         -- awww shows a video's poster; the wallpaper is the video. One that is playing while awww shows something else was replaced
         -- from outside.
-        local framed = wph.src_of(path)      -- a picture an add-on made: the wallpaper is the one it was made from
-        local shown = wpv.from_poster(path) or framed or path
-        if path and wpv.cur and shown ~= wpv.cur and not wpv.next then
-            if wpv.url(wpv.cur) and wpv.forget then wpv.forget(wpv.cur) end
-            wpv.cur = nil
-            fact.st_feed = false
-            wpv_save()
-            exec_on_desktop("pkill -9 -x mpvpaper")
+        local function finish_check()
+            local framed = wph.src_of(path)      -- a picture an add-on made: the wallpaper is the one it was made from
+            local shown = wpv.from_poster(path) or framed or path
+            if path and wpv.cur and shown ~= wpv.cur and not wpv.next then
+                if wpv.url(wpv.cur) and wpv.forget then wpv.forget(wpv.cur) end
+                wpv.cur = nil
+                fact.st_feed = false
+                wpv_save()
+                exec_on_desktop("pkill -9 -x mpvpaper")
+            end
+            if path and shown ~= iris_last_wp then
+                iris_last_wp = shown
+                if wpl_iris then wpl_iris(shown) end
+                lens_image(path)
+                if para_fx then para_fx.tell(path, wpv.from_poster(path) ~= nil) end
+                wp_on_change(shown)
+                run_iris(framed or path, not (iris_cfg.enabled and not iris_cfg.preset))
+            end
         end
-        if path and shown ~= iris_last_wp then
-            iris_last_wp = shown
-            if wpl_iris then wpl_iris(shown) end
-            lens_image(path)
-            if para_fx then para_fx.tell(path, wpv.from_poster(path) ~= nil) end
-            wp_on_change(shown)
-            run_iris(framed or path, not (iris_cfg.enabled and not iris_cfg.preset))
+        if path and path:match("/awww%-webp/[^/]+%.webp$") and wpv.sources[path] == nil then
+            run("cat", { path .. ".source" }, function(src, scode)
+                local original = scode == 0 and src and src:match("^([^\r\n]+)") or false
+                wpv.sources[path] = original or false
+                finish_check()
+            end)
+            return
         end
+        finish_check()
     end)
 end
 
