@@ -337,7 +337,7 @@ scene Vitreus {
     fact tasks_watch = false       // the panel is open: keep the list fresh
     model trays max 16 { title: text; icon: image 30, 30; pinned: bool; menu: bool }
     model bartrays max 8 { icon: image 36, 36 }          // the tray apps that ride the bar
-    model cdk_pins max 8 { icon: image 32, 32; logo: image 48, 48; mono: bool }   // the corner dock's pinned apps (logic/dock.luau): `logo` a single-colour mark for the glass-tile look (`mono`: there is one)
+    model cdk_pins max 18 { icon: image 32, 32; logo: image 48, 48; mono: bool; running: bool; active: bool; sep: bool }   // pinned apps + optional separator + unpinned running apps (logic/dock.luau)
     fact cdk_on = true                                   // the corner dock is shown
     fact cdk_tiles = false                               // Settings > Bar: the dock's apps as single-colour marks
     fact cdk_corner = 0                                  // which of the two corners opposite the bar it is in (kept in dock-pins.json)
@@ -6293,8 +6293,11 @@ scene Vitreus {
     //  the nearer of the two corners when let go. A right click unpins it.
     component CdkIcon(t: record, vert: number) {
         size: floor(24 * dbu + 0.5), floor(24 * dbu + 0.5)
-        box { at: 12 * dbu, 12 * dbu; size: 33 * dbu, 33 * dbu; corner: 10 * dbu * (1 - 0.5 * sq); color: ink; opacity: 16% * touch.hover * (1 - cdk_drag) }
+        //  Divider between pinned apps and unpinned running apps.
+        box { at: 12 * dbu, 12 * dbu; size: if(vert > 0.5, 16 * dbu, 1.5 * dbu), if(vert > 0.5, 1.5 * dbu, 16 * dbu); corner: 1 * dbu; color: ink; opacity: 38%; show: t.sep }
+        box { at: 12 * dbu, 12 * dbu; size: 33 * dbu, 33 * dbu; corner: 10 * dbu * (1 - 0.5 * sq); color: ink; opacity: 16% * touch.hover * (1 - cdk_drag); show: not t.sep }
         group {
+            show: not t.sep
             pivot: 12 * dbu, 12 * dbu
             scale: 1 + 0.16 * touch.hover * (1 - cdk_drag)
             image t.icon { at: 0, 0; size: floor(24 * dbu + 0.5), floor(24 * dbu + 0.5); opacity: 88% + 12% * touch.hover; show: not cdk_tiles }
@@ -6305,9 +6308,11 @@ scene Vitreus {
             image t.logo { at: 12 * dbu - floor(10 * dbu + 0.5) + 1.1 * dbu + 0.7 * dbu * sin(cpf * 47 + t.index * 70) * touch.hover, 12 * dbu - floor(10 * dbu + 0.5) - 0.8 * dbu + 0.7 * dbu * sin(cpf * 43 + t.index * 110) * touch.hover; size: floor(20 * dbu + 0.5), floor(20 * dbu + 0.5); tint: ink; opacity: 12% + 24% * touch.hover; show: cdk_tiles and t.mono }
             image t.icon { at: 0, 0; size: floor(24 * dbu + 0.5), floor(24 * dbu + 0.5); opacity: 88% + 12% * touch.hover; show: cdk_tiles and not t.mono }
         }
+        //  Running/active dot indicator (pill when focused, dot when running in background).
+        box { at: if(vert > 0.5, 25.5 * dbu, 12 * dbu), if(vert > 0.5, 12 * dbu, 25.5 * dbu); size: if(vert > 0.5, 2.5 * dbu, if(t.active, 10 * dbu, 3.5 * dbu)), if(vert > 0.5, if(t.active, 10 * dbu, 3.5 * dbu), 2.5 * dbu); corner: 1.5 * dbu; color: if(t.active, mint, ink); opacity: if(t.active, 95%, 62%); show: not t.sep and t.running }
         //  `role: button`: the walk offers the roles a chord can answer (`button`, `toggle`, `tab`, `link`, `item`, `field`),
     //  and an icon is pressed to open what it stands for. It can be dragged too, which would make it a slider.
-    zone box touch { at: 12 * dbu, 12 * dbu; size: 31 * dbu, 33 * dbu; cursor: pointer; role: button; active: cdk_ga * sb > 0.6 and ((vert > 0.5) == (lm > 0.5)) }
+    zone box touch { at: 12 * dbu, 12 * dbu; size: 31 * dbu, 33 * dbu; cursor: pointer; role: button; active: not t.sep and cdk_ga * sb > 0.6 and ((vert > 0.5) == (lm > 0.5)) }
         on enter touch { cdk_hot = cdk_hot + 1 }       // (a count, as adk_hot: going from one icon to the next leaves and enters in the same frame)
         on leave touch { cdk_hot = max(0, cdk_hot - 1) }
         on press touch { cdk_down = 1; cdk_drag = 0; cdk_hx = pointer.x - cdk.rcx; cdk_hy = pointer.y - cdk.rcy }

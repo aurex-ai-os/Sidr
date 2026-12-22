@@ -4,7 +4,14 @@
 -- the dock a click starts the app, a right click unpins it, and pulling it takes the dock to the other corner.
 return function(with_dirs)
     local MAX = 8
+    local MAX_OPEN = 8
     local pins = {}
+    local slots = {}                  -- rendered items (pinned, optional separator, unpinned running windows)
+    local running_by_pin = {}         -- pin index -> { addr, active }
+    local open_apps = {}              -- unique unpinned running apps: { key, cls, addr, active, app, icon }
+    local active_addr = ""
+    local last_sig = ""
+    local refresh_open
     local shown = true
     local mid_on = false               -- Settings > Bar: on the Island, the app dock and the add-on pill are one dock in the middle of the bottom edge (`dock_mid`)
     local ahc_on = false               -- Settings > Bar: with auto-hide, the clock stays at the top edge while the bar is away (`bar_ah_clock`)
@@ -20,13 +27,69 @@ return function(with_dirs)
         pcall(sys.call, "files.write", "dock-pins.json", { pins = pins, corner = (fact.cdk_corner == 1 or fact.cdk_corner == true) and 1 or 0, on = shown, room = room_on, mid = mid_on, ah = ah_on, ahc = ahc_on, ahcs = ahc_scale, ahcd = ahc_side, ahcx = ahc_px, ahcy = ahc_py, tiles = tiles })
     end
     local was = 0                 -- whether the dock was out at the last `render`, for the room the windows keep clear of it (`dock_fx`, vitreus.luau)
+    local function norm(s)
+        return (tostring(s or ""):lower():gsub("%.desktop$", ""):gsub("[^%w]", ""))
+    end
+    local function match_pin_cls(p, cls)
+        local c = norm(cls)
+        if c == "" then return false end
+        local id = norm(p.id)
+        local nm = norm(p.name)
+        local ex = norm((p.exec or ""):match("([^/%s]+)") or "")
+        return (id ~= "" and (id == c or id:find(c, 1, true) or c:find(id, 1, true)))
+            or (nm ~= "" and (nm == c or nm:find(c, 1, true)))
+            or (ex ~= "" and (ex == c or ex:find(c, 1, true) or c:find(ex, 1, true)))
+    end
+    local function find_app_for_class(cls)
+        local c = norm(cls)
+        if c == "" then return nil end
+        local partial
+        for id, a in pairs(known) do
+            local nid = norm(id)
+            local nnm = norm(a.name)
+            local nex = norm((a.exec or ""):match("([^/%s]+)") or "")
+            if nid == c or nex == c or nnm == c then return a end
+            if not partial and ((#c >= 3 and (nid:find(c, 1, true) or nnm:find(c, 1, true) or nex:find(c, 1, true)))
+                or (#nid >= 3 and c:find(nid, 1, true))) then
+                partial = a
+            end
+        end
+        return partial
+    end
     local function render()
         local rows = {}
-        for i, p in ipairs(pins) do rows[i] = { icon = p.icon or "", logo = p.logo or "", mono = (p.logo or "") ~= "" } end
+        slots = {}
+        for i, p in ipairs(pins) do
+            local st = running_by_pin[i]
+            rows[#rows + 1] = {
+                icon = p.icon or "",
+                logo = p.logo or "",
+                mono = (p.logo or "") ~= "",
+                running = st ~= nil,
+                active = st ~= nil and st.active == true,
+                sep = false,
+            }
+            slots[#slots + 1] = { kind = "pin", pin_i = i, addr = st and st.addr or nil }
+        end
+        if #pins > 0 and #open_apps > 0 then
+            rows[#rows + 1] = { icon = "", logo = "", mono = false, running = false, active = false, sep = true }
+            slots[#slots + 1] = { kind = "sep" }
+        end
+        for _, o in ipairs(open_apps) do
+            rows[#rows + 1] = {
+                icon = o.icon or "",
+                logo = "",
+                mono = false,
+                running = true,
+                active = o.active == true,
+                sep = false,
+            }
+            slots[#slots + 1] = { kind = "open", addr = o.addr, app = o.app, cls = o.cls }
+        end
         model.cdk_pins = rows
         fact.cdk_on = shown
         fact.cdk_tiles = tiles
-        local out = shown and #pins or 0
+        local out = shown and #rows or 0
         if out ~= was then was = out; dock_fx.nc = out; dock_fx.c = out > 0; dock_fx.changed() end
     end
     local function clean_exec(e)
@@ -159,26 +222,47 @@ return function(with_dirs)
         local i = find(a)
         if i then
             table.remove(pins, i)
-            save(); render()
+            save(); render(); last_sig = ""; if refresh_open then refresh_open() end
             return false
         end
         if #pins >= MAX then return nil end
         local id = a.id or a.name or ""
         pins[#pins + 1] = { id = id, name = a.name or id, icon = a.icon or "", exec = a.exec, terminal = a.terminal == true or nil }
-        save(); render()
+        save(); render(); last_sig = ""; if refresh_open then refresh_open() end
         find_logos()
         return true
     end
 
+    local function focus_addr(addr)
+        if type(addr) == "string" and addr:match("^0x%x+$") then
+            run("hyprctl", { "dispatch", 'hl.dsp.focus({ window = "address:' .. addr .. '" })' }, function() end)
+            return true
+        end
+        return false
+    end
     on("cdk_go", function(i)
-        local p = pins[math.floor(i + 0.5) + 1]
-        if p then exec_on_desktop(p.terminal and in_terminal(clean_exec(p.exec)) or clean_exec(p.exec)) end
+        local s = slots[math.floor(i + 0.5) + 1]
+        if not s or s.kind == "sep" then return end
+        if s.kind == "open" then
+            focus_addr(s.addr)
+            return
+        end
+        local p = pins[s.pin_i]
+        if not p then return end
+        if s.addr and focus_addr(s.addr) then return end
+        exec_on_desktop(p.terminal and in_terminal(clean_exec(p.exec)) or clean_exec(p.exec))
     end)
     on("cdk_unpin", function(i)
-        local n = math.floor(i + 0.5) + 1
-        if not pins[n] then return end
-        table.remove(pins, n)
-        save(); render()
+        local s = slots[math.floor(i + 0.5) + 1]
+        if not s or s.kind == "sep" then return end
+        if s.kind == "open" then
+            -- Right-click an open unpinned app to pin it directly to the dock.
+            if s.app then cdk_toggle(s.app) end
+            return
+        end
+        if not pins[s.pin_i] then return end
+        table.remove(pins, s.pin_i)
+        save(); render(); last_sig = ""; if refresh_open then refresh_open() end
     end)
     on("fact:cdk_corner", function() save() end)
     fact.bar_dockroom = room_on
@@ -240,6 +324,66 @@ return function(with_dirs)
     on("cdk_show_toggle", function() shown = not shown; save(); render() end)
     on("fact:cdk_on", function(v) local b = v == true or v == 1; if b ~= shown then shown = b; save(); render() end end)
 
+    -- Track opened windows (pinned & unpinned) on Hyprland so the dock shows running dots + unpinned apps after a divider.
+    refresh_open = function()
+        if not shown then return end
+        run("hyprctl", { "-j", "clients" }, function(out, code)
+            if code ~= 0 or not out then return end
+            local okc, clients = pcall(json.decode, out)
+            if not okc or type(clients) ~= "table" then return end
+            local new_pin_run = {}
+            local new_open = {}
+            local seen_open = {}
+            for _, cl in ipairs(clients) do
+                if type(cl) == "table" and cl.mapped ~= false and not cl.hidden then
+                    local cls = tostring(cl.class or cl.initialClass or "")
+                    local addr = tostring(cl.address or "")
+                    local is_act = active_addr ~= "" and addr == active_addr
+                    if cls ~= "" and addr:match("^0x%x+$") then
+                        local matched_pin = nil
+                        for i, p in ipairs(pins) do
+                            if match_pin_cls(p, cls) then matched_pin = i; break end
+                        end
+                        if matched_pin then
+                            local cur = new_pin_run[matched_pin]
+                            if not cur or is_act then new_pin_run[matched_pin] = { addr = addr, active = is_act } end
+                        else
+                            local key = norm(cls)
+                            local cur = seen_open[key]
+                            if not cur then
+                                if #new_open < MAX_OPEN then
+                                    local a = find_app_for_class(cls)
+                                    local icon = (a and a.icon and a.icon ~= "") and a.icon or cls:lower()
+                                    local entry = { key = key, cls = cls, addr = addr, active = is_act, app = a, icon = icon }
+                                    seen_open[key] = entry
+                                    new_open[#new_open + 1] = entry
+                                end
+                            elseif is_act then
+                                cur.addr = addr
+                                cur.active = true
+                            end
+                        end
+                    end
+                end
+            end
+            local sig_parts = {}
+            for i = 1, #pins do
+                local st = new_pin_run[i]
+                sig_parts[#sig_parts + 1] = "P" .. i .. ":" .. (st and (st.addr .. (st.active and "*" or "")) or "-")
+            end
+            for _, o in ipairs(new_open) do
+                sig_parts[#sig_parts + 1] = "O" .. o.key .. ":" .. o.addr .. (o.active and "*" or "") .. ":" .. o.icon
+            end
+            local sig = table.concat(sig_parts, "|")
+            if sig ~= last_sig then
+                last_sig = sig
+                running_by_pin = new_pin_run
+                open_apps = new_open
+                render()
+            end
+        end)
+    end
+
     -- An icon theme change or an app that came later: refresh the pins' icons from what the apps service says.
     sys.watch("apps", function(list)
         local changed = false
@@ -249,5 +393,14 @@ return function(with_dirs)
             if a and a.icon and a.icon ~= p.icon then p.icon = a.icon; changed = true end
         end
         if changed then render() end
+        last_sig = ""
+        refresh_open()
     end)
+    sys.watch("window", function(w)
+        active_addr = (type(w) == "table" and tostring(w.address or w.id or "")) or ""
+        refresh_open()
+    end)
+    sys.watch("workspaces", function() refresh_open() end)
+    after(1200, refresh_open)
+    every(2500, refresh_open)
 end
