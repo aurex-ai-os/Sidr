@@ -5,7 +5,29 @@
 -- A press (`xfer_go`): a finished download is shown in Files (its folder, the file chosen), one under way shows its folder, an update brings the terminal it runs in forward.
 return function()
     local acts = {}
+    local base_rows = {}
+    local base_acts = {}
     local proc = nil
+    local function merge_and_push()
+        local rows, merged_acts = {}, {}
+        -- Show Sidr shell update row right at the top when present (works across every bar style).
+        if SHELL_UPD_ROW then
+            rows[#rows + 1] = SHELL_UPD_ROW
+            merged_acts[#merged_acts + 1] = SHELL_UPD_ACT or {}
+        end
+        for i, r in ipairs(base_rows) do
+            if #rows >= 4 then break end
+            rows[#rows + 1] = r
+            merged_acts[#merged_acts + 1] = base_acts[i]
+        end
+        acts = merged_acts
+        model.xfer = rows
+    end
+    XFER_SHELL_UPDATE = function(row, act)
+        SHELL_UPD_ROW = row
+        SHELL_UPD_ACT = act
+        merge_and_push()
+    end
     local function size(n)
         n = tonumber(n) or 0
         if n >= 1e9 then return num_text("%.1f GB", n / 1e9) end
@@ -99,31 +121,38 @@ return function()
     local function on_line(line)
         local ok, d = pcall(json.decode, line)
         if not ok or type(d) ~= "table" or type(d.rows) ~= "table" then return end
-        local rows = {}
-        acts = {}
+        base_rows = {}
+        base_acts = {}
         for _, r in ipairs(d.rows) do
-            if #rows >= 4 then break end
+            if #base_rows >= 4 then break end
             local row, act
             if r.kind == "up" then row, act = update(r) else row, act = download(r) end
-            rows[#rows + 1] = row
-            acts[#rows] = act
+            base_rows[#base_rows + 1] = row
+            base_acts[#base_acts + 1] = act
         end
-        model.xfer = rows
+        merge_and_push()
     end
     local function start()
         local mine
         mine = spawn("vitreus-xfer", {}, function(line) if proc == mine then on_line(line) end end, function()
             if proc ~= mine then return end
             proc = nil
-            model.xfer = {}
+            base_rows = {}
+            base_acts = {}
+            merge_and_push()
             after(15000, start)                              -- it ended (it should not): once more, later
         end)
         proc = mine
     end
+    merge_and_push()
     start()
     on("xfer_go", function(i)
         local a = acts[math.floor((tonumber(i) or -1) + 0.5) + 1]
         if not a then return end
+        if a.shell_updates then
+            if type(a.fn) == "function" then a.fn() end
+            return
+        end
         if a.addr and a.addr:match("^0x%x+$") then
             run("hyprctl", { "dispatch", 'hl.dsp.focus({ window = "address:' .. a.addr .. '" })' }, function() end)
         elseif a.path and a.path ~= "" then

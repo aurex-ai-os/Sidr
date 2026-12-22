@@ -36,6 +36,20 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
 ]]
     local SSH = "core.sshCommand=ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=5 -o ServerAliveCountMax=3"
 
+    local function push_xfer(row)
+        local act = row and {
+            shell_updates = true,
+            fn = function()
+                fact.set_page = "pg_updates"
+                fact.panel = "settings"
+                run("pleamar", { "--say", "vitreus", "fact set_page pg_updates", "fact panel settings" }, function() end)
+            end,
+        } or nil
+        SHELL_UPD_ROW = row
+        SHELL_UPD_ACT = act
+        if XFER_SHELL_UPDATE then XFER_SHELL_UPDATE(row, act) end
+    end
+
     local function busy(b, msg, patience)
         A.busy = b
         fact.about_busy = b
@@ -236,7 +250,18 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
                                     if pl_unreachable then parts[#parts + 1] = tr("Couldn't reach pleamar's source to look for newer ones.") end
                                     busy(false, #parts > 0 and table.concat(parts, " ") or tr("Up to date."))
                                     read_changelog()
-                                    if A.shell_behind > 0 then notify_update(false) end
+                                    if A.shell_behind > 0 then
+                                        notify_update(false)
+                                        git({ "log", "-1", "--no-merges", "--format=%s", "HEAD..@{u}" }, function(sout)
+                                            local latest = lines(sout)[1] or "Review changelog in Settings › Updates"
+                                            local label = A.shell_behind == 1 and "Sidr update available" or (A.shell_behind .. " Sidr updates available")
+                                            push_xfer({ a = label, b = latest, c = "Install", src = "Click to open Updates", p = -1, st = 1, k = 1 })
+                                        end)
+                                    elseif A.pl_behind > 0 or (A.addons_behind or 0) > 0 then
+                                        push_xfer({ a = "Sidr update available", b = table.concat(parts, " "), c = "Install", src = "Click to open Updates", p = -1, st = 1, k = 1 })
+                                    else
+                                        push_xfer(nil)
+                                    end
                                     if after then after() end
                                     end)
                                 end)
@@ -296,6 +321,7 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
         local function pleamar_first()
             if A.pl_behind <= 0 then return update_shell() end
             busy(true, tr("Updating pleamar: building it, this takes a few minutes…"), 1800000)
+            push_xfer({ a = "Updating pleamar", b = "Building engine from source…", c = "20%", src = "Sidr update", p = 0.2, st = 0, k = 1 })
             -- Installing the new pleamar makes the running one start again by itself (it watches its own binary), which ends this
             -- logic before the Vitreus step below. So the step is left written down, and the shell that starts again carries it out.
             pcall(sys.call, "files.write", "update-pending.json", { pending = true })
@@ -322,6 +348,7 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
         end
         update_shell = function()
         busy(true, tr("Updating…"))
+        push_xfer({ a = "Updating Sidr", b = "Saving local edits & fetching…", c = "35%", src = "Sidr update", p = 0.35, st = 0, k = 1 })
         if A.shell_behind <= 0 then
             pcall(sys.call, "files.write", "update-pending.json", { pending = false })
             if (A.addons_behind or 0) <= 0 then return restart() end
@@ -414,8 +441,10 @@ exec sh -c "$2" sh "$3" "$4"]]
                             run("setsid", { "-w", "sh", "-c", keep, "sh", A.dir, (bar_changed and plausible(bar_mine)) and bar_mine or "", (lock_changed and plausible(lock_mine)) and lock_mine or "",
                                 after_pull, RESTART, A.dir .. "/vitreus.plm", A.data .. "/vitreus.log" }, function(_, rcode)
                                 if rcode ~= 0 then
+                                    push_xfer({ a = "Sidr update failed", b = "Couldn't reach the remote", c = "Failed", src = "Settings › Updates", p = 0, st = 3, k = 1 })
                                     return busy(false, tr("Couldn't update: couldn't reach the remote. Check the network and try again."))
                                 end
+                                push_xfer({ a = "Updating Sidr", b = "Refreshing helpers & restarting…", c = "85%", src = "Sidr update", p = 0.85, st = 0, k = 1 })
                                 -- (usually not reached: the reset has reloaded this logic by now. Ten minutes: the refresh fetches the add-ons'
                                 -- releases too, and Update must not come back while it runs)
                                 busy(true, tr("Updating…"), 600000)
@@ -463,6 +492,18 @@ exec sh -c "$2" sh "$3" "$4"]]
             if code ~= 0 then return end
             read_changelog()
             notify_update(false)
+            git({ "rev-list", "--count", "HEAD..@{u}" }, function(b, c1)
+                local n = tonumber(lines(b)[1] or "") or 0
+                if c1 == 0 and n > 0 then
+                    A.shell_behind = n
+                    fact.about_behind = n + (A.pl_behind or 0) + (A.addons_behind or 0)
+                    git({ "log", "-1", "--no-merges", "--format=%s", "HEAD..@{u}" }, function(sout)
+                        local latest = lines(sout)[1] or "Review changelog in Settings › Updates"
+                        local label = n == 1 and "Sidr update available" or (n .. " Sidr updates available")
+                        push_xfer({ a = label, b = latest, c = "Install", src = "Click to open Updates", p = -1, st = 1, k = 1 })
+                    end)
+                end
+            end)
         end)
     end
     after(20000, announce)
