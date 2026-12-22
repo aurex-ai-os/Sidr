@@ -1,1860 +1,1830 @@
-#!/usr/bin/env bash
-# Sidr (ai-native-shell) — Cross-Distro Idempotent Installer
-# Modeled after end-4/dots-hyprland setup safety guarantees:
-#   - Aborts if invoked directly as root (requests sudo strictly for system packages)
-#   - Distro & repo resolution (Arch, Fedora COPR, Ubuntu PPA, Debian/openSUSE OBS, Nix)
-#   - Timestamped backup manifest in ~/.local/state/ai-native-shell/backups/
-#   - Clean --uninstall restoration
-set -euo pipefail
+#!/bin/sh
+# Sidr (powered by pleamar, forked from natepayn3/Vitreus): install it, keep it up to date, take it away. One script for all.
+#
+#   ./install.sh                   install (or, if it is there, update)
+#   ./install.sh --yes             don't ask anything: answer yes to everything
+#   ./install.sh --dry-run         say what it would do, and do nothing
+#   ./install.sh --no-deps         only the shell itself: no packages, no font, no pleamar
+#   ./install.sh --no-autostart    don't touch ~/.config/pleamar/autostart
+#   ./install.sh --no-binds        don't touch ~/.config/hypr (the key binds, and what Settings saves there)
+#   ./install.sh --no-wm           don't set up pleamar-wm (its login-screen entry, keys, window scene and autostart lines)
+#   ./install.sh --no-login        don't install the login screen (the SDDM theme)
+#   ./install.sh --refresh         what Settings > About runs after it has pulled: no questions, no sudo, nothing downloaded but the bundled add-ons' newest releases; it
+#                                  links the new helpers, adds the new autostart lines and binds, and lists the packages that are missing
+#   ./install.sh --force           install even when another Quickshell desktop shell is in use
+#   ./install.sh --test            try it next to another shell (Quickshell): no autostart, key binds or pleamar-wm; stops that
+#                                  shell and starts Vitreus now
+#   ./install.sh --stop            end a --test: stop Vitreus and start the other shell again
+#   ./install.sh --uninstall       take the shell away (your data in ~/.local/share stays)
+#
+# What it does, in order:
+#   1. the packages Vitreus uses      (Arch and its relatives: pacman, and yay/paru for the AUR;
+#                                      on any other distribution it lists what to install by hand).
+#                                      hyprsunset is required on Hyprland (Night mode): without it, this stops
+#   2. pleamar, the runtime           (its own installer, into your home; a few minutes to build)
+#   3. the fonts                      (Space Grotesk, Space Mono for the terminal, and the five the Retro, UwU, Cyber, Milkbox and Proxy themes are drawn in: Audiowide, Mochiy Pop One, Orbitron, Zen Kurenaido and Titan One;
+#                                      into ~/.local/share/fonts, no sudo)
+#   4. the shell                      (into ~/.config/pleamar/shells/vitreus: cloned, or updated)
+#   5. your palette, autostart entry  (made once and never written over)
+#   5b. the helpers                  (bin/vitreus-clipimg, vitreus-polkit-agent, vitreus-sysmon, vitreus-xfer, vitreus-nettraf, vitreus-battery, vitreus-greeter, vitreus-vpn-split, vitreus-term, vitreus-files, vitreus-edit, vitreus-report, vitreus-btnwait, vitreus-umbriel and vitfetch, linked into ~/.local/bin; vitreus-inhibit and vitreus-watch, built there;
+#                                      vitreus-mail, new mail in the Notifications tab, built with cargo when it is there, and off until an account is added;
+#                                      vitreus-wallscan, which reads the wallpapers for the picker, built with cargo too: without it ImageMagick does)
+#   5c. Files, as a program            (its icon and entry in ~/.local/share; asked: the file manager for folders and «Show in folder», files/integrate.sh)
+#   5d. View, as a program             (its icon and entry in ~/.local/share; asked: what opens pictures, videos and music, view/integrate.sh)
+#   5e. Peek Run, the game          (a program of its own, from its own repository: its newest release is fetched and built with cargo into ~/.local/bin, with its icon and entry)
+#   6. its Hyprland key binds         (hypr_vitreus.lua linked into ~/.config/hypr, and loaded from hyprland.lua, which also starts the
+#                                      shell (pleamar --autostart); a hyprland.lua not written yet is made from Hyprland's stock one)
+#   6b. the daemons                   (awww, hypridle and the clipboard history: lines in ~/.config/pleamar/autostart, run on any compositor)
+#   6c. niri                        (config.kdl includes vitreus.kdl, the room round the windows the shell writes, and niri_vitreus.kdl, its key binds; with niri installed)
+#   7. pleamar-wm, as a session       (pleamar-wm/: its keys, window scene, hyprctl shim, and, with sudo,
+#                                      its entry in the login screen; only if pleamar-wm is installed)
+#   8. the login screen               (SDDM itself, installed and enabled where the machine has no display manager; and sddm/: the lock screen's
+#                                      look as an SDDM theme, with sudo, asked for; where SDDM already has a theme it asks
+#                                      before it is replaced. ./sddm/install.sh [IMAGE] does it again with another picture)
+#
+#   9. the terminal                   (terminal/: Ghostty in the Vitreus look, Space Mono, frosted, a cursor trail, by one config-file line in ~/.config/ghostty/config.ghostty;
+#                                      and vitfetch, the fetch, when a terminal opens: a line in your shell's rc file, with Ghostty or kitty installed. Both asked)
+#
+# It never installs a compositor: Vitreus is developed on Hyprland, and needs one that has layer-shell.
+set -eu
 
-REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-APP_ID="ai-native-shell"
-SHELL_NAME="Sidr"
+repo="${VITREUS_REPO:-https://github.com/natepayn3/Vitreus.git}"
+# Peek Run, the game: a program of its own, in its own repository (built here with cargo, from its newest release).
+peekrun_repo="${PEEKRUN_REPO:-https://github.com/natepayn3/peekrun.git}"
+pleamar_installer="${PLEAMAR_INSTALLER:-https://raw.githubusercontent.com/k4ditano/pleamar/main/install.sh}"
+font_url="https://github.com/google/fonts/raw/main/ofl/spacegrotesk/SpaceGrotesk%5Bwght%5D.ttf"
+# The terminal's typeface, Space Mono (Space Grotesk's monospaced sibling; Google Fonts, OFL), for terminal/ghostty.conf.
+spacemono_url="https://github.com/google/fonts/raw/main/ofl/spacemono"
+# The Retro theme's typeface, Audiowide (a rounded sci-fi face), and the UwU theme's (both Google Fonts, OFL).
+# Both are optional: without one, that theme keeps Space Grotesk.
+dot_url="https://github.com/google/fonts/raw/main/ofl/audiowide/Audiowide-Regular.ttf"
+dot_licence_url="https://github.com/google/fonts/raw/main/ofl/audiowide/OFL.txt"
+mochiy_url="https://github.com/google/fonts/raw/main/ofl/mochiypopone/MochiyPopOne-Regular.ttf"
+# The Cyber theme's typeface, Orbitron (a squared techno face; Google Fonts, OFL).
+orbitron_url="https://github.com/google/fonts/raw/main/ofl/orbitron/Orbitron%5Bwght%5D.ttf"
+orbitron_licence_url="https://github.com/google/fonts/raw/main/ofl/orbitron/OFL.txt"
+# The Milkbox theme's typeface, Zen Kurenaido (a soft hand-drawn face; Google Fonts, OFL).
+kurenaido_url="https://github.com/google/fonts/raw/main/ofl/zenkurenaido/ZenKurenaido-Regular.ttf"
+kurenaido_licence_url="https://github.com/google/fonts/raw/main/ofl/zenkurenaido/OFL.txt"
+# The Proxy theme's typeface, Titan One (a chunky rounded display face; Google Fonts, OFL).
+titan_url="https://github.com/google/fonts/raw/main/ofl/titanone/TitanOne-Regular.ttf"
+titan_licence_url="https://github.com/google/fonts/raw/main/ofl/titanone/OFL.txt"
+# The Paper theme's typeface, Fuzzy Bubbles (a bubbly marker handwriting; Google Fonts, OFL).
+fuzzy_url="https://github.com/google/fonts/raw/main/ofl/fuzzybubbles/FuzzyBubbles-Regular.ttf"
+fuzzy_bold_url="https://github.com/google/fonts/raw/main/ofl/fuzzybubbles/FuzzyBubbles-Bold.ttf"
+fuzzy_licence_url="https://github.com/google/fonts/raw/main/ofl/fuzzybubbles/OFL.txt"
+# The Doodle theme's typeface, Kalam (a marker handwriting face in Light, Regular and Bold; Google Fonts, OFL).
+kalam_url="https://github.com/google/fonts/raw/main/ofl/kalam"
 
-QS_TARGET="$HOME/.config/quickshell/$APP_ID"
-HYPR_CONF_DIR="$HOME/.config/hypr/$APP_ID"
-HYPR_MAIN_CONF="$HOME/.config/hypr/hyprland.conf"
-HYPR_LUA_CONF="$HOME/.config/hypr/hyprland.lua"
-DESKTOP_DIR="$HOME/.local/share/applications"
-ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
-DATA_DIR="$HOME/.local/share/$APP_ID"
-SIDR_CFG_DIR="$HOME/.config/sidr"
-SIDR_DATA_DIR="$HOME/.local/share/sidr"
-CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/$APP_ID"
-BACKUP_BASE="${XDG_STATE_HOME:-$HOME/.local/state}/$APP_ID/backups"
-SDDM_THEME_BACKUP="/var/lib/ai-native-shell/backups/sddm/sidr-theme.original"
+conf="${XDG_CONFIG_HOME:-$HOME/.config}"
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+# Ghostty's config: config.ghostty (its name since 1.2, and what it makes itself), or the older plain `config` when only that one is there.
+ghostty_conf="$conf/ghostty/config.ghostty"
+[ ! -f "$ghostty_conf" ] && [ -f "$conf/ghostty/config" ] && ghostty_conf="$conf/ghostty/config"
+dest="$conf/pleamar/shells/vitreus"
+autostart="$conf/pleamar/autostart"
+fonts="$data/fonts/SpaceGrotesk"
+fonts_dot="$data/fonts/Audiowide"
+fonts_spacemono="$data/fonts/SpaceMono"
+fonts_mochiy="$data/fonts/MochiyPopOne"
+fonts_orbitron="$data/fonts/Orbitron"
+fonts_kurenaido="$data/fonts/ZenKurenaido"
+fonts_titan="$data/fonts/TitanOne"
+fonts_fuzzy="$data/fonts/FuzzyBubbles"
+fonts_kalam="$data/fonts/Kalam"
 
-MODE="full"         # full | deps | config | sddm | uninstall
-MODE_SELECTED=false
-INSTALL_SDDM="ask"  # ask | true | false
-INSTALL_HERMES="ask"  # ask | true | false
-INSTALL_ZEN="ask"     # ask | true | false
-INSTALL_WINE="ask"    # ask | true | false
-ARCH_SYSTEM_UPDATED=false
-SKIP_DEPS=false
-AUTO_YES=false
-DRY_RUN=false
-SUDO_KEEPALIVE_PID=""
-SDDM_POLICY_RC_D_CREATED=false
-DISTRO_FAMILY="unknown"
-DISTRO_ID="unknown"
-DISTRO_VERSION_ID=""
-DISTRO_NAME="Linux"
-PKG_MGR="unknown"
-AUR_HELPER=""
-MISSING_REQ_TOOLS=()
-MISSING_WINE_TOOLS=()
+# Official-repo packages, then AUR ones: what each is for is in the README.
+pacman_pkgs="gcc pkgconf wayland wayland-protocols git curl jq python fontconfig socat glib2 file imagemagick cava playerctl networkmanager bluez bluez-utils brightnessctl hypridle libnotify xdg-user-dirs xdg-utils wl-clipboard cliphist awww ffmpeg yt-dlp xdg-desktop-portal-gtk grim slurp wf-recorder power-profiles-daemon pacman-contrib polkit python-gobject python-pyte python-pillow fastfetch ttf-space-mono-nerd pipewire-audio wireplumber pipewire-pulse pipewire-alsa sound-theme-freedesktop tesseract tesseract-data-eng"
+aur_pkgs="iris-colors mpvpaper"
+# Debian and Ubuntu: the same list by their names. UNTESTED (written without a Debian machine to try it on), and some of these are
+# not in every release (hypridle, cliphist, wf-recorder...): each is looked up and installed on its own, and a missing one is only said.
+# Not here, because Debian has no package: awww, mpvpaper, hyprsunset, iris, the Space Mono Nerd Font (listed below for hand install).
+apt_pkgs="gcc pkgconf libwayland-dev wayland-protocols git curl jq python3 fontconfig socat libglib2.0-bin file imagemagick cava playerctl network-manager bluez brightnessctl hypridle libnotify-bin xdg-user-dirs xdg-utils wl-clipboard cliphist ffmpeg yt-dlp xdg-desktop-portal-gtk grim slurp wf-recorder power-profiles-daemon polkitd python3-gi python3-pyte python3-pil fastfetch pipewire-bin wireplumber pipewire-pulse pulseaudio-utils sound-theme-freedesktop tesseract-ocr tesseract-ocr-eng"
 
-# Colors (disabled automatically when not a TTY)
-if [[ -t 1 ]]; then
-    C_RESET=$'\033[0m'
-    C_BOLD=$'\033[1m'
-    C_DIM=$'\033[2m'
-    C_MAUVE=$'\033[38;5;183m'
-    C_BLUE=$'\033[38;5;117m'
-    C_GREEN=$'\033[38;5;150m'
-    C_YELLOW=$'\033[38;5;222m'
-    C_RED=$'\033[38;5;211m'
-else
-    C_RESET=""; C_BOLD=""; C_DIM=""; C_MAUVE=""; C_BLUE=""; C_GREEN=""; C_YELLOW=""; C_RED=""
+# Night mode is hyprsunset on Hyprland, and wlsunset everywhere else (niri, pleamar-wm): each is only wanted where its compositor is,
+# and wlsunset also where there is no Hyprland at all. A machine with Hyprland and pleamar-wm gets both. (Here `have` is not defined yet.)
+# Debian has no hyprsunset package: it is in the hand-install list below.
+on_hypr=false
+{ command -v Hyprland > /dev/null 2>&1 || command -v hyprland > /dev/null 2>&1; } && on_hypr=true
+$on_hypr && pacman_pkgs="$pacman_pkgs hyprsunset"
+if command -v niri > /dev/null 2>&1 || command -v pleamar-wm > /dev/null 2>&1 || ! $on_hypr; then
+    pacman_pkgs="$pacman_pkgs wlsunset"
+    apt_pkgs="$apt_pkgs wlsunset"
+fi
+# Mail (bin/vitreus-mail: new mail in the Notifications tab) is built with cargo, and its TLS with OpenSSL's headers. Rust is only wanted
+# where cargo does not already work: a rustup install has its own, and Arch's `rust` package conflicts with `rustup`.
+if ! cargo --version > /dev/null 2>&1; then
+    if command -v rustup > /dev/null 2>&1; then
+        :   # rustup with no toolchain chosen: `rustup default stable` is what it needs, not a package (said below, at the build)
+    else
+        pacman_pkgs="$pacman_pkgs rust"
+        apt_pkgs="$apt_pkgs cargo"
+    fi
+fi
+# Its passwords go in the keyring through secret-tool, which is libsecret's (without it they are kept in a file only the user can read).
+pacman_pkgs="$pacman_pkgs openssl libsecret"
+# Peek Run (the game, built with cargo too) plays through ALSA and finds game controllers through udev: their headers.
+pacman_pkgs="$pacman_pkgs alsa-lib"
+apt_pkgs="$apt_pkgs libasound2-dev libudev-dev"
+apt_pkgs="$apt_pkgs libssl-dev libsecret-tools"
+# Files: USB drives are mounted and ejected with udisksctl, PDF previews are pdftoppm's (poppler), "Connect…" mounts network places through gvfs
+# (gvfs-smb for Windows shares). Debian also needs bsdtar for archives, and mpv for View's video links (on Arch both come with other packages).
+pacman_pkgs="$pacman_pkgs udisks2 poppler gvfs gvfs-smb"
+apt_pkgs="$apt_pkgs udisks2 poppler-utils gvfs-backends libarchive-tools mpv"
+# A share's password, with "Remember the password", is kept in the keyring (the Secret Service, where gvfs looks before it asks). Whatever
+# already gives one is kept (KWallet, KeePassXC, GNOME Keyring...): gnome-keyring is only added on a machine where nothing does.
+if ! grep -qsl '^Name=org\.freedesktop\.secrets' /usr/share/dbus-1/services/*.service && ! { command -v pacman > /dev/null 2>&1 && pacman -Qq gnome-keyring kwallet kwallet5 keepassxc oo7-daemon 2> /dev/null | grep -q .; }; then
+    pacman_pkgs="$pacman_pkgs gnome-keyring"
+    apt_pkgs="$apt_pkgs gnome-keyring"
+fi
+# Settings > Display under pleamar-wm changes the monitors at once through wlr-randr (without it, only at the next login).
+pacman_pkgs="$pacman_pkgs wlr-randr"
+apt_pkgs="$apt_pkgs wlr-randr"
+# Sound: pipewire-audio is only PipeWire's audio plugins. Nothing plays without a session manager (wireplumber) to open the card,
+# and the shell's volume, mute and output picker are pactl, which needs a PulseAudio server (pipewire-pulse). A system that runs
+# PulseAudio itself already has both jobs done, and pipewire-pulse conflicts with it there, so the two are left out.
+if command -v pacman > /dev/null 2>&1 && pacman -Qi pulseaudio > /dev/null 2>&1; then
+    pacman_pkgs=$(printf '%s\n' $pacman_pkgs | grep -vxE 'wireplumber|pipewire-pulse' | tr '\n' ' ')
+fi
+if command -v dpkg > /dev/null 2>&1 && dpkg -s pulseaudio > /dev/null 2>&1; then
+    apt_pkgs=$(printf '%s\n' $apt_pkgs | grep -vxE 'wireplumber|pipewire-pulse' | tr '\n' ' ')
 fi
 
-info() { printf "%s[INFO]%s %s\n" "$C_BLUE" "$C_RESET" "$*"; }
-ok()   { printf "%s[OK]%s   %s\n" "$C_GREEN" "$C_RESET" "$*"; }
-warn() { printf "%s[WARN]%s %s\n" "$C_YELLOW" "$C_RESET" "$*"; }
-err()  { printf "%s[ERR]%s  %s\n" "$C_RED" "$C_RESET" "$*" >&2; }
-
-step_banner() {
-    printf "\n%s%s==> %s%s\n" "$C_BOLD" "$C_MAUVE" "$*" "$C_RESET"
-}
-
-cleanup_sddm_policy_guard() {
-    if $SDDM_POLICY_RC_D_CREATED; then
-        # Remove only the temporary guard created by this installer; never touch
-        # an administrator's pre-existing policy-rc.d.
-        sudo sh -c 'if grep -q "sidr-installer-temporary-policy-rc-d" /usr/sbin/policy-rc.d 2>/dev/null; then rm -f /usr/sbin/policy-rc.d; fi' 2>/dev/null || true
-        SDDM_POLICY_RC_D_CREATED=false
-    fi
-}
-
-cleanup() {
-    cleanup_sddm_policy_guard
-    if [[ -n "$SUDO_KEEPALIVE_PID" ]] && kill -0 "$SUDO_KEEPALIVE_PID" 2>/dev/null; then
-        kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true
-    fi
-}
-trap cleanup EXIT INT TERM
-
-usage() {
-    cat <<EOF
-${C_BOLD}${SHELL_NAME} (${APP_ID}) Installer${C_RESET}
-
-Usage: ./install.sh [OPTIONS]
-
-Subcommands (mutually exclusive; default runs full installation):
-  --deps-only     Install core & optional system dependencies only
-  --config-only   Deploy shell files, Hyprland drop-ins, and XDG assets only
-  --sddm-only     Deploy Sidr SDDM theme and set SDDM as primary login manager
-  --uninstall     Restore latest backup manifest and remove deployed files
-
-Modifiers:
-  --no-deps       Skip system dependency installation cleanly
-  --with-sddm     Include Sidr SDDM login theme + primary DM setup without prompting
-  --no-sddm       Skip SDDM installation/configuration during install
-  --with-hermes   Include Hermes AI agent installation and setup without prompting
-  --no-hermes     Skip Hermes AI agent installation
-  --with-zen      Include Zen browser installation and set as default without prompting
-  --no-zen        Skip Zen browser installation
-  --with-wine     Include optional Windows (.exe) tools (wine, winetricks, wine-gecko, 7z, ttf-liberation, wtype)
-  --no-wine       Skip optional Windows (.exe) tools
-  --silent-boot   Disabled: boot settings are no longer modified by the installer
-  --yes, -y       Non-interactive mode (auto-accept required deps; optional integrations remain opt-in)
-  --arch-system-updated Confirm Garuda/Arch was fully updated and rebooted before package installation
-  --dry-run       Preview every step and command without making changes
-  -h, --help      Show this help message and exit
-EOF
-}
-
-while [[ $# -gt 0 ]]; do
-    case "$1" in
-        --deps-only|--config-only|--sddm-only|--uninstall)
-            if $MODE_SELECTED; then
-                err "Choose only one installer mode (got another mode flag: $1)."
-                exit 2
-            fi
-            MODE_SELECTED=true
-            case "$1" in
-                --deps-only) MODE="deps" ;;
-                --config-only) MODE="config" ;;
-                --sddm-only) MODE="sddm"; INSTALL_SDDM="true" ;;
-                --uninstall) MODE="uninstall" ;;
-            esac
-            shift
-            ;;
-        --no-deps)     SKIP_DEPS=true; shift ;;
-        --with-sddm)   INSTALL_SDDM="true"; shift ;;
-        --no-sddm)     INSTALL_SDDM="false"; shift ;;
-        --with-hermes) INSTALL_HERMES="true"; shift ;;
-        --no-hermes)   INSTALL_HERMES="false"; shift ;;
-        --with-zen)    INSTALL_ZEN="true"; shift ;;
-        --no-zen)      INSTALL_ZEN="false"; shift ;;
-        --with-wine)   INSTALL_WINE="true"; shift ;;
-        --no-wine)     INSTALL_WINE="false"; shift ;;
-        --silent-boot)
-            err "--silent-boot is disabled: the old implementation changed bootloader/initramfs settings without a safe rollback."
-            err "Install Sidr without this option; configure Plymouth and boot settings separately after creating a recoverable system snapshot."
-            exit 2
-            ;;
-        --arch-system-updated) ARCH_SYSTEM_UPDATED=true; shift ;;
-        --yes|-y)      AUTO_YES=true; shift ;;
-        --dry-run)     DRY_RUN=true; shift ;;
-        -h|--help)     usage; exit 0 ;;
-        *)
-            err "Unknown argument: $1"
-            usage
-            exit 1
-            ;;
+assume_yes=false
+dry=false
+deps=true
+do_autostart=true
+do_binds=true
+do_wm=true
+do_login=true
+force=false
+refresh=false
+trial=false
+action=install
+for a in "$@"; do
+    case "$a" in
+        --yes|-y) assume_yes=true ;;
+        --dry-run) dry=true ;;
+        --no-deps) deps=false ;;
+        --no-autostart) do_autostart=false ;;
+        --no-binds) do_binds=false ;;
+        --no-wm) do_wm=false ;;
+        --no-login) do_login=false ;;
+        --refresh) refresh=true ;;
+        --force) force=true ;;
+        --test) trial=true; force=true; do_autostart=false; do_binds=false; do_wm=false; do_login=false ;;
+        --stop) action=stop ;;
+        --uninstall) action=uninstall ;;
+        --help|-h) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) printf 'sidr · I do not know "%s" (try --help)\n' "$a" >&2; exit 1 ;;
     esac
 done
 
-# Strict non-root guard
-if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
-    err "Do not run install.sh directly as root (EUID == 0)."
-    err "Run as your regular desktop user; sudo is elevated strictly for system package installs."
-    exit 1
+# What this run said and what failed, kept short in ~/.local/state/vitreus/install.log: `vitreus-report` reads it, so a person whose
+# install stopped half way can send it without knowing what to look for. (Nothing is written with --dry-run.)
+installlog="${XDG_STATE_HOME:-$HOME/.local/state}/vitreus/install.log"
+log() { $dry || printf '%s\n' "$*" >> "$installlog" 2> /dev/null || true; }
+if ! $dry; then
+    {
+        mkdir -p "$(dirname "$installlog")"
+        if [ -f "$installlog" ]; then tail -n 300 "$installlog" > "$installlog.tmp" && mv "$installlog.tmp" "$installlog"; fi
+        printf '\n=== %s · install.sh %s ===\n' "$(date)" "$*" >> "$installlog"
+    } 2> /dev/null || true
 fi
 
-run_cmd() {
-    if $DRY_RUN; then
-        printf "  %s[DRY-RUN]%s %s\n" "$C_DIM" "$C_RESET" "$*"
-        return 0
-    fi
-    "$@"
-}
+# ── how it looks ───────────────────────────────────────────────────────────
+# On a terminal: the word SIDR pinned at the top (everything below scrolls under it, in a scroll region), a bar for the step it is on,
+# and a mark before each line. Piped, run by Settings (--refresh), not UTF-8, or with NO_COLOR or VITREUS_PLAIN set: plain "sidr ·" lines.
+# A terminal too small for the banner gets the colours and marks without it.
+esc=$(printf '\033')
+color=false
+fancy=false
+case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) utf=true ;; *) utf=false ;; esac
+if [ -t 1 ] && $utf && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR:-}" ] && [ -z "${VITREUS_PLAIN:-}" ] && ! $refresh; then color=true; fi
+if $color; then
+    c0="$esc[0m"; c_b="$esc[1m"; c_dim="$esc[2m"
+    c_acc="$esc[38;5;45m"; c_ok="$esc[38;5;114m"; c_warn="$esc[38;5;221m"; c_bad="$esc[38;5;203m"; c_q="$esc[38;5;177m"; c_rule="$esc[38;5;238m"
+    # The word's colours, one per letter, cyan to violet to pink (24-bit where the terminal says it has it).
+    case "${COLORTERM:-}" in
+        truecolor|24bit) i=0; for c in "94;234;255" "72;204;255" "96;165;250" "129;140;248" "167;139;250" "200;130;250" "236;121;220"; do
+                i=$((i + 1)); eval "g$i=\"\$esc[38;2;\${c}m\""; done ;;
+        *) i=0; for c in 51 45 39 33 63 135 171; do i=$((i + 1)); eval "g$i=\"\$esc[38;5;\${c}m\""; done ;;
+    esac
+    export VITREUS_UI=1        # files/integrate.sh prints its lines the same way
+else
+    c0=""; c_b=""; c_dim=""; c_acc=""; c_ok=""; c_warn=""; c_bad=""; c_q=""; c_rule=""
+fi
 
-run_with_retry() {
-    local desc="$1"
-    shift
-    if $DRY_RUN; then
-        printf "  %s[DRY-RUN]%s %s\n" "$C_DIM" "$C_RESET" "$*"
-        return 0
-    fi
-    local attempt=1
-    while true; do
-        if "$@"; then
-            return 0
-        fi
-        warn "Command failed ($desc)."
-        if $AUTO_YES; then
-            if (( attempt < 2 )); then
-                attempt=$((attempt + 1))
-                info "Retrying ($attempt/2) in 2s..."
-                sleep 2
-                continue
-            fi
-            warn "Skipping '$desc' after retry in --yes mode."
-            return 1
-        fi
-        printf "  Choose [R]etry / [S]kip / [A]bort: "
-        read -r reply
-        case "${reply,,}" in
-            r|retry) continue ;;
-            s|skip)  warn "Skipped: $desc"; return 1 ;;
-            *)       err "Aborted by user."; exit 1 ;;
-        esac
+# The word, letter by letter (| between letters, so each takes its own colour).
+art1='███████╗|██╗|██████╗ |██████╗ '
+art2='██╔════╝|██║|██╔══██╗|██╔══██╗'
+art3='███████╗|██║|██║  ██║|██████╔╝'
+art4='╚════██║|██║|██║  ██║|██╔══██╗'
+art5='███████║|██║|██████╔╝|██║  ██║'
+art6='╚══════╝|╚═╝|╚═════╝ |╚═╝  ╚═╝'
+head_h=11                  # the banner's rows: a blank, the word (6), a blank, the subtitle, the step, a rule
+
+if [ "$action" = uninstall ]; then ui_mode="taking it away"
+elif [ "$action" = stop ]; then ui_mode="ending the test"
+elif $trial; then ui_mode="trying it out"
+elif [ -f "$dest/vitreus.plm" ]; then ui_mode="updating"
+else ui_mode="installing"; fi
+$dry && ui_mode="$ui_mode (dry run: nothing is changed)"
+stage_n=0
+stage_total=0
+stage_name=""
+ui_state=run               # run, done or failed: the colour of the step line
+
+term_size() {
+    sz=$(stty size < /dev/tty 2> /dev/null) || sz=""
+    rows=${sz% *}; cols=${sz#* }
+    case "$rows$cols" in ''|*[!0-9]*) rows=$(tput lines 2> /dev/null); cols=$(tput cols 2> /dev/null) ;; esac
+    case "$rows" in ''|*[!0-9]*) rows=0 ;; esac
+    case "$cols" in ''|*[!0-9]*) cols=0 ;; esac
+}
+repeat() { r=""; k=0; while [ "$k" -lt "$2" ]; do r="$r$1"; k=$((k + 1)); done; printf '%s' "$r"; }
+draw_word() {
+    for n in 1 2 3 4 5 6; do
+        eval "row=\$art$n"
+        line=""; i=0
+        old_ifs=$IFS; IFS='|'; set -- $row; IFS=$old_ifs
+        for piece in "$@"; do i=$((i + 1)); eval "line=\"\$line\$g$i\$piece\""; done
+        printf '%s[2K  %s%s%s\n' "$esc" "$c_b" "$line" "$c0"
     done
 }
-
-# Debian-family package maintainer scripts may start a newly installed display
-# manager immediately. When SDDM was explicitly requested, temporarily deny
-# service starts during apt installs so the current graphical session remains
-# in control. Preserve any administrator-provided policy-rc.d.
-apt_install_safely() {
-    local desc="$1"
-    shift
-    if [[ "$INSTALL_SDDM" != "true" ]] || $DRY_RUN; then
-        run_with_retry "$desc" "$@"
-        return $?
-    fi
-
-    ensure_sudo
-    if sudo test -e /usr/sbin/policy-rc.d; then
-        warn "Existing /usr/sbin/policy-rc.d found; preserving it during package install."
-        run_with_retry "$desc" "$@"
-        return $?
-    fi
-
-    if ! sudo sh -c 'set -C; umask 022; cat > /usr/sbin/policy-rc.d' <<'EOF'
-#!/bin/sh
-# sidr-installer-temporary-policy-rc-d
-exit 101
-EOF
-    then
-        warn "Could not install temporary service-start guard; proceeding with package manager defaults."
-        run_with_retry "$desc" "$@"
-        return $?
-    fi
-    SDDM_POLICY_RC_D_CREATED=true
-    if ! sudo chmod 755 /usr/sbin/policy-rc.d; then
-        cleanup_sddm_policy_guard
-        warn "Could not activate temporary service-start guard; proceeding with package manager defaults."
-        run_with_retry "$desc" "$@"
-        return $?
-    fi
-
-    local status=0
-    run_with_retry "$desc" "$@" || status=$?
-    cleanup_sddm_policy_guard
-    return "$status"
-}
-
-ensure_sudo() {
-    if $DRY_RUN; then
-        info "[DRY-RUN] Would acquire and refresh sudo credentials for package installation."
-        return 0
-    fi
-    if ! command -v sudo >/dev/null 2>&1; then
-        err "sudo is required for dependency installation."
-        exit 1
-    fi
-    info "Authenticating sudo (cached cleanly until exit)..."
-    sudo -v
-    (
-        while kill -0 "$$" 2>/dev/null; do
-            sudo -n true 2>/dev/null || exit 0
-            sleep 50
-        done
-    ) &
-    SUDO_KEEPALIVE_PID="$!"
-}
-
-ensure_arch_system_updated() {
-    $ARCH_SYSTEM_UPDATED && return 0
-    if $DRY_RUN; then
-        warn "Dry-run only: on Garuda/Arch, fully update and reboot the host before installing packages."
-        return 0
-    fi
-    if $AUTO_YES || [[ ! -t 0 ]]; then
-        err "Refusing Arch/Garuda package installation without --arch-system-updated."
-        err "First complete Garuda's full system update (garuda-update/update), reboot, then rerun with --arch-system-updated."
-        return 1
-    fi
-    printf "\n%sArch/Garuda safety check:%s Run the full distribution update and reboot before installing Sidr packages. Have you done that? [y/N]: " "$C_BOLD" "$C_RESET"
-    local reply=""
-    read -r reply || reply=""
-    case "${reply,,}" in
-        y|yes)
-            ARCH_SYSTEM_UPDATED=true
-            return 0
-            ;;
+# The step line: a bar of the steps done, and the one it is on.
+status_line() {
+    case "$ui_state" in
+        done)   printf '  %s✓ %s%s' "$c_ok$c_b" "$stage_name" "$c0" ;;
+        failed) printf '  %s✗ stopped at: %s%s' "$c_bad$c_b" "$stage_name" "$c0" ;;
         *)
-            err "Update and reboot Garuda/Arch first, then rerun the installer."
-            return 1
-            ;;
+            if [ "$stage_total" -gt 0 ]; then
+                bw=$((cols - 44)); [ "$bw" -gt 32 ] && bw=32; [ "$bw" -lt 8 ] && bw=8
+                full=$((stage_n * bw / stage_total))
+                printf '  %s%s%s%s%s  %s%s%s  %s%d/%d%s' "$c_acc" "$(repeat ━ "$full")" "$c_rule" "$(repeat ─ $((bw - full)))" "$c0" \
+                    "$c_b" "$stage_name" "$c0" "$c_dim" "$stage_n" "$stage_total" "$c0"
+            else
+                printf '  %s%s%s' "$c_b" "$stage_name" "$c0"
+            fi ;;
     esac
 }
-
-detect_distro() {
-    if [[ -e /etc/NIXOS ]] || command -v nixos-rebuild >/dev/null 2>&1; then
-        DISTRO_FAMILY="nixos"
-        DISTRO_ID="nixos"
-        DISTRO_NAME="NixOS"
-        PKG_MGR="nix"
-        return 0
-    fi
-
-    if [[ -r /etc/os-release ]]; then
-        # shellcheck disable=SC1091
-        source /etc/os-release
-        DISTRO_ID="${ID:-unknown}"
-        DISTRO_VERSION_ID="${VERSION_ID:-}"
-        DISTRO_NAME="${PRETTY_NAME:-$DISTRO_ID}"
-        local id_like="${ID_LIKE:-}"
-        local combined="${DISTRO_ID,,} ${id_like,,}"
-
-        case "$combined" in
-            *arch*|*garuda*|*cachyos*|*endeavouros*|*manjaro*)
-                DISTRO_FAMILY="arch"
-                PKG_MGR="pacman"
-                ;;
-            *fedora*)
-                DISTRO_FAMILY="fedora"
-                PKG_MGR="dnf"
-                ;;
-            *ubuntu*|*pop*|*mint*)
-                DISTRO_FAMILY="ubuntu"
-                PKG_MGR="apt"
-                ;;
-            *debian*)
-                DISTRO_FAMILY="debian"
-                PKG_MGR="apt"
-                ;;
-            *opensuse*|*suse*)
-                DISTRO_FAMILY="opensuse"
-                PKG_MGR="zypper"
-                ;;
-            *void*)
-                DISTRO_FAMILY="void"
-                PKG_MGR="xbps-install"
-                ;;
-            *)
-                if command -v nix-env >/dev/null 2>&1 && [[ -d /nix/store ]]; then
-                    DISTRO_FAMILY="nixos"
-                    PKG_MGR="nix"
-                elif command -v pacman >/dev/null 2>&1; then
-                    DISTRO_FAMILY="arch"; PKG_MGR="pacman"
-                elif command -v dnf >/dev/null 2>&1; then
-                    DISTRO_FAMILY="fedora"; PKG_MGR="dnf"
-                elif command -v apt-get >/dev/null 2>&1; then
-                    DISTRO_FAMILY="debian"; PKG_MGR="apt"
-                elif command -v zypper >/dev/null 2>&1; then
-                    DISTRO_FAMILY="opensuse"; PKG_MGR="zypper"
-                fi
-                ;;
-        esac
-    fi
-
-    if [[ "$DISTRO_FAMILY" == "arch" ]]; then
-        if command -v paru >/dev/null 2>&1; then
-            AUR_HELPER="paru"
-        elif command -v yay >/dev/null 2>&1; then
-            AUR_HELPER="yay"
-        fi
+banner_status() { $fancy || return 0; printf '%s7%s[10;1H%s[2K%s%s8' "$esc" "$esc" "$esc" "$(status_line)" "$esc"; }
+draw_banner() {
+    printf '%s[H%s[2K\n' "$esc" "$esc"
+    draw_word
+    printf '%s[2K\n' "$esc"
+    printf '%s[2K  %sSidr · glass desktop shell for pleamar (fork of Vitreus)%s  %s·%s  %s\n' "$esc" "$c_dim" "$c0" "$c_acc" "$c0" "$ui_mode"
+    printf '%s[2K%s\n' "$esc" "$(status_line)"
+    printf '%s[2K%s%s%s' "$esc" "$c_rule" "$(repeat ─ "$cols")" "$c0"
+}
+ui_start() {
+    $color || return 0
+    term_size
+    if [ "$rows" -ge 24 ] && [ "$cols" -ge 60 ]; then
+        fancy=true
+        ui_rows=$rows; ui_cols=$cols
+        # Push what is on the screen up into the scrollback, draw the banner, and keep the rest of the run below it.
+        k=0; while [ "$k" -lt "$rows" ]; do printf '\n'; k=$((k + 1)); done
+        draw_banner
+        printf '%s[%d;%dr%s[%d;1H' "$esc" $((head_h + 1)) "$rows" "$esc" $((head_h + 1))
+    elif [ "$cols" -ge 60 ]; then
+        printf '\n'; draw_word
+        printf '\n  %sSidr · glass desktop shell for pleamar (fork of Vitreus)%s  %s·%s  %s\n' "$c_dim" "$c0" "$c_acc" "$c0" "$ui_mode"
+    else
+        printf '\n  %sS I D R%s  %s%s%s\n' "$g1$c_b" "$c0" "$c_dim" "$ui_mode" "$c0"
     fi
 }
+# The window changed size: draw the banner again (the terminal may have dropped the scroll region), or give it up when it no longer fits.
+ui_fit() {
+    $fancy || return 0
+    term_size
+    [ "$rows" = "$ui_rows" ] && [ "$cols" = "$ui_cols" ] && return 0
+    ui_rows=$rows; ui_cols=$cols
+    if [ "$rows" -lt 24 ] || [ "$cols" -lt 60 ]; then ui_end; return 0; fi
+    printf '%s7' "$esc"
+    draw_banner
+    printf '%s[%d;%dr%s8' "$esc" $((head_h + 1)) "$rows" "$esc"
+}
+# The end of the run: the whole screen scrolls again, the banner stays where it is until the next lines push it up.
+ui_end() { $fancy || return 0; fancy=false; printf '%s7%s[r%s8' "$esc" "$esc" "$esc"; }
 
-_has_any_bin() {
-    local b
-    for b in "$@"; do
-        if command -v "$b" >/dev/null 2>&1; then
+stage() {
+    stage_n=$((stage_n + 1)); stage_name=$1
+    log "── $1"
+    $color || return 0
+    ui_fit
+    printf '\n  %s▍%s%s%s\n' "$c_acc" "$c_b" "$1" "$c0"
+    banner_status
+}
+say()  { log "$*"; if $color; then ui_fit; printf '  %s•%s %s\n' "$c_acc" "$c0" "$*"; else printf 'sidr · %s\n' "$*"; fi; }
+warn() { log "warning: $*"; if $color; then ui_fit; printf '  %s! %s%s\n' "$c_warn$c_b" "$c0$c_warn$*" "$c0" >&2; else printf 'sidr · %s\n' "$*" >&2; fi; }
+fail() {
+    log "FAILED: $*"
+    if $color; then
+        printf '\n  %s✗ %s%s\n' "$c_bad$c_b" "$*" "$c0" >&2
+        [ -n "$stage_name" ] || stage_name=$ui_mode
+        ui_state=failed; banner_status
+    else printf 'sidr · %s\n' "$*" >&2; fi
+    exit 1
+}
+ui_done() {
+    if $color; then
+        stage_n=$stage_total; stage_name="done"; ui_state=done; banner_status
+        if $dry; then printf '\n  %s✓ dry run done: nothing was changed%s\n' "$c_ok$c_b" "$c0"
+        else printf '\n  %s✓ Sidr is ready%s\n' "$c_ok$c_b" "$c0"; fi
+        log "done."
+    else say "done."; fi
+}
+# The questions' look (the asking itself is ask and ask_no, below).
+prompt() {
+    if $color; then printf '  %s?%s %s %s%s%s ' "$c_q$c_b" "$c0" "$1" "$c_dim" "$2" "$c0" > /dev/tty
+    else printf 'sidr · %s %s ' "$1" "$2" > /dev/tty; fi
+}
+# What --dry-run says it would do, dimmed.
+would() { printf '    %swould %s%s\n' "$c_dim" "$*" "$c0"; }
+# The list at the end: a label, dimmed, and what it says.
+heading() { if $color; then printf '\n  %s%s%s\n' "$c_acc$c_b" "$1" "$c0"; else printf '\n  %s\n' "$1"; fi; }
+# On a terminal, $HOME is written ~ and a long line wraps under its own column.
+row() {
+    if $color; then
+        v=$(printf '%s' "$2" | sed "s|$HOME/|~/|g")
+        w=$((${cols:-0} - 27))
+        if [ "$w" -ge 30 ]; then
+            first=true
+            printf '%s\n' "$v" | fold -s -w "$w" | while IFS= read -r l; do
+                if $first; then printf '  %s%-22s%s %s\n' "$c_dim" "$1" "$c0" "$l"; first=false; else printf '  %-22s %s\n' "" "$l"; fi
+            done
             return 0
         fi
-    done
+        printf '  %s%-22s%s %s\n' "$c_dim" "$1" "$c0" "$v"
+    else
+        printf '  %-22s %s\n' "$1" "$2"
+    fi
+}
+trap 'rc=$?; ui_end; [ "$rc" -eq 0 ] || log "stopped with status $rc"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+have() { command -v "$1" > /dev/null 2>&1; }
+
+# Do a command, or, with --dry-run, only say it.
+run() {
+    if $dry; then would "run: $*"; else
+        if "$@"; then :; else rc=$?; log "command failed ($rc): $*"; return "$rc"; fi
+    fi
+}
+# run_kept CMD…: run, and when it fails keep the last of what it printed in the install log too, so that a report says why (a
+# step like the login screen's prints its reason and only "command failed (1)" was kept).
+run_kept() {
+    if $dry; then would "run: $*"; return 0; fi
+    out=$(mktemp) || { run "$@"; return; }
+    st=$(mktemp) || { rm -f "$out"; run "$@"; return; }
+    { "$@"; echo $? > "$st"; } 2>&1 | tee "$out"
+    rc=$(cat "$st" 2> /dev/null); rc=${rc:-1}
+    if [ "$rc" != 0 ]; then
+        log "command failed ($rc): $*"
+        tail -n 15 "$out" | sed 's/^/    | /' >> "$installlog" 2> /dev/null || true
+    fi
+    rm -f "$out" "$st"
+    return "$rc"
+}
+
+# ask "question": yes/no, default yes. Reads the keyboard even when the script itself was piped in.
+# ask_no "question": the same, default no, for what cannot be undone; with no keyboard (and no --yes) it is a no.
+tty_ok() { [ -r /dev/tty ] && ( exec < /dev/tty ) 2> /dev/null; }
+ask() {
+    $refresh && return 1
+    $assume_yes && return 0
+    if tty_ok; then
+        prompt "$1" "[Y/n]"
+        read -r answer < /dev/tty || answer=y
+        case "$answer" in n|N|no|No) return 1 ;; *) return 0 ;; esac
+    fi
+    warn "no keyboard to ask on: $1 (answering yes; use --yes to skip questions)"
+    return 0
+}
+ask_no() {
+    $refresh && return 1
+    $assume_yes && return 0
+    if tty_ok; then
+        prompt "$1" "[y/N]"
+        read -r answer < /dev/tty || answer=n
+        case "$answer" in y|Y|yes|Yes) return 0 ;; *) return 1 ;; esac
+    fi
+    warn "no keyboard to ask on: $1 (answering no; --yes says yes)"
     return 1
 }
 
-audit_dependencies() {
-    MISSING_REQ_TOOLS=()
-    MISSING_WINE_TOOLS=()
+[ "$(id -u)" -ne 0 ] || fail "run this as yourself, not as root: it installs into your home (and asks for sudo only for packages)"
+[ "$(uname -s)" = Linux ] || fail "Vitreus is a Linux (Wayland) shell"
+# The steps the bar counts (an install or update; --no-deps leaves out the first four after the check).
+if [ "$action" = install ]; then if $deps; then stage_total=15; else stage_total=11; fi; fi      # (15 stages, 4 of them packages: the bar ended at "15/14")
+ui_start
 
-    local -a req_checks=(
-        "quickshell|quickshell"
-        "hyprland|Hyprland hyprctl"
-        "python3|python3"
-        "gio|gio"
-        "xdg-utils|xdg-mime"
-        "wl-clipboard|wl-copy"
-        "grim|grim"
-        "slurp|slurp"
-        "jq|jq"
-        "curl|curl"
-        "brightnessctl|brightnessctl"
-        "playerctl|playerctl"
-        "pipewire|pw-play paplay wpctl"
-    )
-    local entry label bins
-    for entry in "${req_checks[@]}"; do
-        label="${entry%%|*}"
-        bins="${entry#*|}"
-        # shellcheck disable=SC2086
-        if _has_any_bin $bins; then
-            ok "Required: $label"
-        else
-            warn "Missing required: $label"
-            MISSING_REQ_TOOLS+=("$label")
-        fi
-    done
-
-    local -a wine_checks=(
-        "wine|wine wine64"
-        "winetricks|winetricks"
-        "wtype|wtype"
-        "7z|7z"
-    )
-    for entry in "${wine_checks[@]}"; do
-        label="${entry%%|*}"
-        bins="${entry#*|}"
-        # shellcheck disable=SC2086
-        if _has_any_bin $bins; then
-            ok "Optional (.exe): $label"
-        else
-            info "Optional (.exe) not present: $label"
-            MISSING_WINE_TOOLS+=("$label")
-        fi
-    done
-
-    local has_static_ttf=false font_cand
-    for font_cand in \
-        /usr/share/fonts/liberation/LiberationSans-Regular.ttf \
-        /usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf \
-        /usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf \
-        /usr/share/fonts/noto/NotoSans-Regular.ttf \
-        /usr/share/fonts/truetype/noto/NotoSans-Regular.ttf \
-        /run/current-system/sw/share/X11/fonts/LiberationSans-Regular.ttf; do
-        if [[ -f "$font_cand" ]]; then
-            has_static_ttf=true
-            break
-        fi
-    done
-    if $has_static_ttf; then
-        ok "Optional (.exe): static TrueType fonts (Liberation/Noto)"
-    else
-        info "Optional (.exe) not present: ttf-liberation (static TrueType fonts for Wine/JavaFX)"
-        MISSING_WINE_TOOLS+=("ttf-liberation")
+# ── uninstall ──────────────────────────────────────────────────────────────
+if [ "$action" = uninstall ]; then
+    say "taking Vitreus away"
+    if [ -f "$autostart" ] && grep -q 'vitreus.plm' "$autostart"; then
+        run sed -i '/vitreus\.plm/d' "$autostart"
+        say "removed its line from $autostart"
     fi
+    # hypridle's config, if it is the link to Vitreus's: it would point into the folder about to go, and leave hypridle with no config. The file
+    # it replaced comes back. (Neither was done: a dangling link, and the person's own file left aside.)
+    idle_dst="$conf/hypr/hypridle.conf"
+    if [ -L "$idle_dst" ] && case "$(readlink -f "$idle_dst" 2> /dev/null)" in "$dest"/*) true ;; *) false ;; esac; then
+        run rm -f "$idle_dst"
+        if [ -f "$idle_dst.before-vitreus-idle" ]; then run mv "$idle_dst.before-vitreus-idle" "$idle_dst"; say "put your own $idle_dst back"
+        else say "removed $idle_dst, which was Vitreus's"; fi
+    fi
+    # The lock screen, the wallpaper transition and the desktop clock are scenes of their own, each with its line.
+    if [ -f "$autostart" ] && grep -q 'vitreus/lockscreen/lockscreen.plm' "$autostart"; then
+        run sed -i '/vitreus\/lockscreen\/lockscreen\.plm/d' "$autostart"
+        say "removed the lock screen's line from $autostart (hypridle and any key binding that lock with it are yours to change)"
+    fi
+    if [ -f "$autostart" ] && grep -q 'vitreus/wptrans/wptrans.plm' "$autostart"; then
+        run sed -i '/vitreus\/wptrans\/wptrans\.plm/d' "$autostart"
+        say "removed the wallpaper transition's line from $autostart"
+    fi
+    if [ -f "$autostart" ] && grep -q 'vitreus/desktopclock/desktopclock.plm' "$autostart"; then
+        run sed -i '/vitreus\/desktopclock\/desktopclock\.plm/d' "$autostart"
+        say "removed the desktop clock's line from $autostart"
+    fi
+    if [ -f "$autostart" ] && grep -q 'vitreus/desktopsysmon/desktopsysmon.plm' "$autostart"; then
+        run sed -i '/vitreus\/desktopsysmon\/desktopsysmon\.plm/d' "$autostart"
+        say "removed the desktop system monitor's line from $autostart"
+    fi
+    if [ -f "$autostart" ] && grep -q 'vitreus/cursortrail/cursortrail.plm' "$autostart"; then
+        run sed -i '/vitreus\/cursortrail\/cursortrail\.plm/d' "$autostart"
+        say "removed the UwU cursor trail's line from $autostart"
+    fi
+    if [ -f "$autostart" ] && grep -q 'vitreus/desktopcava/desktopcava.plm' "$autostart"; then
+        run sed -i '/vitreus\/desktopcava\/desktopcava\.plm/d' "$autostart"
+        say "removed the desktop audio visualiser's line from $autostart"
+    fi
+    if [ -f "$autostart" ] && grep -q 'vitreus/desktopnotes/desktopnotes.plm' "$autostart"; then
+        run sed -i '/vitreus\/desktopnotes\/desktopnotes\.plm/d' "$autostart"
+        say "removed the desktop notes' line from $autostart"
+    fi
+    if [ -f "$autostart" ] && grep -q 'vitreus/desktopmenu/desktopmenu.plm' "$autostart"; then
+        run sed -i '/vitreus\/desktopmenu\/desktopmenu\.plm/d' "$autostart"
+        say "removed the desktop menu's line from $autostart"
+    fi
+    hyprlua="$conf/hypr/hyprland.lua"
+    if [ -f "$hyprlua" ] && grep -q '^-- >>> vitreus' "$hyprlua"; then
+        run sed -i '/^-- >>> vitreus/,/^-- <<< vitreus/d' "$hyprlua"
+        say "removed Vitreus's lines from $hyprlua (SUPER + L and SUPER + Space go back to what hypr_style.lua binds)"
+    fi
+    nirikdl="$conf/niri/config.kdl"
+    if [ -f "$nirikdl" ] && grep -q '^// >>> vitreus' "$nirikdl"; then
+        tmp=$(mktemp)
+        sed '/^\/\/ >>> vitreus/,/^\/\/ <<< vitreus/d' "$nirikdl" > "$tmp" && run sh -c "cat '$tmp' > '$nirikdl'"
+        rm -f "$tmp"
+        run rm -f "$conf/niri/niri_vitreus.kdl" "$conf/niri/vitreus.kdl"   # (under `run`: --dry-run really deleted them)
+        say "removed Vitreus's lines from $nirikdl"
+    fi
+    if [ -f "$autostart" ] && grep -q -E '^# >>> vitreus \((pleamar-wm|session)\)' "$autostart"; then
+        run sed -i -E '/^# >>> vitreus \((pleamar-wm|session)\)/,/^# <<< vitreus/d' "$autostart"
+        say "removed its daemon lines from $autostart"
+    fi
+    # Marea and swaybg, which the pleamar-wm step turned off, are turned back on.
+    if [ -f "$autostart" ] && grep -q '  (turned off by Vitreus: it is the bar now)$' "$autostart"; then
+        run sed -i 's/^# \(.*\)  (turned off by Vitreus: it is the bar now)$/\1/' "$autostart"
+        say "turned Marea (and swaybg) back on in $autostart"
+    fi
+    if [ -f "$autostart" ] && grep -q '^# wm: swaybg' "$autostart"; then
+        say "an older install commented out «wm: swaybg» in $autostart without a mark: uncomment it if you want it back"
+    fi
+    if [ -f "$conf/pleamar/session.conf" ] && grep -q 'Vitreus Files floats' "$conf/pleamar/session.conf"; then
+        run sed -i -e '/^# Vitreus Files floats rather than tiling/d' -e '/^window app=vitreus\.files float$/d' -e '/^window app=vitreus\.vetris float$/d' -e '/^window app=vitreus\.peekrun float$/d' -e '/^window app=peekrun float$/d' "$conf/pleamar/session.conf"
+        say "pleamar-wm no longer floats Files by a rule of ours"
+    fi
+    for l in "$conf/pleamar/keys.conf" "$conf/pleamar/wm" "$HOME/.local/bin/hyprctl"; do
+        case "$(readlink -f "$l" 2> /dev/null)" in "$(readlink -f "$dest")"/*) run rm -f "$l"; say "removed the link $l" ;; esac
+    done
+    if [ -f /usr/share/wayland-sessions/pleamar-wm.desktop ]; then
+        say "pleamar-wm's login-screen entry is left in place; to take it away: sudo sh $dest/pleamar-wm/install-session.sh --remove"
+    fi
+    if [ -d /usr/share/sddm/themes/vitreus ]; then
+        say "the Vitreus login screen is left in place; to take it away (and put the old theme back): sh $dest/sddm/install.sh --remove"
+    fi
+    # Settings > Network > Skip the VPN: its root part (root-owned copies in /usr/local/lib/vitreus, a path unit, the daemon's service and a
+    # NetworkManager hook) would go on running as root with nothing left to switch it off. The root-owned copy takes all of it out, and the
+    # rules with it.
+    if [ -x /usr/local/lib/vitreus/vitreus-vpn-split ]; then
+        if ask "take out the root part of «Skip the VPN» (its services and its rules; needs sudo)?"; then
+            run sudo /usr/local/lib/vitreus/vitreus-vpn-split root-remove && { $dry || say "took out the root part of «Skip the VPN»"; } || warn "could not: run  sudo /usr/local/lib/vitreus/vitreus-vpn-split root-remove  yourself"
+        else
+            say "the root part of «Skip the VPN» is left in place, and running; to take it away: sudo /usr/local/lib/vitreus/vitreus-vpn-split root-remove"
+        fi
+    fi
+    if [ -f "$dest/files/integrate.sh" ]; then run sh "$dest/files/integrate.sh" --remove; fi
+    if [ -f "$dest/view/integrate.sh" ]; then run sh "$dest/view/integrate.sh" --remove; fi
+    if [ -f "$dest/vetris/integrate.sh" ]; then run sh "$dest/vetris/integrate.sh" --remove; fi
+    # Peek Run: the program, its icon and its entry (and an older Vitreus's), and where it was built (its best score, in ~/.local/share/peekrun, is left)
+    for f in "$HOME/.local/bin/peekrun" "$HOME/.local/share/applications/peekrun.desktop" "$HOME/.local/share/icons/hicolor/scalable/apps/peekrun.svg" \
+        "$data/applications/vitreus-peekrun.desktop" "$data/icons/hicolor/scalable/apps/vitreus-peekrun.svg"; do
+        if [ -e "$f" ]; then run rm -f "$f"; fi
+    done
+    if [ -d "${XDG_CACHE_HOME:-$HOME/.cache}/vitreus-peekrun" ]; then run rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/vitreus-peekrun"; fi
+    if [ -L "$HOME/.local/bin/vitreus-clipimg" ]; then run rm -f "$HOME/.local/bin/vitreus-clipimg"; fi
+    if [ -L "$HOME/.local/bin/vitreus-polkit-agent" ]; then run rm -f "$HOME/.local/bin/vitreus-polkit-agent"; fi
+    if [ -L "$HOME/.local/bin/vitreus-sysmon" ]; then run rm -f "$HOME/.local/bin/vitreus-sysmon"; fi
+    if [ -L "$HOME/.local/bin/vitreus-xfer" ]; then run rm -f "$HOME/.local/bin/vitreus-xfer"; fi
+    if [ -L "$HOME/.local/bin/vitreus-nettraf" ]; then run rm -f "$HOME/.local/bin/vitreus-nettraf"; fi
+    if [ -L "$HOME/.local/bin/vitreus-battery" ]; then run rm -f "$HOME/.local/bin/vitreus-battery"; fi
+    if [ -L "$HOME/.local/bin/vitreus-greeter" ]; then run rm -f "$HOME/.local/bin/vitreus-greeter"; fi
+    if [ -L "$HOME/.local/bin/vitreus-umbriel" ]; then run rm -f "$HOME/.local/bin/vitreus-umbriel"; fi
+    if [ -L "$HOME/.local/bin/vitreus-vpn-split" ]; then run rm -f "$HOME/.local/bin/vitreus-vpn-split"; fi
+    if [ -L "$HOME/.local/bin/vitreus-term" ]; then run rm -f "$HOME/.local/bin/vitreus-term"; fi
+    if [ -L "$HOME/.local/bin/vitreus-files" ]; then run rm -f "$HOME/.local/bin/vitreus-files"; fi
+    if [ -L "$HOME/.local/bin/vitreus-view" ]; then run rm -f "$HOME/.local/bin/vitreus-view"; fi
+    if [ -L "$HOME/.local/bin/vitreus-keep" ]; then run rm -f "$HOME/.local/bin/vitreus-keep"; fi
+    if [ -L "$HOME/.local/bin/vitreus-themes" ]; then run rm -f "$HOME/.local/bin/vitreus-themes"; fi
+    if [ -L "$HOME/.local/bin/vitreus-palettes" ]; then run rm -f "$HOME/.local/bin/vitreus-palettes"; fi
+    if [ -L "$HOME/.local/bin/vitreus-wallhaven" ]; then run rm -f "$HOME/.local/bin/vitreus-wallhaven"; fi
+    if [ -L "$HOME/.local/bin/vitreus-edit" ]; then run rm -f "$HOME/.local/bin/vitreus-edit"; fi
+    if [ -L "$HOME/.local/bin/vitreus-addons" ]; then run rm -f "$HOME/.local/bin/vitreus-addons"; fi
+    if [ -L "$HOME/.local/bin/vitreus-sync-addons" ]; then run rm -f "$HOME/.local/bin/vitreus-sync-addons"; fi
+    if [ -L "$HOME/.local/bin/vitreus-feedfetch" ]; then run rm -f "$HOME/.local/bin/vitreus-feedfetch"; fi
+    if [ -L "$HOME/.local/bin/vitreus-calsync" ]; then run rm -f "$HOME/.local/bin/vitreus-calsync"; fi
+    if [ -L "$HOME/.local/bin/vitreus-lyrics" ]; then run rm -f "$HOME/.local/bin/vitreus-lyrics"; fi
+    if [ -L "$HOME/.local/bin/vitreus-tvremote" ]; then run rm -f "$HOME/.local/bin/vitreus-tvremote"; fi
+    if [ -L "$HOME/.local/bin/vitreus-eq" ]; then run rm -f "$HOME/.local/bin/vitreus-eq"; fi
+    if [ -L "$HOME/.local/bin/vitreus-report" ]; then run rm -f "$HOME/.local/bin/vitreus-report"; fi
+    if [ -L "$HOME/.local/bin/vitreus-btnwait" ]; then run rm -f "$HOME/.local/bin/vitreus-btnwait"; fi
+    if [ -f "$HOME/.local/bin/vitreus-inhibit" ]; then run rm -f "$HOME/.local/bin/vitreus-inhibit"; fi
+    if [ -f "$HOME/.local/bin/vitreus-watch" ]; then run rm -f "$HOME/.local/bin/vitreus-watch"; fi
+    # the mail watcher: its service, then the program (its accounts in ~/.config/vitreus-mail are left: they are the user's)
+    if [ -f "$conf/systemd/user/vitreus-mail.service" ]; then
+        have systemctl && run systemctl --user disable --now vitreus-mail.service 2> /dev/null
+        run rm -f "$conf/systemd/user/vitreus-mail.service"
+    fi
+    if [ -f "$HOME/.local/bin/vitreus-mail" ]; then run rm -f "$HOME/.local/bin/vitreus-mail"; fi
+    if [ -f "$HOME/.local/bin/vitreus-wallscan" ]; then run rm -f "$HOME/.local/bin/vitreus-wallscan"; fi
+    if [ -L "$HOME/.local/bin/vitfetch" ]; then run rm -f "$HOME/.local/bin/vitfetch"; fi
+    # the terminal: the include line in Ghostty's config, and vitfetch's line in the shell's rc files (both marked)
+    for gc in "$conf/ghostty/config.ghostty" "$conf/ghostty/config"; do   # both: an older install wrote to the plain one
+        [ -f "$gc" ] && grep -q 'vitreus/terminal/ghostty.conf' "$gc" || continue
+        run sed -i '/^# Vitreus: the terminal look/d; /vitreus\/terminal\/ghostty\.conf/d' "$gc"
+        say "took the Vitreus look out of $gc"
+    done
+    for rc in "$HOME/.bashrc" "$HOME/.zshrc" "$conf/fish/config.fish"; do
+        if [ -f "$rc" ] && grep -q '# vitreus: vitfetch' "$rc"; then run sed -i '/# vitreus: vitfetch/d' "$rc"; say "took vitfetch out of $rc"; fi
+    done
+    if [ -L "$conf/hypr/hypr_vitreus.lua" ]; then run rm -f "$conf/hypr/hypr_vitreus.lua"; fi
+    run rm -f "$conf/hypr/vitreus_monitors.lua" "$conf/hypr/vitreus_hypr.lua" "$conf/hypr/vitreus_colors.lua"
+    if [ -d "$dest" ] && ask_no "delete $dest?"; then run rm -rf "$dest"; fi
+    say "left as they were: your data in $data/pleamar/vitreus, the caches in ${XDG_CACHE_HOME:-$HOME/.cache}/pleamar/vitreus"
+    say "and .../pleamar/lockscreen, and pleamar and the packages. To remove the data too: rm -rf $data/pleamar/vitreus"
+    exit 0
+fi
 
-    case "$DISTRO_FAMILY" in
-        arch|fedora|opensuse|void)
-            local has_gecko=false gdir
-            for gdir in /usr/share/wine/gecko /usr/share/wine-gecko /opt/wine/gecko; do
-                if [[ -d "$gdir" ]] && [[ -n "$(ls -A "$gdir" 2>/dev/null)" ]]; then
-                    has_gecko=true
-                    break
-                fi
+# ── --stop: end a --test and bring the other shell back ───────────────────
+trial_file="$data/pleamar/vitreus/test-restore"
+if [ "$action" = stop ]; then
+    say "stopping Vitreus"
+    # (`|| true`: with nothing of Vitreus running, pkill's 1 ended the script under `set -e`, before the other shell was started again)
+    run pkill -f "vitreus-keep $dest/" || true
+    run pkill -f "pleamar --scene $dest/" || true
+    if [ -f "$trial_file" ] && ! $dry; then
+        sleep 1
+        while IFS= read -r cmd; do
+            [ -n "$cmd" ] || continue
+            say "starting your other shell again: $cmd"
+            setsid sh -c "$cmd" > /dev/null 2>&1 < /dev/null &
+        done < "$trial_file"
+        rm -f "$trial_file"
+    else
+        say "(no other shell was stopped by --test, so none is started again)"
+    fi
+    exit 0
+fi
+
+# ── another desktop shell ──────────────────────────────────────────────────
+# Sidr is a whole desktop shell, not an add-on: it starts its own bar, notifications, launcher, lock screen and wallpaper, takes SUPER + Space,
+# L, B, D and TAB, and sets Hyprland's gaps, borders, layout and monitors. Next to another shell the two fight over the same jobs (only one can
+# own the notifications, the wallpaper or the polkit agent), so this stops before touching anything. Which shell does not matter: Quickshell is
+# running (qs or quickshell) with a configuration in ~/.config/quickshell, in XDG_CONFIG_DIRS (/etc/xdg), OR launched directly via -p / --path.
+# --yes does not skip it, since it is not a question of packages: only --force does. An update of Sidr itself is not stopped.
+stage "looking for another shell"
+if [ "$action" = install ] && ! $force && ! $refresh && ! { [ -f "$autostart" ] && grep -q 'vitreus.plm' "$autostart"; }; then
+    if pgrep -x qs > /dev/null 2>&1 || pgrep -x quickshell > /dev/null 2>&1; then
+        # Any configuration at all (a folder, or a shell.qml directly in it), where Quickshell looks: the user's, then the system's (XDG_CONFIG_DIRS).
+        qssrc=""
+        for d in "$conf" $(printf '%s' "${XDG_CONFIG_DIRS:-/etc/xdg}" | tr ':' ' '); do
+            if [ -n "$(find "$d/quickshell" -mindepth 1 -maxdepth 1 2> /dev/null | head -n 1)" ]; then
+                qssrc="$d/quickshell has a configuration"
+                break
+            fi
+        done
+        # Also detect standalone `quickshell -p <path>` / `--path <path>` (or `-p=<path>` / `--path=<path>`) launches outside ~/.config/quickshell.
+        if [ -z "$qssrc" ]; then
+            qpids=$({ pgrep -x qs || true; pgrep -x quickshell || true; } 2> /dev/null)
+            for qpid in $qpids; do
+                [ -r "/proc/$qpid/cmdline" ] || continue
+                qcmd=$(tr '\0' '\n' < "/proc/$qpid/cmdline" 2> /dev/null) || continue
+                case "$(printf '%s ' $qcmd)" in *" ipc "*|*" kill"*|*" list"*) continue ;; esac
+                prev_flag=""
+                while IFS= read -r arg; do
+                    if [ "$prev_flag" = path ]; then
+                        qssrc="running directly from $arg (PID $qpid)"
+                        break 2
+                    fi
+                    case "$arg" in
+                        -p|--path) prev_flag=path ;;
+                        -p=*) qssrc="running directly from ${arg#-p=} (PID $qpid)"; break 2 ;;
+                        --path=*) qssrc="running directly from ${arg#--path=} (PID $qpid)"; break 2 ;;
+                        *) prev_flag="" ;;
+                    esac
+                done <<EOF
+$qcmd
+EOF
             done
-            if $has_gecko; then
-                ok "Optional (.exe): wine-gecko"
+        fi
+        if [ -n "$qssrc" ]; then
+            warn "Quickshell is running ($qssrc): another desktop shell is in use"
+            warn "Sidr is a whole shell, not an add-on. Installed next to it, both start at login and fight over the notifications, the wallpaper,"
+            warn "the lock screen and the polkit agent; it also takes SUPER + Space, L, B, D and TAB from you and sets Hyprland's gaps, borders,"
+            warn "layout and monitors. To switch to Sidr: take the other shell's autostart line out of your hyprland.lua (and its key binds), log out,"
+            warn "and run this again. To install anyway: ./install.sh --force"
+            if $dry; then
+                say "(--dry-run: this is where it would stop)"
+            elif ! $assume_yes && tty_ok && ask_no "install Sidr next to it anyway?"; then
+                say "going on, as you said"
             else
-                info "Optional (.exe) not present: wine-gecko (needed for embedded HTML panes)"
-                MISSING_WINE_TOOLS+=("wine-gecko")
-            fi
-            ;;
-    esac
-}
-
-_prompt_yn() {
-    local prompt_text="$1"
-    local default_yes="$2" # "true" for [Y/n], "false" for [y/N]
-    if $AUTO_YES; then
-        [[ "$default_yes" == "true" ]] && return 0 || return 1
-    fi
-    if $DRY_RUN || [[ ! -t 0 ]]; then
-        [[ "$default_yes" == "true" ]] && return 0 || return 1
-    fi
-    local reply=""
-    printf "\n%s" "$prompt_text"
-    read -r reply || reply=""
-    case "${reply,,}" in
-        y|yes) return 0 ;;
-        n|no)  return 1 ;;
-        *)     [[ "$default_yes" == "true" ]] && return 0 || return 1 ;;
-    esac
-}
-
-_map_tool_to_pkg() {
-    local family="$1"
-    local tool="$2"
-    case "$family:$tool" in
-        arch:quickshell)    echo "quickshell" ;;
-        arch:hyprland)      echo "hyprland" ;;
-        arch:python3)       echo "python" ;;
-        arch:gio)           echo "glib2" ;;
-        arch:xdg-utils)     echo "xdg-utils" ;;
-        arch:wl-clipboard)  echo "wl-clipboard" ;;
-        arch:grim)          echo "grim" ;;
-        arch:slurp)         echo "slurp" ;;
-        arch:jq)            echo "jq" ;;
-        arch:curl)          echo "curl" ;;
-        arch:brightnessctl) echo "brightnessctl" ;;
-        arch:playerctl)     echo "playerctl" ;;
-        arch:pipewire)      echo "pipewire wireplumber" ;;
-        arch:wine)           echo "wine" ;;
-        arch:wine-gecko)     echo "wine-gecko" ;;
-        arch:winetricks)     echo "winetricks" ;;
-        arch:wtype)          echo "wtype" ;;
-        arch:7z)             echo "7zip" ;;
-        arch:ttf-liberation) echo "ttf-liberation" ;;
-
-        fedora:quickshell)    echo "quickshell" ;;
-        fedora:hyprland)      echo "hyprland" ;;
-        fedora:python3)       echo "python3" ;;
-        fedora:gio)           echo "glib2" ;;
-        fedora:xdg-utils)     echo "xdg-utils" ;;
-        fedora:wl-clipboard)  echo "wl-clipboard" ;;
-        fedora:grim)          echo "grim" ;;
-        fedora:slurp)         echo "slurp" ;;
-        fedora:jq)            echo "jq" ;;
-        fedora:curl)          echo "curl" ;;
-        fedora:brightnessctl) echo "brightnessctl" ;;
-        fedora:playerctl)     echo "playerctl" ;;
-        fedora:pipewire)      echo "pipewire wireplumber pipewire-utils" ;;
-        fedora:wine)           echo "wine" ;;
-        fedora:wine-gecko)     echo "mingw32-wine-gecko mingw64-wine-gecko" ;;
-        fedora:winetricks)     echo "winetricks" ;;
-        fedora:wtype)          echo "wtype" ;;
-        fedora:7z)             echo "p7zip-plugins" ;;
-        fedora:ttf-liberation) echo "liberation-sans-fonts" ;;
-
-        ubuntu:quickshell|debian:quickshell)       echo "quickshell" ;;
-        ubuntu:hyprland|debian:hyprland)           echo "hyprland" ;;
-        ubuntu:python3|debian:python3)             echo "python3" ;;
-        ubuntu:gio|debian:gio)                     echo "libglib2.0-bin" ;;
-        ubuntu:xdg-utils|debian:xdg-utils)         echo "xdg-utils" ;;
-        ubuntu:wl-clipboard|debian:wl-clipboard)   echo "wl-clipboard" ;;
-        ubuntu:grim|debian:grim)                   echo "grim" ;;
-        ubuntu:slurp|debian:slurp)                 echo "slurp" ;;
-        ubuntu:jq|debian:jq)                       echo "jq" ;;
-        ubuntu:curl|debian:curl)                   echo "curl" ;;
-        ubuntu:brightnessctl|debian:brightnessctl) echo "brightnessctl" ;;
-        ubuntu:playerctl|debian:playerctl)         echo "playerctl" ;;
-        ubuntu:pipewire|debian:pipewire)           echo "pipewire wireplumber pulseaudio-utils" ;;
-        ubuntu:wine|debian:wine)                   echo "wine" ;;
-        ubuntu:winetricks|debian:winetricks)       echo "winetricks" ;;
-        ubuntu:wtype|debian:wtype)                 echo "wtype" ;;
-        ubuntu:7z|debian:7z)                       echo "p7zip-full" ;;
-        ubuntu:ttf-liberation|debian:ttf-liberation) echo "fonts-liberation2" ;;
-
-        opensuse:quickshell)    echo "quickshell" ;;
-        opensuse:hyprland)      echo "hyprland" ;;
-        opensuse:python3)       echo "python3" ;;
-        opensuse:gio)           echo "glib2-tools" ;;
-        opensuse:xdg-utils)     echo "xdg-utils" ;;
-        opensuse:wl-clipboard)  echo "wl-clipboard" ;;
-        opensuse:grim)          echo "grim" ;;
-        opensuse:slurp)         echo "slurp" ;;
-        opensuse:jq)            echo "jq" ;;
-        opensuse:curl)          echo "curl" ;;
-        opensuse:brightnessctl) echo "brightnessctl" ;;
-        opensuse:playerctl)     echo "playerctl" ;;
-        opensuse:pipewire)      echo "pipewire wireplumber" ;;
-        opensuse:wine)           echo "wine" ;;
-        opensuse:wine-gecko)     echo "wine-gecko" ;;
-        opensuse:winetricks)     echo "winetricks" ;;
-        opensuse:wtype)          echo "wtype" ;;
-        opensuse:7z)             echo "7zip" ;;
-        opensuse:ttf-liberation) echo "liberation-fonts" ;;
-
-        nixos:quickshell)    echo "quickshell" ;;
-        nixos:hyprland)      echo "hyprland" ;;
-        nixos:python3)       echo "python3" ;;
-        nixos:gio)           echo "glib" ;;
-        nixos:xdg-utils)     echo "xdg-utils" ;;
-        nixos:wl-clipboard)  echo "wl-clipboard" ;;
-        nixos:grim)          echo "grim" ;;
-        nixos:slurp)         echo "slurp" ;;
-        nixos:jq)            echo "jq" ;;
-        nixos:curl)          echo "curl" ;;
-        nixos:brightnessctl) echo "brightnessctl" ;;
-        nixos:playerctl)     echo "playerctl" ;;
-        nixos:pipewire)      echo "pipewire wireplumber" ;;
-        nixos:wine)           echo "wineWowPackages.stable" ;;
-        nixos:winetricks)     echo "winetricks" ;;
-        nixos:wtype)          echo "wtype" ;;
-        nixos:7z)             echo "p7zip" ;;
-        nixos:ttf-liberation) echo "liberation_ttf" ;;
-
-        void:hyprland)      echo "hyprland" ;;
-        void:python3)       echo "python3" ;;
-        void:gio)           echo "glib" ;;
-        void:xdg-utils)     echo "xdg-utils" ;;
-        void:wl-clipboard)  echo "wl-clipboard" ;;
-        void:grim)          echo "grim" ;;
-        void:slurp)         echo "slurp" ;;
-        void:jq)            echo "jq" ;;
-        void:curl)          echo "curl" ;;
-        void:brightnessctl) echo "brightnessctl" ;;
-        void:playerctl)     echo "playerctl" ;;
-        void:pipewire)      echo "pipewire wireplumber" ;;
-        void:wine)           echo "wine" ;;
-        void:wine-gecko)     echo "wine-gecko" ;;
-        void:winetricks)     echo "winetricks" ;;
-        void:wtype)          echo "wtype" ;;
-        void:7z)             echo "7zip" ;;
-        void:ttf-liberation) echo "liberation-fonts-ttf" ;;
-    esac
-}
-
-prompt_wine_choice() {
-    if [[ "$INSTALL_WINE" != "ask" ]]; then
-        [[ "$INSTALL_WINE" == "true" ]] && info "Optional Windows (.exe) support enabled via CLI flag."
-        [[ "$INSTALL_WINE" == "false" ]] && info "Skipping optional Windows (.exe) tools (--no-wine)."
-        return 0
-    fi
-    if (( ${#MISSING_WINE_TOOLS[@]} == 0 )); then
-        INSTALL_WINE="false"
-        return 0
-    fi
-    if $DRY_RUN || $AUTO_YES || [[ ! -t 0 ]]; then
-        INSTALL_WINE="false"
-        info "Keeping lean base footprint: skipping optional Windows (.exe) tools (${MISSING_WINE_TOOLS[*]}). Pass --with-wine to include."
-        return 0
-    fi
-    if _prompt_yn "${C_BOLD}Optional Windows (.exe) Layer:${C_RESET} Install missing wine/winetricks/wine-gecko/7z/ttf-liberation/wtype (${MISSING_WINE_TOOLS[*]})? [y/N]: " "false"; then
-        INSTALL_WINE="true"
-        ok "Optional Windows (.exe) tools selected."
-    else
-        INSTALL_WINE="false"
-        info "Skipping optional Windows (.exe) tools (base footprint remains 0 MB Wine overhead)."
-    fi
-}
-
-cleanup_conflicting_notifiers() {
-    local -a conflicts=()
-    local -a active_procs=()
-    local -a active_units=()
-    local svc
-    for svc in dunst mako swaync fnott; do
-        if pgrep -x "$svc" >/dev/null 2>&1; then
-            active_procs+=("$svc")
-            conflicts+=("$svc")
-        fi
-        if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
-            if systemctl --user is-enabled "${svc}.service" >/dev/null 2>&1 || systemctl --user is-active "${svc}.service" >/dev/null 2>&1; then
-                active_units+=("${svc}.service")
-                [[ " ${conflicts[*]} " != *" $svc "* ]] && conflicts+=("$svc")
+                fail "stopped before changing anything. Nothing was installed."
             fi
         fi
-    done
-
-    if (( ${#conflicts[@]} == 0 )); then
-        ok "No conflicting notification daemons running (Quickshell owns org.freedesktop.Notifications)."
-        return 0
     fi
+fi
 
-    warn "Conflicting notification daemon(s) detected: ${conflicts[*]}"
-    warn "Leaving them untouched to preserve your existing desktop setup; Quickshell notifications may not appear until you choose one notification daemon."
-}
+# SDDM, the login screen, goes in with the packages where the machine has no display manager at all (a fresh install): one that is
+# there (GDM, greetd, ly...) is the person's choice and is left alone, as is a machine that logs in on a TTY when told --no-login.
+want_sddm=false
+if $do_login && ! $refresh && ! command -v sddm > /dev/null 2>&1 && [ ! -e /etc/systemd/system/display-manager.service ] && [ ! -L /etc/systemd/system/display-manager.service ]; then
+    want_sddm=true
+    pacman_pkgs="$pacman_pkgs sddm"
+    apt_pkgs="$apt_pkgs sddm"
+fi
 
-install_deps() {
-    step_banner "Step 1/4 — Auditing & Installing Dependencies ($DISTRO_NAME / $PKG_MGR)"
-
-    audit_dependencies
-    if $SKIP_DEPS; then
-        info "Skipping system dependency installation (--no-deps)."
-        return 0
-    fi
-
-    prompt_wine_choice
-
-    local sddm_enabled=false
-    [[ "$INSTALL_SDDM" == "true" ]] && sddm_enabled=true
-
-    local -a batch_pkgs=()
-    local t mapped p
-    for t in "${MISSING_REQ_TOOLS[@]}"; do
-        mapped="$(_map_tool_to_pkg "$DISTRO_FAMILY" "$t")"
-        for p in $mapped; do
-            [[ " ${batch_pkgs[*]} " != *" $p "* ]] && batch_pkgs+=("$p")
-        done
-    done
-
-    # Core Qt6 / portal / font runtime packages ensured when installing required deps or SDDM
-    local -a core_extra=()
-    case "$DISTRO_FAMILY" in
-        arch)
-            core_extra=(qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat imagemagick zip python-gobject breeze-icons inter-font ttf-jetbrains-mono-nerd xdg-desktop-portal-hyprland xdg-desktop-portal-gtk)
-            $sddm_enabled && core_extra+=(sddm)
-            ;;
-        fedora)
-            core_extra=(qt6-qtdeclarative qt6-qtsvg qt6-qtimageformats qt6-qtmultimedia qt6-qt5compat ImageMagick zip python3-gobject breeze-icon-theme rsms-inter-fonts jetbrains-mono-fonts xdg-desktop-portal-hyprland xdg-desktop-portal-gtk)
-            $sddm_enabled && core_extra+=(sddm)
-            ;;
-        ubuntu|debian)
-            core_extra=(qml6-module-qtquick-effects qml6-module-qtquick-layouts qml6-module-qt-labs-folderlistmodel qt6-svg-dev qml6-module-qt5compat-graphicaleffects qt6-image-formats-plugins imagemagick zip python3-gi breeze-icon-theme fonts-inter fonts-jetbrains-mono xdg-desktop-portal-hyprland)
-            $sddm_enabled && core_extra+=(sddm)
-            ;;
-        opensuse)
-            core_extra=(qt6-declarative-imports qt6-svg qt6-imageformats qt6-multimedia qt6-5compat ImageMagick zip python3-gobject breeze5-icons inter-fonts jetbrains-mono-fonts)
-            $sddm_enabled && core_extra+=(sddm-qt6)
-            ;;
-        void)
-            core_extra=(qt6-declarative qt6-svg qt6-imageformats qt6-multimedia qt6-5compat ImageMagick zip python3-gobject breeze-icons font-inter)
-            $sddm_enabled && core_extra+=(sddm)
-            ;;
-        nixos)
-            core_extra=(qt6.qtsvg qt6.qtimageformats qt6.qtmultimedia qt6.qt5compat qt6.qtdeclarative imagemagick zip python3Packages.pygobject3 kdePackages.breeze-icons inter nerd-fonts.jetbrains-mono)
-            ;;
-    esac
-
-    if (( ${#MISSING_REQ_TOOLS[@]} > 0 )) || $sddm_enabled; then
-        for p in "${core_extra[@]}"; do
-            if (( ${#MISSING_REQ_TOOLS[@]} > 0 )) || [[ "$p" == "sddm" || "$p" == "sddm-qt6" ]]; then
-                [[ " ${batch_pkgs[*]} " != *" $p "* ]] && batch_pkgs+=("$p")
+# ── 1. packages ────────────────────────────────────────────────────────────
+if $deps; then
+    stage "the packages"
+    if have pacman; then
+        missing=""
+        for p in $pacman_pkgs; do pacman -Qi "$p" > /dev/null 2>&1 || missing="$missing $p"; done
+        if [ -n "$missing" ] && $refresh; then
+            # Settings reads this line: the update itself needs no sudo, so it only says what is missing.
+            printf 'vitreus-missing:%s\n' "$missing"
+        elif [ -n "$missing" ]; then
+            say "packages to install:$missing"
+            if ask "install them with sudo pacman?"; then
+                # (one package missing from the repos, or a conflict, ended the whole install here, with no word of its own, under `set -e`)
+                run sudo pacman -S --needed --noconfirm $missing || warn "pacman could not install them all:$missing (install what it named yourself, then run this again)"
+            else
+                warn "skipped: parts of Vitreus will stay quiet without them"
             fi
-        done
-    fi
-
-    local -a wine_pkgs=()
-    if [[ "$INSTALL_WINE" == "true" ]]; then
-        for t in "${MISSING_WINE_TOOLS[@]}"; do
-            mapped="$(_map_tool_to_pkg "$DISTRO_FAMILY" "$t")"
-            for p in $mapped; do
-                [[ " ${wine_pkgs[*]} " != *" $p "* ]] && wine_pkgs+=("$p")
-            done
-        done
-    fi
-
-    if (( ${#batch_pkgs[@]} == 0 && ${#wine_pkgs[@]} == 0 )); then
-        ok "All required dependencies are already installed (0 packages needed)."
-        return 0
-    fi
-
-    local do_req=false
-    if (( ${#batch_pkgs[@]} > 0 )); then
-        if $DRY_RUN; then
-            do_req=true
-        elif _prompt_yn "${C_BOLD}Required Dependencies:${C_RESET} Install (${batch_pkgs[*]}) in a single batched command via $PKG_MGR? [Y/n]: " "true"; then
-            do_req=true
         else
-            warn "Skipped required dependency install per user choice."
+            say "the packages are all there"
         fi
-    fi
-
-    local -a all_pkgs=()
-    $do_req && all_pkgs+=("${batch_pkgs[@]}")
-    if (( ${#wine_pkgs[@]} > 0 )); then
-        all_pkgs+=("${wine_pkgs[@]}")
-    fi
-
-    if (( ${#all_pkgs[@]} == 0 )); then
-        return 0
-    fi
-
-    case "$DISTRO_FAMILY" in
-        nixos)
-            if command -v nix >/dev/null 2>&1; then
-                local -a nix_refs=()
-                for p in "${all_pkgs[@]}"; do
-                    nix_refs+=("nixpkgs#$p")
+        aur_missing=""
+        for p in $aur_pkgs; do pacman -Qi "$p" > /dev/null 2>&1 || aur_missing="$aur_missing $p"; done
+        if [ -n "$aur_missing" ] && ! $refresh; then
+            helper=""
+            have yay && helper=yay
+            [ -z "$helper" ] && have paru && helper=paru
+            if [ -n "$helper" ]; then
+                say "from the AUR (with $helper):$aur_missing"
+                if ask "install them?"; then
+                    run "$helper" -S --needed --noconfirm $aur_missing || warn "$helper could not build them all:$aur_missing (the shell works without them)"
+                fi
+            else
+                warn "from the AUR, and no helper (yay, paru) was found:$aur_missing"
+                for p in $aur_missing; do
+                    echo "    git clone https://aur.archlinux.org/$p.git && cd $p && makepkg -si"
                 done
-                if $DRY_RUN; then
-                    run_cmd nix profile install "${nix_refs[@]}"
-                elif nix profile --help >/dev/null 2>&1; then
-                    run_with_retry "nix profile install" nix profile install "${nix_refs[@]}"
-                elif command -v nix-env >/dev/null 2>&1; then
-                    local -a nix_attrs=()
-                    for p in "${all_pkgs[@]}"; do
-                        nix_attrs+=(-iA "nixos.$p")
+            fi
+        fi
+    else
+        if have apt-get; then
+            # Debian, Ubuntu and relatives (best effort, untested): each package on its own, so one that this release lacks costs only itself.
+            apt_missing=""
+            apt_absent=""
+            for p in $apt_pkgs; do
+                dpkg -s "$p" > /dev/null 2>&1 && continue
+                if apt-cache show "$p" > /dev/null 2>&1; then apt_missing="$apt_missing $p"; else apt_absent="$apt_absent $p"; fi
+            done
+            if [ -n "$apt_missing" ] && $refresh; then
+                printf 'vitreus-missing:%s\n' "$apt_missing"
+            elif [ -n "$apt_missing" ]; then
+                say "packages to install:$apt_missing"
+                if ask "install them with sudo apt?"; then
+                    for p in $apt_missing; do
+                        run sudo apt-get install -y "$p" || warn "could not install $p: run  sudo apt install $p  yourself"
                     done
-                    run_with_retry "nix-env install" nix-env "${nix_attrs[@]}"
+                else
+                    warn "skipped: parts of Vitreus will stay quiet without them"
                 fi
             else
-                warn "Nix CLI not found; add packages (${all_pkgs[*]}) to configuration.nix."
+                say "the packages Debian has are all there"
             fi
-            ;;
-        arch)
-            local pac_flags=(--needed)
-            $AUTO_YES && pac_flags+=(--noconfirm)
-            local -a repo_avail=()
-            local -a aur_needed=()
-
-            if $DRY_RUN; then
-                info "[DRY-RUN] Real install command is pacman -S (not a whole-system update). Fully update Garuda/Arch first."
-                run_cmd sudo pacman -S "${pac_flags[@]}" "${all_pkgs[@]}"
-                [[ -n "$AUR_HELPER" ]] && info "[DRY-RUN] AUR fallback (${AUR_HELPER}) available for any non-repo packages."
-                return 0
-            fi
-
-            ensure_arch_system_updated || return 1
-            ensure_sudo
-
-            for pkg in "${all_pkgs[@]}"; do
-                if pacman -Si "$pkg" >/dev/null 2>&1; then
-                    repo_avail+=("$pkg")
-                else
-                    aur_needed+=("$pkg")
-                fi
+            [ -z "$apt_absent" ] || warn "this release has no package for:$apt_absent (the feature each is for will be missing; see the list below)"
+        fi
+        say "Vitreus uses these programs. On a system that is not Arch-based, anything not installed above you add by hand"
+        say "(all optional except pleamar, and hyprsunset on Hyprland: each of the others only enables one feature):"
+        cat <<'LIST'
+    cava            the bass pulse and the equalizer
+    playerctl       cover art
+    awww            the wallpaper picker
+    qt6-multimedia, qt6-multimedia-ffmpeg  a video behind the login screen (Settings > Greeter); without them it shows the video's first frame
+    mpvpaper (AUR), ffmpeg  video wallpapers (mp4, webm, mov): mpvpaper plays them, ffmpeg takes the frame the rest of the shell reads; ffmpeg also reads the webcam
+    yt-dlp          a video feed as the wallpaper (the link field under the wallpaper picker's cards): it finds the video in a page's link, for
+                    ffmpeg's frame and for mpvpaper. A direct m3u8 or rtsp link needs only those two. Debian's package is often too old for
+                    sites that change: install it with pipx (pipx install yt-dlp) or take the upstream binary
+    iris            theming from the wallpaper (https://aur.archlinux.org/packages/iris-colors)
+    imagemagick     wallpaper thumbnails, the launcher's picture previews, Snap's marked-up picture, and the pictures' own pictures in Files
+    wl-clipboard    the launcher copying (wl-copy: results, snippets), and Capture copying a screenshot
+    polkit, python-gobject  the authentication dialog (Vitreus asks for your password when something wants admin rights)
+    python-pyte, SpaceMono Nerd Font  the Desk's terminal (pyte keeps its screen; the font is Space Grotesk's monospaced sibling)
+    fastfetch, python-pillow  vitfetch, the fetch (bin/vitfetch: fastfetch reads the system, Pillow draws the picture)
+    pipewire (pw-play), sound-theme-freedesktop  the sounds notifications make
+    tesseract       reading the text of a screenshot (Copy text, Ask), on the screenshot card, and in Snap (Copy text, Blur private info)
+    grim, slurp     Capture's screenshots (slurp picks the region for a recording; Snap picks a screenshot's)
+    jq              Snap finding the focused monitor and its windows (from Hyprland's monitors and clients)
+    wf-recorder     Capture's screen recording (slurp picks the region)
+    power-profiles-daemon  the power profile in Power (powerprofilesctl)
+    cliphist        the launcher's clipboard search (something must run: wl-paste --watch cliphist store)
+    xdg-utils       the launcher opening a file or a web search (xdg-open), and Files opening a file
+    glib2 (gio)     Files putting things in the Trash and emptying it; file  the kind of file Files shows in Properties
+    curl            weather, remote cover art and the launcher's web answers
+    NetworkManager  Wi-Fi (nmcli)
+    BlueZ           Bluetooth (bluetoothctl)
+    brightnessctl   the brightness slider
+    hypridle        Caffeine
+    hyprsunset      Night mode on Hyprland (REQUIRED there: https://github.com/hyprwm/hyprsunset)
+    wlsunset        Night mode on niri and pleamar-wm (https://sr.ht/~kennylevinsen/wlsunset/)
+    libnotify       calendar reminders (notify-send)
+    xdg-desktop-portal-gtk  the permission prompts for apps' screenshots, screen sharing and camera, and their "choose a file" windows
+                    (pleamar-wm hands the portal everything it does not answer itself; Hyprland's and niri's fall back to it too)
+    xdg-user-dirs   finding your Pictures folder, and the places in Files' sidebar
+    git, fontconfig
+    python          the font setup of the Retro and UwU themes and the font picker (bin/vitreus-fonts)
+    Audiowide, Mochiy Pop One, Orbitron, Zen Kurenaido, Titan One, Fuzzy Bubbles, Kalam  the typefaces of the Retro, UwU, Cyber, Milkbox, Proxy, Paper and Doodle themes (Space Grotesk's neighbours, installed into ~/.local/share/fonts)
+LIST
+    fi
+    # On Hyprland hyprsunset is not optional: Night mode is driven by it. Without it the shell would have to fall back to a Hyprland
+    # screen shader, which makes Hyprland rebuild its buffers on every change and flicker while a panel is open. Without Hyprland it
+    # is not used at all, so nothing is said.
+    if $on_hypr && ! $dry && ! have hyprsunset; then
+        $refresh || fail "hyprsunset is required on Hyprland (it is what Night mode uses) and it is not installed. Install it and run this again: sudo pacman -S hyprsunset (Arch), or your distribution's package (https://github.com/hyprwm/hyprsunset)"
+        warn "hyprsunset is not installed: Night mode on Hyprland will not work"
+    fi
+    # niri and pleamar-wm have no night light of their own: Night mode there is wlsunset (it sets the gamma through the compositor).
+    # It is in the package lists above; this is for when those were skipped or the release has none.
+    if { have niri || have pleamar-wm; } && ! have wlsunset; then
+        warn "wlsunset is not installed: Night mode on niri and pleamar-wm needs it (sudo pacman -S wlsunset on Arch, sudo apt install wlsunset on Debian)"
+    fi
+    # Without it, the portal has nothing to ask permission with: apps cannot take screenshots or share the screen through it, and some
+    # (Flatpaks, Firefox set to use portals) open no file picker. The journal says "the screenshot portal requires an access impl".
+    if ! $dry && ! [ -f /usr/share/xdg-desktop-portal/portals/gtk.portal ]; then
+        warn "xdg-desktop-portal-gtk is not installed: apps' screenshots, screen sharing and file pickers need it (sudo pacman -S xdg-desktop-portal-gtk on Arch, sudo apt install xdg-desktop-portal-gtk on Debian)"
+    fi
+    # Sound: the packages being there is not the same as it playing. The user services are not always on after an install (a
+    # minimal Arch install has PipeWire running and nothing else), so they are switched on here (no sudo), and then pactl is asked.
+    if ! $dry && have pactl && ! pactl info > /dev/null 2>&1; then
+        if ! $refresh && have systemctl; then
+            for u in wireplumber pipewire-pulse; do
+                systemctl --user cat "$u.service" > /dev/null 2>&1 && { run systemctl --user enable --now "$u.service" || warn "could not start $u: run  systemctl --user enable --now $u  yourself"; }
             done
-
-            if (( ${#repo_avail[@]} > 0 )); then
-                run_with_retry "pacman batched install" sudo pacman -S "${pac_flags[@]}" "${repo_avail[@]}"
-            fi
-            if (( ${#aur_needed[@]} > 0 )); then
-                if [[ -n "$AUR_HELPER" ]]; then
-                    if $AUTO_YES || [[ ! -t 0 ]]; then
-                        warn "Skipping AUR packages in non-interactive mode: ${aur_needed[*]}"
-                        warn "Review their PKGBUILDs, then install manually with $AUR_HELPER -S ${aur_needed[*]}"
-                    elif _prompt_yn "${C_BOLD}AUR Packages:${C_RESET} Build and install (${aur_needed[*]}) using $AUR_HELPER? Review PKGBUILDs first. [y/N]: " "false"; then
-                        run_with_retry "$AUR_HELPER AUR packages" "$AUR_HELPER" -S --needed "${aur_needed[@]}" || true
-                    else
-                        warn "Skipped AUR packages: ${aur_needed[*]}"
-                    fi
-                else
-                    warn "No AUR helper (paru/yay) found for: ${aur_needed[*]}"
-                    warn "Install manually when ready: paru -S ${aur_needed[*]}"
-                fi
-            fi
-            ;;
-        fedora)
-            ensure_sudo
-            local dnf_flags=()
-            $AUTO_YES && dnf_flags+=(-y)
-            if $DRY_RUN || ! dnf list --available quickshell >/dev/null 2>&1; then
-                info "Enabling Fedora COPR repo errornointernet/quickshell..."
-                run_with_retry "COPR quickshell" sudo dnf copr enable -y errornointernet/quickshell
-            fi
-            run_with_retry "dnf batched install" sudo dnf install "${dnf_flags[@]}" "${all_pkgs[@]}"
-            ;;
-        ubuntu)
-            ensure_sudo
-            local apt_flags=()
-            $AUTO_YES && apt_flags+=(-y)
-            if ! command -v quickshell >/dev/null 2>&1; then
-                run_with_retry "apt update & software-properties-common" sudo apt-get update
-                run_with_retry "install add-apt-repository" sudo apt-get install -y software-properties-common
-                info "Enabling Ubuntu PPA ppa:avengemedia/danklinux for Quickshell..."
-                run_with_retry "add PPA danklinux" sudo add-apt-repository -y ppa:avengemedia/danklinux
-            fi
-            run_with_retry "apt update" sudo apt-get update
-            apt_install_safely "apt batched install" sudo apt-get install "${apt_flags[@]}" "${all_pkgs[@]}"
-            ;;
-        debian)
-            ensure_sudo
-            local apt_flags=()
-            $AUTO_YES && apt_flags+=(-y)
-            if ! command -v quickshell >/dev/null 2>&1; then
-                local deb_ver="${DISTRO_VERSION_ID:-12}"
-                local obs_suite="Debian_${deb_ver}"
-                [[ "${DISTRO_ID,,}" == "debian" && -z "${DISTRO_VERSION_ID:-}" ]] && obs_suite="Debian_Testing"
-                local obs_base="https://download.opensuse.org/repositories/home:/AvengeMedia:/danklinux/${obs_suite}"
-                info "Configuring OBS repository ($obs_suite) for Quickshell on Debian..."
-                run_with_retry "apt base prerequisites" sudo apt-get update
-                run_with_retry "apt curl gnupg" sudo apt-get install -y curl gnupg ca-certificates
-                if $DRY_RUN; then
-                    info "[DRY-RUN] curl -fsSL ${obs_base}/Release.key | gpg --dearmor | sudo tee /usr/share/keyrings/danklinux-obs.gpg"
-                    info "[DRY-RUN] write /etc/apt/sources.list.d/home:AvengeMedia:danklinux.list"
-                else
-                    curl -fsSL "${obs_base}/Release.key" | gpg --dearmor | sudo tee /usr/share/keyrings/danklinux-obs.gpg >/dev/null
-                    printf 'deb [signed-by=/usr/share/keyrings/danklinux-obs.gpg] %s/ /\n' "$obs_base" \
-                        | sudo tee /etc/apt/sources.list.d/home:AvengeMedia:danklinux.list >/dev/null
-                fi
-            fi
-            run_with_retry "apt update" sudo apt-get update
-            apt_install_safely "apt batched install" sudo apt-get install "${apt_flags[@]}" "${all_pkgs[@]}"
-            ;;
-        opensuse)
-            ensure_sudo
-            local zyp_flags=(--non-interactive)
-            local obs_url="https://download.opensuse.org/repositories/home:/AvengeMedia:/danklinux/openSUSE_Tumbleweed/home:AvengeMedia:danklinux.repo"
-            if ! $DRY_RUN && ! zypper repos | grep -qi "danklinux"; then
-                info "Adding openSUSE OBS repo home:AvengeMedia:danklinux..."
-                run_with_retry "zypper addrepo" sudo zypper addrepo -f "$obs_url" || true
-            elif $DRY_RUN; then
-                run_cmd sudo zypper addrepo -f "$obs_url"
-            fi
-            run_with_retry "zypper refresh" sudo zypper --gpg-auto-import-keys refresh
-            run_with_retry "zypper batched install" sudo zypper "${zyp_flags[@]}" install -y "${all_pkgs[@]}"
-            ;;
-        void)
-            ensure_sudo
-            run_with_retry "xbps-install batched" sudo xbps-install -Sy "${all_pkgs[@]}"
-            warn "On Void Linux, build quickshell from source if not packaged in xbps."
-            ;;
-        *)
-            warn "Unrecognized distro ($DISTRO_NAME). Install manually: ${all_pkgs[*]}"
-            ;;
-    esac
-    ok "Dependency phase complete."
-}
-
-install_setups() {
-    step_banner "Step 2/4 — Enabling User Audio, Notification Ownership & Runtime Directories"
-
-    run_cmd mkdir -p "$DATA_DIR" "$SIDR_CFG_DIR" "$SIDR_DATA_DIR" "$HOME/.local/bin" "$CACHE_DIR" "$BACKUP_BASE" "$DESKTOP_DIR" "$ICON_DIR"
-    $DRY_RUN || chmod 700 "$SIDR_CFG_DIR" 2>/dev/null || true
-    cleanup_conflicting_notifiers
-
-    if command -v systemctl >/dev/null 2>&1; then
-        if $DRY_RUN; then
-            info "[DRY-RUN] Would verify NetworkManager / bluetooth units if present."
-        else
-            if systemctl list-unit-files NetworkManager.service 2>/dev/null | grep -q NetworkManager; then
-                systemctl is-enabled NetworkManager.service >/dev/null 2>&1 || warn "NetworkManager exists but is disabled; enable with: sudo systemctl enable --now NetworkManager"
-            fi
-            if [[ -d /sys/class/bluetooth ]] && [[ -n "$(ls -A /sys/class/bluetooth 2>/dev/null || true)" ]]; then
-                systemctl is-enabled bluetooth.service >/dev/null 2>&1 || warn "Bluetooth adapter found; enable with: sudo systemctl enable --now bluetooth"
-            fi
+            sleep 1
         fi
+        pactl info > /dev/null 2>&1 || warn "no sound server answers (pactl info): sound, the volume slider and the output picker will not work. Install wireplumber and pipewire-pulse (sudo pacman -S wireplumber pipewire-pulse pipewire-alsa on Arch), then: systemctl --user enable --now wireplumber pipewire-pulse"
+    elif ! $dry && ! have pactl; then
+        warn "pactl is not installed: the volume slider and the output picker need it (it comes with pipewire-pulse on Arch, pulseaudio-utils on Debian)"
     fi
+    have hyprctl || have niri || warn "Neither Hyprland nor niri was found. Vitreus needs a Wayland compositor with layer-shell; the list of running windows needs Hyprland or niri."
 
-    ok "Runtime directories configured; existing user services and group membership were left unchanged."
-}
-
-backup_target_to_manifest() {
-    local target="$1"
-    local backup_dir="$2"
-    local manifest="$3"
-    local action_kind="$4"
-
-    if [[ -e "$target" || -L "$target" ]]; then
-        local rel="${target#"$HOME/"}"
-        local bpath="$backup_dir/$rel"
-        run_cmd mkdir -p "$(dirname "$bpath")"
-        run_cmd mv "$target" "$bpath"
-        if ! $DRY_RUN; then
-            printf '%s|%s|%s\n' "$action_kind" "$target" "$bpath" >> "$manifest"
-        fi
-        info "Backed up existing $target -> $bpath"
-    else
-        if ! $DRY_RUN; then
-            printf '%s|%s|\n' "$action_kind" "$target" >> "$manifest"
-        fi
-    fi
-}
-
-install_files() {
-    step_banner "Step 3/4 — Deploying Sidr Files & Non-Destructive Hyprland Hooks"
-
-    local ts
-    ts="$(date +%Y%m%d-%H%M%S)-$$"
-    local backup_dir="$BACKUP_BASE/$ts"
-    local manifest="$backup_dir/manifest.txt"
-
-    run_cmd mkdir -p "$backup_dir" "$(dirname "$QS_TARGET")"
-    if ! $DRY_RUN; then
-        : > "$manifest"
-    fi
-
-    # 1. Symlink shell/ -> ~/.config/quickshell/ai-native-shell
-    if [[ -L "$QS_TARGET" ]] && [[ "$(readlink -f "$QS_TARGET")" == "$REPO_ROOT/shell" ]]; then
-        ok "Quickshell symlink already points to $REPO_ROOT/shell"
-        if ! $DRY_RUN; then
-            printf 'SYMLINK|%s|\n' "$QS_TARGET" >> "$manifest"
-        fi
-    else
-        backup_target_to_manifest "$QS_TARGET" "$backup_dir" "$manifest" "SYMLINK"
-        run_cmd ln -s "$REPO_ROOT/shell" "$QS_TARGET"
-        ok "Linked $QS_TARGET -> $REPO_ROOT/shell"
-    fi
-
-    # 2. Deploy integration scripts/shaders/Lua configs into ~/.config/hypr/ai-native-shell/
-    backup_target_to_manifest "$HYPR_CONF_DIR" "$backup_dir" "$manifest" "COPY"
-    run_cmd mkdir -p "$HYPR_CONF_DIR"
-    run_cmd cp -r "$REPO_ROOT/integrations/hyprland/"* "$HYPR_CONF_DIR/"
-    run_cmd chmod +x "$HYPR_CONF_DIR/scripts/"*.sh "$HYPR_CONF_DIR/scripts/"*.py 2>/dev/null || true
-    if [[ -d "$HOME/.config/hypr/scripts" ]]; then
-        backup_target_to_manifest "$HOME/.config/hypr/scripts/reload-shell.sh" "$backup_dir" "$manifest" "COPY"
-        run_cmd cp "$REPO_ROOT/integrations/hyprland/scripts/reload-shell.sh" "$HOME/.config/hypr/scripts/reload-shell.sh"
-        run_cmd chmod +x "$HOME/.config/hypr/scripts/reload-shell.sh" 2>/dev/null || true
-    fi
-
-    # Build optional native Hyprland Genie minimize plugin if compiler + headers exist
-    if [[ -x "$REPO_ROOT/integrations/hyprland/plugins/sidr-minimize/build.sh" ]] \
-        && command -v g++ >/dev/null 2>&1 \
-        && pkg-config --exists hyprland 2>/dev/null; then
-        if $DRY_RUN; then
-            info "[DRY-RUN] Build libsidr-minimize.so -> ~/.local/share/hyprland-sidr/libsidr-minimize.so"
-        else
-            if "$REPO_ROOT/integrations/hyprland/plugins/sidr-minimize/build.sh" >/dev/null 2>&1; then
-                ok "Built native Hyprland Genie minimize plugin (~/.local/share/hyprland-sidr/libsidr-minimize.so)"
-            else
-                warn "Optional sidr-minimize plugin build failed; falling back to special:minimized."
-            fi
-        fi
-    fi
-
-    # Generate clean drop-in main.conf for Hyprland .conf users
-    if $DRY_RUN; then
-        info "[DRY-RUN] Write drop-in config: $HYPR_CONF_DIR/main.conf"
-    else
-        cat > "$HYPR_CONF_DIR/main.conf" <<EOF
-# Sidr (ai-native-shell) — Hyprland Drop-In Integration
-# Managed by install.sh; uninstall removes this cleanly.
-exec-once = quickshell -p $QS_TARGET/shell.qml
-$( [[ -f "$HOME/.local/share/hyprland-sidr/libsidr-minimize.so" ]] && echo "plugin = $HOME/.local/share/hyprland-sidr/libsidr-minimize.so" )
-
-layerrule = blur on, ignore_alpha 0.2, match:namespace ^ai-native-shell-(panel|notch|dock|dock-ai|dock-ai-popup|dock-music|dock-music-popup|dock-tooltip|dock-menu|quicksettings|notification-center|notifications|bluetooth|sound|parcel|switcher|volume-osd|displaymode|lockscreen-preview|open-with|snap-layouts|snap-assist|capture)$
-layerrule = blur on, ignore_alpha 0.15, match:namespace ^ai-native-shell-overview$
-layerrule = no_screen_share on, match:namespace ^ai-native-shell-recording-indicator$
-windowrule = float on, center on, match:class ^(.*\.exe|wine.*|explorer\.exe)$
-EOF
-    fi
-
-    # Non-destructive Hyprland entry hook
-    if [[ -f "$HYPR_LUA_CONF" ]]; then
-        ok "Detected modular Hyprland Lua config ($HYPR_LUA_CONF); leaving existing Lua layout intact."
-    elif [[ -f "$HYPR_MAIN_CONF" ]]; then
-        local marker="# >>> ai-native-shell >>>"
-        if grep -qF "$marker" "$HYPR_MAIN_CONF"; then
-            ok "Hyprland drop-in block already present in $HYPR_MAIN_CONF"
-            if ! $DRY_RUN; then
-                printf 'APPEND_CONF|%s|\n' "$HYPR_MAIN_CONF" >> "$manifest"
-            fi
-        else
-            local bak_conf="$backup_dir/hyprland.conf.pre-sidr"
-            run_cmd cp "$HYPR_MAIN_CONF" "$bak_conf"
-            if $DRY_RUN; then
-                info "[DRY-RUN] Append source = $HYPR_CONF_DIR/main.conf to $HYPR_MAIN_CONF"
-            else
-                cat >> "$HYPR_MAIN_CONF" <<EOF
-
-# >>> ai-native-shell >>>
-source = $HYPR_CONF_DIR/main.conf
-# <<< ai-native-shell <<<
-EOF
-                printf 'APPEND_CONF|%s|%s\n' "$HYPR_MAIN_CONF" "$bak_conf" >> "$manifest"
-            fi
-            ok "Appended idempotent source block to $HYPR_MAIN_CONF"
-        fi
-    else
-        info "No ~/.config/hypr/hyprland.conf yet — launch manually via ./scripts/dev-shell.sh or source $HYPR_CONF_DIR/main.conf."
-    fi
-
-    # 3. Install Sidr Settings .desktop entry, CLI symlinks & state dirs
-    run_cmd mkdir -p "$SIDR_CFG_DIR" "$SIDR_DATA_DIR" "$SIDR_DATA_DIR/icons" "$HOME/.local/bin" "$HOME/Desktop"
-    $DRY_RUN || chmod 700 "$SIDR_CFG_DIR" 2>/dev/null || true
-
-    local desktop_target="$DESKTOP_DIR/sidr-settings.desktop"
-    local icon_target="$ICON_DIR/sidr-settings.svg"
-    local sidr_icon_target="$ICON_DIR/sidr.svg"
-    local store_desktop_target="$DESKTOP_DIR/sidr-store.desktop"
-    local store_icon_target="$ICON_DIR/sidr-store.svg"
-    local sidr_link_target="$HOME/.local/bin/sidr"
-    local hybrid_link_target="$HOME/.local/bin/hybrid-run"
-    local webapp_link_target="$HOME/.local/bin/sidr-webapp"
-    local launch_webapp_link_target="$HOME/.local/bin/sidr-launch-webapp"
-    backup_target_to_manifest "$desktop_target" "$backup_dir" "$manifest" "COPY"
-    backup_target_to_manifest "$icon_target" "$backup_dir" "$manifest" "COPY"
-    backup_target_to_manifest "$sidr_icon_target" "$backup_dir" "$manifest" "COPY"
-    backup_target_to_manifest "$store_desktop_target" "$backup_dir" "$manifest" "COPY"
-    backup_target_to_manifest "$store_icon_target" "$backup_dir" "$manifest" "COPY"
-    backup_target_to_manifest "$sidr_link_target" "$backup_dir" "$manifest" "COPY"
-    backup_target_to_manifest "$hybrid_link_target" "$backup_dir" "$manifest" "COPY"
-    backup_target_to_manifest "$webapp_link_target" "$backup_dir" "$manifest" "COPY"
-    backup_target_to_manifest "$launch_webapp_link_target" "$backup_dir" "$manifest" "COPY"
-
-    if $DRY_RUN; then
-        info "[DRY-RUN] Install $desktop_target, $store_desktop_target, and icons"
-        info "[DRY-RUN] Link ~/.local/bin/sidr, sidr-webapp, sidr-launch-webapp, hybrid-run"
-    else
-        sed "s|/home/hell/projects/ai-native-shell|$REPO_ROOT|g" \
-            "$REPO_ROOT/integrations/applications/sidr-settings.desktop" > "$desktop_target"
-        cp "$REPO_ROOT/integrations/icons/sidr-settings.svg" "$icon_target"
-        if [[ -f "$REPO_ROOT/assets/icons/sidr.svg" ]]; then
-            cp "$REPO_ROOT/assets/icons/sidr.svg" "$sidr_icon_target"
-        elif [[ -f "$REPO_ROOT/integrations/icons/sidr.svg" ]]; then
-            cp "$REPO_ROOT/integrations/icons/sidr.svg" "$sidr_icon_target"
-        fi
-        if [[ -f "$REPO_ROOT/integrations/applications/sidr-store.desktop" ]]; then
-            sed "s|/home/hell/projects/ai-native-shell|$REPO_ROOT|g" \
-                "$REPO_ROOT/integrations/applications/sidr-store.desktop" > "$store_desktop_target"
-        fi
-        if [[ -f "$REPO_ROOT/integrations/icons/sidr-store.svg" ]]; then
-            cp "$REPO_ROOT/integrations/icons/sidr-store.svg" "$store_icon_target"
-        fi
-        local sidr_src="$REPO_ROOT/bin/sidr"
-        [[ -f "$sidr_src" ]] || sidr_src="$REPO_ROOT/scripts/sidr"
-        ln -sf "$sidr_src" "$sidr_link_target"
-        chmod +x "$sidr_src" "$REPO_ROOT/scripts/sidr" "$REPO_ROOT/scripts/"*.sh "$REPO_ROOT/scripts/"*.py 2>/dev/null || true
-        for extra_bin in hybrid-run sidr-webapp sidr-launch-webapp; do
-            if [[ -f "$REPO_ROOT/bin/$extra_bin" ]]; then
-                case "$extra_bin" in
-                    hybrid-run) link_target="$hybrid_link_target" ;;
-                    sidr-webapp) link_target="$webapp_link_target" ;;
-                    sidr-launch-webapp) link_target="$launch_webapp_link_target" ;;
-                esac
-                ln -sf "$REPO_ROOT/bin/$extra_bin" "$link_target"
-                chmod +x "$REPO_ROOT/bin/$extra_bin" || true
-            fi
+    # ── 1b. a Vulkan driver for the graphics card ──
+    # pleamar draws with Vulkan. Its own installer brings the loader (vulkan-icd-loader), but the driver is the card's own package, which a minimal install does not have: with none,
+    # pleamar finds no graphics adapter and the shell does not start, with nothing on screen to say why. So each card found is looked up here, and only a missing driver is said or offered.
+    stage "the graphics driver"
+    if ! $refresh; then
+        gpu_vendors=""
+        for v in /sys/class/drm/card[0-9]*/device/vendor; do
+            [ -r "$v" ] || continue
+            case "$(cat "$v" 2> /dev/null)" in
+                0x1002) g=amd ;;
+                0x8086) g=intel ;;
+                0x10de) g=nvidia ;;
+                *) continue ;;
+            esac
+            case " $gpu_vendors " in *" $g "*) ;; *) gpu_vendors="$gpu_vendors $g" ;; esac
         done
-        command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
-        command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
-    fi
-    ok "Desktop entry, Sidr Settings icon, and Sidr AI CLI installed."
-    if ! command -v ollama >/dev/null 2>&1; then
-        info "Optional local LLM: install 'ollama' cleanly if you want local models beyond Offline Diagnostics."
-    fi
-    configure_exe_handlers "$backup_dir" "$manifest"
-}
-
-configure_exe_handlers() {
-    if ! command -v wine >/dev/null 2>&1 && ! command -v wine64 >/dev/null 2>&1 && [[ "$INSTALL_WINE" != "true" ]]; then
-        info "Optional Windows (.exe) layer: install 'wine' and run './scripts/setup-binfmt.sh' to execute .exe apps directly."
-        return 0
-    fi
-
-    local mime_desktop="$DESKTOP_DIR/sidr-hybrid-run.desktop"
-    local backup_dir="${1:-}"
-    local manifest="${2:-}"
-    local -a exe_mimes=(
-        "application/x-ms-dos-executable"
-        "application/x-msdownload"
-        "application/x-msi"
-    )
-
-    if $DRY_RUN; then
-        info "[DRY-RUN] Write $mime_desktop (Exec=$HOME/.local/bin/hybrid-run %f, NoDisplay=true)"
-        info "[DRY-RUN] Leave current .exe/.msi default associations unchanged (manual opt-in available)."
-        info "[DRY-RUN] update-desktop-database $DESKTOP_DIR"
-        if [[ -x "$REPO_ROOT/scripts/setup-binfmt.sh" ]]; then
-            info "[DRY-RUN] $REPO_ROOT/scripts/setup-binfmt.sh --install (registers :sidr-exe:M::MZ::/usr/local/bin/hybrid-run:)"
-        fi
-        if [[ -f "$HOME/.local/share/sidr/wine-base/system.reg" ]] || [[ -n "$(ls -A "$HOME/.local/share/sidr/prefixes" 2>/dev/null)" ]]; then
-            info "[DRY-RUN] $REPO_ROOT/bin/hybrid-run --refresh (update static TTF fonts, FASTPATH_SCHEMA=3, Chromium/Java flags)"
-        elif [[ "$INSTALL_WINE" == "true" ]]; then
-            info "[DRY-RUN] $REPO_ROOT/bin/hybrid-run --setup-runtimes (pre-seed read-only wine-base with static fonts & runtimes)"
-        fi
-        if [[ "$INSTALL_WINE" == "true" ]] && [[ ! -f "$HOME/.local/share/sidr/dxvk/x64/d3d11.dll" || ! -f "$HOME/.local/share/sidr/vkd3d/x64/d3d12.dll" ]]; then
-            info "[DRY-RUN] $REPO_ROOT/bin/hybrid-run --install-runtimes dxvk,vkd3d --yes-runtimes (download DXVK/VKD3D-Proton into ~/.local/share/sidr/)"
-        fi
-        return 0
-    fi
-
-    if [[ -n "$backup_dir" && -n "$manifest" ]]; then
-        backup_target_to_manifest "$mime_desktop" "$backup_dir" "$manifest" "COPY"
-    fi
-    mkdir -p "$DESKTOP_DIR"
-    cat > "$mime_desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Sidr Hybrid Wine Runner
-Exec=$HOME/.local/bin/hybrid-run %f
-MimeType=application/x-ms-dos-executable;application/x-msdownload;application/x-msi;
-NoDisplay=true
-Terminal=false
-EOF
-
-    if command -v update-desktop-database >/dev/null 2>&1; then
-        update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
-    fi
-    ok "Installed optional .exe/.msi handler; existing default application associations were left unchanged."
-    info "To make Sidr the default manually: xdg-mime default sidr-hybrid-run.desktop ${exe_mimes[*]}"
-
-    if [[ -x "$REPO_ROOT/scripts/setup-binfmt.sh" ]]; then
-        if [[ -f /proc/sys/fs/binfmt_misc/sidr-exe ]] && grep -qi "enabled" /proc/sys/fs/binfmt_misc/sidr-exe 2>/dev/null; then
-            ok "binfmt_misc (MZ) already active."
-        elif $AUTO_YES; then
-            info "Skipping system-wide binfmt_misc registration in --yes mode; run scripts/setup-binfmt.sh --install manually if desired."
-        elif [[ -t 0 ]] && _prompt_yn "${C_BOLD}Kernel binfmt_misc:${C_RESET} Register MZ magic bytes via ./scripts/setup-binfmt.sh --install (sudo)? [y/N]: " "false"; then
-            "$REPO_ROOT/scripts/setup-binfmt.sh" --install || warn "setup-binfmt.sh --install failed; run manually later."
-        else
-            info "Skipped binfmt_misc registration (run anytime: ./scripts/setup-binfmt.sh --install)."
-        fi
-    fi
-
-    if [[ -x "$REPO_ROOT/bin/hybrid-run" ]] && (command -v wine >/dev/null 2>&1 || command -v wine64 >/dev/null 2>&1); then
-        if [[ "$INSTALL_WINE" == "true" ]] && [[ ! -f "$HOME/.local/share/sidr/dxvk/x64/d3d11.dll" || ! -f "$HOME/.local/share/sidr/vkd3d/x64/d3d12.dll" ]]; then
-            local -a missing_rts=()
-            [[ ! -f "$HOME/.local/share/sidr/dxvk/x64/d3d11.dll" && ! -d /usr/share/dxvk ]] && missing_rts+=("dxvk")
-            [[ ! -f "$HOME/.local/share/sidr/vkd3d/x64/d3d12.dll" && ! -d /usr/share/vkd3d-proton ]] && missing_rts+=("vkd3d")
-            if (( ${#missing_rts[@]} > 0 )); then
-                local rt_csv
-                rt_csv="$(IFS=,; echo "${missing_rts[*]}")"
-                if $AUTO_YES || [[ "$INSTALL_WINE" == "true" && ! -t 0 ]] || _prompt_yn "${C_BOLD}Vulkan Direct3D Runtimes:${C_RESET} Download & set up missing (${rt_csv}) into ~/.local/share/sidr/? [Y/n]: " "true"; then
-                    if "$REPO_ROOT/bin/hybrid-run" --install-runtimes "$rt_csv" --yes-runtimes >/dev/null 2>&1; then
-                        ok "Installed Vulkan Direct3D runtime(s): ${rt_csv}"
-                    else
-                        warn "Optional runtime download (${rt_csv}) failed; hybrid-run will prompt on demand."
-                    fi
-                fi
-            fi
-        fi
-
-        local sidr_base_reg="$HOME/.local/share/sidr/wine-base/system.reg"
-        local has_prefixes=false
-        if [[ -d "$HOME/.local/share/sidr/prefixes" ]] && [[ -n "$(ls -A "$HOME/.local/share/sidr/prefixes" 2>/dev/null)" ]]; then
-            has_prefixes=true
-        fi
-        if [[ -f "$sidr_base_reg" ]] || $has_prefixes; then
-            if "$REPO_ROOT/bin/hybrid-run" --refresh >/dev/null 2>&1; then
-                ok "Refreshed Sidr Wine base & prefixes (static TTF fonts, FASTPATH_SCHEMA=3, Chromium/Java flags)."
-            else
-                warn "hybrid-run --refresh failed; run 'hybrid-run --refresh' manually if needed."
-            fi
-        elif [[ "$INSTALL_WINE" == "true" ]]; then
-            info "Pre-seeding shared read-only Sidr wine-base (static TTF fonts & base runtimes)..."
-            if "$REPO_ROOT/bin/hybrid-run" --setup-runtimes >/dev/null 2>&1; then
-                ok "Pre-seeded read-only Sidr wine-base."
-            else
-                warn "hybrid-run --setup-runtimes skipped (wine-base will provision automatically on first .exe launch)."
-            fi
-        fi
-    fi
-}
-
-install_sddm() {
-    step_banner "Deploying Sidr SDDM Login Theme & Enabling Primary Display Manager"
-
-    local sddm_theme_src="$REPO_ROOT/integrations/sddm/sidr"
-    local sddm_theme_dst="/usr/share/sddm/themes/sidr"
-    local sddm_conf_dir="/etc/sddm.conf.d"
-    local sddm_conf_file="$sddm_conf_dir/10-sidr.conf"
-    local shell_cfg="$HOME/.config/ai-native-shell/config.json"
-
-    if [[ ! -d "$sddm_theme_src" ]]; then
-        err "Missing SDDM theme directory: $sddm_theme_src"
-        return 1
-    fi
-
-    ensure_sudo
-
-    if ! $DRY_RUN && sudo test -e "$sddm_conf_file" \
-        && sudo test -e "$sddm_conf_file.sidr-backup" \
-        && ! sudo grep -qF 'Sidr (ai-native-shell) — Primary SDDM Greeter Configuration' "$sddm_conf_file"; then
-        err "Refusing to overwrite unmarked SDDM configuration because an earlier backup already exists."
-        return 1
-    fi
-
-    if ! command -v sddm >/dev/null 2>&1; then
-        case "$DISTRO_FAMILY" in
-            arch)
-                local pac_flags=(--needed)
-                $AUTO_YES && pac_flags+=(--noconfirm)
-                ensure_arch_system_updated || return 1
-                run_with_retry "install sddm" sudo pacman -S "${pac_flags[@]}" sddm
-                ;;
-            fedora)
-                local dnf_flags=()
-                $AUTO_YES && dnf_flags+=(-y)
-                run_with_retry "install sddm" sudo dnf install "${dnf_flags[@]}" sddm
-                ;;
-            ubuntu|debian)
-                local apt_flags=()
-                $AUTO_YES && apt_flags+=(-y)
-                apt_install_safely "install sddm" sudo apt-get install "${apt_flags[@]}" sddm
-                ;;
-            opensuse)
-                run_with_retry "install sddm" sudo zypper --non-interactive install -y sddm-qt6
-                ;;
-            void)
-                run_with_retry "install sddm" sudo xbps-install -Sy sddm
-                ;;
-            nixos)
-                warn "On NixOS, enable SDDM declaratively via services.displayManager.sddm.enable = true and theme packaging."
-                ;;
-        esac
-    fi
-
-    # Resolve user static wallpaper if available so greeter matches LockScreen without $HOME permission issues
-    local wall_src=""
-    if command -v jq >/dev/null 2>&1 && [[ -r "$shell_cfg" ]]; then
-        wall_src="$(jq -r '.theme.wallpaper_path // ""' "$shell_cfg" 2>/dev/null || true)"
-    fi
-    if [[ -z "$wall_src" || ! -r "$wall_src" ]] && [[ -r "/usr/share/wallpapers/City-Horizon/contents/images/1920x1080.jpg" ]]; then
-        wall_src="/usr/share/wallpapers/City-Horizon/contents/images/1920x1080.jpg"
-    fi
-
-    if $DRY_RUN; then
-        info "[DRY-RUN] sudo mkdir -p /usr/share/sddm/themes $sddm_conf_dir"
-        info "[DRY-RUN] Preserve any pre-existing $sddm_theme_dst at $SDDM_THEME_BACKUP before installing Sidr's theme."
-        info "[DRY-RUN] Install Sidr theme without deleting an unbacked-up theme."
-        [[ -n "$wall_src" ]] && info "[DRY-RUN] sudo cp $wall_src $sddm_theme_dst/assets/wallpaper.jpg"
-        info "[DRY-RUN] Write $sddm_conf_file (Current=sidr)"
-    else
-        sudo mkdir -p /usr/share/sddm/themes "$sddm_conf_dir"
-        if sudo test -e "$sddm_theme_dst" && ! sudo test -e "$SDDM_THEME_BACKUP" \
-            && ! sudo test -f "$sddm_theme_dst/.sidr-managed"; then
-            sudo mkdir -p "$(dirname "$SDDM_THEME_BACKUP")"
-            sudo mv "$sddm_theme_dst" "$SDDM_THEME_BACKUP"
-        elif sudo test -e "$sddm_theme_dst" && sudo test -f "$sddm_theme_dst/.sidr-managed"; then
-            sudo rm -rf "$sddm_theme_dst"
-        elif sudo test -e "$sddm_theme_dst"; then
-            err "Refusing to replace unmarked SDDM theme at $sddm_theme_dst because a backup already exists at $SDDM_THEME_BACKUP."
-            return 1
-        fi
-        sudo cp -r "$sddm_theme_src" "$sddm_theme_dst"
-        sudo touch "$sddm_theme_dst/.sidr-managed"
-        if [[ -n "$wall_src" && -r "$wall_src" ]]; then
-            sudo cp "$wall_src" "$sddm_theme_dst/assets/wallpaper.jpg"
-            sudo chmod 644 "$sddm_theme_dst/assets/wallpaper.jpg"
-        fi
-        local face_src=""
-        if command -v jq >/dev/null 2>&1 && [[ -r "$shell_cfg" ]]; then
-            face_src="$(jq -r '.profile.avatarPath // ""' "$shell_cfg" 2>/dev/null || true)"
-        fi
-        if [[ -z "$face_src" || ! -r "$face_src" ]]; then
-            for candidate_face in "$HOME/.face" "$HOME/.face.icon"; do
-                if [[ -r "$candidate_face" ]]; then
-                    face_src="$candidate_face"
-                    break
-                fi
+        gpu_any_icd=false
+        gpu_missing=""
+        for g in $gpu_vendors; do
+            case "$g" in
+                amd) icd='radeon_icd*.json' ;;
+                intel) icd='intel_icd*.json' ;;
+                nvidia) icd='nvidia_icd*.json' ;;
+            esac
+            icd_found=false
+            for f in /usr/share/vulkan/icd.d/$icd /etc/vulkan/icd.d/$icd; do
+                if [ -e "$f" ]; then icd_found=true; break; fi
             done
-        fi
-        if [[ -n "$face_src" && -r "$face_src" && -x "$REPO_ROOT/scripts/sync-sddm-avatar.sh" ]]; then
-            sudo "$REPO_ROOT/scripts/sync-sddm-avatar.sh" "$USER" "$face_src" "$sddm_theme_src"
-        fi
-        sudo chmod -R a+rX "$sddm_theme_dst"
-
-        if sudo test -e "$sddm_conf_file"; then
-            if ! sudo test -e "$sddm_conf_file.sidr-backup"; then
-                sudo cp -a "$sddm_conf_file" "$sddm_conf_file.sidr-backup"
-                info "Backed up existing SDDM configuration to $sddm_conf_file.sidr-backup"
-            fi
-        fi
-        sudo tee "$sddm_conf_file" >/dev/null <<'EOF'
-# Sidr (ai-native-shell) — Primary SDDM Greeter Configuration
-[Theme]
-Current=sidr
-CursorTheme=breeze_cursors
-
-[Wayland]
-SessionDir=/usr/share/wayland-sessions
-EOF
-        ok "Installed Sidr SDDM theme -> $sddm_theme_dst ($sddm_conf_file)"
-    fi
-
-    # Switch systemd display-manager.service cleanly to sddm.service on next boot
-    if command -v systemctl >/dev/null 2>&1; then
-        local dm_symlink="/etc/systemd/system/display-manager.service"
-        local cur_dm=""
-        if [[ -L "$dm_symlink" ]]; then
-            cur_dm="$(basename "$(readlink -f "$dm_symlink" 2>/dev/null || true)")"
-        fi
-
-        if [[ "$cur_dm" == "sddm.service" ]]; then
-            ok "Primary display manager already set to sddm.service."
-        else
-            if [[ -n "$cur_dm" ]]; then
-                if $DRY_RUN; then
-                    info "[DRY-RUN] Record previous DM '$cur_dm' -> $DATA_DIR/previous-dm.txt"
-                    info "[DRY-RUN] sudo systemctl disable $cur_dm"
-                    info "[DRY-RUN] Enable sddm.service; restore '$cur_dm' if that fails."
-                else
-                    mkdir -p "$DATA_DIR"
-                    printf '%s\n' "$cur_dm" > "$DATA_DIR/previous-dm.txt"
-                    sudo systemctl disable "$cur_dm" || warn "Could not disable $cur_dm"
-                fi
-            fi
-            if ! run_cmd sudo systemctl enable sddm.service; then
-                if [[ -n "$cur_dm" ]] && ! $DRY_RUN; then
-                    sudo systemctl enable "$cur_dm" || warn "Could not restore previous display manager $cur_dm."
-                fi
-                err "Could not enable SDDM; the previous display manager was restored where possible."
-                return 1
-            fi
-            ok "Configured sddm.service as primary display manager (takes effect on next boot/TTY switch)."
-        fi
-    fi
-}
-
-uninstall_files() {
-    step_banner "Uninstalling Sidr & Restoring Backups"
-
-    local latest_dir=""
-    local uninstall_id="$(date +%Y%m%d-%H%M%S)-$$"
-    local -a manifest_dirs=()
-    if [[ -d "$BACKUP_BASE" ]]; then
-        mapfile -t manifest_dirs < <(find "$BACKUP_BASE" -mindepth 2 -maxdepth 2 -type f -name manifest.txt -printf '%h\n' | sort -r)
-    fi
-
-    if (( ${#manifest_dirs[@]} > 0 )); then
-        for latest_dir in "${manifest_dirs[@]}"; do
-            info "Applying backup manifest: $latest_dir/manifest.txt"
-            while IFS='|' read -r kind target bpath; do
-                [[ -z "$kind" ]] && continue
-                case "$kind" in
-                    SYMLINK|COPY)
-                        if [[ -e "$target" || -L "$target" ]]; then
-                            local preserved_path="$latest_dir/uninstall-preserved/$uninstall_id/${target#"$HOME/"}"
-                            run_cmd mkdir -p "$(dirname "$preserved_path")"
-                            run_cmd mv "$target" "$preserved_path"
-                        fi
-                        if [[ -n "$bpath" && ( -e "$bpath" || -L "$bpath" ) ]]; then
-                            run_cmd mkdir -p "$(dirname "$target")"
-                            run_cmd mv "$bpath" "$target"
-                            ok "Restored $target"
-                        fi
-                        ;;
-                    APPEND_CONF)
-                        if [[ -f "$target" ]]; then
-                            local preserved_path="$latest_dir/uninstall-preserved/$uninstall_id/${target#"$HOME/"}"
-                            run_cmd mkdir -p "$(dirname "$preserved_path")"
-                            if $DRY_RUN; then
-                                info "[DRY-RUN] Preserve current $target under $preserved_path before restoring/removing the Sidr block."
-                            else
-                                cp -a "$target" "$preserved_path"
-                            fi
-                        fi
-                        if [[ -n "$bpath" && -f "$bpath" ]]; then
-                            run_cmd cp "$bpath" "$target"
-                            ok "Restored original $target"
-                        elif [[ -f "$target" ]]; then
-                            if ! $DRY_RUN; then
-                                python3 -c '
-import pathlib, re, sys
-p = pathlib.Path(sys.argv[1])
-txt = p.read_text(encoding="utf-8")
-txt = re.sub(r"\n?# >>> ai-native-shell >>>.*?# <<< ai-native-shell <<<\n?", "\n", txt, flags=re.S)
-p.write_text(txt, encoding="utf-8")
-' "$target"
-                            else
-                                info "[DRY-RUN] Strip # >>> ai-native-shell >>> block from $target"
-                            fi
-                        fi
-                        ;;
-                esac
-            done < "$latest_dir/manifest.txt"
-            if ! $DRY_RUN; then
-                mv "$latest_dir/manifest.txt" "$latest_dir/manifest.uninstalled.txt"
-            fi
+            if $icd_found; then gpu_any_icd=true; else gpu_missing="$gpu_missing $g"; fi
         done
-    else
-        warn "No backup manifest found in $BACKUP_BASE; leaving user files untouched because ownership cannot be established."
-    fi
-
-    local avatar_user="${SUDO_USER:-${USER:-}}"
-    if [[ -n "$avatar_user" ]]; then
-        local avatar_path
-        for avatar_path in \
-            "/usr/share/sddm/faces/${avatar_user}.face.icon" \
-            "/var/lib/AccountsService/icons/${avatar_user}"; do
-            if [[ -f "$avatar_path.sidr-managed" ]]; then
-                ensure_sudo
-                local avatar_recovery="/var/lib/ai-native-shell/backups/uninstall-preserved/$uninstall_id/$(basename "$avatar_path")"
-                run_cmd sudo mkdir -p "$(dirname "$avatar_recovery")"
-                run_cmd sudo mv "$avatar_path" "$avatar_recovery"
-                run_cmd sudo mv "$avatar_path.sidr-managed" "$avatar_recovery.sidr-managed"
-                if [[ -e "$avatar_path.sidr-backup" || -L "$avatar_path.sidr-backup" ]]; then
-                    run_cmd sudo mv "$avatar_path.sidr-backup" "$avatar_path"
-                fi
-            fi
-        done
-    fi
-
-    if [[ -f /etc/binfmt.d/sidr-exe.conf ]] \
-        && grep -qF ':sidr-exe:M::MZ::/usr/local/bin/hybrid-run:' /etc/binfmt.d/sidr-exe.conf \
-        && [[ -L /usr/local/bin/hybrid-run ]] \
-        && [[ "$(readlink /usr/local/bin/hybrid-run 2>/dev/null || true)" == "$REPO_ROOT/bin/hybrid-run" ]]; then
-        if $DRY_RUN; then
-            "$REPO_ROOT/scripts/setup-binfmt.sh" --uninstall --dry-run
-        else
-            "$REPO_ROOT/scripts/setup-binfmt.sh" --uninstall
-        fi
-    fi
-
-    local sidr_sddm_config_managed=false
-    local sidr_sddm_theme_managed=false
-    [[ -f /etc/sddm.conf.d/10-sidr.conf ]] \
-        && grep -qF 'Sidr (ai-native-shell) — Primary SDDM Greeter Configuration' /etc/sddm.conf.d/10-sidr.conf \
-        && sidr_sddm_config_managed=true
-    [[ -f /usr/share/sddm/themes/sidr/.sidr-managed ]] && sidr_sddm_theme_managed=true
-    if $sidr_sddm_config_managed || $sidr_sddm_theme_managed || [[ -e "$SDDM_THEME_BACKUP" ]] || [[ -f "$DATA_DIR/previous-dm.txt" ]]; then
-        ensure_sudo
-        if $sidr_sddm_config_managed && [[ -e /etc/sddm.conf.d/10-sidr.conf.sidr-backup ]]; then
-            local config_recovery="/var/lib/ai-native-shell/backups/uninstall-preserved/$uninstall_id/10-sidr.conf"
-            run_cmd sudo mkdir -p "$(dirname "$config_recovery")"
-            run_cmd sudo mv /etc/sddm.conf.d/10-sidr.conf "$config_recovery"
-            run_cmd sudo mv /etc/sddm.conf.d/10-sidr.conf.sidr-backup /etc/sddm.conf.d/10-sidr.conf
-        elif $sidr_sddm_config_managed; then
-            local config_recovery="/var/lib/ai-native-shell/backups/uninstall-preserved/$uninstall_id/10-sidr.conf"
-            run_cmd sudo mkdir -p "$(dirname "$config_recovery")"
-            run_cmd sudo mv /etc/sddm.conf.d/10-sidr.conf "$config_recovery"
-        fi
-        if $sidr_sddm_theme_managed; then
-            local theme_recovery="/var/lib/ai-native-shell/backups/uninstall-preserved/$uninstall_id/sidr-theme"
-            run_cmd sudo mkdir -p "$(dirname "$theme_recovery")"
-            run_cmd sudo mv /usr/share/sddm/themes/sidr "$theme_recovery"
-        fi
-        if $DRY_RUN; then
-            info "[DRY-RUN] Restore $SDDM_THEME_BACKUP to /usr/share/sddm/themes/sidr if present."
-        elif sudo test -e "$SDDM_THEME_BACKUP"; then
-            if sudo test -e /usr/share/sddm/themes/sidr; then
-                warn "Preserving current SDDM theme; original backup remains at $SDDM_THEME_BACKUP."
-            else
-                run_cmd sudo mkdir -p /usr/share/sddm/themes
-                run_cmd sudo mv "$SDDM_THEME_BACKUP" /usr/share/sddm/themes/sidr
-            fi
-        fi
-        if [[ -f "$DATA_DIR/previous-dm.txt" ]]; then
-            local prev_dm
-            prev_dm="$(head -n1 "$DATA_DIR/previous-dm.txt" || true)"
-            if [[ -n "$prev_dm" && "$prev_dm" != "sddm.service" ]]; then
-                local current_dm=""
-                [[ -L /etc/systemd/system/display-manager.service ]] \
-                    && current_dm="$(basename "$(readlink -f /etc/systemd/system/display-manager.service 2>/dev/null || true)")"
-                if [[ "$current_dm" == "sddm.service" ]]; then
-                    run_cmd sudo systemctl disable sddm.service || true
-                    run_cmd sudo systemctl enable "$prev_dm" || true
-                else
-                    warn "Display manager changed since Sidr installation; leaving current selection '$current_dm' untouched."
-                fi
-            fi
-        fi
-    fi
-
-    ok "Uninstall complete. Your personal ~/.config/ai-native-shell/config.json was preserved."
-}
-
-print_post_install_summary() {
-    step_banner "Sidr Installation Complete"
-    local hl_ver qs_ver hermes_ver zen_ver
-    hl_ver="$(hyprctl version -j 2>/dev/null | jq -r '.tag // "installed"' 2>/dev/null || command -v Hyprland || echo "not in PATH")"
-    qs_ver="$(quickshell --version 2>/dev/null | head -n1 || echo "not in PATH")"
-    hermes_ver="$(hermes --version 2>/dev/null | head -n1 || echo "not installed")"
-    zen_ver="$(zen-browser --version 2>/dev/null | head -n1 || (command -v zen-browser >/dev/null 2>&1 && echo "installed") || echo "not installed")"
-
-    printf "  %sHyprland:%s   %s\n" "$C_BOLD" "$C_RESET" "$hl_ver"
-    printf "  %sQuickshell:%s %s\n" "$C_BOLD" "$C_RESET" "$qs_ver"
-    printf "  %sHermes AI:%s  %s\n" "$C_BOLD" "$C_RESET" "$hermes_ver"
-    printf "  %sZen Browser:%s %s\n\n" "$C_BOLD" "$C_RESET" "$zen_ver"
-    cat <<EOF
-  Keybindings Cheat-Sheet:
-    Super + Space / Super tap   App Launcher / Sidr Scout (>, :, <, @, /exe)
-    Super + Tab                 Mission Control Overview
-    Super + P / XF86Display     Display Projection Switcher (Primary / Mirror / Extend / External)
-    Super + L                   Native WlSessionLock + PAM Lock Screen
-    Super + N                   Toggle Notch Notification Center
-    Super + I                   Sidr Settings Hub (Personalisation, Desktop, Shortcuts, Controllers, Updates)
-    Super + E                   Dolphin File Manager
-    Super + Shift + E           Toggle Desktop Widget Edit Mode (drag/resize/presets)
-    Super + ,                   Quick Settings Control Popover
-    Super + Shift + S / Print   Frozen-Screen Capture, OCR & Google Lens HUD
-    Alt + Tab                   Same-Workspace Window Switcher
-
-  Desktop, Notch & Shell Features:
-    - Desktop, Personalisation & Updates: Interactive Desktop (Stacks/Quick Look/Open With), Lock Screen Customizer, GitHub Auto-Updater
-    - Dynamic Notch & Popovers: Grouped Notch Notifications, KDE Connect Phone tab, Bluetooth battery/devices, Parcel Arch/AUR manager, and live PipeWire Audio Spectrum
-    - Windows (.exe) Layer: '/exe' in Scout, Dock extracted icons, Dark/Light & HiDPI ClearType sync, L:\ home drive
-    - Hermes AI / Zen / SDDM: Installed when enabled, with automatic profile avatar & wallpaper sync
-
-  Launch now: ./scripts/dev-shell.sh --replace
-EOF
-    if [[ "$DISTRO_FAMILY" == "arch" ]] && [[ -x "$REPO_ROOT/scripts/rebuild-quickshell.sh" ]]; then
-        if ! "$REPO_ROOT/scripts/rebuild-quickshell.sh" --check >/dev/null 2>&1; then
-            warn "Quickshell Qt ABI mismatch detected — run './scripts/rebuild-quickshell.sh --restart' to rebuild against installed Qt6."
-        fi
-    fi
-}
-
-install_hermes() {
-    step_banner "Installing Hermes AI Agent"
-    
-    if command -v hermes >/dev/null 2>&1; then
-        info "Hermes is already installed: $(hermes --version 2>/dev/null | head -1)"
-        ok "Hermes installation skipped (already present)."
-        return 0
-    fi
-    
-    info "Installing Hermes AI agent from Nous Research..."
-    
-    if $DRY_RUN; then
-        info "[DRY-RUN] Would run: curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash"
-        return 0
-    fi
-    
-    if curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash; then
-        ok "Hermes installed successfully!"
-        
-        # Configure Hermes with default profile
-        if [[ ! -f "$HOME/.hermes/config.yaml" ]]; then
-            info "Setting up Hermes default configuration..."
-            mkdir -p "$HOME/.hermes"
-            cat > "$HOME/.hermes/config.yaml" <<'EOF'
-# Hermes AI Agent Configuration
-model:
-  provider: auto
-  name: ""
-
-memory:
-  enabled: true
-
-tools:
-  enabled: true
-EOF
-        fi
-        
-        ok "Hermes configured at ~/.hermes/config.yaml"
-    else
-        warn "Hermes installation failed. You can install it manually later."
-    fi
-}
-
-install_zen_browser() {
-    step_banner "Installing Zen Browser"
-    
-    if command -v zen-browser >/dev/null 2>&1 || [[ -f "$HOME/.local/bin/zen-browser" ]]; then
-        info "Zen browser is already installed."
-        ok "Zen browser installation skipped (already present)."
-        
-        # Set as default if requested
-        if xdg-settings get default-web-browser 2>/dev/null | grep -qv "zen"; then
-            info "Setting Zen as default browser..."
-            xdg-settings set default-web-browser zen-browser.desktop 2>/dev/null || true
-        fi
-        return 0
-    fi
-    
-    info "Installing Zen browser..."
-    
-    case "$DISTRO_FAMILY" in
-        arch)
-            if $DRY_RUN; then
-                info "[DRY-RUN] Would install zen-browser-bin from AUR"
-                return 0
-            fi
-            
-            local aur_helper=""
-            if command -v paru >/dev/null 2>&1; then
-                aur_helper="paru"
-            elif command -v yay >/dev/null 2>&1; then
-                aur_helper="yay"
-            fi
-            
-            if [[ -n "$aur_helper" ]]; then
-                local aur_flags=(--needed)
-                $AUTO_YES && aur_flags+=(--noconfirm)
-                run_with_retry "zen-browser-bin" "$aur_helper" -S "${aur_flags[@]}" zen-browser-bin || warn "Zen browser installation failed"
-            else
-                warn "No AUR helper found. Install zen-browser-bin manually with: yay -S zen-browser-bin"
-            fi
-            ;;
-        fedora|ubuntu|debian)
-            if $DRY_RUN; then
-                info "[DRY-RUN] Would download and install Zen browser AppImage"
-                return 0
-            fi
-            
-            info "Downloading Zen browser AppImage..."
-            local zen_url="https://github.com/zen-browser/desktop/releases/latest/download/zen-browser.AppImage"
-            local zen_install_dir="$HOME/.local/bin"
-            
-            mkdir -p "$zen_install_dir"
-            
-            if curl -fL -o "$zen_install_dir/zen-browser" "$zen_url"; then
-                chmod +x "$zen_install_dir/zen-browser"
-                
-                # Create desktop entry
-                mkdir -p "$HOME/.local/share/applications"
-                cat > "$HOME/.local/share/applications/zen-browser.desktop" <<EOF
-[Desktop Entry]
-Version=1.0
-Name=Zen Browser
-Comment=Privacy-focused browser built on Firefox
-Exec=$zen_install_dir/zen-browser %u
-Icon=zen-browser
-Terminal=false
-Type=Application
-Categories=Network;WebBrowser;
-MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
-EOF
-                ok "Zen browser installed at $zen_install_dir/zen-browser"
-            else
-                warn "Failed to download Zen browser. Install manually from: https://zen-browser.app"
-            fi
-            ;;
-        *)
-            warn "Zen browser automatic installation not supported on $DISTRO_NAME"
-            info "Install manually from: https://zen-browser.app or https://aur.archlinux.org/packages/zen-browser-bin"
-            return 0
-            ;;
-    esac
-    
-    # Set as default browser
-    if command -v xdg-settings >/dev/null 2>&1; then
-        info "Setting Zen as default browser..."
-        xdg-settings set default-web-browser zen-browser.desktop 2>/dev/null || warn "Could not set Zen as default browser"
-    fi
-    
-    ok "Zen browser installation complete!"
-}
-
-prompt_sddm_choice() {
-    if [[ "$INSTALL_SDDM" != "ask" ]]; then
-        if [[ "$INSTALL_SDDM" == "true" ]]; then
-            info "Sidr SDDM login theme + primary DM setup enabled via CLI flag."
-        else
-            info "Skipping SDDM installation and setup (--no-sddm)."
-        fi
-        return 0
-    fi
-
-    if $AUTO_YES; then
-        INSTALL_SDDM="false"
-        info "Non-interactive (--yes): skipping optional SDDM setup; use --with-sddm or --sddm-only to opt in."
-        return 0
-    fi
-
-    if $DRY_RUN; then
-        INSTALL_SDDM="false"
-        info "[DRY-RUN] Optional SDDM setup skipped by default (use --with-sddm to preview)."
-        return 0
-    fi
-
-    if [[ ! -t 0 ]]; then
-        local reply=""
-        if read -r -t 1 reply 2>/dev/null; then
-            case "${reply,,}" in
-                y|yes)
-                    INSTALL_SDDM="true"
-                    ok "Sidr SDDM login theme & primary DM setup selected."
+        for g in $gpu_missing; do
+            case "$g" in
+                amd|intel)
+                    if [ "$g" = amd ]; then gpkg=vulkan-radeon; gname=AMD; else gpkg=vulkan-intel; gname=Intel; fi
+                    if have pacman; then
+                        warn "an $gname graphics card was found with no Vulkan driver ($gpkg): the shell cannot draw without one"
+                        if ask "install $gpkg with sudo pacman?"; then
+                            run sudo pacman -S --needed --noconfirm "$gpkg" || warn "could not install $gpkg: run  sudo pacman -S $gpkg  yourself, then start Vitreus again"
+                        else
+                            warn "skipped: without $gpkg the shell will not start. Install it with: sudo pacman -S $gpkg"
+                        fi
+                    elif have apt-get; then
+                        warn "an $gname graphics card was found with no Vulkan driver (mesa-vulkan-drivers): the shell cannot draw without one"
+                        if ask "install mesa-vulkan-drivers with sudo apt?"; then
+                            run sudo apt-get install -y mesa-vulkan-drivers || warn "could not install mesa-vulkan-drivers: run  sudo apt install mesa-vulkan-drivers  yourself, then start Vitreus again"
+                        else
+                            warn "skipped: without mesa-vulkan-drivers the shell will not start. Install it with: sudo apt install mesa-vulkan-drivers"
+                        fi
+                    else
+                        warn "an $gname graphics card was found with no Vulkan driver: install your distribution's Mesa Vulkan driver (Debian, Ubuntu and Fedora: mesa-vulkan-drivers; openSUSE: libvulkan_radeon or libvulkan_intel). Without it the shell will not start."
+                    fi
                     ;;
-                *)
-                    INSTALL_SDDM="false"
-                    info "Skipping SDDM installation & setup."
+                nvidia)
+                    if $gpu_any_icd; then
+                        say "an NVIDIA card was found with no Vulkan driver; another card has one, so the shell will draw with that"
+                    else
+                        warn "an NVIDIA card was found with no Vulkan driver: install NVIDIA's driver for your kernel (Arch: nvidia or nvidia-open, with nvidia-utils). Without it the shell will not start."
+                    fi
                     ;;
             esac
-            return 0
+        done
+    fi
+
+    # ── 2. pleamar ──
+    stage "pleamar"
+    if $refresh; then :  # pleamar and the fonts are not touched here
+    elif have pleamar || [ -x "$HOME/.local/bin/pleamar" ]; then
+        pv=$( { pleamar --version 2> /dev/null || "$HOME/.local/bin/pleamar" --version 2> /dev/null; } | sed -n 's/^pleamar \([0-9][0-9.]*\).*/\1/p' | head -1)
+        say "pleamar is installed${pv:+ ($pv)}"
+        if $do_wm && ! have pleamar-wm && [ ! -x "$HOME/.local/bin/pleamar-wm" ] && have pleamar-update; then
+            say "pleamar-wm, pleamar's window manager, is not installed"
+            if ask "install it now? (built from source; Vitreus then also runs as a session at the login screen)"; then
+                if $dry; then would "run: pleamar-update --all"
+                else pleamar-update --all || warn "pleamar-update --all failed: run it yourself to get pleamar-wm"
+                fi
+            fi
         fi
-        INSTALL_SDDM="false"
-        info "Non-interactive input detected without --with-sddm/--yes: skipping optional SDDM setup."
-        return 0
-    fi
-
-    printf "\n%sOptional Login Screen:%s Install custom Sidr SDDM theme & set SDDM as primary display manager? [y/N]: " "$C_BOLD" "$C_RESET"
-    local reply=""
-    read -r reply || reply=""
-    case "${reply,,}" in
-        y|yes)
-            INSTALL_SDDM="true"
-            ok "Sidr SDDM login theme & primary DM setup selected."
-            ;;
-        *)
-            INSTALL_SDDM="false"
-            info "Skipping SDDM setup (you can install it anytime via: ./install.sh --sddm-only)."
-            ;;
-    esac
-}
-
-prompt_hermes_choice() {
-    if [[ "$INSTALL_HERMES" != "ask" ]]; then
-        [[ "$INSTALL_HERMES" == "true" ]] && info "Hermes AI agent installation enabled via CLI flag."
-        [[ "$INSTALL_HERMES" == "false" ]] && info "Skipping Hermes AI agent installation (--no-hermes)."
-        return 0
-    fi
-
-    if $AUTO_YES; then
-        INSTALL_HERMES="false"
-        info "Non-interactive (--yes): skipping optional Hermes installation; use --with-hermes to opt in."
-        return 0
-    fi
-
-    if $DRY_RUN || [[ ! -t 0 ]]; then
-        INSTALL_HERMES="false"
-        info "Skipping optional Hermes installation (pass --with-hermes to include)."
-        return 0
-    fi
-
-    printf "\n%sOptional AI Agent:%s Install Hermes AI agent for terminal AI assistance? [y/N]: " "$C_BOLD" "$C_RESET"
-    local reply=""
-    read -r reply || reply=""
-    case "${reply,,}" in
-        y|yes)
-            INSTALL_HERMES="true"
-            ok "Hermes AI agent installation selected."
-            ;;
-        *)
-            INSTALL_HERMES="false"
-            info "Skipping Hermes installation."
-            ;;
-    esac
-}
-
-prompt_zen_choice() {
-    if [[ "$INSTALL_ZEN" != "ask" ]]; then
-        [[ "$INSTALL_ZEN" == "true" ]] && info "Zen browser installation enabled via CLI flag."
-        [[ "$INSTALL_ZEN" == "false" ]] && info "Skipping Zen browser installation (--no-zen)."
-        return 0
-    fi
-
-    if $AUTO_YES; then
-        INSTALL_ZEN="false"
-        info "Non-interactive (--yes): skipping optional Zen installation; use --with-zen to opt in."
-        return 0
-    fi
-
-    if $DRY_RUN || [[ ! -t 0 ]]; then
-        INSTALL_ZEN="false"
-        info "Skipping optional Zen browser installation (pass --with-zen to include)."
-        return 0
-    fi
-
-    printf "\n%sOptional Browser:%s Install Zen browser and set as default? [y/N]: " "$C_BOLD" "$C_RESET"
-    local reply=""
-    read -r reply || reply=""
-    case "${reply,,}" in
-        y|yes)
-            INSTALL_ZEN="true"
-            ok "Zen browser installation selected."
-            ;;
-        *)
-            INSTALL_ZEN="false"
-            info "Skipping Zen browser installation."
-            ;;
-    esac
-}
-
-main() {
-    detect_distro
-    info "Detected OS: $DISTRO_NAME (family: $DISTRO_FAMILY, pkg: $PKG_MGR)"
-    $DRY_RUN && warn "DRY-RUN MODE ACTIVE — no files or packages will be modified."
-
-    case "$MODE" in
-        uninstall)
-            uninstall_files
-            exit 0
-            ;;
-        deps)
-            prompt_sddm_choice
-            prompt_hermes_choice
-            prompt_zen_choice
-            install_deps
-            install_setups
-            [[ "$INSTALL_HERMES" == "true" ]] && install_hermes
-            [[ "$INSTALL_ZEN" == "true" ]] && install_zen_browser
-            ;;
-        config)
-            install_files
-            ;;
-        sddm)
-            install_sddm
-            ;;
-        full)
-            prompt_sddm_choice
-            prompt_hermes_choice
-            prompt_zen_choice
-            install_deps
-            install_setups
-            install_files
-            if [[ "$INSTALL_SDDM" == "true" ]]; then
-                install_sddm
+        # 0.8.2 is where the video service exists (View plays videos with it); older pleamar stops at View's video element and View does not load.
+        pleamar_min="0.8.2"
+        if [ -n "$pv" ] && [ "$(printf '%s\n%s\n' "$pleamar_min" "$pv" | sort -V | head -1)" != "$pleamar_min" ]; then
+            warn "Vitreus needs pleamar $pleamar_min or newer (this is $pv): older ones fail to load the scene with \"there is nothing called 'motion.reduced'\""
+            if have pleamar-update; then
+                if ask "update pleamar now? (built from source; a few minutes)"; then
+                    if $dry; then would "run: pleamar-update"
+                    else
+                        pleamar-update || fail "pleamar-update failed (see above); Vitreus needs pleamar $pleamar_min or newer. Run it yourself, then run this again"
+                        # Read the version again: a build that ends well can still leave an older pleamar first on the PATH.
+                        pv=$( { pleamar --version 2> /dev/null || "$HOME/.local/bin/pleamar" --version 2> /dev/null; } | sed -n 's/^pleamar \([0-9][0-9.]*\).*/\1/p' | head -1)
+                        if [ -z "$pv" ] || [ "$(printf '%s\n%s\n' "$pleamar_min" "$pv" | sort -V | head -1)" != "$pleamar_min" ]; then
+                            fail "pleamar is still ${pv:-of an unknown version} after the update; Vitreus needs $pleamar_min or newer. Check which pleamar comes first in your PATH ($(command -v pleamar))"
+                        fi
+                        say "pleamar is now $pv"
+                    fi
+                elif ! $dry; then
+                    fail "Vitreus needs pleamar $pleamar_min or newer and will not load on $pv. Run pleamar-update, then run this again"
+                fi
+            else
+                fail "Vitreus needs pleamar $pleamar_min or newer (this is $pv) and pleamar-update was not found: reinstall pleamar from https://github.com/k4ditano/pleamar"
             fi
-            if [[ "$INSTALL_HERMES" == "true" ]]; then
-                install_hermes
-            fi
-            if [[ "$INSTALL_ZEN" == "true" ]]; then
-                install_zen_browser
-            fi
-            ;;
-    esac
-
-    step_banner "Step 4/4 — Running Post-Install Health Check (scripts/doctor.sh)"
-    if $DRY_RUN; then
-        info "[DRY-RUN] Would run: $REPO_ROOT/scripts/doctor.sh"
+        fi
     else
-        "$REPO_ROOT/scripts/doctor.sh" || true
+        say "pleamar, the runtime Vitreus is written for, is not installed"
+        if ask "install it now? (it is built from source; the first time takes a few minutes)"; then
+            # pleamar's installer brings the window manager (pleamar-wm) and Marea too unless told --alone: ask first.
+            pleamar_args=""
+            if $do_wm && ! ask "install pleamar-wm, the window manager, as well? (otherwise only pleamar, for Hyprland and other compositors)"; then
+                pleamar_args="--alone"
+                do_wm=false
+            fi
+            if $dry; then
+                would "fetch $pleamar_installer and run it: sh install.sh $pleamar_args"
+            else
+                have curl || fail "curl is needed to fetch pleamar's installer"
+                # Fetched to a file and run with the keyboard as its input, not piped into sh: on a pipe pleamar's installer cannot ask,
+                # so where its build packages (rust, clang...) are missing it only prints the command for them and stops.
+                pleamar_sh=$(mktemp) || fail "no temporary file for pleamar's installer"
+                curl -fsSL "$pleamar_installer" -o "$pleamar_sh" || { rm -f "$pleamar_sh"; fail "pleamar's installer could not be fetched from $pleamar_installer"; }
+                # shellcheck disable=SC2086
+                pleamar_rc=0
+                if tty_ok; then sh "$pleamar_sh" $pleamar_args < /dev/tty || pleamar_rc=$?
+                else sh "$pleamar_sh" $pleamar_args < /dev/null || pleamar_rc=$?
+                fi
+                rm -f "$pleamar_sh"
+                [ "$pleamar_rc" -eq 0 ] || fail "pleamar's installer failed (see above); Vitreus needs it"
+                pv=$( { pleamar --version 2> /dev/null || "$HOME/.local/bin/pleamar" --version 2> /dev/null; } | sed -n 's/^pleamar \([0-9][0-9.]*\).*/\1/p' | head -1)
+                if [ -n "$pv" ]; then say "pleamar is installed now ($pv)"
+                else warn "pleamar's installer ended, but no pleamar answers: check that ~/.local/bin is in your PATH"
+                fi
+            fi
+        else
+            warn "without pleamar Vitreus cannot run. Install it from https://github.com/k4ditano/pleamar"
+        fi
     fi
 
-    print_post_install_summary
-}
+    # ── 3. the font ──
+    # (Settings > About runs this with --refresh, which downloads what a theme draws in without asking: a theme added by an update has its typeface.)
+    stage "the fonts"
+    # The fonts are not asked for: they go into your home without sudo, and a theme without its typeface draws in the wrong one. (--no-deps skips them.)
+    ask_font() { return 0; }
+    if $deps; then
+    if have fc-list && fc-list 2> /dev/null | grep -qi 'space grotesk'; then
+        say "the Space Grotesk font is installed"
+    elif ask_font "install the Space Grotesk font (into $fonts)?"; then
+        if $dry; then
+            would "download $font_url"
+        else
+            mkdir -p "$fonts"
+            curl -fsSL -m 120 "$font_url" -o "$fonts/SpaceGrotesk[wght].ttf" || warn "could not download the font: install Space Grotesk yourself"
+            have fc-cache && fc-cache -f "$fonts" > /dev/null 2>&1 || true
+        fi
+    fi
+    # Space Mono, the terminal's font (terminal/ghostty.conf). "SpaceMono Nerd Font" from the packages is a different name, so it is not taken for it.
+    if have fc-list && fc-list 2> /dev/null | grep -qi 'space mono'; then
+        say "the Space Mono font is installed"
+    elif ask_font "install the Space Mono font, for the terminal (into $fonts_spacemono)?"; then
+        if $dry; then
+            would "download $spacemono_url/SpaceMono-{Regular,Bold,Italic,BoldItalic}.ttf"
+        else
+            mkdir -p "$fonts_spacemono"
+            for w in Regular Bold Italic BoldItalic; do
+                curl -fsSL -m 120 "$spacemono_url/SpaceMono-$w.ttf" -o "$fonts_spacemono/SpaceMono-$w.ttf" || warn "could not download Space Mono $w: the terminal will use SpaceMono Nerd Font"
+            done
+            curl -fsSL -m 120 "$spacemono_url/OFL.txt" -o "$fonts_spacemono/OFL.txt" 2> /dev/null || true
+            have fc-cache && fc-cache -f "$fonts_spacemono" > /dev/null 2>&1 || true
+        fi
+    fi
+    # The Retro theme's Audiowide and the UwU theme's Mochiy Pop One: what Settings > Theme draws the shell in on those themes (the font picker can
+    # choose any other). Without them the theme keeps Space Grotesk.
+    if have fc-list && fc-list 2> /dev/null | grep -qi 'audiowide'; then
+        say "the Audiowide font is installed"
+    elif ask_font "install the Audiowide font, for the Retro theme (into $fonts_dot)?"; then
+        if $dry; then
+            would "download $dot_url"
+        else
+            mkdir -p "$fonts_dot"
+            curl -fsSL -m 120 "$dot_url" -o "$fonts_dot/Audiowide-Regular.ttf" || warn "could not download Audiowide: the Retro theme will use Space Grotesk until you install it"
+            curl -fsSL -m 120 "$dot_licence_url" -o "$fonts_dot/OFL.txt" 2> /dev/null || true
+            have fc-cache && fc-cache -f "$fonts_dot" > /dev/null 2>&1 || true
+        fi
+    fi
+    if have fc-list && fc-list 2> /dev/null | grep -qi 'mochiy pop one'; then
+        say "the Mochiy Pop One font is installed"
+    elif ask_font "install the Mochiy Pop One font, for the UwU theme (into $fonts_mochiy)?"; then
+        if $dry; then
+            would "download $mochiy_url"
+        else
+            mkdir -p "$fonts_mochiy"
+            curl -fsSL -m 120 "$mochiy_url" -o "$fonts_mochiy/MochiyPopOne-Regular.ttf" || warn "could not download Mochiy Pop One: the UwU theme will use Space Grotesk until you install it"
+            have fc-cache && fc-cache -f "$fonts_mochiy" > /dev/null 2>&1 || true
+        fi
+    fi
+    if have fc-list && fc-list 2> /dev/null | grep -qi 'orbitron'; then
+        say "the Orbitron font is installed"
+    elif ask_font "install the Orbitron font, for the Cyber theme (into $fonts_orbitron)?"; then
+        if $dry; then
+            would "download $orbitron_url"
+        else
+            mkdir -p "$fonts_orbitron"
+            curl -fsSL -m 120 "$orbitron_url" -o "$fonts_orbitron/Orbitron[wght].ttf" || warn "could not download Orbitron: the Cyber theme will use Space Grotesk until you install it"
+            curl -fsSL -m 120 "$orbitron_licence_url" -o "$fonts_orbitron/OFL.txt" 2> /dev/null || true
+            have fc-cache && fc-cache -f "$fonts_orbitron" > /dev/null 2>&1 || true
+        fi
+    fi
+    if have fc-list && fc-list 2> /dev/null | grep -qi 'zen kurenaido'; then
+        say "the Zen Kurenaido font is installed"
+    elif ask_font "install the Zen Kurenaido font, for the Milk theme (into $fonts_kurenaido)?"; then
+        if $dry; then
+            would "download $kurenaido_url"
+        else
+            mkdir -p "$fonts_kurenaido"
+            curl -fsSL -m 120 "$kurenaido_url" -o "$fonts_kurenaido/ZenKurenaido-Regular.ttf" || warn "could not download Zen Kurenaido: the Milkbox theme will use Space Grotesk until you install it"
+            curl -fsSL -m 120 "$kurenaido_licence_url" -o "$fonts_kurenaido/OFL.txt" 2> /dev/null || true
+            have fc-cache && fc-cache -f "$fonts_kurenaido" > /dev/null 2>&1 || true
+        fi
+    fi
+    if have fc-list && fc-list 2> /dev/null | grep -qi 'titan one'; then
+        say "the Titan One font is installed"
+    elif ask_font "install the Titan One font, for the Proxy theme (into $fonts_titan)?"; then
+        if $dry; then
+            would "download $titan_url"
+        else
+            mkdir -p "$fonts_titan"
+            curl -fsSL -m 120 "$titan_url" -o "$fonts_titan/TitanOne-Regular.ttf" || warn "could not download Titan One: the Proxy theme will use Space Grotesk until you install it"
+            curl -fsSL -m 120 "$titan_licence_url" -o "$fonts_titan/OFL.txt" 2> /dev/null || true
+            have fc-cache && fc-cache -f "$fonts_titan" > /dev/null 2>&1 || true
+        fi
+    fi
+    if have fc-list && fc-list 2> /dev/null | grep -qi 'fuzzy bubbles'; then
+        say "the Fuzzy Bubbles font is installed"
+    elif ask_font "install the Fuzzy Bubbles font, for the Paper theme (into $fonts_fuzzy)?"; then
+        if $dry; then
+            would "download $fuzzy_url"
+        else
+            mkdir -p "$fonts_fuzzy"
+            curl -fsSL -m 120 "$fuzzy_url" -o "$fonts_fuzzy/FuzzyBubbles-Regular.ttf" || warn "could not download Fuzzy Bubbles: the Paper theme will use Space Grotesk until you install it"
+            curl -fsSL -m 120 "$fuzzy_bold_url" -o "$fonts_fuzzy/FuzzyBubbles-Bold.ttf" 2> /dev/null || true
+            curl -fsSL -m 120 "$fuzzy_licence_url" -o "$fonts_fuzzy/OFL.txt" 2> /dev/null || true
+            have fc-cache && fc-cache -f "$fonts_fuzzy" > /dev/null 2>&1 || true
+        fi
+    fi
+    if have fc-list && fc-list 2> /dev/null | grep -qi 'kalam'; then
+        say "the Kalam font is installed"
+    elif ask_font "install the Kalam font, for the Doodle theme (into $fonts_kalam)?"; then
+        if $dry; then
+            would "download $kalam_url/Kalam-{Light,Regular,Bold}.ttf"
+        else
+            mkdir -p "$fonts_kalam"
+            for w in Light Regular Bold; do
+                curl -fsSL -m 120 "$kalam_url/Kalam-$w.ttf" -o "$fonts_kalam/Kalam-$w.ttf" || warn "could not download Kalam $w: the Doodle theme will use Space Grotesk until you install it"
+            done
+            curl -fsSL -m 120 "$kalam_url/OFL.txt" -o "$fonts_kalam/OFL.txt" 2> /dev/null || true
+            have fc-cache && fc-cache -f "$fonts_kalam" > /dev/null 2>&1 || true
+        fi
+    fi
+    fi
+fi
 
-main
+# ── 4. the shell itself ────────────────────────────────────────────────────
+stage "the shell itself"
+have git || fail "git is needed to fetch Vitreus"
+if $refresh; then
+    :  # Settings has pulled already
+elif [ -d "$dest/.git" ]; then
+    if $dry; then would "run: git -C $dest pull --ff-only (your changes, and the monitors Settings chose, carried across)"; else
+        g() { git -C "$dest" -c user.name=vitreus -c user.email=vitreus@localhost "$@"; }
+        before=$(g rev-parse HEAD)
+        # Settings keeps which monitors show the bar and the lock in the scenes' own `screens:` lines. They are put back to the stock
+        # ones for the pull, so that they never stand in its way, and the chosen ones are written again after it.
+        bar_sed='/^    surface \{/{s/.*screens: ([^;]*);.*/\1/p;q;}'
+        lock_sed='/^        screens: /{s/^        screens: (.*)$/\1/p;q;}'
+        set_screens() {
+            if [ -n "$1" ] && [ -f "$dest/vitreus.plm" ]; then sed -i -E "/^    surface \{/s/screens: [^;]*;/screens: $1;/" "$dest/vitreus.plm"; fi
+            if [ -n "$2" ] && [ -f "$dest/lockscreen/lockscreen.plm" ]; then sed -i -E "/^        screens: /s/screens: .*/screens: $2/" "$dest/lockscreen/lockscreen.plm"; fi
+        }
+        lock_s=$(sed -n -E "$lock_sed" "$dest/lockscreen/lockscreen.plm" 2> /dev/null || true)
+        set_screens "$(g show HEAD:vitreus.plm 2> /dev/null | sed -n -E "$bar_sed")" "$(g show HEAD:lockscreen/lockscreen.plm 2> /dev/null | sed -n -E "$lock_sed")"
+        # wm-palette.plm was tracked once and is git-ignored now (Vitreus writes it): kept aside, so the pull that takes it out of git
+        # does not take it off the disk, or trip over the colours Vitreus wrote into it.
+        wmpal=""
+        if g ls-files --error-unmatch wm-palette.plm > /dev/null 2>&1; then
+            wmpal=$(mktemp)
+            cp "$dest/wm-palette.plm" "$wmpal"
+            g checkout --quiet -- wm-palette.plm
+        fi
+        # Anything else of yours (a tuned pleamar-wm scene or keys.conf, which are linked here, or your own edits) is set aside for
+        # the pull and put back on top of it. If it no longer fits the new version, nothing is updated and your changes stay.
+        # The add-ons that live in their own repositories were replaced by their newest release the last time: back to what git has, so
+        # that they are not "your changes" and never stand in the pull's way (they are fetched again after it).
+        "$dest/bin/vitreus-sync-addons" restore 2> /dev/null || true
+        stashed=false
+        held=false
+        if ! { g diff --quiet && g diff --cached --quiet; }; then
+            g stash push --quiet -m "install.sh: your changes, set aside for an update" && stashed=true
+        fi
+        g pull --ff-only --quiet || warn "could not bring it up to date (left as it was)"
+        if $stashed && ! g stash pop --quiet > /dev/null 2>&1; then
+            warn "your changes in $dest do not fit the new version: it is left as it was, with your changes"
+            held=true
+            g reset --quiet --hard "$before"
+            g stash pop --quiet || warn "your changes are kept in git's stash: git -C $dest stash list"
+        fi
+        # (Not the bar's: it runs one copy per monitor, `screens: each`, and the chosen monitor is in bar.json. A line from before that names
+        # one monitor, written into the new file, leaves out the per-monitor `$screen` and the scene does not load.)
+        set_screens "" "$lock_s"
+        if [ -n "$wmpal" ]; then
+            cp "$wmpal" "$dest/wm-palette.plm"
+            rm -f "$wmpal"
+        fi
+        after=$(g rev-parse HEAD)
+        if [ "$before" != "$after" ]; then
+            say "new since last time:"
+            g log --no-decorate --format="    ${c_acc}%h${c0} %s" "$before..$after" | head -20
+        elif ! $held; then
+            say "Vitreus is up to date"
+        fi
+    fi
+elif [ -e "$dest" ]; then
+    fail "$dest exists and is not a copy of Vitreus: move it away and run this again"
+else
+    say "fetching Vitreus into $dest"
+    run mkdir -p "$(dirname "$dest")"
+    run git clone --quiet --depth 1 "$repo" "$dest"
+fi
+
+# ── 4b. the add-ons that live in their own repositories ────────────────────
+# addons/bundled.toml pins each one, and the pin is what the copy in git holds. Here the newest release of each is fetched instead (BUNDLING.md),
+# so a new install starts on what the author last published. Offline, or with no release, the pinned copy stays.
+stage "bundled add-ons"
+if $dry; then would "run: bin/vitreus-sync-addons latest (each bundled add-on's newest release)"
+elif have python3 && [ -x "$dest/bin/vitreus-sync-addons" ]; then
+    "$dest/bin/vitreus-sync-addons" latest || warn "some add-ons stayed on the release pinned in addons/bundled.toml"
+else
+    warn "python3 is needed to fetch the add-ons' newest releases: the pinned ones are used"
+fi
+
+# ── 5. the palettes ────────────────────────────────────────────────────────
+# Vitreus rewrites both from your wallpaper, so git ignores them: the stock ones are the `.default` copies. palette.plm is the lock
+# screen's, wm-palette.plm pleamar-wm's (its window borders).
+stage "the palettes"
+for pal in palette wm-palette; do
+    if [ -f "$dest/$pal.plm" ]; then
+        say "$pal.plm is there (Vitreus rewrites it from your wallpaper)"
+    elif [ -f "$dest/$pal.default.plm" ] || $dry; then
+        say "making $pal.plm from the stock colours"
+        run cp "$dest/$pal.default.plm" "$dest/$pal.plm"
+    fi
+done
+
+# ── the launcher's helper ──────────────────────────────────────────────────
+# Clipboard pictures cannot go through the logic (its command output is text), so a small script does the piping.
+# It is linked into ~/.local/bin, where pleamar looks for programs.
+stage "the helpers"
+if [ -x "$dest/bin/vitreus-clipimg" ] || $dry; then
+    run mkdir -p "$HOME/.local/bin"
+    run ln -sf "$dest/bin/vitreus-clipimg" "$HOME/.local/bin/vitreus-clipimg"
+    # The authentication dialog's agent, which the shell starts by itself. Only one polkit agent can hold a session: if another is
+    # already running (polkit-gnome, hyprpolkitagent...), it keeps answering and this one says so and ends.
+    [ -x "$dest/bin/vitreus-polkit-agent" ] && run ln -sf "$dest/bin/vitreus-polkit-agent" "$HOME/.local/bin/vitreus-polkit-agent"
+    # Settings > System monitor's data source: started by the shell while that page is showing, and stopped when it is not.
+    [ -x "$dest/bin/vitreus-sysmon" ] && run ln -sf "$dest/bin/vitreus-sysmon" "$HOME/.local/bin/vitreus-sysmon"
+    # the status panel under the Island's title: what is on its way (downloads, the system's updates)
+    [ -x "$dest/bin/vitreus-xfer" ] && run ln -sf "$dest/bin/vitreus-xfer" "$HOME/.local/bin/vitreus-xfer"
+    [ -x "$dest/bin/vitreus-nettraf" ] && run ln -sf "$dest/bin/vitreus-nettraf" "$HOME/.local/bin/vitreus-nettraf"       # Settings > Network: what is going through the connection, while that page shows
+    [ -x "$dest/bin/vitreus-battery" ] && run ln -sf "$dest/bin/vitreus-battery" "$HOME/.local/bin/vitreus-battery"       # the battery card: health, charge mode and limits
+    [ -x "$dest/bin/vitreus-greeter" ] && run ln -sf "$dest/bin/vitreus-greeter" "$HOME/.local/bin/vitreus-greeter"       # Settings > Greeter: the login screen's picture or video, and its clock
+    [ -x "$dest/bin/vitreus-vpn-split" ] && run ln -sf "$dest/bin/vitreus-vpn-split" "$HOME/.local/bin/vitreus-vpn-split"       # Settings > Network: sites and apps that skip the VPN
+    [ -x "$dest/bin/vitreus-term" ] && run ln -sf "$dest/bin/vitreus-term" "$HOME/.local/bin/vitreus-term"
+    # The keeper the autostart lines run each scene under: it starts a scene again when it stops (a crash on a monitor's wake).
+    [ -x "$dest/bin/vitreus-files" ] && run ln -sf "$dest/bin/vitreus-files" "$HOME/.local/bin/vitreus-files"
+    [ -x "$dest/bin/vitreus-view" ] && run ln -sf "$dest/bin/vitreus-view" "$HOME/.local/bin/vitreus-view"             # View, the picture viewer (view/view.plm)
+    [ -x "$dest/bin/vitreus-keep" ] && run ln -sf "$dest/bin/vitreus-keep" "$HOME/.local/bin/vitreus-keep"
+    [ -x "$dest/bin/vitreus-themes" ] && run ln -sf "$dest/bin/vitreus-themes" "$HOME/.local/bin/vitreus-themes"       # the shell reads the theme files through it
+    [ -x "$dest/bin/vitreus-palettes" ] && run ln -sf "$dest/bin/vitreus-palettes" "$HOME/.local/bin/vitreus-palettes"       # ...and the palette files through this one
+    [ -x "$dest/bin/vitreus-zen" ] && run ln -sf "$dest/bin/vitreus-zen" "$HOME/.local/bin/vitreus-zen"       # Settings > Theme > Zen Browser: the browser's frame in the palette
+    [ -x "$dest/bin/vitreus-wallhaven" ] && run ln -sf "$dest/bin/vitreus-wallhaven" "$HOME/.local/bin/vitreus-wallhaven"       # Settings > Wallpaper > Wallhaven fetches through it
+    [ -x "$dest/bin/vitreus-edit" ] && run ln -sf "$dest/bin/vitreus-edit" "$HOME/.local/bin/vitreus-edit"             # opens a file in the person's editor (add-ons' settings gears)
+    [ -x "$dest/bin/vitreus-addons" ] && run ln -sf "$dest/bin/vitreus-addons" "$HOME/.local/bin/vitreus-addons"       # and the add-ons in ~/.config/pleamar/vitreus-addons (never touched here)
+    [ -x "$dest/bin/vitreus-sync-addons" ] && run ln -sf "$dest/bin/vitreus-sync-addons" "$HOME/.local/bin/vitreus-sync-addons"
+    [ -x "$dest/bin/vitreus-feedfetch" ] && run ln -sf "$dest/bin/vitreus-feedfetch" "$HOME/.local/bin/vitreus-feedfetch"       # the News & Weather add-on (addons/news-weather) reads its feeds through it
+    [ -x "$dest/bin/vitreus-calsync" ] && run ln -sf "$dest/bin/vitreus-calsync" "$HOME/.local/bin/vitreus-calsync"       # the calendar fetches the calendars of Settings > Network > Calendars through it
+    [ -x "$dest/bin/vitreus-lyrics" ] && run ln -sf "$dest/bin/vitreus-lyrics" "$HOME/.local/bin/vitreus-lyrics"       # the player's side B finds a song's lyrics through it
+    [ -x "$dest/bin/vitreus-umbriel" ] && run ln -sf "$dest/bin/vitreus-umbriel" "$HOME/.local/bin/vitreus-umbriel"       # Settings > Umbriel: what the page reads from the compositor, and the file it keeps what is touched in
+    [ -x "$dest/bin/vitreus-tvremote" ] && run ln -sf "$dest/bin/vitreus-tvremote" "$HOME/.local/bin/vitreus-tvremote"       # the TV Remote add-on (addons/tvremote) talks to the TV through it
+    [ -x "$dest/bin/vitreus-eq" ] && run ln -sf "$dest/bin/vitreus-eq" "$HOME/.local/bin/vitreus-eq"       # the Equalizer add-on (addons/eq) filters the sound through it
+    # For a problem report that does not need the shell to be running: `vitreus-report` writes one text file to read and send.
+    [ -x "$dest/bin/vitreus-report" ] && run ln -sf "$dest/bin/vitreus-report" "$HOME/.local/bin/vitreus-report"
+    # A desktop widget carried over to another monitor hears the mouse button come up through this (the compositor stops telling it at the edge).
+    [ -x "$dest/bin/vitreus-btnwait" ] && run ln -sf "$dest/bin/vitreus-btnwait" "$HOME/.local/bin/vitreus-btnwait"
+    [ -x "$dest/bin/vitfetch" ] && run ln -sf "$dest/bin/vitfetch" "$HOME/.local/bin/vitfetch"       # the fetch: a pixel-art picture with the system's details over it
+    # Files among the desktop's programs: its icon and its entry always, and, when asked, the file manager (folders open in it, and «Show in folder» in other programs answer with it): files/integrate.sh
+    # (--uninstall and `sh files/integrate.sh --remove` take it away and put the old folder opener back). Not on a trial next to another shell, and not on --refresh, which asks nothing.
+    if [ -f "$dest/files/integrate.sh" ]; then
+        files_flag=--no-set
+        if ! $trial && ! $refresh && ask "make Files the file manager (folders open in it, and «Show in folder» in other programs)?"; then files_flag=--set; fi
+        run sh "$dest/files/integrate.sh" $files_flag || warn "could not: run  sh $dest/files/integrate.sh  yourself"
+    fi
+    # View among the desktop's programs: its icon and its entry always («Open with» lists it), and, when asked, what opens pictures: view/integrate.sh (it keeps what
+    # opened each kind of picture before; --uninstall and `sh view/integrate.sh --remove` put that back). Not on a trial next to another shell, and not on --refresh.
+    if [ -f "$dest/view/integrate.sh" ]; then
+        view_flag=--no-set
+        if ! $trial && ! $refresh && ask "make View what opens pictures, videos and music?"; then view_flag=--set; fi
+        run sh "$dest/view/integrate.sh" $view_flag || warn "could not: run  sh $dest/view/integrate.sh  yourself"
+    fi
+    # Vetris, the game, among the desktop's programs: its icon and its entry, so the launcher lists it (vetris/integrate.sh; --uninstall takes them away).
+    if [ -f "$dest/vetris/integrate.sh" ]; then
+        run sh "$dest/vetris/integrate.sh" || warn "could not: run  sh $dest/vetris/integrate.sh  yourself"
+    fi
+    # and Peek Run, the other one: a program of its own (Rust), kept in its own repository ($peekrun_repo). Its newest release (the newest v* tag; its
+    # main branch while it has none) is fetched into the cache and built there by its own install.sh, which puts the program in ~/.local/bin with its
+    # icon and its entry among the desktop's programs. Nothing is built again while the release is the one already built; a build that fails leaves
+    # the game that is there.
+    peek_cache="${XDG_CACHE_HOME:-$HOME/.cache}/vitreus-peekrun"
+    # (what an older Vitreus listed: the scene it came with)
+    for f in "$data/applications/vitreus-peekrun.desktop" "$data/icons/hicolor/scalable/apps/vitreus-peekrun.svg"; do
+        if [ -e "$f" ]; then run rm -f "$f"; fi
+    done
+    if $dry; then
+        would "fetch Peek Run ($peekrun_repo) and build it into $HOME/.local/bin (with cargo)"
+    elif ! cargo --version > /dev/null 2>&1; then
+        if command -v rustup > /dev/null 2>&1; then
+            warn "Peek Run not built: rustup has no Rust chosen (rustup default stable, then run this again)"
+        else
+            log "Peek Run not built (needs cargo)"
+        fi
+    else
+        mkdir -p "$peek_cache" "$(dirname "$installlog")" 2> /dev/null || true
+        peek_tag=$(git ls-remote --tags --refs --sort=-v:refname "$peekrun_repo" 'v*' 2> /dev/null | head -n 1 | sed 's|.*refs/tags/||')
+        rm -rf "$peek_cache/src.new"
+        if git clone --quiet --depth 1 ${peek_tag:+--branch "$peek_tag"} "$peekrun_repo" "$peek_cache/src.new" >> "$installlog" 2>&1; then
+            peek_rev=$(git -C "$peek_cache/src.new" rev-parse HEAD 2> /dev/null)
+            if [ -x "$HOME/.local/bin/peekrun" ] && [ -n "$peek_rev" ] && [ "$peek_rev" = "$(cat "$peek_cache/built" 2> /dev/null)" ]; then
+                rm -rf "$peek_cache/src.new"
+            else
+                rm -rf "$peek_cache/src" && mv "$peek_cache/src.new" "$peek_cache/src"
+                say "building Peek Run${peek_tag:+ $peek_tag} (a minute or two the first time)"
+                if CARGO_TARGET_DIR="$peek_cache/target" PREFIX="$HOME/.local" sh "$peek_cache/src/install.sh" >> "$installlog" 2>&1; then
+                    printf '%s\n' "$peek_rev" > "$peek_cache/built"
+                else
+                    warn "Peek Run did not build (see $installlog): the game is not installed, or stays as it was"
+                fi
+            fi
+        else
+            rm -rf "$peek_cache/src.new"
+            warn "Peek Run could not be fetched from $peekrun_repo: the game is not installed, or stays as it was"
+        fi
+    fi
+    # Caffeine's idle inhibitor (a few lines of C: the compositor's own idle timer, pleamar-wm's, only listens to a Wayland client). Built here.
+    if [ -f "$dest/bin/vitreus-inhibit.c" ]; then
+        if $dry; then
+            would "build: vitreus-inhibit into $HOME/.local/bin"
+        elif command -v gcc > /dev/null 2>&1 && command -v wayland-scanner > /dev/null 2>&1 && pkg-config --exists wayland-client 2> /dev/null; then
+            inhibit_proto=/usr/share/wayland-protocols/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml
+            inhibit_tmp=$(mktemp -d)
+            if wayland-scanner client-header "$inhibit_proto" "$inhibit_tmp/idle-inhibit.h" \
+                && wayland-scanner private-code "$inhibit_proto" "$inhibit_tmp/idle-inhibit.c" \
+                && gcc -O2 -I"$inhibit_tmp" -o "$HOME/.local/bin/vitreus-inhibit" "$dest/bin/vitreus-inhibit.c" "$inhibit_tmp/idle-inhibit.c" $(pkg-config --cflags --libs wayland-client); then
+                :
+            else
+                log "vitreus-inhibit did not build: Caffeine will not keep pleamar-wm's screens on"
+            fi
+            rm -rf "$inhibit_tmp"
+        else
+            log "vitreus-inhibit not built (needs gcc, wayland-scanner and the wayland headers): Caffeine will not keep pleamar-wm's screens on"
+        fi
+    fi
+    # The watcher (one file of Rust, nothing but its own library): it stays running and tells the shell what changed, instead of the shell
+    # starting a command twice a second to ask. Built here, to a file beside it first so a running one is replaced whole. Without it the
+    # shell asks on its timers, as it did before.
+    if [ -f "$dest/bin/vitreus-watch.rs" ]; then
+        if $dry; then
+            would "build: vitreus-watch into $HOME/.local/bin"
+        elif command -v rustc > /dev/null 2>&1; then
+            if rustc -O --edition 2021 -o "$HOME/.local/bin/vitreus-watch.new" "$dest/bin/vitreus-watch.rs" 2> /dev/null \
+                && mv -f "$HOME/.local/bin/vitreus-watch.new" "$HOME/.local/bin/vitreus-watch"; then
+                :
+            else
+                rm -f "$HOME/.local/bin/vitreus-watch.new"
+                log "vitreus-watch did not build: the shell asks about the workspaces and the cameras on a timer instead"
+            fi
+        else
+            log "vitreus-watch not built (needs rustc): the shell asks about the workspaces and the cameras on a timer instead"
+        fi
+    fi
+    # The mail watcher (bin/vitreus-mail, a Cargo crate: IMAP, TLS and D-Bus are libraries): new mail as notifications in the Notifications tab,
+    # with Open, Mark read, Archive and Delete. Built with cargo when it is there (its crates are fetched the first time), into the cache, then
+    # put beside the others whole. Its user service is installed but only switched on once an account exists (`vitreus-mail add`, which says
+    # how): with none it would have nothing to do. An update restarts a running one, so it runs the new build.
+    if [ -f "$dest/bin/vitreus-mail/Cargo.toml" ]; then
+        mail_build="${XDG_CACHE_HOME:-$HOME/.cache}/vitreus-mail-build"
+        if $dry; then
+            would "build: vitreus-mail into $HOME/.local/bin (with cargo), and its user service"
+        elif cargo --version > /dev/null 2>&1; then
+            mkdir -p "$(dirname "$installlog")" 2> /dev/null || true
+            if cargo build --release --locked --quiet --manifest-path "$dest/bin/vitreus-mail/Cargo.toml" --target-dir "$mail_build" >> "$installlog" 2>&1 \
+                && cp -f "$mail_build/release/vitreus-mail" "$HOME/.local/bin/vitreus-mail.new" \
+                && mv -f "$HOME/.local/bin/vitreus-mail.new" "$HOME/.local/bin/vitreus-mail"; then
+                if have systemctl; then
+                    mkdir -p "$conf/systemd/user"
+                    cp -f "$dest/bin/vitreus-mail/vitreus-mail.service" "$conf/systemd/user/vitreus-mail.service"
+                    systemctl --user daemon-reload 2> /dev/null || true
+                    if [ -f "$conf/vitreus-mail/accounts.toml" ]; then
+                        systemctl --user enable vitreus-mail.service > /dev/null 2>&1 || true
+                        systemctl --user try-restart vitreus-mail.service 2> /dev/null || systemctl --user start vitreus-mail.service 2> /dev/null || true
+                    fi
+                fi
+            else
+                rm -f "$HOME/.local/bin/vitreus-mail.new"
+                log "vitreus-mail did not build (see above): new mail will not show in the Notifications tab"
+            fi
+        else
+            if command -v rustup > /dev/null 2>&1; then
+                warn "vitreus-mail not built: rustup has no Rust chosen (rustup default stable, then run this again); new mail will not show in the Notifications tab"
+            else
+                log "vitreus-mail not built (needs cargo): new mail will not show in the Notifications tab"
+            fi
+        fi
+    fi
+    # The wallpapers' reader (bin/vitreus-wallscan, a Cargo crate: the decoders are libraries): the picker's hexagons and every wallpaper's colours
+    # from one program, instead of two ImageMagicks a wallpaper. Built as the mail watcher is; without it the shell asks ImageMagick, as it did before.
+    if [ -f "$dest/bin/vitreus-wallscan/Cargo.toml" ]; then
+        scan_build="${XDG_CACHE_HOME:-$HOME/.cache}/vitreus-wallscan-build"
+        if $dry; then
+            would "build: vitreus-wallscan into $HOME/.local/bin (with cargo)"
+        elif cargo --version > /dev/null 2>&1; then
+            mkdir -p "$(dirname "$installlog")" 2> /dev/null || true
+            if cargo build --release --locked --quiet --manifest-path "$dest/bin/vitreus-wallscan/Cargo.toml" --target-dir "$scan_build" >> "$installlog" 2>&1 \
+                && cp -f "$scan_build/release/vitreus-wallscan" "$HOME/.local/bin/vitreus-wallscan.new" \
+                && mv -f "$HOME/.local/bin/vitreus-wallscan.new" "$HOME/.local/bin/vitreus-wallscan"; then
+                :
+            else
+                rm -f "$HOME/.local/bin/vitreus-wallscan.new"
+                log "vitreus-wallscan did not build (see above): the wallpapers are read with ImageMagick, more slowly"
+            fi
+        else
+            log "vitreus-wallscan not built (needs cargo): the wallpapers are read with ImageMagick, more slowly"
+        fi
+    fi
+    case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "$HOME/.local/bin is not in your PATH: the launcher's clipboard pictures need it" ;; esac
+# Hyprland does not read ~/.bashrc: if ~/.local/bin is only added there, its binds and exec-once lines never find
+# `pleamar`. hypr_vitreus.lua adds it to PATH itself; whatever you start from hyprland.lua has to do the same.
+fi
+
+# ── 6. Hyprland key binds ──────────────────────────────────────────────────
+# hypr_vitreus.lua (SUPER + L lock, SUPER + Space Settings) is linked into ~/.config/hypr and loaded from hyprland.lua
+# after hypr_style.lua. Settings > Display and > Hyprland keep what you choose in vitreus_monitors.lua and
+# vitreus_hypr.lua, loaded the same way (they do not exist until something is kept, hence pcall); so does vitreus_colors.lua, the
+# window border colours Iris sets.
+stage "the key binds"
+hyprdir="$conf/hypr"
+hyprlua="$hyprdir/hyprland.lua"
+# The line that starts the shell on Hyprland: pleamar runs ~/.config/pleamar/autostart (vitreus.plm and the daemons). Hyprland's PATH,
+# from a display manager, has no ~/.local/bin, so it is put in front.
+hypr_autostart='hl.on("hyprland.start", function () hl.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --autostart") end)'
+if $do_binds; then
+    # A Hyprland that has never been logged in to has no hyprland.lua yet: it writes its stock one on the first login. Without one here,
+    # the shell would never be started on Hyprland, so the stock one is put in place now (what Hyprland would have written) and the
+    # lines go into it. A hyprland.conf of the person's own is left alone.
+    if [ ! -f "$hyprlua" ] && [ ! -f "$hyprdir/hyprland.conf" ] && { have Hyprland || have hyprland; }; then
+        stock=""
+        for f in /usr/share/hypr/hyprland.lua /usr/local/share/hypr/hyprland.lua; do [ -f "$f" ] && { stock="$f"; break; }; done
+        if [ -n "$stock" ]; then
+            run mkdir -p "$hyprdir"
+            run cp "$stock" "$hyprlua"
+            $dry || say "no $hyprlua yet (Hyprland writes it on the first login): made it from the stock one, $stock"
+        else
+            warn "Hyprland is installed but there is no $hyprlua, and no stock one to start it from: log in to Hyprland once, then run this again, or Vitreus will not start on Hyprland"
+        fi
+    fi
+    if [ ! -f "$hyprlua" ]; then
+        if [ -f "$hyprdir/hyprland.conf" ]; then
+            warn "Hyprland reads $hyprdir/hyprland.conf, which this does not edit: add  exec-once = ~/.local/bin/pleamar --autostart  to it, or Vitreus will not start on Hyprland"
+        elif ! $dry; then
+            say "no $hyprlua, so no key binds set up (hyprland.conf users: bind a key to  pleamar --say vitreus \"emit settings_toggle\" )"
+        fi
+    elif grep -q 'hypr_vitreus' "$hyprlua"; then
+        say "hyprland.lua already loads hypr_vitreus.lua"
+        run ln -sf "$dest/hypr_vitreus.lua" "$hyprdir/hypr_vitreus.lua"
+        # An install from before a file existed never loaded it (vitreus_colors.lua keeps the room the left bar takes; without
+        # it, every reload of the config gives the gaps back): add what is missing, inside the block if it is there.
+        # An install from before the shell was started from here never started it at all on Hyprland: that line too.
+        for mod in autostart vitreus_monitors vitreus_hypr vitreus_colors; do
+            if [ "$mod" = autostart ]; then
+                grep -q 'pleamar --autostart' "$hyprlua" && continue
+                line="$hypr_autostart"
+            else
+                grep -q "$mod" "$hyprlua" && continue
+                line="pcall(require, \"$mod\")"
+            fi
+            if $dry; then
+                would "add $line to $hyprlua"
+            else
+                if grep -q '^-- <<< vitreus' "$hyprlua"; then
+                    tmp=$(mktemp)
+                    # through the environment, not -v: awk -v reads backslashes as escapes, and the autostart line has \" in it
+                    l="$line" awk '/^-- <<< vitreus/ { print ENVIRON["l"] } { print }' "$hyprlua" > "$tmp" && cat "$tmp" > "$hyprlua"
+                    rm -f "$tmp"
+                else
+                    printf '%s\n' "$line" >> "$hyprlua"
+                fi
+                say "added $line to $hyprlua"
+            fi
+        done
+    # (the question named two keys, and the file takes about twenty, SUPER + C, Hyprland's own "close window", among them: all are listed first)
+    elif say "Vitreus's key binds take these keys (each one's line is in $dest/hypr_vitreus.lua):" && \
+         { sed -n 's/^hl\.bind("\([^"]*\)".*/\1/p' "$dest/hypr_vitreus.lua" | awk '{ s = (l == "" ? "" : l ", ") $0; if (length(s) > 90) { print "    " l ","; l = $0 } else l = s } END { if (l != "") print "    " l }'; true; } && \
+         ask "load them from $hyprlua?"; then
+        run ln -sf "$dest/hypr_vitreus.lua" "$hyprdir/hypr_vitreus.lua"
+        if $dry; then
+            would "back up $hyprlua and add the line that starts the shell and four pcall(require, ...) lines to its end"
+        else
+            cp "$hyprlua" "$hyprlua.before-vitreus"
+            {
+                echo ""
+                echo "-- >>> vitreus (added by its installer; ./install.sh --uninstall takes it out)"
+                grep -q 'pleamar --autostart' "$hyprlua" || printf '%s\n' "$hypr_autostart"
+                echo 'pcall(require, "hypr_vitreus")'
+                grep -q 'vitreus_monitors' "$hyprlua" || echo 'pcall(require, "vitreus_monitors")'
+                grep -q 'vitreus_hypr' "$hyprlua" || echo 'pcall(require, "vitreus_hypr")'
+                grep -q 'vitreus_colors' "$hyprlua" || echo 'pcall(require, "vitreus_colors")'
+                echo "-- <<< vitreus"
+            } >> "$hyprlua"
+            if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+                say "added to $hyprlua (the old one is $hyprlua.before-vitreus); Hyprland reloads it by itself"
+            else
+                say "added to $hyprlua (the old one is $hyprlua.before-vitreus), for when you log in to Hyprland; this session is not Hyprland, so it changes nothing now"
+            fi
+        fi
+    fi
+fi
+
+# ── 6c. niri ───────────────────────────────────────────────────────────────
+# On niri the shell asks `hyprctl` (pleamar-wm/hyprctl, which hands over to hyprctl-niri) for the monitors, windows and workspaces, and keeps the room round the
+# windows (the frame, the docks) and the focus ring in vitreus.kdl, which it writes next to config.kdl. So config.kdl includes that file and the key binds, and starts
+# the shell with the desktop. It is the end of the file: a strut or a key set there is the shell's.
+niridir="$conf/niri"
+nirikdl="$niridir/config.kdl"
+if have niri && $do_binds; then
+    if [ ! -f "$nirikdl" ]; then
+        say "niri is installed but there is no $nirikdl yet: run niri once (it writes one), then ./install.sh again to add Vitreus's lines"
+    elif grep -q 'include "vitreus.kdl"' "$nirikdl"; then
+        say "niri's config already includes vitreus.kdl"
+        run ln -sf "$dest/niri_vitreus.kdl" "$niridir/niri_vitreus.kdl"
+    elif ask "add Vitreus's lines to $nirikdl (start with niri, the room round the windows, its key binds)?"; then
+        run mkdir -p "$HOME/.local/bin"
+        if [ ! -e "$HOME/.local/bin/hyprctl" ] || [ -L "$HOME/.local/bin/hyprctl" ] || grep -q 'hyprctl. for a desktop that is not Hyprland' "$HOME/.local/bin/hyprctl" 2> /dev/null; then
+            run ln -sf "$dest/pleamar-wm/hyprctl" "$HOME/.local/bin/hyprctl"
+        fi
+        run ln -sf "$dest/niri_vitreus.kdl" "$niridir/niri_vitreus.kdl"
+        if $dry; then
+            would "back up $nirikdl and add the include lines (and a spawn-at-startup for pleamar --autostart) to its end"
+        else
+            : >> "$niridir/vitreus.kdl"
+            cp "$nirikdl" "$nirikdl.before-vitreus"
+            {
+                echo ""
+                echo "// >>> vitreus (added by its installer; ./install.sh --uninstall takes it out)"
+                grep -q 'pleamar.*--autostart' "$nirikdl" || echo 'spawn-at-startup "sh" "-c" "PATH=\"$HOME/.local/bin:$PATH\" exec pleamar --autostart"'   # (with ~/.local/bin on its PATH: niri'"'"'s own may not have it, and then nothing started)
+                echo 'include "niri_vitreus.kdl"'
+                echo 'include "vitreus.kdl"'
+                echo "// <<< vitreus"
+            } >> "$nirikdl"
+            say "added to $nirikdl (the old one is $nirikdl.before-vitreus); niri reloads it by itself"
+        fi
+    fi
+fi
+
+# ── start with the desktop ─────────────────────────────────────────────────
+# Each scene runs under bin/vitreus-keep, which starts it again if it stops while the session lasts.
+stage "starting with the desktop"
+# A first install (no data of the shell's yet) is shown the tour (tour/) at its first start: the note it reads, which it clears. An update never shows it.
+if ! $dry && ! $refresh && [ ! -d "$data/pleamar/vitreus" ]; then
+    mkdir -p "$data/pleamar/vitreus"
+    printf '{"pending": true}\n' > "$data/pleamar/vitreus/tour.json"
+fi
+$dry || mkdir -p "$data/pleamar/vitreus"
+line="vitreus-keep $dest/vitreus.plm \"\$HOME/.local/share/pleamar/vitreus/vitreus.log\""
+# PLEAMAR_SWAPCHAIN=1: pleamar 0.4's own frames let the lock commit its region before its first frame, and Hyprland kills a lock
+# surface for that ("Null buffer attached"): the lock screen died the moment it showed. Take it out once pleamar fixes it.
+lockline="PLEAMAR_SWAPCHAIN=1 vitreus-keep $dest/lockscreen/lockscreen.plm"
+transline="vitreus-keep $dest/wptrans/wptrans.plm"
+clockline="vitreus-keep $dest/desktopclock/desktopclock.plm"
+sysmonline="vitreus-keep $dest/desktopsysmon/desktopsysmon.plm"
+# Whether the shell starts with the desktop: the lock screen, the widgets and the daemons are added only then. (They were added after a "no" as
+# well, and the next login had a glass clock and an idle lock with no shell, and on pleamar-wm a session with no bar.)
+shell_auto=false
+if $do_autostart; then
+    # Lines from before the keeper started the scenes straight, once: they go through it now (with or without VAR=value words in front: a line that
+    # keeps the shell outside the keeper is one that nothing starts again when Settings stops it to apply a theme's font).
+    envp='([A-Za-z_][A-Za-z0-9_]*=[^ ]+ )*'
+    if [ -f "$autostart" ] && grep -qE "^${envp}pleamar --scene $dest/.*\.plm --no-hud\$" "$autostart"; then
+        if $dry; then would "put the scenes in $autostart under vitreus-keep"; else
+            sed -i -E "s|^(${envp})pleamar --scene ($dest/vitreus\.plm) --no-hud\$|\1vitreus-keep \3 \"\$HOME/.local/share/pleamar/vitreus/vitreus.log\"|; s|^(${envp})pleamar --scene ($dest/[^ ]*\.plm) --no-hud\$|\1vitreus-keep \3|" "$autostart"
+            say "the scenes in $autostart now run under vitreus-keep, which starts them again if they stop"
+        fi
+    fi
+    if [ -f "$autostart" ] && grep -q 'vitreus.plm' "$autostart"; then
+        say "it is already in $autostart"
+        shell_auto=true
+    elif ask "start Vitreus with the desktop (add a line to $autostart)?"; then
+        run mkdir -p "$(dirname "$autostart")"
+        if $dry; then would "add to $autostart: $line"; else printf '%s\n' "$line" >> "$autostart"; fi
+        shell_auto=true
+    fi
+  if ! $shell_auto; then
+    say "nothing else is added to $autostart: the lock screen, the widgets and the daemons start with the shell"
+  else
+    # The lock screen is a scene of its own (a session lock has to be its own program, so that restarting the shell cannot unlock
+    # the session), and the lock buttons and SUPER + L only work while it runs: it always starts with the desktop.
+    if [ -f "$autostart" ] && grep -q "^vitreus-keep $dest/lockscreen/lockscreen\.plm" "$autostart"; then
+        if $dry; then would "start the lock screen in $autostart with PLEAMAR_SWAPCHAIN=1"; else
+            sed -i "s|^vitreus-keep \($dest/lockscreen/lockscreen\.plm\)|PLEAMAR_SWAPCHAIN=1 vitreus-keep \1|" "$autostart"
+            say "the lock screen in $autostart now starts with PLEAMAR_SWAPCHAIN=1 (pleamar 0.4 otherwise crashes it on lock)"
+        fi
+    elif [ -f "$autostart" ] && grep -q 'lockscreen/lockscreen.plm' "$autostart"; then
+        say "the lock screen is already in $autostart"
+    else
+        run mkdir -p "$(dirname "$autostart")"
+        if $dry; then would "add to $autostart: $lockline"; else printf '%s\n' "$lockline" >> "$autostart"; fi
+        say "the lock screen starts with the desktop too (a line in $autostart): the lock buttons and SUPER + L need it"
+    fi
+    # The wallpaper picker's hexagon dissolve is a scene of its own as well; without it a pick uses awww's own transition.
+    if [ -f "$autostart" ] && grep -q 'wptrans/wptrans.plm' "$autostart"; then
+        say "the wallpaper transition is already in $autostart"
+    else
+        if $dry; then would "add to $autostart: $transline"; else printf '%s\n' "$transline" >> "$autostart"; fi
+        say "the wallpaper picker's hexagon dissolve starts with the desktop too (a line in $autostart)"
+    fi
+    # The desktop clock (digits of glass on the bottom layer) is a scene of its own as well; it starts shown, and turns off from the launcher.
+    if [ -f "$autostart" ] && grep -q 'desktopclock/desktopclock.plm' "$autostart"; then
+        say "the desktop clock is already in $autostart"
+    else
+        if $dry; then would "add to $autostart: $clockline"; else printf '%s\n' "$clockline" >> "$autostart"; fi
+        say "the desktop clock starts with the desktop too (a line in $autostart); \"Desktop clock: toggle\" in the launcher turns it off"
+    fi
+    # The desktop system monitor (a small glass card on the bottom layer) is a scene of its own too; it starts hidden, and "Desktop system monitor: toggle" in the launcher shows it.
+    if [ -f "$autostart" ] && grep -q 'desktopsysmon/desktopsysmon.plm' "$autostart"; then
+        say "the desktop system monitor is already in $autostart"
+    else
+        if $dry; then would "add to $autostart: $sysmonline"; else printf '%s\n' "$sysmonline" >> "$autostart"; fi
+        say "the desktop system monitor starts with the desktop too, hidden (a line in $autostart); \"Desktop system monitor: toggle\" in the launcher shows it"
+    fi
+  fi
+    # The UwU cursor trail: a scene of its own that only draws while the theme is UwU. The shell starts it when UwU is chosen and stops it on any
+    # other theme (see push_look in vitreus.luau), so it no longer starts with the desktop: a line from before is taken out.
+    if [ -f "$autostart" ] && grep -q 'cursortrail/cursortrail.plm' "$autostart"; then
+        if $dry; then would "take the UwU cursor trail's line out of $autostart"; else sed -i '/cursortrail\/cursortrail\.plm/d' "$autostart"; fi
+        say "the UwU cursor trail no longer starts with the desktop: Vitreus starts it while the theme is UwU"
+    fi
+    # (The audio visualiser is part of the shell itself now, the bottom edge rising into the music: no scene of its own, no line here.)
+    # The desktop stickers and the desktop's right-click menu are scenes of their own too, but Vitreus starts them itself (see vitreus.luau), so they have no line here.
+fi
+
+# ── the daemons Vitreus talks to ───────────────────────────────────────────
+# awww (the wallpaper picker drives it), hypridle (Caffeine, and the idle lock) and the clipboard history (the launcher's clipboard
+# search has nothing without it). No `wm:` prefix: pleamar runs these lines on Hyprland (`pleamar --autostart`) and in pleamar-wm
+# alike. Each is guarded, so one that is already running (yours, or one from hyprland.lua) is not started twice; the guard
+# matches on the process name, because pgrep -f would find the very `sh -c` that runs the line.
+if $do_autostart && $shell_auto; then
+    if [ -f "$autostart" ] && grep -q '^# >>> vitreus (session)' "$autostart"; then
+        say "the daemon lines are already in $autostart"
+    else
+        if $dry; then would "add to $autostart: awww-daemon, awww restore, hypridle, wl-paste --watch cliphist store"; else
+            mkdir -p "$(dirname "$autostart")"
+            # older versions wrote these as `wm:` lines, which Hyprland never ran: replace them
+            if [ -f "$autostart" ] && grep -q '^# >>> vitreus (pleamar-wm)' "$autostart"; then
+                sed -i '/^# >>> vitreus (pleamar-wm)/,/^# <<< vitreus/d' "$autostart"
+            fi
+            {
+                echo "# >>> vitreus (session) (added by its installer; ./install.sh --uninstall takes it out)"
+                for l in "pgrep -x awww-daemon > /dev/null || awww-daemon" \
+                         "sleep 1; awww restore" \
+                         "pgrep -x hypridle > /dev/null || hypridle" \
+                         "pgrep -x wl-paste > /dev/null || wl-paste --watch cliphist store"; do
+                    echo "$l"
+                done
+                echo "# <<< vitreus"
+            } >> "$autostart"
+            say "added the daemons (wallpaper, idle lock, clipboard history) to $autostart"
+        fi
+    fi
+fi
+
+# ── the idle config (Settings > Idle) ──────────────────────────────────────
+# The Idle page only writes idle.conf in the data folder; hypridle waits for those times only if ~/.config/hypr/hypridle.conf `source`s it.
+# Without that line the sliders do nothing (an old hard-coded lock still fires, Never or not). So: no file, or the stock one of an earlier
+# version, gets Vitreus's (kept in a backup); a file of the user's own is left alone, but the line it needs is said out loud.
+if $do_autostart && $shell_auto && [ -f "$dest/pleamar-wm/hypridle.conf" ]; then
+    idle_src="$dest/pleamar-wm/hypridle.conf"
+    idle_dst="$conf/hypr/hypridle.conf"
+    if [ -L "$idle_dst" ] && [ "$(readlink -f "$idle_dst")" = "$(readlink -f "$idle_src")" ]; then
+        say "hypridle already reads Settings > Idle"
+    elif [ -f "$idle_dst" ] && grep -q 'vitreus/idle\.conf' "$idle_dst"; then
+        say "hypridle.conf already reads Settings > Idle"
+    elif [ ! -e "$idle_dst" ]; then
+        run mkdir -p "$conf/hypr"
+        run ln -sf "$idle_src" "$idle_dst"
+        say "hypridle reads Settings > Idle now ($idle_dst)"
+    elif grep -q 'lockscreen' "$idle_dst" && [ "$(grep -c '^[[:space:]]*listener' "$idle_dst")" -le 2 ]; then
+        # the stock file of an earlier version: a lock at 5 minutes and the screen off, hard-coded, which would ignore the Idle page
+        run cp -p "$idle_dst" "$idle_dst.before-vitreus-idle"
+        run ln -sf "$idle_src" "$idle_dst"
+        say "hypridle reads Settings > Idle now; your old $idle_dst is kept as $idle_dst.before-vitreus-idle"
+    else
+        warn "$idle_dst has listeners of yours, so Settings > Idle does nothing yet: add  source = ~/.local/share/pleamar/vitreus/idle.conf  to it and remove your own lock, screen-off and suspend listeners"
+    fi
+fi
+
+# ── 7. pleamar-wm ──────────────────────────────────────────────────────────
+# Vitreus runs on pleamar-wm (a session chosen at the login screen) as well as on Hyprland. Everything below is skipped when
+# pleamar-wm is not installed, and each file of yours is only replaced when it is still the stock one.
+stage "pleamar-wm"
+wmdir="$dest/pleamar-wm"
+# hyprctl for a desktop that is not Hyprland (ahead of /usr/bin; on Hyprland it hands over to the real one). Always, not only with
+# pleamar-wm's step: Umbriel's bar learns how many monitors there are with it, and so does niri's.
+# (An older copy of this file, from before it was linked, is replaced by the link: it would never learn the desktops added since, such as niri.)
+# Only when the file it points at is there: a link to a payload that was not staged is a dangling hyprctl on the PATH, which hides the
+# system one on every desktop (`-e` is false for it, so the old guard would have made it again at every run). A dangling link of ours
+# from such a run is taken away instead.
+if [ -f "$wmdir/hyprctl" ]; then
+    if [ ! -e "$HOME/.local/bin/hyprctl" ] || [ -L "$HOME/.local/bin/hyprctl" ] || grep -q 'hyprctl. for a desktop that is not Hyprland' "$HOME/.local/bin/hyprctl" 2> /dev/null; then
+        run mkdir -p "$HOME/.local/bin"
+        run ln -sf "$wmdir/hyprctl" "$HOME/.local/bin/hyprctl"
+    fi
+elif [ -L "$HOME/.local/bin/hyprctl" ] && [ "$(readlink "$HOME/.local/bin/hyprctl")" = "$wmdir/hyprctl" ]; then
+    run rm -f "$HOME/.local/bin/hyprctl"
+    warn "$wmdir/hyprctl is not there, so the hyprctl link that pointed at it is gone (the system hyprctl is the one in use again)"
+fi
+if $do_wm && [ -d "$wmdir" ] && { have pleamar-wm || [ -x "$HOME/.local/bin/pleamar-wm" ]; }; then
+    # `wm:` lines are read by pleamar-wm's session only. Marea is the shell pleamar-wm comes with: with Vitreus as the bar,
+    # she and swaybg (which needs a wallpaper file that is not there) are turned off, not deleted.
+    # (The daemons Vitreus needs are started for every compositor, in the section above.)
+    # (only with Vitreus starting in its place: after a "no" it turned the other bar off as well, and pleamar-wm had none at all)
+    if $do_autostart && $shell_auto && [ -f "$autostart" ] && ! $dry; then
+        sed -i -e 's/^marea start\([[:space:]].*\)\{0,1\}$/# \0  (turned off by Vitreus: it is the bar now)/' \
+               -e 's/^wm: swaybg\(.*\)$/# wm: swaybg\1  (turned off by Vitreus: it is the bar now)/' "$autostart"
+    fi
+    # keys: Vitreus's launcher, Settings, lock, wallpaper picker, capture, volume. Only over the stock file (just `defaults` and comments).
+    keys="$conf/pleamar/keys.conf"
+    if [ -L "$keys" ] && [ "$(readlink -f "$keys")" = "$(readlink -f "$wmdir/keys.conf")" ]; then
+        say "pleamar-wm's keys are already Vitreus's"
+    elif [ ! -e "$keys" ] || ! grep -qvE '^[[:space:]]*(#|$|defaults[[:space:]]*$)' "$keys"; then
+        run mkdir -p "$conf/pleamar"
+        run ln -sf "$wmdir/keys.conf" "$keys"
+        say "pleamar-wm's keys are Vitreus's now ($keys)"
+    else
+        warn "$keys has bindings of yours: left alone (Vitreus's are in $wmdir/keys.conf)"
+    fi
+    # the window manager's scene (slim glass title bars): only where there is none of yours.
+    wmscene="$conf/pleamar/wm"
+    if [ -L "$wmscene" ] && [ "$(readlink -f "$wmscene")" = "$(readlink -f "$wmdir/wm")" ]; then
+        say "pleamar-wm's window scene is Vitreus's"
+    elif [ ! -e "$wmscene" ] || { [ -d "$wmscene" ] && [ -z "$(ls -A "$wmscene" 2> /dev/null)" ]; }; then
+        run rm -rf "$wmscene"
+        run ln -sfn "$wmdir/wm" "$wmscene"
+        say "pleamar-wm's window scene is Vitreus's now ($wmscene)"
+    else
+        warn "$wmscene has a scene of yours: left alone (Vitreus's is in $wmdir/wm)"
+    fi
+    # Files floats rather than tiling (on Hyprland, hypr_vitreus.lua has the same rule).
+    wmconf="$conf/pleamar/session.conf"
+    if [ -f "$wmconf" ] && grep -q '^window app=vitreus\.files ' "$wmconf"; then
+        say "pleamar-wm already floats Files"
+    else
+        run mkdir -p "$conf/pleamar"
+        if $dry; then would "add to $wmconf: window app=vitreus.files float"; else
+            printf '\n# Vitreus Files floats rather than tiling (added by its installer; ./install.sh --uninstall takes it out)\nwindow app=vitreus.files float\n' >> "$wmconf"
+            say "pleamar-wm floats Files now (a line in $wmconf)"
+        fi
+    fi
+    # and so does Vetris, the game
+    if [ -f "$wmconf" ] && ! grep -q '^window app=vitreus\.vetris ' "$wmconf"; then
+        if $dry; then would "add to $wmconf: window app=vitreus.vetris float"; else
+            printf 'window app=vitreus.vetris float\n' >> "$wmconf"
+        fi
+    fi
+    # and Peek Run, the other game
+    if [ -f "$wmconf" ] && ! grep -q '^window app=peekrun ' "$wmconf"; then
+        if $dry; then would "add to $wmconf: window app=peekrun float"; else
+            printf 'window app=peekrun float\n' >> "$wmconf"
+        fi
+    fi
+    # the login-screen entry: needs root, so it is asked for. It installs the session wrapper (/usr/local/bin/pleamar-wm-session), the
+    # entry in /usr/share/wayland-sessions and pleamar-wm's portals. The wrapper starts `pleamar-wm session` with the desktop's names and PATH.
+    if [ -x /usr/local/bin/pleamar-wm-session ] && grep -q '^Exec=pleamar-wm-session' /usr/share/wayland-sessions/pleamar-wm.desktop 2> /dev/null; then
+        say "pleamar-wm is in the login screen's list of sessions"
+    elif ask "put pleamar-wm in the login screen's list of sessions (needs sudo)?"; then
+        run sudo sh "$wmdir/install-session.sh" || warn "could not: run  sudo sh $wmdir/install-session.sh  yourself"
+    fi
+elif $do_wm && [ -d "$wmdir" ]; then
+    say "pleamar-wm is not installed, so no session for it (pleamar's installer has it: https://github.com/k4ditano/pleamar)"
+fi
+
+# ── the login screen ───────────────────────────────────────────────────────
+# An SDDM theme in the lock screen's look. It needs root (the theme goes in /usr/share/sddm/themes), so it is asked for, and --refresh leaves it alone. Where SDDM already has
+# a theme, its own installer asks before replacing it (--yes says yes); with no keyboard it only installs it.
+stage "the login screen"
+if $do_login && ! $refresh && [ -x "$dest/sddm/install.sh" ] && { have sddm || [ -d /usr/share/sddm/themes ]; }; then
+    if [ -d /usr/share/sddm/themes/vitreus ] && cmp -s "$dest/sddm/vitreus/Main.qml" /usr/share/sddm/themes/vitreus/Main.qml; then
+        say "the Vitreus login screen is installed (sh $dest/sddm/install.sh [IMAGE] makes it again, with another picture)"
+    elif [ -d /usr/share/sddm/themes/vitreus ]; then
+        # An older copy: install it again (with the picture or video it already shows; pass another to sddm/install.sh to change it)
+        if ask "update the Vitreus login screen, the SDDM theme (needs sudo)?"; then
+            run_kept sh "$dest/sddm/install.sh" --yes || warn "could not: run  sh $dest/sddm/install.sh  yourself"
+        fi
+    elif ask "install the Vitreus login screen, an SDDM theme (needs sudo)?"; then
+        if $assume_yes; then login_flags="--yes"; else login_flags=""; fi
+        run_kept sh "$dest/sddm/install.sh" $login_flags || warn "could not: run  sh $dest/sddm/install.sh  yourself"
+    fi
+fi
+# SDDM is turned on for the next boot where no display manager is (it is not started now: that would take the screen from this session).
+# Another one that is enabled is left as it is.
+if $do_login && ! $refresh && have sddm && have systemctl; then
+    if systemctl is-enabled --quiet sddm 2> /dev/null; then
+        say "SDDM is enabled: the machine starts at the login screen"
+    elif [ -e /etc/systemd/system/display-manager.service ] || [ -L /etc/systemd/system/display-manager.service ]; then
+        say "another display manager is enabled ($(basename "$(readlink /etc/systemd/system/display-manager.service 2> /dev/null)" .service)), so SDDM is left off: sudo systemctl enable --force sddm  switches to it"
+    elif ask "enable SDDM, so the machine starts at the login screen (needs sudo)?"; then
+        run sudo systemctl enable sddm && { $dry || say "SDDM is enabled: it shows from the next boot"; } || warn "could not: run  sudo systemctl enable sddm  yourself"
+    fi
+elif $want_sddm && ! have sddm && ! $dry; then
+    warn "SDDM was not installed, so there is no login screen: install the sddm package, then run this again"
+fi
+
+# ── the terminal ───────────────────────────────────────────────────────────
+# Ghostty in the Vitreus look (terminal/ghostty.conf: Space Mono, frosted, a cursor trail), by one `config-file` line at the top of the person's own
+# config: Ghostty reads an included file last, so its settings replace the same ones there, and taking the line out undoes it. And vitfetch
+# (bin/vitfetch) each time Ghostty or kitty opens a shell: a marked line in the rc file of the person's shell, asked when either is installed (both show
+# its picture). Both asked; --refresh (an update from Settings) leaves them alone.
+stage "the terminal"
+if ! $refresh; then
+    if have ghostty; then
+        if [ -f "$ghostty_conf" ] && grep -q 'vitreus/terminal/ghostty.conf' "$ghostty_conf"; then
+            say "Ghostty has the Vitreus look ($dest/terminal/ghostty.conf, included from $ghostty_conf)"
+        elif ask "give Ghostty the Vitreus look: Space Mono, frosted glass and a cursor trail (it replaces those settings in $ghostty_conf; the rest stays)?"; then
+            if $dry; then
+                would "add  config-file = ?$dest/terminal/ghostty.conf  to the top of $ghostty_conf"
+            else
+                mkdir -p "$(dirname "$ghostty_conf")"
+                [ -f "$ghostty_conf" ] && cp "$ghostty_conf" "$ghostty_conf.before-vitreus"
+                { printf '# Vitreus: the terminal look (./install.sh --uninstall takes these two lines out)\nconfig-file = ?%s\n\n' "$dest/terminal/ghostty.conf"
+                  if [ -f "$ghostty_conf" ]; then cat "$ghostty_conf"; fi; } > "$ghostty_conf.new" && mv "$ghostty_conf.new" "$ghostty_conf"   # (`if`: with no config yet the group ended in 1 and the `mv` never ran)
+                say "Ghostty has the Vitreus look: it shows in a new window (your config as it was: $ghostty_conf.before-vitreus)"
+            fi
+        fi
+    fi
+    if have ghostty || have kitty; then
+        case "$(basename "${SHELL:-sh}")" in
+            bash) rc="$HOME/.bashrc"; vf_line='case "$TERM" in xterm-ghostty|xterm-kitty) [ -x "$HOME/.local/bin/vitfetch" ] && "$HOME/.local/bin/vitfetch" ;; esac  # vitreus: vitfetch' ;;
+            zsh)  rc="$HOME/.zshrc";  vf_line='case "$TERM" in xterm-ghostty|xterm-kitty) [ -x "$HOME/.local/bin/vitfetch" ] && "$HOME/.local/bin/vitfetch" ;; esac  # vitreus: vitfetch' ;;
+            fish) rc="$conf/fish/config.fish"; vf_line='status is-interactive; and contains -- "$TERM" xterm-ghostty xterm-kitty; and test -x ~/.local/bin/vitfetch; and ~/.local/bin/vitfetch  # vitreus: vitfetch' ;;
+            *)    rc="" ;;
+        esac
+        if [ -z "$rc" ]; then
+            say "vitfetch is in ~/.local/bin: add it to your shell's start-up file to see it in each new terminal"
+        elif [ -f "$rc" ] && grep -q '# vitreus: vitfetch' "$rc"; then
+            say "vitfetch shows when a terminal opens ($rc)"
+        elif ask "show vitfetch, the Vitreus fetch, each time a terminal opens (one line in $rc)?"; then
+            if $dry; then would "add to $rc:  $vf_line"; else
+                mkdir -p "$(dirname "$rc")"
+                printf '\n%s\n' "$vf_line" >> "$rc"
+                say "vitfetch shows in each new Ghostty or kitty window (vitfetch --from IMAGE makes it your own picture)"
+            fi
+        fi
+    fi
+    have ghostty || say "Ghostty is not installed: with it (pacman -S ghostty), run this again for the Vitreus terminal look"
+fi
+
+# ── services it talks to ───────────────────────────────────────────────────
+stage "the services"
+if have systemctl; then
+    systemctl is-active --quiet bluetooth 2> /dev/null || say "Bluetooth is off: sudo systemctl enable --now bluetooth"
+    systemctl is-active --quiet NetworkManager 2> /dev/null || say "NetworkManager is not running: Wi-Fi needs it (sudo systemctl enable --now NetworkManager)"
+    have powerprofilesctl && { systemctl is-active --quiet power-profiles-daemon 2> /dev/null || say "power-profiles-daemon is not running: the power profile in Power needs it (sudo systemctl enable --now power-profiles-daemon)"; }
+fi
+
+ui_done
+$refresh && exit 0
+# ── --test: run Vitreus now, in place of the other shell, and nothing else changed ──
+if $trial; then
+    if $dry; then
+        say "(--dry-run: --test would stop Quickshell, if it is running, and start Vitreus)"
+    else
+        [ -n "${WAYLAND_DISPLAY:-}" ] || fail "--test starts Vitreus on the screen: run it from inside your Wayland session"
+        mkdir -p "$data/pleamar/vitreus"
+        # (kept if a --test before this one already wrote it: started again with Quickshell stopped, it was emptied, and --stop had nothing to bring back)
+        [ -s "$trial_file" ] || : > "$trial_file"
+        # Remember how each running Quickshell was started (qs -c name ...), so --stop can start it again.
+        for pid in $(pgrep -x qs; pgrep -x quickshell); do
+            args=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2> /dev/null | sed 's/ $//')
+            case "$args" in *" ipc "*|*" kill"*|*" list"*|"") continue ;; esac
+            grep -qxF "$args" "$trial_file" || echo "$args" >> "$trial_file"
+        done
+        if [ -s "$trial_file" ]; then
+            say "stopping your Quickshell (./install.sh --stop starts it again)"
+            pkill -x qs || true; pkill -x quickshell || true   # (one of the two names is never running, and under `set -e` that ended the script here)
+            sleep 1
+        fi
+        export PATH="$HOME/.local/bin:$PATH"
+        setsid vitreus-keep "$dest/vitreus.plm" "$data/pleamar/vitreus/vitreus.log" > /dev/null 2>&1 < /dev/null &
+        say "Vitreus is starting. Nothing starts at login and no key binds were added."
+        say "To go back to your shell: ./install.sh --stop     To keep Vitreus: ./install.sh"
+    fi
+    exit 0
+fi
+
+heading "Start it"
+row "now" "$line"
+row "the lock screen" "$lockline"
+row "hexagon dissolve" "$transline"
+# (only when hyprland.lua does not start it already: followed anyway, the autostart ran twice, and its guards raced into a second hypridle)
+if [ -f "${hyprlua:-}" ] && grep -q 'pleamar --autostart' "$hyprlua"; then
+    row "with the desktop" "hyprland.lua starts it already (pleamar --autostart); pleamar-wm reads $autostart itself"
+else
+    row "with the desktop" "autostart is read by pleamar's own session; on Hyprland run \`pleamar --autostart\`:"
+    row "" "hyprland.lua:   hl.on(\"hyprland.start\", function () hl.exec_cmd(\"PATH=\\\"\$HOME/.local/bin:\$PATH\\\" pleamar --autostart\") end)"
+    row "" "hyprland.conf:  exec-once = ~/.local/bin/pleamar --autostart   (Hyprland's PATH may lack ~/.local/bin)"
+fi
+row "pleamar-wm" "log out and choose «pleamar-wm» in the login screen (SDDM: click the session name under the password field)"
+heading "Good to know"
+row "keys (with the binds)" "SUPER + Space launcher, SUPER + SHIFT + Space settings, SUPER + B wallpaper picker, SUPER + L lock (see lockscreen/README.md)"
+row "daemons" "awww, hypridle and the clipboard history start from $autostart (nothing to add to hyprland.lua)"
+row "notifications" "it becomes the desktop's notification server when it starts, and gives that back when it exits"
+row "its settings" "$data/pleamar/vitreus  (iris.json, weather-config.json, ...)"
+row "update later" "run this script again"
+echo

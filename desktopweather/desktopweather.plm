@@ -1,0 +1,466 @@
+language 0.1
+// vitreus-fonts: lean
+import "../palette-live.plm"
+import "../desktopclock/clockstyle.plm"
+
+//  Sidr desktop weather widget (native pleamar port of WeatherWidget + MondWeatherWidget).
+//  Styles (`sty`): 0 Weather (glass card with icon, temp, city, condition, H/L, wind/humidity),
+//                  1 Mond Weather (frameless typographic face with icon, city, condition + temp).
+//  Data: Open-Meteo JSON API via curl, cached locally, polled every 15 min only while `shown` is true.
+//  Toggle with:   pleamar --say desktopweather "fact shown true"   (or false).
+
+scene DesktopWeather {
+    spring calm = 208, 27
+    spring quick = 581, 47
+    spring gentle = 263, 28
+
+    //  1 x 1 monitor-discovery anchor; actual UI renders on sl0..sl3 only where needed.
+    surface { size: 1, 1; anchor: top_left; margin: 0; level: background; screens: each max 4; reserve: -1; keyboard: none }
+
+    permissions {
+        services: "files", "files.write"
+        run: "curl", "pleamar", "hyprctl", "socat", "printenv", "vitreus-btnwait", "vitreus-watch"
+    }
+
+    fact pal_ink_r = 0.9608
+    fact pal_ink_g = 0.9686
+    fact pal_ink_b = 0.9608
+    fact pal_faint_r = 0.7608
+    fact pal_faint_g = 0.7804
+    fact pal_faint_b = 0.8000
+    fact pal_mint_r = 0.6196
+    fact pal_mint_g = 0.8392
+    fact pal_mint_b = 0.7412
+    fact pal_mintlo_r = 0.4235
+    fact pal_mintlo_g = 0.7373
+    fact pal_mintlo_b = 0.6118
+    fact pal_minthi_r = 0.8627
+    fact pal_minthi_g = 0.9725
+    fact pal_minthi_b = 0.9255
+    fact pal_onmint_r = 0.0627
+    fact pal_onmint_g = 0.0863
+    fact pal_onmint_b = 0.1020
+    fact pal_tint_r = 0.1059
+    fact pal_tint_g = 0.1294
+    fact pal_tint_b = 0.1529
+    fact pal_panel_r = 0.0863
+    fact pal_panel_g = 0.1020
+    fact pal_panel_b = 0.1216
+    fact pal_deep_r = 0.0431
+    fact pal_deep_g = 0.0549
+    fact pal_deep_b = 0.0667
+    fact pal_off_r = 0.2275
+    fact pal_off_g = 0.2510
+    fact pal_off_b = 0.2824
+    fact pal_alert_r = 0.9373
+    fact pal_alert_g = 0.2667
+    fact pal_alert_b = 0.2667
+
+    fact where: top_left | top | top_right | left | center | right | bottom_left | bottom | bottom_right = top_right
+    fact gx = -1
+    fact gy = -1
+    fact edit = false
+    fact g0x = 0
+    fact g0y = 0
+    fact dragging = false
+    text mon_name = ""
+    text s0 = ""
+    text s1 = ""
+    text s2 = ""
+    text s3 = ""
+    fact sx0 = 0
+    fact sy0 = 0
+    fact sx1 = 0
+    fact sy1 = 0
+    fact sx2 = 0
+    fact sy2 = 0
+    fact sx3 = 0
+    fact sy3 = 0
+    fact sm0 = false
+    fact sm1 = false
+    fact sm2 = false
+    fact sm3 = false
+    fact hk = 0
+    fact carry = false
+    fact drop = false
+    fact edge = false
+    fact pk = 0
+    fact pgx = 0
+    fact pgy = 0
+    fact pnx = 0
+    fact pny = 0
+    fact kx = 0
+    fact ky = 0
+    fact dfx = 0
+    fact dfy = 0
+    fact jump = false
+    prop jp = 0 ~0ms
+    follow jp = if(jump, 1, 0)
+    fact orphan = false
+    text orph = ""
+
+    fact shown = false
+    fact sty = 0           // 0 Weather (Sidr glass card), 1 Mond Weather (frameless)
+    fact cli = 1           // glass clarity: 0 clear, 1 soft, 2 full
+    fact unit_f = false    // false = C, true = F
+    fact lat = 24.5854
+    fact lon = 73.7125
+    text city = "Udaipur"
+
+    fact wx_ok = false
+    fact wx_loading = false
+    fact wx_kind = 2       // 0 clear, 1 partly cloudy, 2 cloud, 3 fog, 4 rain, 5 snow, 6 storm
+    text wx_temp = "--°"
+    text wx_cond = "Loading…"
+    text wx_hl = "H:--°  L:--°"
+    text wx_meta = "-- km/h · --%"
+    event wx_refresh ->
+
+    prop sh = 0 ~calm
+    follow sh = if(shown, 1, 0)
+    shader paper = file "../paper.wgsl"
+    fact obs = false
+    prop ob = 0 ~calm
+    follow ob = if(obs or look == 1 or look == 2 or look == 4 or look == 5 or look == 6 or look == 7, 1, 0)
+    fact look = 0
+    prop pl = 0 ~calm
+    follow pl = if(look == 1 or look == 2 or look == 4 or look == 5 or look == 6 or look == 7, 1, 0)
+    prop mk = 0 ~calm
+    follow mk = if(look == 4, 1, 0)
+    prop pxk = 0 ~calm
+    follow pxk = if(look == 5, 1, 0)
+    prop ppk = 0 ~calm
+    follow ppk = if(look == 6, 1, 0)
+    prop dd = 0 ~calm
+    follow dd = if(look == 7, 1, 0)
+    prop cyk = 0 ~calm
+    follow cyk = if(look == 3, 1, 0)
+    prop uk = 0 ~calm
+    follow uk = if(look == 2, 1, 0)
+
+    let clr = if(cli == 0, 55%, if(cli == 1, 80%, 100%))
+    let tx = mix(ink, ink, pl)
+
+    fact room_t = 0
+    fact room_r = 0
+    fact room_b = 0
+    fact room_l = 0
+    let gnx = 28
+    let gny = 16
+    let gm = 16
+    let gl = gm + room_l
+    let gt = gm + room_t
+    let gr = gm + room_r
+    let gb = gm + room_b
+    let scw = max(pick(hk, sl0.width, sl1.width, sl2.width, sl3.width), 1)
+    let sch = max(pick(hk, sl0.height, sl1.height, sl2.height, sl3.height), 1)
+    let hox = pick(hk, sx0, sx1, sx2, sx3)
+    let hoy = pick(hk, sy0, sy1, sy2, sy3)
+    let gw = (scw - gl - gr) / gnx
+    let gh = (sch - gt - gb) / gny
+    let ow = if(sty == 1, 290, 316)
+    let oh = if(sty == 1, 78, 120)
+    let hw = ow / 2
+    let hh = oh / 2
+    let fw = clamp(ceil(ow / gw), 1, gnx)
+    let fh = clamp(ceil(oh / gh), 1, gny)
+    let isl = if(where == top_left or where == left or where == bottom_left, 1, 0)
+    let isr = if(where == top_right or where == right or where == bottom_right, 1, 0)
+    let ist = if(where == top_left or where == top or where == top_right, 1, 0)
+    let isb = if(where == bottom_left or where == bottom or where == bottom_right, 1, 0)
+    let ex0 = clamp(if(gx < 0, if(isl > 0.5, 0, if(isr > 0.5, gnx - fw, (gnx - fw) / 2)), gx), 0, gnx - fw)
+    let ey0 = clamp(if(gy < 0, if(ist > 0.5, 0, if(isb > 0.5, gny - fh, (gny - fh) / 2)), gy), 0, gny - fh)
+    prop erx = 0 ~quick
+    prop ery = 0 ~quick
+    follow erx = if(gx < 0, ex0, gx)
+    fact glide = false
+    prop glp = 0 ~0ms
+    follow glp = if(glide, 1, 0)
+    prop gsx = 0 ~gentle
+    prop gsy = 0 ~gentle
+    follow gsx = if(gx < 0, ex0, gx)
+    follow gsy = if(gy < 0, ey0, gy)
+    follow ery = if(gy < 0, ey0, gy)
+    let ex = clamp(mix(mix(mix(ex0, erx, edp), gsx, glp), if(gx < 0, ex0, gx), jp), 0, gnx - fw)
+    let ey = clamp(mix(mix(mix(ey0, ery, edp), gsy, glp), if(gy < 0, ey0, gy), jp), 0, gny - fh)
+    let cxm = gl + (ex + fw / 2) * gw
+    let cym = gt + (ey + fh / 2) * gh
+    let fx = cxm + (gl + hw + 13 - cxm) * clamp(1 - ex, 0, 1) + (scw - gr - hw - 13 - cxm) * clamp(ex + fw - (gnx - 1), 0, 1)
+    let fy = cym + (gt + hh + 13 - cym) * clamp(1 - ey, 0, 1) + (sch - gb - hh - 13 - cym) * clamp(ey + fh - (gny - 1), 0, 1)
+    prop edp = 0 ~calm
+    follow edp = if(edit, 1, 0)
+    prop dgp = 0 ~quick
+    follow dgp = if(dragging, 1, 0)
+    let pad = 10
+
+    fact hl_x = 0
+    fact hl_y = 0
+    fact hl_w = 0
+    fact hl_h = 0
+    on change fx { hl_x = fx - hw - pad }
+    on change fy { hl_y = fy - hh - pad }
+    on change hw { hl_w = 2 * (hw + pad); hl_x = fx - hw - pad }
+    on change hh { hl_h = 2 * (hh + pad); hl_y = fy - hh - pad }
+
+    let in0 = if(sm0 and pnx >= sx0 and pnx < sx0 + sl0.width and pny >= sy0 and pny < sy0 + sl0.height, 1, 0)
+    let in1 = if(sm1 and pnx >= sx1 and pnx < sx1 + sl1.width and pny >= sy1 and pny < sy1 + sl1.height, 1, 0)
+    let in2 = if(sm2 and pnx >= sx2 and pnx < sx2 + sl2.width and pny >= sy2 and pny < sy2 + sl2.height, 1, 0)
+    let in3 = if(sm3 and pnx >= sx3 and pnx < sx3 + sl3.width and pny >= sy3 and pny < sy3 + sl3.height, 1, 0)
+    let dk = if(in0 > 0.5, 0, if(in1 > 0.5, 1, if(in2 > 0.5, 2, if(in3 > 0.5, 3, hk))))
+    let tox = pick(dk, sx0, sx1, sx2, sx3)
+    let toy = pick(dk, sy0, sy1, sy2, sy3)
+    let tw = max(pick(dk, sl0.width, sl1.width, sl2.width, sl3.width), 1)
+    let th = max(pick(dk, sl0.height, sl1.height, sl2.height, sl3.height), 1)
+    let ngw = (tw - gl - gr) / gnx
+    let ngh = (th - gt - gb) / gny
+    let nfw = clamp(ceil(ow / ngw), 1, gnx)
+    let nfh = clamp(ceil(oh / ngh), 1, gny)
+    let ccx = pnx + kx - dfx - tox
+    let ccy = pny + ky - dfy - toy
+    let dgx = clamp(floor((ccx - gl) / ngw - nfw / 2 + 0.5), 0, gnx - nfw)
+    let dgy = clamp(floor((ccy - gt) / ngh - nfh / 2 + 0.5), 0, gny - nfh)
+    let dex = gl + (dgx + nfw / 2) * ngw
+    let dey = gt + (dgy + nfh / 2) * ngh
+    let lpx = pnx - tox
+    let lpy = pny - toy
+    let nearedge = if(lpx <= 48 or lpx >= tw - 48 or lpy <= 48 or lpy >= th - 48, 1, 0)
+    on change drop while drop { gx = dgx; gy = dgy; hk = dk; jump = true; carry = false; drop = false }
+    let tcx = tox + dex + (gl + hw + 13 - dex) * clamp(1 - dgx, 0, 1) + (tw - gr - hw - 13 - dex) * clamp(dgx + nfw - (gnx - 1), 0, 1)
+    let tcy = toy + dey + (gt + hh + 13 - dey) * clamp(1 - dgy, 0, 1) + (th - gb - hh - 13 - dey) * clamp(dgy + nfh - (gny - 1), 0, 1)
+    prop dxs = 0 ~quick
+    prop dys = 0 ~quick
+    follow dxs = if(dragging or carry, tcx, hox + fx)
+    follow dys = if(dragging or carry, tcy, hoy + fy)
+    let cgx = if(dragging or carry, dxs, hox + fx)
+    let cgy = if(dragging or carry, dys, hoy + fy)
+
+    component WxCard(lx: number, ly: number, on: bool) {
+        group {
+            show: sh > 0.01 and on
+            opacity: sh
+            let x0 = lx - hw
+            let y0 = ly - hh
+
+            //  ── 0 Weather (Sidr glass card) ──
+            group {
+                show: sty == 0
+                let cr = 20 * (1 - 0.73 * cyk)
+                body {
+                    color: tint
+                    glass: 1
+                    lens: false
+                    rim: 0%
+                    highlight: 0%
+                    mirror: 0%
+                    shine: 0, 0
+                    shadow: 0, 6, 18, 30%
+                    opacity: clr * (1 - ob)
+                    show: ob < 0.996
+                    box { at: lx, ly; size: ow, oh; corner: cr }
+                }
+                body {
+                    color: tint
+                    rim: 0%
+                    border: (2 + 1.2 * uk - 0.8 * ppk - 0.6 * pxk + 2.2 * dd) * (1 - mk) * pl, mix(mix(mix(deep, tint, 0.55 * ppk), mix(#e8f1f5, tint, 0.4), pxk), ink, dd)
+                    shadow: (4 - 2.5 * ppk - mk - 1.5 * pxk) * pl, (5 - 1.5 * ppk - mk - 2 * pxk) * pl, 9 * ppk + 10 * mk, (55% - 13% * ppk - 27% * mk + 30% * pxk + 35% * uk) * (1 - dd), mix(deep, #ff6ec7, 0.75 * uk)
+                    opacity: pl
+                    show: pl > 0.004
+                    box { at: lx, ly; size: ow, oh; corner: 16 }
+                }
+                body {
+                    color: tint
+                    rim: 0%
+                    shadow: -3 * mk, -3 * mk, 8 * mk, 38% * mk, #ffffff
+                    opacity: mk
+                    show: mk > 0.004
+                    box { at: lx, ly; size: ow, oh; corner: 16 }
+                }
+                group {
+                    show: ppk > 0.01
+                    opacity: ppk
+                    shader paper { at: x0 - 8, y0 - 8; size: ow + 16, oh + 16; values: 1, 5.1, 8, 16; colors: tint, deep }
+                }
+                body {
+                    color: mix(mix(tint, #000000, 0.7), ink, 0.3)
+                    rim: 0%
+                    opacity: ob * (1 - pl)
+                    shadow: 0, 6, 18, 45%, #000000
+                    show: ob > 0.004 and pl < 0.996
+                    box { at: lx, ly; size: ow, oh; corner: cr }
+                }
+                group {
+                    show: cyk > 0.01
+                    opacity: cyk
+                    box { from: x0, y0; size: ow, oh; corner: cr; stroke: 1.1; color: mint; opacity: 38% }
+                }
+
+                WxGlyph(wx_kind, x0 + 18, y0 + 24, 1.95, ink, mint)
+                text wx_temp { at: x0 + 82, y0 + 38; anchor: left center; size: 28; weight: 700; color: tx; family: "Space Grotesk" }
+                text city { at: x0 + ow - 20, y0 + 34; anchor: right center; size: 12; weight: 700; width: 130; lines: 1; align: right; color: mint; family: "Space Grotesk" }
+                text wx_cond { at: x0 + 82, y0 + 64; anchor: left center; size: 12.5; weight: 500; width: 210; lines: 1; color: faint; family: "Space Grotesk" }
+                box { at: lx, y0 + 86; size: ow - 36, 1; color: ink; opacity: 12% }
+                text wx_hl { at: x0 + 20, y0 + 102; anchor: left center; size: 11; weight: 600; color: faint; family: "Space Grotesk" }
+                text wx_meta { at: x0 + ow - 20, y0 + 102; anchor: right center; size: 11; weight: 600; align: right; color: faint; family: "Space Grotesk" }
+            }
+
+            //  ── 1 Mond Weather (Sidr frameless MondWeatherFace) ──
+            group {
+                show: sty == 1
+                WxGlyph(wx_kind, x0 + 8, y0 + 16, 2.2, ink, mint)
+                text "{upper(city)}" {
+                    at: x0 + 82, y0 + 28
+                    anchor: left center
+                    size: 20
+                    weight: 700
+                    width: ow - 90
+                    lines: 1
+                    color: ink
+                    family: "Space Grotesk"
+                    letter_move: letter * 1.6, 0
+                    shadow: 0, 2, 10, 58%, deep
+                }
+                text "{upper(wx_cond)} {wx_temp}" {
+                    at: x0 + 82, y0 + 52
+                    anchor: left center
+                    size: 12.5
+                    weight: 600
+                    width: ow - 90
+                    lines: 1
+                    color: ink
+                    opacity: 90%
+                    family: "Space Grotesk"
+                    letter_move: letter * 1.1, 0
+                    shadow: 0, 1, 8, 55%, deep
+                }
+            }
+        }
+    }
+
+    surface sl0 {
+        size: full, full; anchor: top_left; margin: 0; level: bottom, top while edit; screens: s0; reserve: -1; keyboard: none
+        let lx = cgx - sx0
+        let ly = cgy - sy0
+        let on = sm0 and lx + hw + pad > 0 and lx - hw - pad < sl0.width and ly + hh + pad > 0 and ly - hh - pad < sl0.height
+        zone box ez0 { from: if(dragging and pk == 0, 0, lx - hw - pad), if(dragging and pk == 0, 0, ly - hh - pad); size: if(dragging and pk == 0, sl0.width, 2 * (hw + pad)), if(dragging and pk == 0, sl0.height, 2 * (hh + pad)); corner: 16; cursor: pointer; active: edit and shown and ((on and not dragging and not carry) or (dragging and pk == 0)); label: "Move weather" }
+        zone box rf0 { at: lx, ly; size: ow, oh; corner: 18; cursor: pointer; active: shown and not edit and on; label: "Refresh weather" }
+        on press ez0 { pk = 0; pgx = sx0 + pointer.x; pgy = sy0 + pointer.y; pnx = sx0 + pointer.x; pny = sy0 + pointer.y; kx = cgx - (sx0 + pointer.x); ky = cgy - (sy0 + pointer.y); dfx = fx - (gl + (ex0 + fw / 2) * gw); dfy = fy - (gt + (ey0 + fh / 2) * gh); dragging = true }
+        on drag ez0 { pnx = if(dragging, pgx + drag.dx, pnx); pny = if(dragging, pgy + drag.dy, pny) }
+        on press right ez0 { }
+        on release ez0 { edge = if(dragging, nearedge > 0.5, edge); jump = if(dragging, true, jump); gx = if(dragging, dgx, gx); gy = if(dragging, dgy, gy); hk = if(dragging, dk, hk); dragging = false }
+        on press rf0 { emit wx_refresh }
+        on press right rf0 { }
+        group {
+            show: on
+            group {
+                show: edp > 0.01 and shown
+                opacity: edp
+                box { from: lx - hw - pad, ly - hh - pad; size: 2 * (hw + pad), 2 * (hh + pad); corner: 16; color: mint; opacity: 7% + 9% * dgp }
+                box { from: lx - hw - pad, ly - hh - pad; size: 2 * (hw + pad), 2 * (hh + pad); corner: 16; stroke: 1.6; color: mint; opacity: 55% + 45% * dgp }
+                text orph { at: lx + hw + pad - 14, ly - hh - pad + 16; anchor: right center; size: 12; weight: 700; color: mint; family: "Space Grotesk"; shadow: 0, 1, 5, 70%; show: orphan }
+            }
+            WxCard(lx, ly, on)
+            group {
+                show: edp > 0.01 and shown
+                opacity: edp
+                box { from: lx - hw - pad + 12, ly - hh - pad - 10; size: 68, 20; corner: 10; color: mint }
+                text "Weather" { at: lx - hw - pad + 12 + 34, ly - hh - pad; anchor: center; size: 12; weight: 700; color: onmint; family: "Space Grotesk" }
+            }
+        }
+    }
+
+    surface sl1 {
+        size: full, full; anchor: top_left; margin: 0; level: bottom, top while edit; screens: s1; reserve: -1; keyboard: none
+        let lx = cgx - sx1
+        let ly = cgy - sy1
+        let on = sm1 and lx + hw + pad > 0 and lx - hw - pad < sl1.width and ly + hh + pad > 0 and ly - hh - pad < sl1.height
+        zone box ez1 { from: if(dragging and pk == 1, 0, lx - hw - pad), if(dragging and pk == 1, 0, ly - hh - pad); size: if(dragging and pk == 1, sl1.width, 2 * (hw + pad)), if(dragging and pk == 1, sl1.height, 2 * (hh + pad)); corner: 16; cursor: pointer; active: edit and shown and ((on and not dragging and not carry) or (dragging and pk == 1)); label: "Move weather" }
+        zone box rf1 { at: lx, ly; size: ow, oh; corner: 18; cursor: pointer; active: shown and not edit and on; label: "Refresh weather" }
+        on press ez1 { pk = 1; pgx = sx1 + pointer.x; pgy = sy1 + pointer.y; pnx = sx1 + pointer.x; pny = sy1 + pointer.y; kx = cgx - (sx1 + pointer.x); ky = cgy - (sy1 + pointer.y); dfx = fx - (gl + (ex0 + fw / 2) * gw); dfy = fy - (gt + (ey0 + fh / 2) * gh); dragging = true }
+        on drag ez1 { pnx = if(dragging, pgx + drag.dx, pnx); pny = if(dragging, pgy + drag.dy, pny) }
+        on press right ez1 { }
+        on release ez1 { edge = if(dragging, nearedge > 0.5, edge); jump = if(dragging, true, jump); gx = if(dragging, dgx, gx); gy = if(dragging, dgy, gy); hk = if(dragging, dk, hk); dragging = false }
+        on press rf1 { emit wx_refresh }
+        on press right rf1 { }
+        group {
+            show: on
+            group {
+                show: edp > 0.01 and shown
+                opacity: edp
+                box { from: lx - hw - pad, ly - hh - pad; size: 2 * (hw + pad), 2 * (hh + pad); corner: 16; color: mint; opacity: 7% + 9% * dgp }
+                box { from: lx - hw - pad, ly - hh - pad; size: 2 * (hw + pad), 2 * (hh + pad); corner: 16; stroke: 1.6; color: mint; opacity: 55% + 45% * dgp }
+                text orph { at: lx + hw + pad - 14, ly - hh - pad + 16; anchor: right center; size: 12; weight: 700; color: mint; family: "Space Grotesk"; shadow: 0, 1, 5, 70%; show: orphan }
+            }
+            WxCard(lx, ly, on)
+            group {
+                show: edp > 0.01 and shown
+                opacity: edp
+                box { from: lx - hw - pad + 12, ly - hh - pad - 10; size: 68, 20; corner: 10; color: mint }
+                text "Weather" { at: lx - hw - pad + 12 + 34, ly - hh - pad; anchor: center; size: 12; weight: 700; color: onmint; family: "Space Grotesk" }
+            }
+        }
+    }
+
+    surface sl2 {
+        size: full, full; anchor: top_left; margin: 0; level: bottom, top while edit; screens: s2; reserve: -1; keyboard: none
+        let lx = cgx - sx2
+        let ly = cgy - sy2
+        let on = sm2 and lx + hw + pad > 0 and lx - hw - pad < sl2.width and ly + hh + pad > 0 and ly - hh - pad < sl2.height
+        zone box ez2 { from: if(dragging and pk == 2, 0, lx - hw - pad), if(dragging and pk == 2, 0, ly - hh - pad); size: if(dragging and pk == 2, sl2.width, 2 * (hw + pad)), if(dragging and pk == 2, sl2.height, 2 * (hh + pad)); corner: 16; cursor: pointer; active: edit and shown and ((on and not dragging and not carry) or (dragging and pk == 2)); label: "Move weather" }
+        zone box rf2 { at: lx, ly; size: ow, oh; corner: 18; cursor: pointer; active: shown and not edit and on; label: "Refresh weather" }
+        on press ez2 { pk = 2; pgx = sx2 + pointer.x; pgy = sy2 + pointer.y; pnx = sx2 + pointer.x; pny = sy2 + pointer.y; kx = cgx - (sx2 + pointer.x); ky = cgy - (sy2 + pointer.y); dfx = fx - (gl + (ex0 + fw / 2) * gw); dfy = fy - (gt + (ey0 + fh / 2) * gh); dragging = true }
+        on drag ez2 { pnx = if(dragging, pgx + drag.dx, pnx); pny = if(dragging, pgy + drag.dy, pny) }
+        on press right ez2 { }
+        on release ez2 { edge = if(dragging, nearedge > 0.5, edge); jump = if(dragging, true, jump); gx = if(dragging, dgx, gx); gy = if(dragging, dgy, gy); hk = if(dragging, dk, hk); dragging = false }
+        on press rf2 { emit wx_refresh }
+        on press right rf2 { }
+        group {
+            show: on
+            group {
+                show: edp > 0.01 and shown
+                opacity: edp
+                box { from: lx - hw - pad, ly - hh - pad; size: 2 * (hw + pad), 2 * (hh + pad); corner: 16; color: mint; opacity: 7% + 9% * dgp }
+                box { from: lx - hw - pad, ly - hh - pad; size: 2 * (hw + pad), 2 * (hh + pad); corner: 16; stroke: 1.6; color: mint; opacity: 55% + 45% * dgp }
+                text orph { at: lx + hw + pad - 14, ly - hh - pad + 16; anchor: right center; size: 12; weight: 700; color: mint; family: "Space Grotesk"; shadow: 0, 1, 5, 70%; show: orphan }
+            }
+            WxCard(lx, ly, on)
+            group {
+                show: edp > 0.01 and shown
+                opacity: edp
+                box { from: lx - hw - pad + 12, ly - hh - pad - 10; size: 68, 20; corner: 10; color: mint }
+                text "Weather" { at: lx - hw - pad + 12 + 34, ly - hh - pad; anchor: center; size: 12; weight: 700; color: onmint; family: "Space Grotesk" }
+            }
+        }
+    }
+
+    surface sl3 {
+        size: full, full; anchor: top_left; margin: 0; level: bottom, top while edit; screens: s3; reserve: -1; keyboard: none
+        let lx = cgx - sx3
+        let ly = cgy - sy3
+        let on = sm3 and lx + hw + pad > 0 and lx - hw - pad < sl3.width and ly + hh + pad > 0 and ly - hh - pad < sl3.height
+        zone box ez3 { from: if(dragging and pk == 3, 0, lx - hw - pad), if(dragging and pk == 3, 0, ly - hh - pad); size: if(dragging and pk == 3, sl3.width, 2 * (hw + pad)), if(dragging and pk == 3, sl3.height, 2 * (hh + pad)); corner: 16; cursor: pointer; active: edit and shown and ((on and not dragging and not carry) or (dragging and pk == 3)); label: "Move weather" }
+        zone box rf3 { at: lx, ly; size: ow, oh; corner: 18; cursor: pointer; active: shown and not edit and on; label: "Refresh weather" }
+        on press ez3 { pk = 3; pgx = sx3 + pointer.x; pgy = sy3 + pointer.y; pnx = sx3 + pointer.x; pny = sy3 + pointer.y; kx = cgx - (sx3 + pointer.x); ky = cgy - (sy3 + pointer.y); dfx = fx - (gl + (ex0 + fw / 2) * gw); dfy = fy - (gt + (ey0 + fh / 2) * gh); dragging = true }
+        on drag ez3 { pnx = if(dragging, pgx + drag.dx, pnx); pny = if(dragging, pgy + drag.dy, pny) }
+        on press right ez3 { }
+        on release ez3 { edge = if(dragging, nearedge > 0.5, edge); jump = if(dragging, true, jump); gx = if(dragging, dgx, gx); gy = if(dragging, dgy, gy); hk = if(dragging, dk, hk); dragging = false }
+        on press rf3 { emit wx_refresh }
+        on press right rf3 { }
+        group {
+            show: on
+            group {
+                show: edp > 0.01 and shown
+                opacity: edp
+                box { from: lx - hw - pad, ly - hh - pad; size: 2 * (hw + pad), 2 * (hh + pad); corner: 16; color: mint; opacity: 7% + 9% * dgp }
+                box { from: lx - hw - pad, ly - hh - pad; size: 2 * (hw + pad), 2 * (hh + pad); corner: 16; stroke: 1.6; color: mint; opacity: 55% + 45% * dgp }
+                text orph { at: lx + hw + pad - 14, ly - hh - pad + 16; anchor: right center; size: 12; weight: 700; color: mint; family: "Space Grotesk"; shadow: 0, 1, 5, 70%; show: orphan }
+            }
+            WxCard(lx, ly, on)
+            group {
+                show: edp > 0.01 and shown
+                opacity: edp
+                box { from: lx - hw - pad + 12, ly - hh - pad - 10; size: 68, 20; corner: 10; color: mint }
+                text "Weather" { at: lx - hw - pad + 12 + 34, ly - hh - pad; anchor: center; size: 12; weight: 700; color: onmint; family: "Space Grotesk" }
+            }
+        }
+    }
+}
