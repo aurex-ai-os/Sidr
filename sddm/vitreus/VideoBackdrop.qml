@@ -14,7 +14,7 @@ Item {
         loops: MediaPlayer.Infinite
         videoOutput: out
         onSourceChanged: if (source.toString() !== "") play()     // (Main.qml gives the source once this is made)
-        onErrorOccurred: (error, errorString) => console.warn("vitreus greeter: the video cannot play:", errorString)
+        onErrorOccurred: (error, errorString) => console.warn("sidr greeter: the video cannot play:", errorString)
     }
     VideoOutput {
         id: out

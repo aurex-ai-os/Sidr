@@ -3,7 +3,7 @@ import QtQuick.Shapes
 import QtQuick.Effects
 import Qt.labs.folderlistmodel
 
-// Vitreus's lock screen as a login screen: the picture stays sharp, then the clock, the date, the avatar and the password bar rise in one after another.
+// Sidr's lock screen as a login screen: the picture stays sharp, then the clock, the date, the avatar and the password bar rise in one after another.
 // A typed character is a random shape (the password itself is never drawn). Sleep, restart and power off are held for a second, since none of them can be undone.
 Item {
     id: root
@@ -72,7 +72,7 @@ Item {
         delegate: Item { property string sname: model.name }
     }
 
-    // What Vitreus's Settings chose (Settings > Greeter), kept in a folder of the user's (theme.conf's `shared`, which install.sh makes theirs) so that changing it needs no sudo.
+    // What Sidr's Settings chose (Settings > Greeter), kept in a folder of the user's (theme.conf's `shared`, which install.sh makes theirs) so that changing it needs no sudo.
     // Only the names of the files there are read, never anything to run: background.jpg (their picture, or their video's first frame), background.mp4 (their video),
     // clock-24 or clock-12 (empty files). With no background.jpg there, the theme's own picture and video are used.
     readonly property string sharedDir: config.shared ? config.shared : "/usr/local/share/vitreus-greeter"

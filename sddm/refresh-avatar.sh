@@ -1,5 +1,5 @@
 #!/bin/sh
-# refresh-avatar.sh [IMAGE]: puts your picture (IMAGE, or ~/.face) where the login screen reads it. No sudo: the folder is yours (install.sh made it). Vitreus's Settings does this when you change your picture.
+# refresh-avatar.sh [IMAGE]: puts your picture (IMAGE, or ~/.face) where the login screen reads it. No sudo: the folder is yours (install.sh made it). Sidr's Settings does this when you change your picture.
 shared=/usr/local/share/vitreus-greeter
 src=${1:-$HOME/.face}
 [ -d "$shared" ] || { echo "the login screen is not installed (no $shared)" >&2; exit 1; }

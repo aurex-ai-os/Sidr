@@ -1,5 +1,5 @@
 #!/bin/sh
-# install.sh [IMAGE] [--set | --no-set] [--yes]: installs the Vitreus login screen, a theme for SDDM, and (asking, when there already is one) makes it the one in use.
+# install.sh [IMAGE] [--set | --no-set] [--yes]: installs the Sidr login screen, a theme for SDDM, and (asking, when there already is one) makes it the one in use.
 #   IMAGE     a picture or video for the login screen, kept as your choice (as Settings > Greeter does); the theme itself carries assets/greeter.jpeg (.mp4, .mkv, .webm, .mov), played on a loop, muted
 #   --set     make it the theme in use without asking          --no-set   only install it: leave the theme in use as it is
 #   --yes     answer yes to the question (the same as --set)    --remove   take it away and put the theme that was in use back
@@ -79,7 +79,7 @@ sudo rm -rf "$themes/vitreus"
 sudo cp -r "$tmp/vitreus" "$themes/vitreus"
 sudo chmod -R a+rX "$themes/vitreus"
 echo "installed in $themes/vitreus"
-# Your face is kept in a folder that is yours (the greeter cannot read your home folder), so that changing your picture needs no sudo: Vitreus's Settings copy it there.
+# Your face is kept in a folder that is yours (the greeter cannot read your home folder), so that changing your picture needs no sudo: Sidr's Settings copy it there.
 sudo install -d -o "$(id -un)" -m 755 "$shared"
 [ -f "$HOME/.face" ] && "$here/refresh-avatar.sh" || true
 if [ -n "$image" ]; then
@@ -95,7 +95,7 @@ if [ -z "$now" ] || [ "$now" = vitreus ]; then
 elif [ "$setmode" = yes ]; then
     use=true
 elif [ "$setmode" = ask ]; then
-    printf 'SDDM already uses the theme "%s". Use the Vitreus login screen instead? [y/N] ' "$now"
+    printf 'SDDM already uses the theme "%s". Use the Sidr login screen instead? [y/N] ' "$now"
     answer=n
     if [ -r /dev/tty ]; then read -r answer < /dev/tty || answer=n; else echo "(no keyboard to ask on: leaving it)"; fi
     case "$answer" in y|Y|yes|YES) use=true ;; esac
