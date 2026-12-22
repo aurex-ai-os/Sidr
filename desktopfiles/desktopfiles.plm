@@ -24,7 +24,7 @@ scene DesktopFiles {
 
     permissions {
         services: "files", "files.write"
-        run: "python3", "printenv", "xdg-user-dir", "xdg-open", "gio", "wl-copy", "tar", "cp", "mv", "mkdir", "magick", "ffmpeg", "pleamar", "vitreus-files", "vitreus-watch", "sh"
+        run: "python3", "printenv", "hyprctl", "xdg-user-dir", "xdg-open", "gio", "wl-copy", "tar", "cp", "mv", "mkdir", "magick", "ffmpeg", "pleamar", "vitreus-files", "vitreus-watch", "sh"
     }
 
     //  Live Iris palette (updated via palette-live.plm)
@@ -178,9 +178,9 @@ scene DesktopFiles {
     let ch = 108
     let cols = max(1, floor((sw - pad_l - pad_r) / cw))
     let rows = max(1, floor((sh - pad_t - pad_b) / ch))
-    on change cols { emit df_grid(cols, rows, sw) }
-    on change rows { emit df_grid(cols, rows, sw) }
-    on change sw { emit df_grid(cols, rows, sw) }
+    on change cols { emit df_grid }
+    on change rows { emit df_grid }
+    on change sw { emit df_grid }
 
     //  Keyboard actions (active while renaming / menu / info, or when focused on desktop)
     on key Escape while renaming { emit df_rename_cancel }

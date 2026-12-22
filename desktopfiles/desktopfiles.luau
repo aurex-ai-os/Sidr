@@ -40,7 +40,36 @@ local cells = {}        -- name -> { col = c, row = r }
 local thumbs = {}       -- "path|mtime" -> cached png path (or false)
 local thumb_busy = {}   -- path -> true
 local menu_acts = {}    -- 0-based row -> function()
-local grid_c, grid_r, screen_w = 12, 8, 1920
+local grid_c, grid_r, screen_w, screen_h = 18, 9, 1920, 1080
+local function recompute_grid()
+    local rl = tonumber(fact.room_l) or 0
+    local rr = tonumber(fact.room_r) or 0
+    local rt = math.max(tonumber(fact.room_t) or 0, 12)
+    local rb = tonumber(fact.room_b) or 0
+    grid_c = math.max(1, math.floor((screen_w - 32 - rl - rr) / CW))
+    grid_r = math.max(1, math.floor((screen_h - 32 - rt - rb) / CH))
+    fact.grid_cols = grid_c
+    fact.grid_rows = grid_r
+end
+local function refresh_monitor_size(cb)
+    run("hyprctl", { "monitors", "-j" }, function(out, code)
+        if code == 0 and out and out ~= "" then
+            local ok, mons = pcall(json.decode, out)
+            if ok and type(mons) == "table" and mons[1] then
+                local m = mons[1]
+                for _, cand in ipairs(mons) do
+                    if cand.focused then m = cand; break end
+                end
+                local sc = tonumber(m.scale) or 1
+                if sc <= 0 then sc = 1 end
+                screen_w = math.max(640, math.floor((tonumber(m.width) or 1920) / sc))
+                screen_h = math.max(480, math.floor((tonumber(m.height) or 1080) / sc))
+            end
+        end
+        recompute_grid()
+        if cb then cb() end
+    end)
+end
 local last_sig = ""
 local dbl_idx = -1
 local dbl_gen = 0
@@ -194,6 +223,7 @@ local function assign_cells(list)
         end
     end
     -- 2. Fill remaining items top-to-bottom along right-most columns
+    local overflow_k = 0
     for _, it in ipairs(list) do
         if not out[it.name] then
             local placed = false
@@ -209,7 +239,10 @@ local function assign_cells(list)
                 end
                 if placed then break end
             end
-            if not placed then out[it.name] = { col = 0, row = 0 } end
+            if not placed then
+                out[it.name] = { col = math.floor(overflow_k / max_r), row = overflow_k % max_r }
+                overflow_k = overflow_k + 1
+            end
         end
     end
     cells = out
@@ -617,15 +650,11 @@ local function handle_drop(idx)
 end
 
 -- Event handlers
-on("df_grid", function(c, r, sw_in)
-    local nc = math.max(1, math.floor(tonumber(c) or 1))
-    local nr = math.max(1, math.floor(tonumber(r) or 1))
-    local nsw = math.max(640, math.floor(tonumber(sw_in) or screen_w))
-    if nc ~= grid_c or nr ~= grid_r or nsw ~= screen_w then
-        grid_c, grid_r, screen_w = nc, nr, nsw
+on("df_grid", function()
+    refresh_monitor_size(function()
         assign_cells(entries)
         render()
-    end
+    end)
 end)
 
 on("df_clear_sel", function()
@@ -774,6 +803,8 @@ run("sh", { "-c", 'printf "%s\\n%s\\n%s\\n" "$HOME" "${XDG_CACHE_HOME:-$HOME/.ca
         local d = lines[3] or ""
         desk_dir = (d ~= "" and d ~= home) and d or (home .. "/Desktop")
     end
-    if desk_dir ~= "" then scan(true) end
+    refresh_monitor_size(function()
+        if desk_dir ~= "" then scan(true) end
+    end)
 end)
 every(2500, function() if desk_dir ~= "" and cfg.shown and not fact.renaming and not fact.drag_on then scan(false) end end)

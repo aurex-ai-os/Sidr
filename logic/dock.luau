@@ -323,6 +323,9 @@ return function(with_dirs)
         fact.bar_ah = ah_on
         save()
         dock_fx.changed()
+        after(120, function()
+            exec_on_desktop('t="$HOME/.config/pleamar/shells/vitreus/bin/toggle-maximize.sh"; [ -x "$t" ] || t="$HOME/.local/bin/toggle-maximize.sh"; [ -x "$t" ] || t="$HOME/.config/hypr/scripts/toggle-maximize.sh"; [ -x "$t" ] && "$t" --snap-all')
+        end)
     end)
     on("dock_mid_toggle", function()
         mid_on = not mid_on
