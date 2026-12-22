@@ -3833,7 +3833,7 @@ function iris_fx.push_pal(pal)
         facts[#facts + 1] = string.format("fact pal_%s_b %.4f", k, b)
     end
     -- (the desktop editor, desktopedit/, reads them the same way)
-    local scenes = { "desktopclock", "desktopedit", "desktopcards", "desktopfiles" }
+    local scenes = { "desktopclock", "desktopedit", "desktopcards" }
     for _, sk in ipairs(addon_scenes or {}) do scenes[#scenes + 1] = sk end
     if tour_fx and tour_fx.on then scenes[#scenes + 1] = "tour" end
     for _, scene in ipairs(scenes) do
@@ -3853,7 +3853,7 @@ function iris_fx.push_room()
     local r = { 0, 0, 0, 0 }
     if fact.bar_frame == true then r = iris_fx.rooms[(fact.bar_seg == true) and "seg" or fact.bar_anchor] or r
     elseif fact.bar_anchor == "top" then r = { 56, 0, 0, 0 } end
-    local scenes = { "desktopclock", "desktopsysmon", "desktopsun", "desktopcards", "desktopedit", "desktopfiles" }
+    local scenes = { "desktopclock", "desktopsysmon", "desktopsun", "desktopcards", "desktopedit" }
     for _, sk in ipairs(addon_scenes or {}) do scenes[#scenes + 1] = sk end
     for _, scene in ipairs(scenes) do
         run("pleamar", { "--say", scene, "fact room_t " .. r[1], "fact room_r " .. r[2], "fact room_b " .. r[3], "fact room_l " .. r[4] }, function() end)
@@ -9822,17 +9822,6 @@ end
                 run("pleamar", { "--say", "desktopclock", "fact shown " .. (on and "false" or "true") }, function() end)
             end)
         end, "clock desktop glass digits time wallpaper show hide on off" },
-        { "Desktop files: toggle", "action", function()
-            run("pleamar", { "--say", "desktopfiles", "get shown" }, function(out, code)
-                if code ~= 0 then
-                    exec_on_desktop('vitreus-keep "${XDG_CONFIG_HOME:-$HOME/.config}/pleamar/shells/vitreus/desktopfiles/desktopfiles.plm"')
-                    after(2000, function() run("pleamar", { "--say", "desktopfiles", "fact shown true" }, function() end) end)
-                    return
-                end
-                local on = (out or ""):match("true") ~= nil
-                run("pleamar", { "--say", "desktopfiles", "fact shown " .. (on and "false" or "true") }, function() end)
-            end)
-        end, "desktop files icons folder grid show hide toggle on off" },
         { "Desktop system monitor: toggle", "action", function()
             -- A card on the desktop (desktopsysmon/) with its own scene: asked how it is, and started if it is not running.
             run("pleamar", { "--say", "desktopsysmon", "get shown" }, function(out, code)
