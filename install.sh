@@ -527,6 +527,8 @@ if [ "$action" = uninstall ]; then
     done
     if [ -d "${XDG_CACHE_HOME:-$HOME/.cache}/vitreus-peekrun" ]; then run rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/vitreus-peekrun"; fi
     if [ -L "$HOME/.local/bin/vitreus-clipimg" ]; then run rm -f "$HOME/.local/bin/vitreus-clipimg"; fi
+    if [ -L "$HOME/.local/bin/vitreus-awww" ]; then run rm -f "$HOME/.local/bin/vitreus-awww"; fi
+    if [ -L "$HOME/.local/bin/vitreus-rec" ]; then run rm -f "$HOME/.local/bin/vitreus-rec"; fi
     if [ -L "$HOME/.local/bin/vitreus-polkit-agent" ]; then run rm -f "$HOME/.local/bin/vitreus-polkit-agent"; fi
     if [ -L "$HOME/.local/bin/vitreus-sysmon" ]; then run rm -f "$HOME/.local/bin/vitreus-sysmon"; fi
     if [ -L "$HOME/.local/bin/vitreus-xfer" ]; then run rm -f "$HOME/.local/bin/vitreus-xfer"; fi
@@ -1159,6 +1161,8 @@ stage "the helpers"
 if [ -x "$dest/bin/vitreus-clipimg" ] || $dry; then
     run mkdir -p "$HOME/.local/bin"
     run ln -sf "$dest/bin/vitreus-clipimg" "$HOME/.local/bin/vitreus-clipimg"
+    [ -x "$dest/bin/vitreus-awww" ] && run ln -sf "$dest/bin/vitreus-awww" "$HOME/.local/bin/vitreus-awww"
+    [ -x "$dest/bin/vitreus-rec" ] && run ln -sf "$dest/bin/vitreus-rec" "$HOME/.local/bin/vitreus-rec"
     # The authentication dialog's agent, which the shell starts by itself. Only one polkit agent can hold a session: if another is
     # already running (polkit-gnome, hyprpolkitagent...), it keeps answering and this one says so and ends.
     [ -x "$dest/bin/vitreus-polkit-agent" ] && run ln -sf "$dest/bin/vitreus-polkit-agent" "$HOME/.local/bin/vitreus-polkit-agent"
@@ -1418,6 +1422,7 @@ if $do_binds; then
             {
                 echo ""
                 echo "-- >>> vitreus (added by its installer; ./install.sh --uninstall takes it out)"
+                echo 'package.path = (os.getenv("HOME") or "") .. "/.config/hypr/?.lua;" .. package.path'
                 grep -q 'pleamar --autostart' "$hyprlua" || printf '%s\n' "$hypr_autostart"
                 echo 'pcall(require, "hypr_vitreus")'
                 grep -q 'vitreus_monitors' "$hyprlua" || echo 'pcall(require, "vitreus_monitors")'

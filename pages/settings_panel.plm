@@ -23,10 +23,10 @@ part SettingsPanel {
         measure m_bc_3
         measure m_bc_4
         //  Which group a page belongs to, as the sidebar lights it (the row's section): the Add-ons page is SHELL.
-        let bc_o1 = 1 - set_pgh - set_pga - set_pgs - set_pgw - set_pgv - set_pgy - set_pgb - set_pgws - set_pgk - set_pgt - set_pgl - set_pgd - set_pgn - set_pgi - set_pgg - set_pgo
+        let bc_o1 = 1 - set_pgh - set_pga - set_pgu - set_pgs - set_pgw - set_pgv - set_pgy - set_pgb - set_pgws - set_pgk - set_pgt - set_pgl - set_pgd - set_pgn - set_pgi - set_pgg - set_pgo
         let bc_o2 = set_pgb + set_pgws + set_pgk + set_pgo + set_pgt + set_pgl
         let bc_o3 = set_pgd + set_pgn + set_pgi + set_pgg
-        let bc_o4 = set_pgh + set_pga + set_pgs + set_pgw + set_pgv + set_pgy
+        let bc_o4 = set_pgh + set_pga + set_pgu + set_pgs + set_pgw + set_pgv + set_pgy
         let bc_t1 = floor(sl + 40 * pu + 0.5)
         let bc_x1 = floor(bc_t1 + m_bc_set.width * rs + 13 * pu + 0.5)
         let bc_t2 = floor(bc_x1 + 11 * pu + 0.5)
@@ -75,7 +75,7 @@ part SettingsPanel {
         group { scale: rs; pivot: bc_t2, floor(hy + 0.5); text "SCREEN" { at: bc_t2, floor(hy + 0.5); anchor: left center; measure: m_bc_3; size: 17; weight: 700; color: faint; opacity: bc_o3; family: "Space Grotesk" } }
         group { scale: rs; pivot: bc_t2, floor(hy + 0.5); text "SYSTEM" { at: bc_t2, floor(hy + 0.5); anchor: left center; measure: m_bc_4; size: 17; weight: 700; color: faint; opacity: bc_o4; family: "Space Grotesk" } }
         path { at: bc_x2, hy; stroke: 1.3 * pu; color: faint; move -2 * pu, -3.5 * pu; line 2 * pu, 0; line -2 * pu, 3.5 * pu }
-        group { scale: rs; pivot: bc_t3, floor(hy + 0.5); text "Wallpaper" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: 1 - set_pg - set_pgd - set_pgb - set_pgws - set_pgn - set_pgh - set_pga - set_pgs - set_pgt - set_pgl - set_pgw - set_pgv - set_pgk - set_pgp - set_pgy - set_pgo - set_pgi - set_pgg - set_pgx; family: "Space Grotesk" } }
+        group { scale: rs; pivot: bc_t3, floor(hy + 0.5); text "Wallpaper" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: 1 - set_pg - set_pgd - set_pgb - set_pgws - set_pgn - set_pgh - set_pga - set_pgu - set_pgs - set_pgt - set_pgl - set_pgw - set_pgv - set_pgk - set_pgp - set_pgy - set_pgo - set_pgi - set_pgg - set_pgx; family: "Space Grotesk" } }
         group { scale: rs; pivot: bc_t3, floor(hy + 0.5); text "Display" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: set_pgd; family: "Space Grotesk" } }
         group { scale: rs; pivot: bc_t3, floor(hy + 0.5); text "Glass" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: set_pg; family: "Space Grotesk" } }
         group { scale: rs; pivot: bc_t3, floor(hy + 0.5); text "Style" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: set_pgx; family: "Space Grotesk" } }
@@ -85,6 +85,7 @@ part SettingsPanel {
         group { scale: rs; pivot: bc_t3, floor(hy + 0.5); show: wm_umb; text "Umbriel" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: set_pgw; family: "Space Grotesk" } }
         group { scale: rs; pivot: bc_t3, floor(hy + 0.5); text "Bar" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: set_pgb; family: "Space Grotesk" } }
         group { scale: rs; pivot: bc_t3, floor(hy + 0.5); text "Workspaces" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: set_pgws; family: "Space Grotesk" } }
+        group { scale: rs; pivot: bc_t3, floor(hy + 0.5); text "Updates" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: set_pgu; family: "Space Grotesk" } }
         group { scale: rs; pivot: bc_t3, floor(hy + 0.5); text "About" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: set_pga; family: "Space Grotesk" } }
         group { scale: rs; pivot: bc_t3, floor(hy + 0.5); text "Idle" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: set_pgi; family: "Space Grotesk" } }
         group { scale: rs; pivot: bc_t3, floor(hy + 0.5); text "Greeter" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: set_pgg; family: "Space Grotesk" } }
@@ -141,14 +142,14 @@ part SettingsPanel {
                 let ln_h2 = sl + 14 * pu + m_ln_h2.width * rs + 28 * pu
                 let ln_h3 = sl + 14 * pu + m_ln_h3.width * rs + 28 * pu
                 let ln_h4 = sl + 14 * pu + m_ln_h4.width * rs + 28 * pu
-                line { from: ln_h1, sby + side.h1 * pu; to: sl + 138 * pu, sby + (side.h1 - 0.4) * pu; width: 1.2 * pu; color: mix(ink, mint, clamp(1 - (set_pgb + set_pgws + set_pgk + set_pgo + set_pgt + set_pgl + set_pgd + set_pgn + set_pgi + set_pgg + set_pgh + set_pgw + set_pgs + set_pgv + set_pgy + set_pga), 0, 1)); opacity: 18% + 42% * clamp(1 - (set_pgb + set_pgws + set_pgk + set_pgo + set_pgt + set_pgl + set_pgd + set_pgn + set_pgi + set_pgg + set_pgh + set_pgw + set_pgs + set_pgv + set_pgy + set_pga), 0, 1) }
-                line { from: ln_h1 + 2 * pu, sby + (side.h1 + 0.6) * pu; to: sl + 136 * pu, sby + (side.h1 + 0.8) * pu; width: 0.8 * pu; color: mix(ink, mint, clamp(1 - (set_pgb + set_pgws + set_pgk + set_pgo + set_pgt + set_pgl + set_pgd + set_pgn + set_pgi + set_pgg + set_pgh + set_pgw + set_pgs + set_pgv + set_pgy + set_pga), 0, 1)); opacity: 6% + 16% * clamp(1 - (set_pgb + set_pgws + set_pgk + set_pgo + set_pgt + set_pgl + set_pgd + set_pgn + set_pgi + set_pgg + set_pgh + set_pgw + set_pgs + set_pgv + set_pgy + set_pga), 0, 1) }
+                line { from: ln_h1, sby + side.h1 * pu; to: sl + 138 * pu, sby + (side.h1 - 0.4) * pu; width: 1.2 * pu; color: mix(ink, mint, clamp(1 - (set_pgb + set_pgws + set_pgk + set_pgo + set_pgt + set_pgl + set_pgd + set_pgn + set_pgi + set_pgg + set_pgh + set_pgw + set_pgs + set_pgv + set_pgy + set_pgu + set_pga), 0, 1)); opacity: 18% + 42% * clamp(1 - (set_pgb + set_pgws + set_pgk + set_pgo + set_pgt + set_pgl + set_pgd + set_pgn + set_pgi + set_pgg + set_pgh + set_pgw + set_pgs + set_pgv + set_pgy + set_pgu + set_pga), 0, 1) }
+                line { from: ln_h1 + 2 * pu, sby + (side.h1 + 0.6) * pu; to: sl + 136 * pu, sby + (side.h1 + 0.8) * pu; width: 0.8 * pu; color: mix(ink, mint, clamp(1 - (set_pgb + set_pgws + set_pgk + set_pgo + set_pgt + set_pgl + set_pgd + set_pgn + set_pgi + set_pgg + set_pgh + set_pgw + set_pgs + set_pgv + set_pgy + set_pgu + set_pga), 0, 1)); opacity: 6% + 16% * clamp(1 - (set_pgb + set_pgws + set_pgk + set_pgo + set_pgt + set_pgl + set_pgd + set_pgn + set_pgi + set_pgg + set_pgh + set_pgw + set_pgs + set_pgv + set_pgy + set_pgu + set_pga), 0, 1) }
                 line { from: ln_h2, sby + side.h2 * pu; to: sl + 138 * pu, sby + (side.h2 - 0.4) * pu; width: 1.2 * pu; color: mix(ink, mint, clamp(set_pgb + set_pgws + set_pgk + set_pgo + set_pgt + set_pgl, 0, 1)); opacity: 18% + 42% * clamp(set_pgb + set_pgws + set_pgk + set_pgo + set_pgt + set_pgl, 0, 1) }
                 line { from: ln_h2 + 2 * pu, sby + (side.h2 + 0.6) * pu; to: sl + 136 * pu, sby + (side.h2 + 0.8) * pu; width: 0.8 * pu; color: mix(ink, mint, clamp(set_pgb + set_pgws + set_pgk + set_pgo + set_pgt + set_pgl, 0, 1)); opacity: 6% + 16% * clamp(set_pgb + set_pgws + set_pgk + set_pgo + set_pgt + set_pgl, 0, 1) }
                 line { from: ln_h3, sby + side.h3 * pu; to: sl + 138 * pu, sby + (side.h3 - 0.4) * pu; width: 1.2 * pu; color: mix(ink, mint, clamp(set_pgd + set_pgn + set_pgi + set_pgg, 0, 1)); opacity: 18% + 42% * clamp(set_pgd + set_pgn + set_pgi + set_pgg, 0, 1) }
                 line { from: ln_h3 + 2 * pu, sby + (side.h3 + 0.6) * pu; to: sl + 136 * pu, sby + (side.h3 + 0.8) * pu; width: 0.8 * pu; color: mix(ink, mint, clamp(set_pgd + set_pgn + set_pgi + set_pgg, 0, 1)); opacity: 6% + 16% * clamp(set_pgd + set_pgn + set_pgi + set_pgg, 0, 1) }
-                line { from: ln_h4, sby + side.h4 * pu; to: sl + 138 * pu, sby + (side.h4 - 0.4) * pu; width: 1.2 * pu; color: mix(ink, mint, clamp(set_pgh + set_pgw + set_pgs + set_pgv + set_pgy + set_pga, 0, 1)); opacity: 18% + 42% * clamp(set_pgh + set_pgw + set_pgs + set_pgv + set_pgy + set_pga, 0, 1) }
-                line { from: ln_h4 + 2 * pu, sby + (side.h4 + 0.6) * pu; to: sl + 136 * pu, sby + (side.h4 + 0.8) * pu; width: 0.8 * pu; color: mix(ink, mint, clamp(set_pgh + set_pgw + set_pgs + set_pgv + set_pgy + set_pga, 0, 1)); opacity: 6% + 16% * clamp(set_pgh + set_pgw + set_pgs + set_pgv + set_pgy + set_pga, 0, 1) }
+                line { from: ln_h4, sby + side.h4 * pu; to: sl + 138 * pu, sby + (side.h4 - 0.4) * pu; width: 1.2 * pu; color: mix(ink, mint, clamp(set_pgh + set_pgw + set_pgs + set_pgv + set_pgy + set_pgu + set_pga, 0, 1)); opacity: 18% + 42% * clamp(set_pgh + set_pgw + set_pgs + set_pgv + set_pgy + set_pgu + set_pga, 0, 1) }
+                line { from: ln_h4 + 2 * pu, sby + (side.h4 + 0.6) * pu; to: sl + 136 * pu, sby + (side.h4 + 0.8) * pu; width: 0.8 * pu; color: mix(ink, mint, clamp(set_pgh + set_pgw + set_pgs + set_pgv + set_pgy + set_pgu + set_pga, 0, 1)); opacity: 6% + 16% * clamp(set_pgh + set_pgw + set_pgs + set_pgv + set_pgy + set_pgu + set_pga, 0, 1) }
                 //  The thumb on the open page: the pickers' (SetPick) — the accent, pencil-shaded, in its own crooked outline — standing between its two edges, which
                 //  travel apart (sb_ld quick, sb_tl late), so it stretches over the rows between the old page and the new one, narrows a little, and gathers.
                 let sbt.a = sby + (min(sb_ld, sb_tl) - 14) * pu
@@ -163,15 +164,15 @@ part SettingsPanel {
                 shader fillstyle { at: sl + 75 * pu - sbt.w / 2, sbt.cy - sbt.h; size: sbt.w, 2 * sbt.h; values: 0.1 * sbt.h, sbt.w - 0.1 * sbt.h, 0.8 * sbt.h, min(sbt.h / 2, 11 * pu) - 0.1 * sbt.h, pn_fill_i, if(side_wheel.hover > 0.02, floor(time * 5 * pn_rate), 0), (0.18 + 0.25 * side_wheel.hover) * pn_wob * pu, pu; colors: mint; opacity: pn_hatch * 0.32 * (1 - dd_k); show: pn_fill_i > 0 and dd_k < 0.998 }
                 PPillOutline(sl + 75 * pu, sbt.cy, sbt.w, sbt.h, min(sbt.h / 2, 11 * pu), side_wheel.hover, 1, pu)
                 group {
-                    opacity: 65% + 35% * (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1))
+                    opacity: 65% + 35% * (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1))
                     pivot: sl + 30 * pu, sby + side.wp * pu
-                    scale: 1 + 0.28 * (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) + 0.03 * (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) * sin(floor(time * 5 * pn_rate) * 47)
-                    move: (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) * 0.6 * pu * sin(floor(time * 5 * pn_rate) * 53 + 40), (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) * 0.6 * pu * sin(floor(time * 5 * pn_rate) * 61)
-                    box { at: sl + 30 * pu, sby + side.wp * pu; size: 13 * pu, 10 * pu; corner: 2 * pu; stroke: 1.3 * pu; color: mix(mint, ink, clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) }
-                    path { at: sl + 30 * pu, sby + side.wp * pu; color: mix(mint, ink, clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)); move -5 * pu, 3 * pu; line -1.5 * pu, -1 * pu; line 1 * pu, 1.5 * pu; line 2.5 * pu, -1.5 * pu; line 5 * pu, 3 * pu; close }
-                    ellipse { at: sl + 33 * pu, sby + (side.wp - 3) * pu; radius: 1.2 * pu; color: mix(mint, ink, clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) }
+                    scale: 1 + 0.28 * (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) + 0.03 * (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) * sin(floor(time * 5 * pn_rate) * 47)
+                    move: (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) * 0.6 * pu * sin(floor(time * 5 * pn_rate) * 53 + 40), (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) * 0.6 * pu * sin(floor(time * 5 * pn_rate) * 61)
+                    box { at: sl + 30 * pu, sby + side.wp * pu; size: 13 * pu, 10 * pu; corner: 2 * pu; stroke: 1.3 * pu; color: mix(mint, ink, clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) }
+                    path { at: sl + 30 * pu, sby + side.wp * pu; color: mix(mint, ink, clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)); move -5 * pu, 3 * pu; line -1.5 * pu, -1 * pu; line 1 * pu, 1.5 * pu; line 2.5 * pu, -1.5 * pu; line 5 * pu, 3 * pu; close }
+                    ellipse { at: sl + 33 * pu, sby + (side.wp - 3) * pu; radius: 1.2 * pu; color: mix(mint, ink, clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) }
                 }
-                group { scale: rs * (1 + side.gr * (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1))); pivot: floor(sl + side.tx * pu + 0.5), floor(sby + side.wp * pu + 0.5); text "Wallpaper" { at: floor(sl + side.tx * pu + 0.5), floor(sby + side.wp * pu + 0.5); anchor: left center; size: side.fs; weight: 600; color: mix(mint, ink, clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)); opacity: 100% - 15% * clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1); family: "Space Grotesk" } }
+                group { scale: rs * (1 + side.gr * (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1))); pivot: floor(sl + side.tx * pu + 0.5), floor(sby + side.wp * pu + 0.5); text "Wallpaper" { at: floor(sl + side.tx * pu + 0.5), floor(sby + side.wp * pu + 0.5); anchor: left center; size: side.fs; weight: 600; color: mix(mint, ink, clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)); opacity: 100% - 15% * clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1); family: "Space Grotesk" } }
                 //  Glass: a pane with a highlight across its corner.
                 group {
                     opacity: 65% + 35% * set_pg
@@ -289,6 +290,18 @@ part SettingsPanel {
                 group { scale: rs * (1 + side.gr * set_pgw); pivot: floor(sl + side.tx * pu + 0.5), floor(sby + side.wm * pu + 0.5); show: wm_umb; text "Umbriel" { at: floor(sl + side.tx * pu + 0.5), floor(sby + side.wm * pu + 0.5); anchor: left center; size: side.fs; weight: 600; width: (102 * pu) / rs; lines: 1; color: mix(ink, mint, set_pgw); opacity: 85% + 15% * set_pgw; family: "Space Grotesk" } }
                 zone box side_wm { at: sl + 75 * pu, sby + side.wm * pu; size: 134 * pu, 28 * pu; corner: 10 * pu; cursor: pointer; show: wm_pwm or wm_umb; active: sby + side.wm * pu - side.off > sby and sby + side.wm * pu - side.off < sby + set.h * pu }
                 on press side_wm { set_page = pg_wm }
+                //  Updates: a downward arrow into a tray, with an amber dot when an update is waiting.
+                group {
+                    opacity: 65% + 35% * set_pgu
+                    pivot: sl + 30 * pu, sby + side.up * pu
+                    scale: 1 + 0.28 * set_pgu + 0.03 * set_pgu * sin(floor(time * 5 * pn_rate) * 47)
+                    move: set_pgu * 0.6 * pu * sin(floor(time * 5 * pn_rate) * 53 + 40), set_pgu * 0.6 * pu * sin(floor(time * 5 * pn_rate) * 61)
+                    line { from: sl + 30 * pu, sby + (side.up - 6) * pu; to: sl + 30 * pu, sby + (side.up + 2.5) * pu; width: 1.4 * pu; color: mix(ink, mint, set_pgu) }
+                    path { at: sl + 30 * pu, sby + side.up * pu; stroke: 1.4 * pu; color: mix(ink, mint, set_pgu); move -3.5 * pu, -0.5 * pu; line 0, 3 * pu; line 3.5 * pu, -0.5 * pu }
+                    path { at: sl + 30 * pu, sby + side.up * pu; stroke: 1.3 * pu; color: mix(ink, mint, set_pgu); move -6 * pu, 3.5 * pu; line -6 * pu, 6 * pu; line 6 * pu, 6 * pu; line 6 * pu, 3.5 * pu }
+                }
+                group { scale: rs * (1 + side.gr * set_pgu); pivot: floor(sl + side.tx * pu + 0.5), floor(sby + side.up * pu + 0.5); text "Updates" { at: floor(sl + side.tx * pu + 0.5), floor(sby + side.up * pu + 0.5); anchor: left center; size: side.fs; weight: 600; color: mix(ink, mint, set_pgu); opacity: 85% + 15% * set_pgu; family: "Space Grotesk" } }
+                ellipse { show: about_behind > 0; at: sl + 128 * pu, sby + side.up * pu; radius: 3.5 * pu; color: #f5a524 }
                 //  About: an i in a circle.
                 group {
                     opacity: 65% + 35% * set_pga
@@ -403,6 +416,8 @@ part SettingsPanel {
                 on press side_nt2 { set_page = pg_nt }
                 zone box side_sy { at: sl + 75 * pu, sby + side.mon * pu; size: 134 * pu, 28 * pu; corner: 10 * pu; cursor: pointer; active: sby + side.mon * pu - side.off > sby and sby + side.mon * pu - side.off < sby + set.h * pu }
                 on press side_sy { set_page = pg_sys }
+                zone box side_up { at: sl + 75 * pu, sby + side.up * pu; size: 134 * pu, 28 * pu; corner: 10 * pu; cursor: pointer; active: sby + side.up * pu - side.off > sby and sby + side.up * pu - side.off < sby + set.h * pu }
+                on press side_up { set_page = pg_updates }
                 zone box side_ab { at: sl + 75 * pu, sby + side.ab * pu; size: 134 * pu, 28 * pu; corner: 10 * pu; cursor: pointer; active: sby + side.ab * pu - side.off > sby and sby + side.ab * pu - side.off < sby + set.h * pu }
                 on press side_ab { set_page = pg_about }
                 zone box side_hy { at: sl + 75 * pu, sby + side.hy * pu; size: 134 * pu, 28 * pu; corner: 10 * pu; cursor: pointer; show: wm_hypr or wm_niri; active: sby + side.hy * pu - side.off > sby and sby + side.hy * pu - side.off < sby + set.h * pu }
@@ -440,6 +455,8 @@ part SettingsPanel {
         include "nightmode.plm"
         include "idle.plm"
         include "greeter.plm"
+
+        include "updates.plm"
 
         //  The About page: the build (this shell's commit and pleamar's version) and the way to update it.
         //  Checking is a `git fetch`, updating a `git pull --ff-only`, and after that the shell starts again.

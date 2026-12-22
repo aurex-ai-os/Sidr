@@ -7,8 +7,8 @@ hl.unbind("SUPER + Space")
 hl.bind("SUPER + Space", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit launch_toggle\""))
 
 -- SUPER + SHIFT + Space opens or closes Settings.
-hl.unbind("SUPER + SHIFT + Space")
-hl.bind("SUPER + SHIFT + Space", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit settings_toggle\""))
+hl.unbind("SUPER + I")
+hl.bind("SUPER + I", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit settings_toggle\""))
 
 -- SUPER + L locks with the pleamar lock screen.
 hl.unbind("SUPER + L")

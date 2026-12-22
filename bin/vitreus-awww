@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+FILE="${1:?Usage: vitreus-awww <image-or-video> [awww img options...]}"
+shift
+
+if [[ "${FILE,,}" == *.mp4 ]]; then
+    CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/awww-webp"
+    mkdir -p "$CACHE_DIR"
+    HASH=$(sha256sum -- "$FILE" | cut -d' ' -f1)
+    WEBP="$CACHE_DIR/$HASH.webp"
+
+    if [[ ! -s "$WEBP" ]]; then
+        TEMP_WEBP="$CACHE_DIR/.$HASH.$$.webp"
+        trap 'rm -f -- "$TEMP_WEBP"' EXIT
+        ffmpeg -y -loglevel error -i "$FILE" -an -vcodec libwebp_anim -filter:v 'fps=30' -q:v 75 -loop 0 "$TEMP_WEBP"
+        mv -f -- "$TEMP_WEBP" "$WEBP"
+        trap - EXIT
+    fi
+
+    printf '%s\n' "$FILE" > "$WEBP.source"
+    FILE="$WEBP"
+fi
+
+# A video wallpaper uses mpvpaper only for formats awww cannot animate directly.
+# Clear any old overlay before awww takes ownership of the desktop background.
+pkill -x mpvpaper 2>/dev/null || true
+exec awww img "$FILE" "$@"

@@ -1,0 +1,95 @@
+part Updates {
+        //  The Updates & Changelog page (System): shows whether a new Sidr update is waiting,
+        //  warns with an Install button, and lists both incoming (new) updates and past installed commits.
+        group {
+            show: set_pgu > 0.01
+            opacity: set_pgu
+            let upd.row_h = 62
+            let upd.list_top = 152
+            let upd.h = upd.list_top + max(1, upd_log.count) * upd.row_h + 24
+            let upd.sc = clamp(upd_scroll, 0, max(0, upd.h - set.h))
+            let upd.off = floor(upd.sc * pu + 0.5)
+            let upd.max = max(0, upd.h - set.h)
+            let upd.warn = if(about_behind > 0, 1, 0)
+            let upd.amber = #f5a524
+
+            clip box { at: spx + 224 * pw, sby + set.h / 2 * pu; size: 456 * pw, set.h * pu }
+            zone box upd_wheel { at: spx + 219 * pw, sby + set.h / 2 * pu; size: 446 * pw, set.h * pu }
+            on scroll upd_wheel { upd_scroll_to = clamp(upd_scroll_to - wheel * 48, 0, upd.max) }
+            on scroll_down while panel == settings and set_page == pg_updates and scroll_pick != 0 { upd_scroll_to = clamp(upd_scroll_to + 320, 0, upd.max) }
+            on scroll_up while panel == settings and set_page == pg_updates and scroll_pick != 0 { upd_scroll_to = clamp(upd_scroll_to - 320, 0, upd.max) }
+
+            group {
+                move: 0, -upd.off
+
+                //  Top status & actions card: highlights in amber when a new update is ready to install.
+                body { color: mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k); opacity: (obs) * (1 - dd_k); border: 2.4 * pu * dd_k, ink; shadow: 0, 2 * pu, 7 * pu, 40% * (1 - dd_k), #000000; show: obs > 0.004; box { at: spx + 219 * pw, sby + 68 * pu; size: 438 * pw, 112 * pu; corner: 14 * pu } }
+                DdCard(spx + 219 * pw, sby + 68 * pu, 438 * pw, 112 * pu, 199.5, mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k), (obs) * dd_k, pu) { show: dd_k > 0.004 and (obs > 0.004) }
+                box { at: spx + 219 * pw, sby + 68 * pu; size: 438 * pw, 112 * pu; corner: 14 * pu; color: obsidian; opacity: card_fill * (1 - obs) }
+                box { at: spx + 219 * pw, sby + 68 * pu; size: 438 * pw, 112 * pu; corner: 14 * pu; color: mix(ink, upd.amber, upd.warn); opacity: (veil + 0.08 * upd.warn) * (1 - obs) }
+                box { at: spx + 219 * pw, sby + 68 * pu; size: 438 * pw, 112 * pu; corner: 14 * pu; stroke: (1 + 0.6 * upd.warn) * pu; color: mix(ink, upd.amber, upd.warn); opacity: (hair + 0.45 * upd.warn) * (1 - dd_k) }
+
+                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 28 * pu + 0.5); text "UPDATES & CHANGELOG" { at: floor(spx + 14 * pw + 0.5), floor(sby + 28 * pu + 0.5); anchor: left center; size: 13.5; weight: 700; color: mix(faint, upd.amber, upd.warn); family: "Space Grotesk" } }
+                group { scale: rs; pivot: floor(spx + 424 * pw + 0.5), floor(sby + 28 * pu + 0.5); text upd_summary { at: floor(spx + 424 * pw + 0.5), floor(sby + 28 * pu + 0.5); anchor: right center; size: 13; weight: 600; color: mix(faint, mint, upd.warn); family: "Space Grotesk" } }
+
+                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 53 * pu + 0.5); text about_msg { at: floor(spx + 14 * pw + 0.5), floor(sby + 53 * pu + 0.5); anchor: left center; size: 16.5; weight: 600; width: (410 * pw) / rs; lines: 1; color: mix(ink, upd.amber, upd.warn); family: "Space Grotesk" } }
+                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 71 * pu + 0.5); text about_commit { at: floor(spx + 14 * pw + 0.5), floor(sby + 71 * pu + 0.5); anchor: left center; size: 12.5; width: (410 * pw) / rs; lines: 1; color: faint; family: "Space Grotesk" } }
+
+                //  Check for updates
+                box { at: spx + 78 * pw, sby + 99 * pu; size: 128 * pu, 24 * pu; corner: (12 * pu) * (1 - 0.85 * dd_k); color: ink; opacity: if(about_busy, 5%, 8% + 10% * upd_chk_hit.hover) }
+                PPillOutline(spx + 78 * pw, sby + 99 * pu, 128 * pu, 24 * pu, 12 * pu, upd_chk_hit.hover, clamp(3 * (if(about_busy, 5%, 8% + 10% * upd_chk_hit.hover)), 0, 1), pu)
+                group { scale: rs; pivot: floor(spx + 78 * pw + 0.5), floor(sby + 99 * pu + 0.5); text "Check updates" { at: floor(spx + 78 * pw + 0.5), floor(sby + 99 * pu + 0.5); anchor: center; align: center; size: 15; weight: 600; width: (124 * pw) / rs; lines: 1; color: ink; opacity: if(about_busy, 40%, 88%); family: "Space Grotesk" } }
+                zone box upd_chk_hit { at: spx + 78 * pw, sby + 99 * pu; size: 130 * pu, 26 * pu; corner: 13 * pu; cursor: pointer; active: not about_busy and (sby + 99 * pu) - upd.off > sby and (sby + 99 * pu) - upd.off < sby + set.h * pu }
+                on press upd_chk_hit { emit about_check }
+
+                //  Install update & restart
+                box { at: spx + 219 * pw, sby + 99 * pu; size: 128 * pu, 24 * pu; corner: (12 * pu) * (1 - 0.85 * dd_k); color: mix(mint, upd.amber, upd.warn); opacity: if(about_behind > 0 and not about_busy, 28% + 14% * upd_inst_hit.hover, 6%) }
+                PPillOutline(spx + 219 * pw, sby + 99 * pu, 128 * pu, 24 * pu, 12 * pu, upd_inst_hit.hover, clamp(3 * (if(about_behind > 0 and not about_busy, 28% + 14% * upd_inst_hit.hover, 6%)), 0, 1), pu)
+                group { scale: rs; pivot: floor(spx + 219 * pw + 0.5), floor(sby + 99 * pu + 0.5); text "Install update" { at: floor(spx + 219 * pw + 0.5), floor(sby + 99 * pu + 0.5); anchor: center; align: center; size: 15; weight: 700; width: (124 * pw) / rs; lines: 1; color: mix(mint, upd.amber, upd.warn); opacity: if(about_behind > 0 and not about_busy, 100%, 35%); family: "Space Grotesk" } }
+                zone box upd_inst_hit { at: spx + 219 * pw, sby + 99 * pu; size: 130 * pu, 26 * pu; corner: 13 * pu; cursor: pointer; active: about_behind > 0 and not about_busy and (sby + 99 * pu) - upd.off > sby and (sby + 99 * pu) - upd.off < sby + set.h * pu }
+                on press upd_inst_hit { emit about_update }
+
+                //  Restart shell
+                box { at: spx + 360 * pw, sby + 99 * pu; size: 128 * pu, 24 * pu; corner: (12 * pu) * (1 - 0.85 * dd_k); color: ink; opacity: if(about_restarting, 5%, 8% + 10% * upd_rst_hit.hover) }
+                PPillOutline(spx + 360 * pw, sby + 99 * pu, 128 * pu, 24 * pu, 12 * pu, upd_rst_hit.hover, clamp(3 * (if(about_restarting, 5%, 8% + 10% * upd_rst_hit.hover)), 0, 1), pu)
+                group { scale: rs; pivot: floor(spx + 360 * pw + 0.5), floor(sby + 99 * pu + 0.5); text "Restart shell" { at: floor(spx + 360 * pw + 0.5), floor(sby + 99 * pu + 0.5); anchor: center; align: center; size: 15; weight: 600; width: (124 * pw) / rs; lines: 1; color: ink; opacity: if(about_restarting, 40%, 88%); family: "Space Grotesk" } }
+                zone box upd_rst_hit { at: spx + 360 * pw, sby + 99 * pu; size: 130 * pu, 26 * pu; corner: 13 * pu; cursor: pointer; active: not about_restarting and (sby + 99 * pu) - upd.off > sby and (sby + 99 * pu) - upd.off < sby + set.h * pu }
+                on press upd_rst_hit { emit about_restart }
+
+                //  Changelog header
+                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 139 * pu + 0.5); text "NEW & PAST UPDATES" { at: floor(spx + 14 * pw + 0.5), floor(sby + 139 * pu + 0.5); anchor: left center; size: 13; weight: 700; color: faint; family: "Space Grotesk" } }
+                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 185 * pu + 0.5); show: upd_log.count == 0; text "Checking commit changelog…" { at: floor(spx + 14 * pw + 0.5), floor(sby + 185 * pu + 0.5); anchor: left center; size: 14.5; color: faint; family: "Space Grotesk" } }
+
+                //  Each update entry (new remote commits first with amber NEW badge, then installed past commits).
+                repeat i in 0..30 {
+                    let urt = upd.list_top + i * upd.row_h
+                    let urc = urt + 27
+                    let urn = if(upd_log.$i.is_new, 1, 0)
+                    group {
+                        show: i < upd_log.count
+                        body { color: mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k); opacity: (obs) * (1 - dd_k); border: 2.4 * pu * dd_k, ink; shadow: 0, 2 * pu, 7 * pu, 40% * (1 - dd_k), #000000; show: obs > 0.004; box { at: spx + 219 * pw, sby + urc * pu; size: 438 * pw, 54 * pu; corner: 12 * pu } }
+                        DdCard(spx + 219 * pw, sby + urc * pu, 438 * pw, 54 * pu, 231.5, mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k), (obs) * dd_k, pu) { show: dd_k > 0.004 and (obs > 0.004) }
+                        box { at: spx + 219 * pw, sby + urc * pu; size: 438 * pw, 54 * pu; corner: 12 * pu; color: obsidian; opacity: card_fill * (1 - obs) }
+                        box { at: spx + 219 * pw, sby + urc * pu; size: 438 * pw, 54 * pu; corner: 12 * pu; color: mix(ink, upd.amber, urn); opacity: (veil + 0.07 * urn) * (1 - obs) }
+                        box { at: spx + 219 * pw, sby + urc * pu; size: 438 * pw, 54 * pu; corner: 12 * pu; stroke: 1 * pu; color: mix(ink, upd.amber, urn); opacity: (hair + 0.35 * urn) * (1 - dd_k) }
+
+                        //  Status pill: NEW (amber) or PAST (muted)
+                        box { at: spx + 36 * pw, sby + (urt + 17) * pu; size: 44 * pu, 16 * pu; corner: 8 * pu; color: mix(ink, upd.amber, urn); opacity: 12% + 18% * urn }
+                        group { scale: rs; pivot: floor(spx + 36 * pw + 0.5), floor(sby + (urt + 17) * pu + 0.5); text if(upd_log.$i.is_new, "NEW", "PAST") { at: floor(spx + 36 * pw + 0.5), floor(sby + (urt + 17) * pu + 0.5); anchor: center; align: center; size: 10.5; weight: 700; color: mix(faint, upd.amber, urn); family: "Space Grotesk" } }
+
+                        //  Short commit hash & date
+                        group { scale: rs; pivot: floor(spx + 66 * pw + 0.5), floor(sby + (urt + 17) * pu + 0.5); text upd_log.$i.meta { at: floor(spx + 66 * pw + 0.5), floor(sby + (urt + 17) * pu + 0.5); anchor: left center; size: 11.5; weight: 600; width: (350 * pw) / rs; lines: 1; color: faint; family: "Space Grotesk" } }
+
+                        //  Commit message / changelog line
+                        group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + (urt + 38) * pu + 0.5); text upd_log.$i.title { at: floor(spx + 14 * pw + 0.5), floor(sby + (urt + 38) * pu + 0.5); anchor: left center; size: 14.5; weight: 600; width: (410 * pw) / rs; lines: 1; color: ink; family: "Space Grotesk" } }
+                    }
+                }
+            }
+
+            //  Scroll thumb & "More" cue
+            let upd.sh = max(28 * pu, set.h * pu * set.h / max(set.h, upd.h))
+            let upd.sy = sby + (set.h * pu - upd.sh) * (upd.sc / max(1, upd.max))
+            box { show: upd.max > 4; at: spx + 446 * pw, upd.sy + upd.sh / 2; size: 4 * pu, upd.sh; corner: 2 * pu; color: ink; opacity: 22% }
+            group { show: upd.max > 4 and upd.sc < upd.max - 8; scale: rs; pivot: floor(spx + 424 * pw + 0.5), floor(sby + (set.h - 14) * pu + 0.5); text "More" { at: floor(spx + 424 * pw + 0.5), floor(sby + (set.h - 14) * pu + 0.5); anchor: right center; size: 11; weight: 700; color: faint; opacity: 75%; family: "Space Grotesk" } }
+        }
+}

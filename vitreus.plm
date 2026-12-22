@@ -87,7 +87,7 @@ scene Vitreus {
     //  moving paints nothing, so a cap only ever slowed what was moving (the notches, the drawers, the bar's hovers each needed an exemption from the old 12 a second).
     surface { size: full, full; anchor: bar_anchor; margin: 0; level: top, overlay while panel == launch or panel == settings or panel == volume or panel == notif; reserve: 62 while bar_anchor == top and not bar_frame and bar_size > 0.995 and bar_size < 1.005 and not bar_ah; rate: 480, 120 while bar_fps == 120 and not (media.playing and (fw_on or (bar_beat and panel == none and lm < 0.5 and sg < 0.5))) and not sky.calm, 60 while ((media.playing and (fw_on or (bar_beat and panel == none and lm < 0.5 and sg < 0.5))) or bar_fps == 60) and not sky.calm, 30 while sky.calm; screens: each max 1; open: sb > 0.5 or bar_others; keyboard: on_demand while (panel != none and panel != volume and panel != notif) or wp_picker_open or ov_open or pk_open or desk_kb or (desk_open and ws_empty) or (((cdk_hot > 0.5 and cdk_ga > 0.5) or cdk_down > 0.5) and ws_empty) or dash_open or (axf_on and ax_open) or ph_any > 0 }
     permissions { services: "say:*", "files", "files.write", "files.remove", "auth", "clock", "clock.seconds", "thumbnails", "thumbnails.*", "audio", "audio.*", "window", "window.activate", "media", "media.*", "workspaces", "workspaces.focus", "brightness", "brightness.*", "battery", "network", "network.*", "bluetooth", "bluetooth.*", "apps", "tray", "tray.*", "notifications", "notifications.*"
-                  run: "timeout 15 pw-play", "git", "fc-list", "fc-match", "pleamar", "fuser", "ps", "pleamar-update", "locale", "cava", "playerctl", "curl", "notify-send", "which", "pgrep", "pkill", "systemctl", "hyprctl", "umbriel", "socat", "printenv", "awww", "iris", "cp", "cmp", "ls", "xdg-user-dir", "mv", "gio", "niri", "magick", "grim", "mkdir", "bluetoothctl", "nmcli", "busctl", "chmod", "wl-copy", "find", "vitreus-term", "vitreus-themes", "vitreus-palettes", "vitreus-zen", "vitreus-wallhaven", "vitreus-wallscan", "claude", "ollama", "codex", "pacman", "checkupdates", "paru", "yay", "gemini", "cliphist", "stat", "file", "vitreus-clipimg", "grep", "pactl", "sed", "setsid", "powerprofilesctl", "loginctl", "vitreus-polkit-agent", "vitreus-sysmon", "vitreus-xfer", "vitreus-nettraf", "vitreus-watch", "vitreus-addons", "vitreus-sync-addons", "vitreus-eq", "vitreus-keep", "vitreus-inhibit", "pw-play", "ffmpeg", "tesseract", "cat", "date", "udevadm", "vitreus-battery", "vitreus-greeter", "test", "wl-paste", "ffprobe", "nordvpn", "vitreus-vpn-split", "yt-dlp", "wlr-randr", "vitreus-calsync", "vitreus-lyrics", "vitreus-mail", "vitreus-umbriel" }
+                  run: "timeout 15 pw-play", "git", "fc-list", "fc-match", "pleamar", "fuser", "ps", "pleamar-update", "locale", "cava", "playerctl", "curl", "notify-send", "which", "pgrep", "pkill", "systemctl", "hyprctl", "umbriel", "socat", "printenv", "awww", "vitreus-awww", "iris", "cp", "cmp", "ls", "xdg-user-dir", "mv", "gio", "niri", "magick", "grim", "mkdir", "bluetoothctl", "nmcli", "busctl", "chmod", "wl-copy", "find", "vitreus-term", "vitreus-themes", "vitreus-palettes", "vitreus-zen", "vitreus-wallhaven", "vitreus-wallscan", "claude", "ollama", "codex", "pacman", "checkupdates", "paru", "yay", "gemini", "cliphist", "stat", "file", "vitreus-clipimg", "grep", "pactl", "sed", "setsid", "powerprofilesctl", "loginctl", "vitreus-polkit-agent", "vitreus-sysmon", "vitreus-xfer", "vitreus-nettraf", "vitreus-watch", "vitreus-addons", "vitreus-sync-addons", "vitreus-eq", "vitreus-keep", "vitreus-inhibit", "pw-play", "ffmpeg", "tesseract", "cat", "date", "udevadm", "vitreus-battery", "vitreus-greeter", "test", "wl-paste", "ffprobe", "nordvpn", "vitreus-vpn-split", "yt-dlp", "wlr-randr", "vitreus-calsync", "vitreus-lyrics", "vitreus-mail", "vitreus-umbriel" }
 
     model wifi_nets max 16 { ssid: text; strength: number; secure: bool; known: bool; active: bool; band: number; bands: text; bandw: number; chan: number; rate: number; sec: text; busy: number }
     model bat_devs max 6 { name: text; level: number }
@@ -868,7 +868,7 @@ scene Vitreus {
     event controls_toggle ->        // from a key bind: open or close the Control Center, on the focused monitor (logic/panel_monitor.luau)
     //  The pages of the settings panel, and how far the second is in (for the sidebar's highlight and the
     //  panel's height, which follows the page).
-    fact set_page: pg_wall | pg_glass | pg_disp | pg_bar | pg_ws | pg_night | pg_hypr | pg_about | pg_sys | pg_nt | pg_lock | pg_wm | pg_vpn | pg_clock | pg_theme | pg_keys | pg_addons | pg_idle | pg_greeter | pg_style = pg_wall
+    fact set_page: pg_wall | pg_glass | pg_disp | pg_bar | pg_ws | pg_night | pg_hypr | pg_about | pg_updates | pg_sys | pg_nt | pg_lock | pg_wm | pg_vpn | pg_clock | pg_theme | pg_keys | pg_addons | pg_idle | pg_greeter | pg_style = pg_wall
     fact scroll_pick = -1           // which area PageUp/PageDown scroll in Settings: -1 none yet (the page), 0 the menu, 1 the page, 2 an open list's bar
     //  The Bar page: which monitors the bar is on, one or two (logic/bar_monitors.luau). `bar_sel.i` is whether monitor tile i is chosen, and `bar_rest`
     //  whether some plugged-in monitor is not (the ones that can keep the frame alone).
@@ -1211,6 +1211,9 @@ scene Vitreus {
     fact ad_scroll_to = 0
     prop ad_scroll = 0 ~quick
     follow ad_scroll = ad_scroll_to
+    fact upd_scroll_to = 0
+    prop upd_scroll = 0 ~quick
+    follow upd_scroll = upd_scroll_to
     event addons_refresh ->
     event addon_toggle ->
     event addon_del ->                // the bin on the card of one of the user's own add-ons (logic/addons.luau)
@@ -2170,6 +2173,7 @@ scene Vitreus {
     prop set_pgd = 0 ~calm
     prop set_pgh = 0 ~calm
     prop set_pga = 0 ~calm
+    prop set_pgu = 0 ~calm
     prop set_pgn = 0 ~calm
     prop set_pgs = 0 ~calm
     prop set_pgt = 0 ~calm
@@ -2300,6 +2304,7 @@ scene Vitreus {
     follow set_pgh = if(set_page == pg_hypr, 1, 0)
     follow set_pgb = if(set_page == pg_bar, 1, 0)
     follow set_pga = if(set_page == pg_about, 1, 0)
+    follow set_pgu = if(set_page == pg_updates, 1, 0)
     follow set_pgn = if(set_page == pg_night, 1, 0)
     follow set_pgs = if(set_page == pg_sys, 1, 0)
     follow set_pgt = if(set_page == pg_nt, 1, 0)
@@ -2458,6 +2463,8 @@ scene Vitreus {
     fact about_count = true         // an update also downloads one empty file from the latest GitHub release, so its download count says how many update (About's switch)
     prop about_count_k = 1 ~pop
     follow about_count_k = if(about_count, 1, 0)
+    text upd_summary = ""
+    model upd_log max 30 { title: text; meta: text; is_new: bool }
     //  Night mode (Settings > Night mode): a warm tint over the whole screen, made by Hyprland's screen shader (see the
     //  logic), by hand or on a schedule.
     fact idle_lock = 5                  // Settings > Idle: minutes before the lock, the screen going dark and sleep (0 = never); logic/idle.luau
@@ -3535,8 +3542,8 @@ scene Vitreus {
     follow vm = if(vm_open and panel == controls, 1, 0)
     follow mvis = if(mixer.count > 0 or vm_open, 1, 0)
     //  launch_toggle and settings_toggle are handled by the logic (logic/panel_monitor.luau): it opens them on the focused monitor.
-    on change panel { wp_scroll_to = 0; wpd_open = false; grd_open = false; font_dd_open = false; dd_open = false; vm_open = false; panel_sub = none; disp_res_open = false; disp_scroll_to = 0; sm_scroll_to = 0; nt_scroll_to = 0; lk_scroll_to = 0; hy_scroll_to = 0; gl_scroll_to = 0; br_scroll_to = 0; wsg_scroll_to = 0; sty_scroll_to = 0; ck_scroll_to = 0; ad_scroll_to = 0; wm_scroll_to = 0; kb_scroll_to = 0; vpn_scroll_to = 0 }
-    on change set_page { wh_dd = false; wp_scroll_to = 0; font_dd_open = false; disp_res_open = false; disp_scroll_to = 0; sm_scroll_to = 0; nt_scroll_to = 0; lk_scroll_to = 0; gl_scroll_to = 0; br_scroll_to = 0; wsg_scroll_to = 0; sty_scroll_to = 0; ck_scroll_to = 0; ad_scroll_to = 0; wm_scroll_to = 0; kb_scroll_to = 0; vpn_scroll_to = 0; vpn_arm = -1 }
+    on change panel { wp_scroll_to = 0; wpd_open = false; grd_open = false; font_dd_open = false; dd_open = false; vm_open = false; panel_sub = none; disp_res_open = false; disp_scroll_to = 0; sm_scroll_to = 0; nt_scroll_to = 0; lk_scroll_to = 0; hy_scroll_to = 0; gl_scroll_to = 0; br_scroll_to = 0; wsg_scroll_to = 0; sty_scroll_to = 0; ck_scroll_to = 0; ad_scroll_to = 0; upd_scroll_to = 0; wm_scroll_to = 0; kb_scroll_to = 0; vpn_scroll_to = 0 }
+    on change set_page { wh_dd = false; wp_scroll_to = 0; font_dd_open = false; disp_res_open = false; disp_scroll_to = 0; sm_scroll_to = 0; nt_scroll_to = 0; lk_scroll_to = 0; gl_scroll_to = 0; br_scroll_to = 0; wsg_scroll_to = 0; sty_scroll_to = 0; ck_scroll_to = 0; ad_scroll_to = 0; upd_scroll_to = 0; wm_scroll_to = 0; kb_scroll_to = 0; vpn_scroll_to = 0; vpn_arm = -1 }
     //  The Hyprland and Pleamar-WM pages read their settings from the system when they are shown, and only then: reading them on every page change
     //  (a dozen commands and a couple of hundred fact writes) stalled the scene for half a second on each click anywhere in Settings.
     on change set_page while set_page == pg_hypr { emit hy_refresh }
@@ -7340,7 +7347,8 @@ scene Vitreus {
     let side.ky = side.wm + if(wm_pwm or wm_umb, 28, 0)              // the Keybinds row
     let side.vpn = side.ky + if(wm_umb, 0, 28)              // (the Keybinds row is not there on Umbriel: its binds are not read)
     let side.mon = side.vpn + 28
-    let side.last = side.mon
+    let side.up = side.mon + 28
+    let side.last = side.up
     let side.ab = side.last + 28
     let sm.ds = (4 - clamp(sm_mnt.count, 1, 4)) * 38
     let sm.dt = (8 - clamp(sm_tmp.count, 1, 8)) * 24
@@ -7380,7 +7388,7 @@ scene Vitreus {
     let set.h = 480                    // the sidebar's and the page's height: one height for every page, short enough for a 1080 p screen with the Island and the dock (what is longer scrolls)
     //  The sidebar's thumb (the page that is open): the row it is on, followed by its two edges as the pickers' thumb is (SetPick), the leading one
     //  quickly and the trailing one late, so it stretches from the old row to the new one and gathers there.
-    let side.sel = side.wp + (side.gl - side.wp) * if(set_page == pg_glass, 1, 0) + (side.st - side.wp) * if(set_page == pg_style, 1, 0) + (side.dp - side.wp) * if(set_page == pg_disp, 1, 0) + (side.bar - side.wp) * if(set_page == pg_bar, 1, 0) + (side.ws - side.wp) * if(set_page == pg_ws, 1, 0) + (side.nm - side.wp) * if(set_page == pg_night, 1, 0) + (side.hy - side.wp) * if(set_page == pg_hypr, 1, 0) + (side.wm - side.wp) * if(set_page == pg_wm, 1, 0) + (side.mon - side.wp) * if(set_page == pg_sys, 1, 0) + (side.nt - side.wp) * if(set_page == pg_nt, 1, 0) + (side.lk - side.wp) * if(set_page == pg_lock, 1, 0) + (side.vpn - side.wp) * if(set_page == pg_vpn, 1, 0) + (side.ck - side.wp) * if(set_page == pg_clock, 1, 0) + (side.th - side.wp) * if(set_page == pg_theme, 1, 0) + (side.ky - side.wp) * if(set_page == pg_keys, 1, 0) + (side.ao - side.wp) * if(set_page == pg_addons, 1, 0) + (side.id - side.wp) * if(set_page == pg_idle, 1, 0) + (side.gg - side.wp) * if(set_page == pg_greeter, 1, 0) + (side.ab - side.wp) * if(set_page == pg_about, 1, 0)
+    let side.sel = side.wp + (side.gl - side.wp) * if(set_page == pg_glass, 1, 0) + (side.st - side.wp) * if(set_page == pg_style, 1, 0) + (side.dp - side.wp) * if(set_page == pg_disp, 1, 0) + (side.bar - side.wp) * if(set_page == pg_bar, 1, 0) + (side.ws - side.wp) * if(set_page == pg_ws, 1, 0) + (side.nm - side.wp) * if(set_page == pg_night, 1, 0) + (side.hy - side.wp) * if(set_page == pg_hypr, 1, 0) + (side.wm - side.wp) * if(set_page == pg_wm, 1, 0) + (side.mon - side.wp) * if(set_page == pg_sys, 1, 0) + (side.nt - side.wp) * if(set_page == pg_nt, 1, 0) + (side.lk - side.wp) * if(set_page == pg_lock, 1, 0) + (side.vpn - side.wp) * if(set_page == pg_vpn, 1, 0) + (side.ck - side.wp) * if(set_page == pg_clock, 1, 0) + (side.th - side.wp) * if(set_page == pg_theme, 1, 0) + (side.ky - side.wp) * if(set_page == pg_keys, 1, 0) + (side.ao - side.wp) * if(set_page == pg_addons, 1, 0) + (side.id - side.wp) * if(set_page == pg_idle, 1, 0) + (side.gg - side.wp) * if(set_page == pg_greeter, 1, 0) + (side.up - side.wp) * if(set_page == pg_updates, 1, 0) + (side.ab - side.wp) * if(set_page == pg_about, 1, 0)
     prop sb_ld = 42 ~76ms
     prop sb_tl = 42 ~238ms
     follow sb_ld = side.sel
@@ -10787,7 +10795,7 @@ scene Vitreus {
     //  While a page is really scrolling, the pills step aside. Each page has its own scroll
     //  spring (`wp_scroll`) chasing its target (`wp_scroll_to`): while any of them is behind,
     //  something is moving, and this follows it with no clocks or timers.
-    let ph_move = abs(ad_scroll - ad_scroll_to) + abs(disp_scroll - disp_scroll_to) + abs(wm_scroll - wm_scroll_to) + abs(kb_scroll - kb_scroll_to) + abs(ck_scroll - ck_scroll_to) + abs(gl_scroll - gl_scroll_to) + abs(hy_scroll - hy_scroll_to) + abs(br_scroll - br_scroll_to) + abs(wp_scroll - wp_scroll_to) + abs(lk_scroll - lk_scroll_to) + abs(th_scroll - th_scroll_to) + abs(side_scroll - side_scroll_to) + abs(wsg_scroll - wsg_scroll_to) + abs(sty_scroll - sty_scroll_to) + abs(sm_scroll - sm_scroll_to) + abs(vpn_scroll - vpn_scroll_to) + abs(nt_scroll - nt_scroll_to) + abs(umb_scroll - umb_scroll_to)
+    let ph_move = abs(ad_scroll - ad_scroll_to) + abs(upd_scroll - upd_scroll_to) + abs(disp_scroll - disp_scroll_to) + abs(wm_scroll - wm_scroll_to) + abs(kb_scroll - kb_scroll_to) + abs(ck_scroll - ck_scroll_to) + abs(gl_scroll - gl_scroll_to) + abs(hy_scroll - hy_scroll_to) + abs(br_scroll - br_scroll_to) + abs(wp_scroll - wp_scroll_to) + abs(lk_scroll - lk_scroll_to) + abs(th_scroll - th_scroll_to) + abs(side_scroll - side_scroll_to) + abs(wsg_scroll - wsg_scroll_to) + abs(sty_scroll - sty_scroll_to) + abs(sm_scroll - sm_scroll_to) + abs(vpn_scroll - vpn_scroll_to) + abs(nt_scroll - nt_scroll_to) + abs(umb_scroll - umb_scroll_to)
     //  The threshold is low on purpose: the tail of a scroll spring takes a couple of tenths to
     //  settle, and with it the pills stay aside just long enough to be noticed (about 400 ms)
     //  and come back once the page is still. All with the scene's own springs: the same on

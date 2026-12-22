@@ -86,6 +86,73 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
         return t
     end
 
+    -- Populate model.upd_log with incoming remote commits (is_new=true) followed by past installed commits (is_new=false).
+    local function read_changelog()
+        if not A.dir then return end
+        local fmt = "--format=%h%x1f%cd%x1f%s"
+        local date_fmt = "--date=format:%b %d, %Y"
+        local function parse_rows(out, is_new)
+            local rows = {}
+            for _, ln in ipairs(lines(out)) do
+                local h, d, s = ln:match("^([^\x1f]*)\x1f([^\x1f]*)\x1f(.*)$")
+                if h and s then
+                    rows[#rows + 1] = { title = s, meta = h .. (d ~= "" and (" · " .. d) or ""), is_new = is_new }
+                end
+            end
+            return rows
+        end
+        git({ "log", "-n", "15", "--no-merges", fmt, date_fmt, "HEAD..@{u}" }, function(new_out, nc)
+            local new_rows = (nc == 0) and parse_rows(new_out, true) or {}
+            local past_lim = tostring(math.max(15, 30 - #new_rows))
+            git({ "log", "-n", past_lim, "--no-merges", fmt, date_fmt, "HEAD" }, function(past_out, pc)
+                local past_rows = (pc == 0) and parse_rows(past_out, false) or {}
+                local all = {}
+                for _, r in ipairs(new_rows) do all[#all + 1] = r end
+                for _, r in ipairs(past_rows) do
+                    if #all >= 30 then break end
+                    all[#all + 1] = r
+                end
+                if model and model.upd_log then model.upd_log = all end
+                if #new_rows > 0 then
+                    text.upd_summary = #new_rows .. " new · " .. #past_rows .. " past"
+                else
+                    text.upd_summary = tr("Up to date") .. " · " .. #past_rows .. " " .. tr("past")
+                end
+            end)
+        end)
+    end
+
+    local function esc(t) return (t:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")) end
+    local function notify_update(force)
+        if not A.dir then return end
+        git({ "rev-parse", "@{u}" }, function(head, c0)
+            local tip = lines(head)[1]
+            if c0 ~= 0 or not tip or not tip:match("^%x+$") then return end
+            if not force then
+                local ok, saved = pcall(sys.ask, "files.read", "update-notified.json", "json")
+                if ok and type(saved) == "table" and saved.tip == tip then return end
+            end
+            local function tell(subs)
+                if #subs == 0 then return end
+                local body, shown = {}, math.min(#subs, 6)
+                for i = 1, shown do body[i] = "• " .. esc(subs[i]) end
+                if #subs > shown then body[#body + 1] = "…and " .. (#subs - shown) .. " more" end
+                body[#body + 1] = ""
+                body[#body + 1] = tr("Open Settings › Updates to review the changelog and install it.")
+                pcall(sys.call, "files.write", "update-notified.json", { tip = tip })
+                run("notify-send", { "-u", "critical", "-a", "Sidr", tr("New Sidr update available — install it"), table.concat(body, "\n") }, function() end)
+            end
+            git({ "log", "--no-merges", "--format=%s", "HEAD..@{u}" }, function(out, c1)
+                if c1 ~= 0 then return end
+                local subs = lines(out)
+                if #subs > 0 then return tell(subs) end
+                git({ "log", "--format=%s", "HEAD..@{u}" }, function(out2, c2)
+                    if c2 == 0 then tell(lines(out2)) end
+                end)
+            end)
+        end)
+    end
+
     -- This shell's commit, its branch, whether there is anything of yours not committed, and pleamar's version.
     local function read_build()
         git({ "log", "-1", "--format=%h%n%cd%n%s", "--date=format:" .. tr("%b %d, %Y") }, function(out, code)
@@ -168,6 +235,8 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
                                     end
                                     if pl_unreachable then parts[#parts + 1] = tr("Couldn't reach pleamar's source to look for newer ones.") end
                                     busy(false, #parts > 0 and table.concat(parts, " ") or tr("Up to date."))
+                                    read_changelog()
+                                    if A.shell_behind > 0 then notify_update(false) end
                                     if after then after() end
                                     end)
                                 end)
@@ -333,7 +402,7 @@ case "$m" in
   ""|*[!A-Za-z0-9._+\ -]*) ;;
   *) setsid -f sh -c 'o=$(busctl --user status org.freedesktop.Notifications 2>/dev/null | sed -n "s/^PID=//p"); i=0
      while [ $i -lt 120 ]; do sleep 1; i=$((i+1)); n=$(busctl --user status org.freedesktop.Notifications 2>/dev/null | sed -n "s/^PID=//p"); [ -n "$n" ] && [ "$n" != "$o" ] && break; done
-     sleep 3; notify-send -a Vitreus "Vitreus updated" "Some features need packages: sudo pacman -S $1"' sh "$m" </dev/null >/dev/null 2>&1 ;;
+     sleep 3; notify-send -a Sidr "Sidr updated" "Some features need packages: sudo pacman -S $1"' sh "$m" </dev/null >/dev/null 2>&1 ;;
 esac
 exec sh -c "$2" sh "$3" "$4"]]
                             -- Cleared before the reset, not after: the reload the reset sets off ends this logic, and a mark left behind
@@ -382,53 +451,33 @@ exec sh -c "$2" sh "$3" "$4"]]
         after(4000, function() if A.arm == mine then fact.about_armed = false end end)
     end)
 
-    -- A quiet check in the background (a minute and a half after the shell starts, then every six hours): when the remote has commits this
-    -- checkout does not, ONE critical notification says so and lists what is new (the commits' subjects, newest first). It is sent once
+    -- A quiet check in the background (20 s after the shell starts, then every two hours): when the remote has commits this
+    -- checkout does not, ONE critical warning notification says so, lists what is new, and tells you to install it. It is sent once
     -- for each new tip of the remote (kept in update-notified.json), so waiting does not repeat it. Nothing is said when the network is down.
-    local function esc(t) return (t:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")) end
     local function announce()
         if A.busy or not A.dir then return end
         git({ "fetch", "--quiet" }, function(_, code)
             if code ~= 0 then return end
-            git({ "rev-parse", "@{u}" }, function(head, c0)
-                local tip = lines(head)[1]
-                if c0 ~= 0 or not tip or not tip:match("^%x+$") then return end
-                local ok, saved = pcall(sys.ask, "files.read", "update-notified.json", "json")
-                if ok and type(saved) == "table" and saved.tip == tip then return end
-                local function tell(subs)
-                    if #subs == 0 then return end
-                    local body, shown = {}, math.min(#subs, 6)
-                    for i = 1, shown do body[i] = "• " .. esc(subs[i]) end
-                    if #subs > shown then body[#body + 1] = "…and " .. (#subs - shown) .. " more" end
-                    body[#body + 1] = ""
-                    body[#body + 1] = tr("Update it in Settings › About.")
-                    pcall(sys.call, "files.write", "update-notified.json", { tip = tip })
-                    run("notify-send", { "-u", "critical", "-a", "Vitreus", tr("Vitreus update available"), table.concat(body, "\n") }, function() end)
-                end
-                git({ "log", "--no-merges", "--format=%s", "HEAD..@{u}" }, function(out, c1)
-                    if c1 ~= 0 then return end
-                    local subs = lines(out)
-                    if #subs > 0 then return tell(subs) end
-                    -- only merges: say what they say rather than nothing
-                    git({ "log", "--format=%s", "HEAD..@{u}" }, function(out2, c2)
-                        if c2 == 0 then tell(lines(out2)) end
-                    end)
-                end)
-            end)
+            read_changelog()
+            notify_update(false)
         end)
     end
-    after(90000, announce)
-    every(6 * 3600 * 1000, announce)
+    after(20000, announce)
+    every(2 * 3600 * 1000, announce)
+
+    on("fact:set_page", function(v)
+        if v == "pg_updates" then read_changelog() end
+    end)
 
     with_dirs(function(d)
         A.dir = d.conf
         A.data = d.data
         A.src = (d.data:gsub("/vitreus$", "/src"))
         read_build()
-        -- The count the dashboard's SHELL chip shows comes from a check: one quietly a minute after the start, then every six hours (beside the
-        -- notification's own fetch below). A check that cannot reach the remote leaves the count unknown, and the chip hidden.
-        after(60000, function() if not A.busy then check() end end)
-        every(6 * 3600 * 1000, function() if not A.busy then check() end end)
+        read_changelog()
+        -- The count the dashboard's SHELL chip shows comes from a check: one quietly 20 s after start, then every two hours.
+        after(20000, function() if not A.busy then check() end end)
+        every(2 * 3600 * 1000, function() if not A.busy then check() end end)
         -- An update that was cut short by pleamar starting again (see do_update): the Vitreus half is done now, then the restart.
         local ok, saved = pcall(sys.ask, "files.read", "update-pending.json", "json")
         if ok and type(saved) == "table" and saved.pending == true then

@@ -3207,7 +3207,7 @@ end
 -- on Umbriel — is left as it was: the default one stays.
 do
     local PAGES = { pg_wall = true, pg_glass = true, pg_disp = true, pg_bar = true, pg_ws = true, pg_night = true, pg_hypr = true,
-                    pg_about = true, pg_sys = true, pg_nt = true, pg_lock = true, pg_wm = true, pg_vpn = true, pg_clock = true,
+                    pg_about = true, pg_updates = true, pg_sys = true, pg_nt = true, pg_lock = true, pg_wm = true, pg_vpn = true, pg_clock = true,
                     pg_theme = true, pg_keys = true, pg_addons = true, pg_idle = true, pg_greeter = true, pg_style = true }
     local HOLD = 900                                    -- seconds the Umbriel page keeps its place (15 minutes)
     local left, umb, at = nil, 0, 0
@@ -4350,9 +4350,9 @@ local function run_iris(path, card_only)
 end
 
 -- ── Video wallpapers ─────────────────────────────────────────────────────────────────────────────────
--- A video (mp4, webm, mov) is played by mpvpaper, over awww's wallpaper. awww is given a frame of the video (the poster, taken a second in
--- by ffmpeg and kept in the cache) so that everything which reads "the wallpaper" as a picture still can: Iris, the thumbnails, the colour
--- filter, the hexagon dissolve and the lock screen. What awww says it shows is then mapped back to the video (`wpv.from_poster`).
+-- MP4 wallpapers are converted to animated WebP and played by awww; WebM, MOV and video links use mpvpaper over an awww poster.
+-- The poster (taken by ffmpeg and kept in the cache) lets Iris, thumbnails, the colour filter, the hexagon dissolve and the lock screen
+-- still read the wallpaper as a picture. What awww says it shows is mapped back to the video (`wpv.from_poster`).
 wpv = { exts = { mp4 = true, webm = true, mov = true }, frames = nil, dir = nil, cur = nil, next = nil, busy = {} }   -- `dir`: the wallpaper folder
 -- The wallpaper folder's listing: `deep` also walks the folders inside it (Settings > Wallpaper's browser, "Include subfolders"). `pick` is
 -- the browser's switch while it is open: "Use this folder" and "Default" keep it with the folder, closing the browser does not.
@@ -4394,6 +4394,7 @@ function wpv.is(f)
     local ext = f and f:match("%.(%w+)$")
     return ext ~= nil and wpv.exts[ext:lower()] == true
 end
+function wpv.is_mp4(f) return type(f) == "string" and f:lower():match("%.mp4$") ~= nil end
 
 -- (the folder is in the name too, as a short hash: by the file name alone, two folders with a picture of the same name shared one poster)
 function wpv.poster(f)
@@ -4403,6 +4404,16 @@ end
 
 -- The video a poster was taken from, or nil when `path` is not a poster.
 function wpv.from_poster(path)
+    -- MP4 wallpapers are played by awww as cached animated WebP files; their
+    -- sidecar keeps the original file path so the watcher still recognizes them.
+    if path then
+        local source = io.open(path .. ".source", "r")
+        if source then
+            local original = source:read("*l")
+            source:close()
+            if wpv.is_mp4(original) then return original end
+        end
+    end
     -- a stream's poster is named by the link's hash: the one playing (or coming) is the only one that can be asked about
     if wpv.frames and path then
         for _, u in ipairs({ wpv.cur or false, wpv.next and wpv.next[1] or false }) do
@@ -4512,6 +4523,10 @@ end
 -- as long to move (2.7 s against 1.4). (`-t 8`: socat waits for the answer; opening the sound takes over a second, and with socat's half second the answer never
 -- came, and the loop added the sound again and again.)
 function wpv.launch(f)
+    if wpv.is_mp4(f) then
+        local q = function(x) return "'" .. x:gsub("'", "'\\''") .. "'" end
+        return "exec vitreus-awww " .. q(f)
+    end
     local v, a = wpv.target(f)
     local q = function(x) return "'" .. x:gsub("'", "'\\''") .. "'" end
     local cmd = "exec mpvpaper -vs -o '" .. wpv.opts(f) .. "' '*' " .. q(v) .. " < /dev/null > /dev/null 2>&1"
@@ -4520,7 +4535,7 @@ function wpv.launch(f)
     return "{ (i=0; while [ $i -lt 100 ]; do case $(printf '%s\\n' " .. msg .. " | socat -t 8 - UNIX-CONNECT:" .. q(wpv.sock)
         .. " 2>/dev/null) in *success*) break;; esac; i=$((i+1)); sleep 0.3; done) > /dev/null 2>&1 & " .. cmd .. "; }"
 end
-function wpv.settle(f, keep_running)
+function wpv.settle(f, keep_running, already_awww)
     local was = wpv.cur
     -- `wpv.keep`: the picker's cards are already playing this video as a try; it is kept running, not started again from the top
     if wpv.keep and wpv.keep == f then keep_running = true end
@@ -4529,7 +4544,9 @@ function wpv.settle(f, keep_running)
     fact.st_feed = wpv.url(wpv.cur)        -- (the picker's field shows the speaker only while a link plays)
     wpv_save()
     local line = "pkill -9 -x mpvpaper"
-    if wpv.cur then
+    if wpv.is_mp4(wpv.cur) then
+        line = line .. "; " .. (already_awww and "true" or wpv.launch(wpv.cur))
+    elseif wpv.cur then
         -- `keep_running`: the shell restarted, and the video it left playing is the one wanted
         line = (keep_running and "pgrep -x mpvpaper > /dev/null || " or (line .. "; ")) .. wpv.launch(f)
     end
@@ -5532,10 +5549,11 @@ local function wp_apply(path, how, started, hex, quiet)
         -- `pic`: what awww is given: `src`, or the picture the add-on that frames wallpapers made of it (a quick try from the cards is never sent: it can take seconds)
         local function show(pic)
             local function by_awww()
-                local args = { "img", pic }
+                local mp4 = wpv.is_mp4(path)
+                local args = mp4 and { path } or { "img", pic }
                 for _, a in ipairs(how or { "--transition-type", "fade", "--transition-duration", "0.8" }) do args[#args + 1] = a end
-                run("awww", args, function()
-                    if not quiet then wpv.settle(path) end
+                run(mp4 and "vitreus-awww" or "awww", args, function()
+                    if not quiet then wpv.settle(path, false, mp4) end
                     if started then started() end     -- `started`: awww has the picture, the change is under way
                 end)
             end
@@ -9754,7 +9772,8 @@ end
         { "Night mode: toggle", "action", function() spawn('pleamar --say vitreus "emit night_toggle"') end, "nightlight blue light warm tint redshift filter on off" },
         { "Settings: Hyprland", "open", open_settings("pg_hypr"), "window manager gaps border layout animations tearing input keyboard mouse touchpad" },
         { "Settings: Pleamar-WM", "open", open_settings("pg_wm"), "pleamar wm umbriel window manager gaps layout columns rows grid leader floating free rain snow weather pointer mouse touchpad speed natural scroll tap idle screen off keybinds session corners border round radius" },
-        { "Settings: About", "open", open_settings("pg_about"), "version info credits vitreus pleamar" },
+        { "Settings: Updates & Changelog", "open", open_settings("pg_updates"), "update updates changelog history version new install upgrade" },
+        { "Settings: About", "open", open_settings("pg_about"), "version info credits sidr vitreus pleamar" },
         { "Settings: System monitor", "open", open_settings("pg_sys"), "cpu gpu ram memory disk network temperature fan processes task manager performance usage" },
         { "Settings: Notifications", "open", open_settings("pg_nt"), "alerts do not disturb dnd sounds rules apps banner mute" },
         { "Settings: Bar", "open", open_settings("pg_bar"), "panel widgets order clock tray media title items layout island frame top left position" },
