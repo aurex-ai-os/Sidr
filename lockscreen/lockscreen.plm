@@ -16,7 +16,7 @@ scene Lockscreen {
 
     permissions {
         services: "clock", "clock.seconds", "battery", "media", "media.*", "auth", "files", "files.write", "session.*"
-        run: "awww", "magick", "getent", "mkdir", "rm", "ls", "cp", "loginctl", "printenv", "hyprctl", "playerctl", "vitreus-watch"
+        run: "awww", "magick", "getent", "mkdir", "rm", "ls", "cp", "loginctl", "printenv", "hyprctl", "vitreus-watch"
     }
 
     service clock as now { hour: number }
@@ -31,19 +31,16 @@ scene Lockscreen {
     fact wrong = false             // the last try failed
     fact right = false             // the last try worked
     fact has_media = false
-    fact cfg_blur = 51             // the settings (lockscreen.json), as the shell's Settings page reads and sets them: see lockscreen.luau
-    fact cfg_dim = 31              // wallpaper dimming percent (0..90): matches Sidr default (0.31 -> 0.69 light remaining)
+    fact cfg_blur = 36             // the settings (lockscreen.json), as the shell's Settings page reads and sets them: see lockscreen.luau
     fact cfg_12h = true
     text cfg_monitor = "all"       // the chosen monitor ("all" or a name): the lock's `screens:` line follows it, see lockscreen.luau
     fact cfg_ampm = true
     fact cfg_media = true
     fact cfg_secs = false
     text cfg_date = "long"
-    fact cfg_clock_style: cs_offset | cs_classic = cs_offset   // Sidr default: offset HH/MM digits in Inter
-    text cfg_font = "Inter"
     fact mask_style: msk_shapes | msk_dots | msk_stars | msk_special = msk_shapes   // what a typed character becomes (settings: mask_style)
     fact mask_pal: mp_vibrant | mp_accent | mp_neon | mp_pastel | mp_mono = mp_accent   // the colours they are drawn in (settings: shape_palette)
-    fact clock_px = 240            // the clock's size: 100, 150, 200 or 240 (settings: clock_size); the card below it follows. A text's `size` can only be a plain number, so there is
+    fact clock_px = 200            // the clock's size: 100, 150 or 200 (settings: clock_size); the card below it follows. A text's `size` can only be a plain number, so there is
                                    // one clock for each size, and the one that is chosen is shown
     fact show_power = true         // the sleep, restart and power off buttons (settings: show_power)
     fact ph_s0 = 0                 // when a power button was pressed (`time`), and whether it is being held
@@ -61,7 +58,6 @@ scene Lockscreen {
     event lock_power ->            // 0 sleep, 1 restart, 2 power off: after a 0.7 s hold
     fact show_ampm = true          // the AM/PM pill beside the clock (settings: a 12 hour clock, and show_am_pm)
     fact has_avatar = false
-    fact has_art = false
     fact has_wall = false
     fact pw_len = 0
     fact t0 = 0                    // `time` when the lock closed
@@ -75,7 +71,6 @@ scene Lockscreen {
     text status = "System Locked"
     text realname = "User"
     text avatar_path = ""
-    text art_path = ""
     text wp_sharp = ""
     text wp_blur = ""
     text clock_time = "12:00"
@@ -91,7 +86,6 @@ scene Lockscreen {
     event media_next ->
 
     image avatar = from avatar_path, 200, 200
-    image media_art = from art_path, 96, 96
     image wall_sharp = from wp_sharp, 1280, 720
     image wall_blur = from wp_blur, 960, 540
     figure shp = file "shapes.svg"
@@ -129,8 +123,8 @@ scene Lockscreen {
     on change locked while locked { t0 = time }
 
     on key Escape while pw_len > 0 { emit clear }
-    //  Safe-mode unlock bypass is gated in lockscreen.luau on startup env SIDR_LOCK_ALLOW_SAFE=1
-    //  so external `pleamar --say lockscreen "fact safe true"` cannot unlock without authentication.
+    //  The seatbelts of a lock that is still being tried, as Marea's are: Esc on an empty box opens it, and
+    //  so does a minute of nothing. Turn `safe` off once it has been trusted.
     event safe_exit ->
     on key Escape while locked and safe and pw_len == 0 { emit safe_exit }
     on still locked for 60s while locked and safe { emit safe_exit }
@@ -177,7 +171,7 @@ scene Lockscreen {
         let st_c = 1 + min(abs(34 * vel_c) * 0.000119, 0.07)
 
         //  The centre card, laid out from its top: clock, avatar, name and status, the bar, the media pill.
-        let dsh = 200 - min(clock_px, 200)            // how much shorter the card is with a smaller clock
+        let dsh = 200 - clock_px                      // how much shorter the card is with a smaller clock
         let card_h = 651 - dsh + 76 * media_in
         let ct = floor(cy - card_h / 2 + 0.5)       // whole pixels: 651 / 2 would put every line of the card half a pixel down, and soft
         let cb = ct - dsh                             // the lines below the clock: `cb + 263` is where `cb + 263` was with the full clock
@@ -193,12 +187,12 @@ scene Lockscreen {
 
             //  1. THE WALLPAPER: sharp, cross-fading into its blur, under a ring that leaves the centre, with the
             //  accent glow behind the clock. All in one group so its shader can darken and dither the lot in one go
-            //  (see lockwave.wgsl): `1 - cfg_dim / 100` is the light left after dimming (Sidr default 31% dim -> 0.69).
+            //  (see lockwave.wgsl): 0.42 is the light left after 58 % black.
             group {
                 pivot: cx, cy
                 scale: 1.06 - 0.06 * ease_w
                 group {
-                    shader: lockwave, e, 0.035, 2.2, clamp(1 - cfg_dim / 100, 0.1, 1)
+                    shader: lockwave, e, 0.035, 2.2, 0.42
                     image wall_sharp { at: ox, oy; size: w, h; opacity: 1 - clamp(spr_b, 0, 1) }
                     image wall_blur { at: ox, oy; size: w, h; opacity: clamp(spr_b, 0, 1) }
                     box { from: ox, oy; size: w, h; color: deep; opacity: 1 - has_wall }
@@ -241,47 +235,28 @@ scene Lockscreen {
                 //  The clock, with its glow, and the AM/PM pill beside it.
                 //  The clock is in the middle of the screen whether or not there is a pill: the pill hangs off its right edge and does not count.
                 let ck_x = cx
-                let off_s = if(clock_px >= 220, 180, if(clock_px >= 175, 150, if(clock_px >= 125, 120, 90)))
-                let off_dx = off_s * 0.46
-                let off_dy = off_s * 0.24
                 group {
                     glow: 18, 70%, acc
-                    //  Sidr default: staggered offset HH / MM digits in Inter (no 12x fake-bold copies needed).
-                    group {
-                        show: cfg_clock_style == cs_offset
-                        text clock_h { at: ck_x - off_dx, ckc - off_dy; anchor: center; size: 180; weight: 700; color: ink; family: "Inter"; show: clock_px >= 220 }
-                        text clock_m { at: ck_x + off_dx, ckc + off_dy; anchor: center; size: 180; weight: 700; color: minthi; family: "Inter"; show: clock_px >= 220 }
-                        text clock_h { at: ck_x - off_dx, ckc - off_dy; anchor: center; size: 150; weight: 700; color: ink; family: "Inter"; show: clock_px >= 175 and clock_px < 220 }
-                        text clock_m { at: ck_x + off_dx, ckc + off_dy; anchor: center; size: 150; weight: 700; color: minthi; family: "Inter"; show: clock_px >= 175 and clock_px < 220 }
-                        text clock_h { at: ck_x - off_dx, ckc - off_dy; anchor: center; size: 120; weight: 700; color: ink; family: "Inter"; show: clock_px >= 125 and clock_px < 175 }
-                        text clock_m { at: ck_x + off_dx, ckc + off_dy; anchor: center; size: 120; weight: 700; color: minthi; family: "Inter"; show: clock_px >= 125 and clock_px < 175 }
-                        text clock_h { at: ck_x - off_dx, ckc - off_dy; anchor: center; size: 90; weight: 700; color: ink; family: "Inter"; show: clock_px < 125 }
-                        text clock_m { at: ck_x + off_dx, ckc + off_dy; anchor: center; size: 90; weight: 700; color: minthi; family: "Inter"; show: clock_px < 125 }
+                    //  Bold beyond the font's heaviest weight: the same text again around it, 3 px out in twelve directions. (A text
+                    //  `outline` did the same but left rough notches on the glyphs.) They are only there once the card has landed
+                    //  (the entrance passes 85 % when its last spring ends): while it moves, twelve copies each snapped to the pixel
+                    //  their own way show as lines between them.
+                    repeat i in 0..12 {
+                        text clock_time { at: ck_x + 3 * cos(i * 30), ckc + 3 * sin(i * 30); anchor: center; size: 200; weight: 700; color: ink; family: "Space Grotesk"; opacity: clamp((e - 0.85) / 0.1, 0, 1); show: e > 0.85 and clock_px >= 175 }
                     }
-                    //  Classic centered Space Grotesk clock:
-                    group {
-                        show: cfg_clock_style == cs_classic
-                        //  Bold beyond the font's heaviest weight: the same text again around it, 3 px out in twelve directions. (A text
-                        //  `outline` did the same but left rough notches on the glyphs.) They are only there once the card has landed
-                        //  (the entrance passes 85 % when its last spring ends): while it moves, twelve copies each snapped to the pixel
-                        //  their own way show as lines between them.
-                        repeat i in 0..12 {
-                            text clock_time { at: ck_x + 3 * cos(i * 30), ckc + 3 * sin(i * 30); anchor: center; size: 200; weight: 700; color: ink; family: "Space Grotesk"; opacity: clamp((e - 0.85) / 0.1, 0, 1); show: e > 0.85 and clock_px >= 175 }
-                        }
-                        text clock_time { at: ck_x, ckc; anchor: center; size: 200; weight: 700; color: ink; family: "Space Grotesk"; letter_scale: 1 + 1.1 * (1 - (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3))); letter_move: 0, 50 * (1 - (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3))); letter_opacity: (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3)); show: clock_px >= 175 }
-                        repeat i in 0..12 {
-                            text clock_time { at: ck_x + 2.2 * cos(i * 30), ckc + 2.2 * sin(i * 30); anchor: center; size: 150; weight: 700; color: ink; family: "Space Grotesk"; opacity: clamp((e - 0.85) / 0.1, 0, 1); show: e > 0.85 and clock_px >= 125 and clock_px < 175 }
-                        }
-                        text clock_time { at: ck_x, ckc; anchor: center; size: 150; weight: 700; color: ink; family: "Space Grotesk"; letter_scale: 1 + 1.1 * (1 - (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3))); letter_move: 0, 50 * (1 - (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3))); letter_opacity: (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3)); show: clock_px >= 125 and clock_px < 175 }
-                        repeat i in 0..12 {
-                            text clock_time { at: ck_x + 1.5 * cos(i * 30), ckc + 1.5 * sin(i * 30); anchor: center; size: 100; weight: 700; color: ink; family: "Space Grotesk"; opacity: clamp((e - 0.85) / 0.1, 0, 1); show: e > 0.85 and clock_px < 125 }
-                        }
-                        text clock_time { at: ck_x, ckc; anchor: center; size: 100; weight: 700; color: ink; family: "Space Grotesk"; letter_scale: 1 + 1.1 * (1 - (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3))); letter_move: 0, 50 * (1 - (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3))); letter_opacity: (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3)); show: clock_px < 125 }
+                    text clock_time { at: ck_x, ckc; anchor: center; size: 200; weight: 700; color: ink; family: "Space Grotesk"; letter_scale: 1 + 1.1 * (1 - (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3))); letter_move: 0, 50 * (1 - (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3))); letter_opacity: (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3)); show: clock_px >= 175 }
+                    repeat i in 0..12 {
+                        text clock_time { at: ck_x + 2.2 * cos(i * 30), ckc + 2.2 * sin(i * 30); anchor: center; size: 150; weight: 700; color: ink; family: "Space Grotesk"; opacity: clamp((e - 0.85) / 0.1, 0, 1); show: e > 0.85 and clock_px >= 125 and clock_px < 175 }
                     }
+                    text clock_time { at: ck_x, ckc; anchor: center; size: 150; weight: 700; color: ink; family: "Space Grotesk"; letter_scale: 1 + 1.1 * (1 - (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3))); letter_move: 0, 50 * (1 - (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3))); letter_opacity: (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3)); show: clock_px >= 125 and clock_px < 175 }
+                    repeat i in 0..12 {
+                        text clock_time { at: ck_x + 1.5 * cos(i * 30), ckc + 1.5 * sin(i * 30); anchor: center; size: 100; weight: 700; color: ink; family: "Space Grotesk"; opacity: clamp((e - 0.85) / 0.1, 0, 1); show: e > 0.85 and clock_px < 125 }
+                    }
+                    text clock_time { at: ck_x, ckc; anchor: center; size: 100; weight: 700; color: ink; family: "Space Grotesk"; letter_scale: 1 + 1.1 * (1 - (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3))); letter_move: 0, 50 * (1 - (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3))); letter_opacity: (1 - pow(1 - clamp((e - 0.35 - letter * 0.035) / 0.3, 0, 1), 3)); show: clock_px < 125 }
                     //  Its width, measured at 200 and not seen: the pill goes where the clock ends, whichever size is shown.
                     text clock_time { at: ck_x, ckc; anchor: center; size: 200; weight: 700; color: ink; family: "Space Grotesk"; measure: ck_w; opacity: 0 }
                 }
-                let ap_x = if(cfg_clock_style == cs_offset, floor(cx + off_dx + off_s * 0.62 + 32 + 0.5), floor(cx + ck_w.width * min(clock_px, 200) / 400 + 32 + 0.5))
+                let ap_x = floor(cx + ck_w.width * clock_px / 400 + 32 + 0.5)
                 box { at: ap_x, ckc; size: 48, 28; corner: 14; color: acc; opacity: 18%; show: show_ampm }
                 box { at: ap_x, ckc; size: 48, 28; corner: 14; color: acc; opacity: 0%; stroke: 1; show: show_ampm }
                 text clock_ampm { at: ap_x, ckc; anchor: center; size: 11; weight: 700; color: acc; family: "Space Grotesk"; show: show_ampm }
@@ -438,12 +413,7 @@ scene Lockscreen {
                     box { at: cx, cb + 701; size: 380, 52; corner: 26; color: panel; opacity: 60% }
                     box { at: cx, cb + 701; size: 380, 52; corner: 26; color: #ffffff; opacity: 0%; stroke: 1 }
                     ellipse { at: cx - 190 + 14 + 16, cb + 701; radius: 16; color: acc; opacity: 20% }
-                    group {
-                        show: has_art
-                        clip ellipse { at: cx - 190 + 14 + 16, cb + 701; radius: 16 }
-                        image media_art { at: cx - 190 + 14, cb + 701 - 16; size: 32, 32 }
-                    }
-                    group { show: not has_art; GNote(cx - 190 + 14 + 16, cb + 701, 18 / 24, acc, 1, 0) }
+                    GNote(cx - 190 + 14 + 16, cb + 701, 18 / 24, acc, 1, 0)
                     text med.title { at: cx - 190 + 62, cb + 693; anchor: left center; size: 12; weight: 700; width: 190; lines: 1; color: ink; family: "Space Grotesk" }
                     text med.artist { at: cx - 190 + 62, cb + 710; anchor: left center; size: 11; width: 190; lines: 1; color: faint; family: "Space Grotesk" }
                     ellipse { at: cx + 190 - 14 - 28 - 4 - 32 - 4 - 14, cb + 701; radius: 14; color: #ffffff; opacity: 15% * prev_hot }

@@ -15,10 +15,11 @@
 --   monitor     which monitor shows the lock: "all", or the name of one monitor; the others are covered in black. It is the
 --               scene's `screens:` line that does it, which Vitreus's Settings page writes (see "Which monitor" below)
 --   shape_palette the colours of those: "vibrant", "accent" (the theme's), "neon", "pastel" or "monochrome"
-local cfg = { blur = 51, dim = 31, show_media = true, use_12_hour = true, show_am_pm = true, date_format = "long", mask_style = "shapes", shape_palette = "accent", clock_size = 240, clock_style = "offset", clock_font = "Inter", show_seconds = false, show_power = true, monitor = "all" }
-local function valid_mon(t)
-    return type(t) == "string" and t:match("^[%w%._%-]+$") ~= nil
+local function valid_mon(m)
+    return type(m) == "string" and m:match("^[%w%._%-]+$") ~= nil
 end
+
+local cfg = { blur = 36, show_media = true, use_12_hour = true, show_am_pm = true, date_format = "long", mask_style = "shapes", shape_palette = "accent", clock_size = 200, show_seconds = false, show_power = true, monitor = "all" }
 do
     local ok, saved = pcall(sys.ask, "files.read", "lockscreen.json", "json")
     if ok and type(saved) == "table" then
@@ -26,7 +27,6 @@ do
             if type(saved[k]) == type(v) then cfg[k] = saved[k] end
         end
         if type(cfg.blur) == "number" then cfg.blur = math.max(0, math.min(120, cfg.blur)) end
-        if type(cfg.dim) == "number" then cfg.dim = math.max(0, math.min(90, cfg.dim)) end
         if type(cfg.clock_size) == "number" then cfg.clock_size = math.max(80, math.min(240, cfg.clock_size)) end
         if not valid_mon(cfg.monitor) then cfg.monitor = "all" end
     elseif ok and saved == nil then
@@ -37,16 +37,10 @@ fact.show_ampm = cfg.use_12_hour and cfg.show_am_pm
 -- The settings as facts, for the shell's Settings page: it reads them with `get` and changes them with `fact` / `text` from outside, which
 -- is what the handlers further down listen for (they do not fire for what is set here).
 fact.cfg_blur = cfg.blur
-fact.cfg_dim = cfg.dim
 fact.cfg_12h = cfg.use_12_hour
 fact.cfg_ampm = cfg.show_am_pm
 fact.cfg_media = cfg.show_media
 text.cfg_date = cfg.date_format
-local STYLE_FACT = { offset = "cs_offset", classic = "cs_classic" }
-local STYLE_NAME = { cs_offset = "offset", cs_classic = "classic" }
-if not STYLE_FACT[cfg.clock_style] then cfg.clock_style = "offset" end
-fact.cfg_clock_style = STYLE_FACT[cfg.clock_style]
-text.cfg_font = cfg.clock_font
 local MASK_FACT = { shapes = "msk_shapes", dots = "msk_dots", asterisks = "msk_stars", special = "msk_special" }
 local PAL_FACT = { vibrant = "mp_vibrant", accent = "mp_accent", neon = "mp_neon", pastel = "mp_pastel", monochrome = "mp_mono" }
 local MASK_NAME, PAL_NAME = {}, {}
@@ -61,7 +55,10 @@ fact.cfg_secs = cfg.show_seconds
 fact.mask_pal = PAL_FACT[cfg.shape_palette]
 local function save_cfg() pcall(sys.call, "files.write", "lockscreen.json", cfg) end
 
--- ── Security guards (not writable via `pleamar --say`) ────────────────────────────────────────────────
+-- ── Which monitor ────────────────────────────────────────────────────────────────────────────────────
+-- Only the chosen monitor shows the lock: the scene's `screens:` line names it (Vitreus's Settings page rewrites that line), and the rest
+-- are covered in black. The keyboard goes to the monitor the pointer is on, so the pointer is brought to the chosen one as the lock closes.
+text.cfg_monitor = cfg.monitor
 local auth_ok = false
 local allow_safe_mode = false
 fact.safe = false
@@ -76,10 +73,6 @@ on("fact:safe", function(v)
     if not allow_safe_mode and v then fact.safe = false end
 end)
 
--- ── Which monitor ────────────────────────────────────────────────────────────────────────────────────
--- Only the chosen monitor shows the lock: the scene's `screens:` line names it (Vitreus's Settings page rewrites that line), and the rest
--- are covered in black. The keyboard goes to the monitor the pointer is on, so the pointer is brought to the chosen one as the lock closes.
-text.cfg_monitor = cfg.monitor
 on("text:cfg_monitor", function(t)
     t = valid_mon(t) and t or "all"
     cfg.monitor = t
@@ -111,12 +104,9 @@ local function show_clock(c)
         local h12 = c.hour % 12
         if h12 == 0 then h12 = 12 end
         text.clock_time = string.format("%d:%02d", h12, c.minute) .. sec
-        text.clock_h = string.format("%02d", h12)
     else
         text.clock_time = string.format("%02d:%02d", c.hour, c.minute) .. sec
-        text.clock_h = string.format("%02d", c.hour)
     end
-    text.clock_m = string.format("%02d", c.minute)
     text.clock_ampm = c.hour >= 12 and "PM" or "AM"
     text.clock_date = date_text(c)
 end
@@ -165,16 +155,6 @@ on("fact:cfg_ampm", function(v)
     cfg.show_am_pm = truthy(v)
     fact.show_ampm = cfg.use_12_hour and cfg.show_am_pm
     save_cfg()
-end)
-on("fact:cfg_dim", function(v)
-    local n = tonumber(v)
-    if not n then return end
-    cfg.dim = math.max(0, math.min(90, n))
-    save_cfg()
-end)
-on("fact:cfg_clock_style", function(v)
-    local name = STYLE_NAME[v]
-    if name then cfg.clock_style = name; save_cfg() end
 end)
 on("fact:mask_style", function(v)
     local name = MASK_NAME[v]
@@ -225,38 +205,9 @@ end)
 
 -- ── What is playing ──────────────────────────────────────────────────────────────────────────────────
 local last_media = nil
-local function unpercent(s)
-    return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
-end
-local function fetch_media_art()
-    if not cfg.show_media or not fact.has_media then
-        fact.has_art = false
-        text.art_path = ""
-        return
-    end
-    run("playerctl", { "metadata", "mpris:artUrl" }, function(out, code)
-        local url = (out or ""):gsub("%s+$", "")
-        if code == 0 and url:sub(1, 7) == "file://" then
-            local p = unpercent(url:sub(8))
-            run("ls", { "--", p }, function(_, c)
-                if c == 0 then
-                    text.art_path = p
-                    fact.has_art = true
-                else
-                    fact.has_art = false
-                    text.art_path = ""
-                end
-            end)
-        else
-            fact.has_art = false
-            text.art_path = ""
-        end
-    end)
-end
 local function show_media_pill()
     local m = last_media
     fact.has_media = cfg.show_media and m ~= nil and (m.player or "") ~= "" and ((m.title or "") ~= "" or m.playing == true)
-    if fact.locked then fetch_media_art() end
 end
 sys.watch("media", function(m)
     last_media = m
@@ -558,12 +509,10 @@ on("fact:locked", function(v)
         held_mark(true)
         focus_monitor()
         reset()
-        fetch_media_art()
         fact.settled = false
         -- the entrance is 2.2 s; after that nothing on the screen needs the clock any more
         after(2400, function() fact.settled = true end)
     else
-        -- Refuse unauthenticated external unlock (`pleamar --say lockscreen "fact locked false"`).
         if not auth_ok then
             fact.locked = true
             return
@@ -593,7 +542,6 @@ on("tryauth", function()
             after_unlock()
         end)
     else
-        auth_ok = false
         fact.wrong = true
         text.status = "Incorrect password. Try again."
         after(650, function()
