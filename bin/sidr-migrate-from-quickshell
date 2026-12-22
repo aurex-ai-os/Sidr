@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# sidr-migrate-from-quickshell: cleanly migrate an existing Quickshell Sidr checkout
+# to the new pleamar-based Sidr shell after `git pull --ff-only origin main`.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO_DIR="${1:-$(cd "$HERE/.." && pwd)}"
+DRY=false
+if [ "${2:-}" = "--dry-run" ] || [ "${1:-}" = "--dry-run" ]; then
+    DRY=true
+    [ "${1:-}" = "--dry-run" ] && REPO_DIR="$(cd "$HERE/.." && pwd)"
+fi
+
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
+SHELL_DIR="$CONF/pleamar/shells/vitreus"
+HYPR_DIR="$CONF/hypr"
+HYPR_LUA="$HYPR_DIR/hyprland.lua"
+AUTO_LUA="$HYPR_DIR/lua/autostart.lua"
+RELOAD_SH="$HYPR_DIR/scripts/reload-shell.sh"
+LOG_DIR="$STATE/vitreus"
+LOG_FILE="$LOG_DIR/migrate.log"
+LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/sidr-migrate.lock"
+
+mkdir -p "$LOG_DIR"
+if ! $DRY; then
+    exec >>"$LOG_FILE" 2>&1
+    exec 9>"$LOCK_FILE"
+    flock -n 9 || { echo "sidr-migrate: already running"; exit 0; }
+fi
+
+export PATH="$HOME/.local/bin:$PATH"
+say() { printf '[%s] sidr-migrate: %s\n' "$(date +%H:%M:%S)" "$*"; }
+notify() {
+    command -v notify-send >/dev/null 2>&1 || return 0
+    notify-send -a Sidr "$@" >/dev/null 2>&1 || true
+}
+
+say "Starting migration from Quickshell Sidr -> pleamar Sidr (repo=$REPO_DIR, dry=$DRY)"
+
+if [ ! -f "$REPO_DIR/vitreus.plm" ]; then
+    say "ERROR: $REPO_DIR/vitreus.plm not found"
+    exit 1
+fi
+
+if $DRY; then
+    say "[dry-run] would symlink $SHELL_DIR -> $REPO_DIR (if absent)"
+    say "[dry-run] would run install.sh --yes --force --no-login"
+    say "[dry-run] would update $HYPR_LUA (package.path), $AUTO_LUA, and $RELOAD_SH"
+    say "[dry-run] would stop quickshell/waybar/swaync/mpvpaper/systemd-inhibit and start awww-daemon + pleamar --autostart"
+    exit 0
+fi
+
+notify -u normal "Sidr update installing" "Migrating to the new Sidr shell in the background (~3–5 min). Log: $LOG_FILE"
+
+# 1. Link ~/.config/pleamar/shells/vitreus -> this pulled repo (so future updates work in-place)
+mkdir -p "$CONF/pleamar/shells"
+if [ ! -e "$SHELL_DIR" ] && [ ! -L "$SHELL_DIR" ]; then
+    ln -s "$REPO_DIR" "$SHELL_DIR"
+    say "Linked $SHELL_DIR -> $REPO_DIR"
+fi
+[ -f "$SHELL_DIR/palette.plm" ] || { [ -f "$SHELL_DIR/palette.default.plm" ] && cp "$SHELL_DIR/palette.default.plm" "$SHELL_DIR/palette.plm"; }
+
+# 2. Ensure core helpers are executable
+chmod +x "$REPO_DIR/install.sh" "$REPO_DIR/bin/"* 2>/dev/null || true
+
+# 3. Run the new installer non-interactively (skipping SDDM sudo prompt during background migration)
+say "Running install.sh --yes --force --no-login"
+if ! sh "$REPO_DIR/install.sh" --yes --force --no-login; then
+    say "WARNING: install.sh exited non-zero; continuing with safe config setup. Check above for any missing sudo packages."
+fi
+
+# 4. Ensure package.path includes ~/.config/hypr/?.lua for modular Hyprland 0.57+ configs
+if [ -f "$HYPR_LUA" ] && ! grep -q '/\.config/hypr/?\.lua;' "$HYPR_LUA"; then
+    [ -f "$HYPR_LUA.before-vitreus" ] || cp "$HYPR_LUA" "$HYPR_LUA.before-vitreus"
+    python3 - "$HYPR_LUA" <<'PY' || true
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+line = 'package.path = (os.getenv("HOME") or "") .. "/.config/hypr/?.lua;" .. package.path\n'
+if '-- >>> vitreus' in s:
+    idx = s.index('-- >>> vitreus')
+    nl = s.index('\n', idx) + 1
+    s = s[:nl] + line + s[nl:]
+else:
+    s += '\n' + line
+p.write_text(s)
+PY
+    say "Added ~/.config/hypr/?.lua to package.path in $HYPR_LUA"
+fi
+
+# 5. Back up & clean legacy ~/.config/hypr/lua/autostart.lua so next login won't call deleted Quickshell paths
+if [ -f "$AUTO_LUA" ] && grep -qE 'shell\.qml|sidr-gamepad\.py|sidr-gestures\.py|set-wallpaper\.sh|sidr-clip-watch\.sh' "$AUTO_LUA"; then
+    [ -f "$AUTO_LUA.before-vitreus" ] || cp "$AUTO_LUA" "$AUTO_LUA.before-vitreus"
+    cat > "$AUTO_LUA" <<'LUA'
+-- Startup Applications & Session Services (Sidr / pleamar)
+-- Previous Quickshell autostart saved at autostart.lua.before-vitreus
+
+hl.on("hyprland.start", function()
+    hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP XDG_MENU_PREFIX QT_QPA_PLATFORMTHEME")
+    hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP XDG_MENU_PREFIX QT_QPA_PLATFORMTHEME")
+    hl.exec_cmd("systemctl --user start hyprpolkitagent")
+    hl.exec_cmd("kbuildsycoca6")
+end)
+LUA
+    say "Updated $AUTO_LUA (backup at $AUTO_LUA.before-vitreus)"
+fi
+
+# 6. Update reload-shell.sh so SUPER+SHIFT+R reloads Sidr instead of falling back to waybar/swaync
+if [ -d "$(dirname "$RELOAD_SH")" ]; then
+    [ -f "$RELOAD_SH" ] && [ ! -f "$RELOAD_SH.before-vitreus" ] && cp "$RELOAD_SH" "$RELOAD_SH.before-vitreus"
+    cat > "$RELOAD_SH" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/sidr-reload-shell.lock"
+exec 9>"$LOCK_FILE"
+flock -n 9 || exit 0
+export PATH="$HOME/.local/bin:$PATH"
+SHELL_DIR="$HOME/.config/pleamar/shells/vitreus"
+pkill -x waybar 2>/dev/null || true
+pkill -x swaync-client 2>/dev/null || true
+pkill -x swaync 2>/dev/null || true
+pkill -x mpvpaper 2>/dev/null || true
+pkill -9 -x magick 2>/dev/null || true
+systemctl --user stop swaync.service >/dev/null 2>&1 || true
+hyprctl reload >/dev/null 2>&1 || true
+pkill -x waybar 2>/dev/null || true
+pkill -x swaync-client 2>/dev/null || true
+pkill -x swaync 2>/dev/null || true
+pkill -x mpvpaper 2>/dev/null || true
+if [ -f "$SHELL_DIR/vitreus.plm" ] && command -v pleamar >/dev/null 2>&1; then
+    pgrep -x awww-daemon >/dev/null 2>&1 || setsid -f awww-daemon </dev/null >/dev/null 2>&1 9>&-
+    sleep 0.2
+    awww restore >/dev/null 2>&1 || true
+    pkill -f "vitreus-keep $SHELL_DIR/" 2>/dev/null || true
+    pkill -f "pleamar --scene $SHELL_DIR/" 2>/dev/null || true
+    sleep 0.3
+    setsid -f pleamar --autostart </dev/null >/tmp/sidr-autostart.log 2>&1 9>&-
+    for _ in $(seq 1 30); do
+        if busctl --user status org.freedesktop.Notifications 2>/dev/null | grep -q '^Comm=pleamar$'; then
+            command -v notify-send >/dev/null 2>&1 && notify-send -i sidr "Sidr" "Reloaded Hyprland and Sidr Shell." </dev/null >/dev/null 2>&1 9>&- || true
+            break
+        fi
+        sleep 0.2
+    done
+fi
+SH
+    chmod +x "$RELOAD_SH"
+    say "Updated $RELOAD_SH"
+fi
+
+# 7. Stop old Quickshell Sidr & conflicting daemons safely, then launch new Sidr
+if ! command -v pleamar >/dev/null 2>&1; then
+    say "ERROR: pleamar is not installed yet; leaving current session untouched. Install missing packages and re-run: sh $REPO_DIR/install.sh --yes"
+    notify -u critical "Sidr migration paused" "pleamar failed to install. Check $LOG_FILE and run sh $REPO_DIR/install.sh --yes in a terminal."
+    exit 1
+fi
+
+for proc in quickshell qs waybar swaync-client swaync mpvpaper; do
+    pkill -x "$proc" 2>/dev/null || true
+done
+for pid in /proc/[0-9]*; do
+    pid="${pid##*/}"
+    [ "$pid" = "$$" ] && continue
+    [ -r "/proc/$pid/comm" ] && [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = "systemd-inhibit" ] || continue
+    cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
+    case "$cmd" in
+        *--who=ai-native-shell*|*--who\ ai-native-shell*|*--who=Ricelin*|*--who\ Ricelin*)
+            kill "$pid" 2>/dev/null || true ;;
+    esac
+done
+systemctl --user stop swaync.service >/dev/null 2>&1 || true
+
+[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl >/dev/null 2>&1 && hyprctl reload >/dev/null 2>&1 || true
+pgrep -x awww-daemon >/dev/null 2>&1 || setsid -f awww-daemon </dev/null >/dev/null 2>&1 9>&-
+sleep 0.3
+setsid -f pleamar --autostart </dev/null >/tmp/sidr-autostart.log 2>&1 9>&-
+
+for _ in $(seq 1 30); do
+    if busctl --user status org.freedesktop.Notifications 2>/dev/null | grep -q '^Comm=pleamar$'; then
+        notify -u normal "Sidr updated!" "Welcome to the new Sidr shell. Log: $LOG_FILE"
+        break
+    fi
+    sleep 0.2
+done
+
+say "Migration complete!"

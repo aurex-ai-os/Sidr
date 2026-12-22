@@ -11,6 +11,7 @@
 #   ./install.sh --no-login        don't install the login screen (the SDDM theme)
 #   ./install.sh --refresh         what Settings > About runs after it has pulled: no questions, no sudo, nothing downloaded but the bundled add-ons' newest releases; it
 #                                  links the new helpers, adds the new autostart lines and binds, and lists the packages that are missing
+#   ./install.sh --config-only     compatibility bridge for the legacy Quickshell Sidr updater (scripts/sidr-updater.py): launches bin/sidr-migrate-from-quickshell detached and returns 0 immediately
 #   ./install.sh --force           install even when another Quickshell desktop shell is in use
 #   ./install.sh --test            try it next to another shell (Quickshell): no autostart, key binds or pleamar-wm; stops that
 #                                  shell and starts Vitreus now
@@ -172,6 +173,7 @@ for a in "$@"; do
         --no-wm) do_wm=false ;;
         --no-login) do_login=false ;;
         --refresh) refresh=true ;;
+        --config-only) action=migrate ;;
         --force) force=true ;;
         --test) trial=true; force=true; do_autostart=false; do_binds=false; do_wm=false; do_login=false ;;
         --stop) action=stop ;;
@@ -180,6 +182,26 @@ for a in "$@"; do
         *) printf 'sidr · I do not know "%s" (try --help)\n' "$a" >&2; exit 1 ;;
     esac
 done
+
+# Legacy Quickshell Sidr updater calls `bash install.sh --config-only --yes` with a 90 s timeout.
+# Detach full migration into the background so the updater finishes cleanly without timing out.
+if [ "$action" = migrate ]; then
+    here=$(cd "$(dirname "$0")" && pwd)
+    mig="$here/bin/sidr-migrate-from-quickshell"
+    if [ ! -f "$mig" ]; then
+        printf 'sidr · migration helper missing at %s\n' "$mig" >&2
+        exit 1
+    fi
+    chmod +x "$mig" 2>/dev/null || true
+    if $dry; then
+        exec bash "$mig" "$here" --dry-run
+    fi
+    mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/vitreus"
+    setsid -f bash "$mig" "$here" </dev/null >/dev/null 2>&1
+    printf 'sidr · Migration to the new Sidr shell started in the background.\n'
+    printf 'sidr · Progress log: %s/vitreus/migrate.log\n' "${XDG_STATE_HOME:-$HOME/.local/state}"
+    exit 0
+fi
 
 # What this run said and what failed, kept short in ~/.local/state/vitreus/install.log: `vitreus-report` reads it, so a person whose
 # install stopped half way can send it without knowing what to look for. (Nothing is written with --dry-run.)
