@@ -1,33 +1,59 @@
 part CaptureBar {
     //  ── Sidr Capture Bar (`SUPER + SHIFT + S`) ───────────────────────────────────────────────────────────────────────────────
-    //  Sleek top-center glass action bar matching every Sidr theme (Glass, Obsidian, Cassette, UwU, Milk, Proxy, Paper, Doodle, Cyber).
-    //  Offers one-click: Region (Snap w/ window suggest), Full Screen, Grab Text (OCR), Screen Record (RecFrame), and Google Lens.
+    //  Compact bottom-center floating pill bar modeled on the classic Sidr Capture bar layout:
+    //    [ Shot | Record | Text | Lens ]  │  [ Region | Window | Full ]  │  [ Sys | Mic ] (Record)  │  ( Shutter )  ×
+    //  No dim backdrop or blur takeover — purely the bar itself, rendered natively across every Sidr theme
+    //  (Liquid Glass, Obsidian, Cassette, UwU, Milk, Proxy, Paper, Doodle `DdCard`, and Cyber HUD).
     group {
         show: capbar_show > 0.01
         opacity: capbar_show
 
-        let cb.n = 5
-        let cb.bw = 104 * u
-        let cb.bh = 74 * u
-        let cb.gap = 8 * u
-        let cb.pad = 12 * u
-        let cb.head = 26 * u
-        let cb.w = cb.n * cb.bw + (cb.n - 1) * cb.gap + 2 * cb.pad
-        let cb.h = cb.bh + 2 * cb.pad + cb.head
-        let cb.cx = floor(cx + 0.5)
-        let cb.y0 = floor(yo + max(58 * u, th.t + 16 * u) - 10 * u * (1 - capbar_show) + 0.5)
-        let cb.cy = floor(cb.y0 + cb.h / 2 + 0.5)
-        let cb.l = floor(cb.cx - cb.w / 2 + 0.5)
-        let cb.rad = 22 * u * (1 - 0.73 * cy_k)
-        let cb.brad = 14 * u * (1 - 0.73 * cy_k)
-        let cb.by = floor(cb.y0 + cb.head + cb.pad + cb.bh / 2 + 0.5)
+        let cb.is_rec = if(capbar_type == 1, 1, 0)
+        let cb.pad = 14 * u
+        let cb.h = 56 * u
+        let cb.bh = 34 * u
+        let cb.gap = 4 * u
+        let cb.div_gap = 10 * u
 
-        //  Subtle click-outside dismiss veil (leaves bar snappy and modal without darkening the desktop).
+        //  Compact segmented button widths (tuned cleanly for Space Grotesk).
+        let cb.tw0 = 64 * u   // Shot
+        let cb.tw1 = 76 * u   // Record
+        let cb.tw2 = 58 * u   // Text
+        let cb.tw3 = 60 * u   // Lens
+        let cb.type_w = cb.tw0 + cb.tw1 + cb.tw2 + cb.tw3 + 3 * cb.gap
+
+        let cb.aw0 = 70 * u   // Region
+        let cb.aw1 = 74 * u   // Window
+        let cb.aw2 = 54 * u   // Full
+        let cb.area_w = cb.aw0 + cb.aw1 + cb.aw2 + 2 * cb.gap
+
+        let cb.aud0 = 52 * u  // Sys
+        let cb.aud1 = 52 * u  // Mic
+        let cb.aud_w = cb.aud0 + cb.aud1 + cb.gap
+        let cb.aud_block = cb.is_rec * (cb.div_gap + 1 + cb.div_gap + cb.aud_w)
+
+        let cb.shutter_w = 40 * u
+        let cb.close_w = 26 * u
+        let cb.act_w = cb.shutter_w + 8 * u + cb.close_w
+
+        let cb.w = cb.pad + cb.type_w + cb.div_gap + 1 + cb.div_gap + cb.area_w + cb.aud_block + cb.div_gap + 1 + cb.div_gap + cb.act_w + cb.pad
+        let cb.cx = floor(cx + 0.5)
+        let cb.cy = floor(yo + vh - 96 * u + 10 * u * (1 - capbar_show) + 0.5)
+        let cb.l = floor(cb.cx - cb.w / 2 + 0.5)
+        let cb.t = floor(cb.cy - cb.h / 2 + 0.5)
+        let cb.rad = min(cb.h / 2, 22 * u) * (1 - 0.73 * cy_k)
+        let cb.brad = 12 * u * (1 - 0.73 * cy_k)
+
+        //  Right-click trap on the bar itself so pleamar never treats right-click as closing the shell.
+        zone box cb_body { at: cb.cx, cb.cy; size: cb.w, cb.h; corner: cb.rad; active: capbar_show > 0.5 }
+        on press right cb_body { }
+
+        //  Invisible click-outside dismiss area (no blur, no dimming).
         zone box cb_veil { at: cx, yo + vh / 2; size: screen.width, vh; active: capbar_show > 0.5 }
         on press cb_veil { emit capbar_close }
         on press right cb_veil { emit capbar_close }
 
-        //  Multi-theme glass container matching Sidr bar/overview/alttab.
+        //  Theme-native pill surface (matches Overview / AltTab / bar_glass across every Sidr theme, including Doodle).
         body {
             color: mix(mix(tint, #000000, cy_dark * cy_k), #000000, 0.7 * glass_smoke)
             glass: 100%
@@ -40,7 +66,7 @@ part CaptureBar {
             smoke: glass_smoke
             tint: 24% + 44% * glass_smoke
             rim: 16% * glass_rim
-            shadow: 0, 16 * u, 40 * u, 50%, deep
+            shadow: 0, 14 * u, 34 * u, 48%, deep
             show: obs < 0.996
             box { at: cb.cx, cb.cy; size: cb.w, cb.h; corner: cb.rad }
         }
@@ -59,8 +85,8 @@ part CaptureBar {
         body {
             color: obsidian
             rim: 0%
-            opacity: obs * (1 - 0.38 * clamp(hy_blur, 0, 1))
-            shadow: 0, 16 * u, 42 * u, (56%) * (1 - pk), #000000
+            opacity: obs * (1 - 0.36 * clamp(hy_blur, 0, 1))
+            shadow: 0, 14 * u, 38 * u, (56%) * (1 - pk), #000000
             show: obs > 0.004
             box { at: cb.cx, cb.cy; size: cb.w, cb.h; corner: cb.rad }
         }
@@ -116,105 +142,177 @@ part CaptureBar {
             show: pp_k > 0.004
             box { at: cb.cx, cb.cy; size: cb.w, cb.h; corner: cb.rad }
         }
+        //  Doodle hand-drawn card style.
         DdCard(cb.cx, cb.cy, cb.w, cb.h, 521.5, obsidian, dd_k, u) { show: dd_k > 0.004 }
+        //  Cyber HUD matrix + corner brackets.
         group {
             show: cy_k > 0.01
             opacity: cy_k
-            shader matrix { at: cb.l, cb.y0; size: cb.w, cb.h; corner: cb.rad; values: 0.28, 1; colors: mint, minthi }
+            shader matrix { at: cb.l, cb.t; size: cb.w, cb.h; corner: cb.rad; values: 0.28, 1; colors: mint, minthi }
+            repeat cbbc in 0..4 {
+                let cbbx = if(mod(cbbc, 2) == 0, cb.l - 5 * u, cb.l + cb.w + 5 * u)
+                let cbby = if(cbbc < 2, cb.t - 5 * u, cb.t + cb.h + 5 * u)
+                let cbbsx = if(mod(cbbc, 2) == 0, -1, 1)
+                let cbbsy = if(cbbc < 2, -1, 1)
+                path { at: cbbx, cbby; stroke: 3.5 * u; color: mint; opacity: 16%; move 0, -cbbsy * 10 * u; line 0, 0; line -cbbsx * 10 * u, 0 }
+                path { at: cbbx, cbby; stroke: 1.4; color: minthi; move 0, -cbbsy * 10 * u; line 0, 0; line -cbbsx * 10 * u, 0 }
+            }
         }
         box { at: cb.cx, cb.cy; size: cb.w, cb.h; corner: cb.rad; stroke: 1.1 * u; color: mix(ink, mint, cy_k); opacity: 16% + 26% * cy_k }
 
-        //  Header row: title + quick hint + close button.
-        text "SIDR CAPTURE" { at: cb.l + cb.pad + 10 * u, cb.y0 + 18 * u; anchor: left center; size: 10; weight: 700; color: mint; family: "Space Grotesk" }
-        text "1–5 quick pick  ·  Esc close" { at: cb.cx + cb.w / 2 - cb.pad - 34 * u, cb.y0 + 18 * u; anchor: right center; size: 9.5; color: faint; opacity: 80%; family: "Space Grotesk" }
-        zone box cb_x { at: cb.cx + cb.w / 2 - cb.pad - 14 * u, cb.y0 + 18 * u; size: 20 * u, 20 * u; corner: 10 * u; cursor: pointer; active: capbar_show > 0.5 }
-        on press cb_x { emit capbar_close }
-        box { at: cb.cx + cb.w / 2 - cb.pad - 14 * u, cb.y0 + 18 * u; size: 20 * u, 20 * u; corner: 10 * u; color: ink; opacity: 14% * cb_x.hover }
-        text "×" { at: cb.cx + cb.w / 2 - cb.pad - 14 * u, cb.y0 + 17 * u; anchor: center center; size: 14; color: ink; family: "Space Grotesk" }
+        //  ── 1. Capture Type: Shot | Record | Text | Lens ─────────────────────────────────────────────────────────────────────
+        let cb.tx0 = cb.l + cb.pad
+        repeat i in 0..4 {
+            let bw = pick(i, cb.tw0, cb.tw1, cb.tw2, cb.tw3)
+            let ox = pick(i, 0, cb.tw0 + cb.gap, cb.tw0 + cb.tw1 + 2 * cb.gap, cb.tw0 + cb.tw1 + cb.tw2 + 3 * cb.gap)
+            let bx = floor(cb.tx0 + ox + bw / 2 + 0.5)
+            let sel = if(capbar_type == i, 1, 0)
+            let tc = if(i == 1, alert, mint)
 
-        //  5 crisp action tiles.
-        repeat i in 0..5 {
-            let bx = floor(cb.l + cb.pad + i * (cb.bw + cb.gap) + cb.bw / 2 + 0.5)
-            let is_rec_stop = i == 3 and rec_on
-            let ac = if(is_rec_stop, alert, mint)
+            zone box cb_type.$i { at: bx, cb.cy; size: bw, cb.bh; corner: cb.brad; cursor: pointer; active: capbar_show > 0.5 }
+            on press cb_type.$i { emit capbar_set_type(i) }
+            on press right cb_type.$i { }
 
-            zone box cb_b.$i { at: bx, cb.by; size: cb.bw, cb.bh; corner: cb.brad; cursor: pointer; active: capbar_show > 0.5 }
-            on press cb_b.$i { emit capbar_pick(i) }
-            on press right cb_b.$i { emit capbar_close }
+            box { at: bx, cb.cy; size: bw, cb.bh; corner: cb.brad; color: mix(ink, tc, sel * 0.25); opacity: 16% * sel + 9% * cb_type.$i.hover * (1 - sel) }
+            box { at: bx, cb.cy; size: bw, cb.bh; corner: cb.brad; stroke: 1 * u; color: mix(ink, tc, sel); opacity: 38% * sel }
 
-            box { at: bx, cb.by; size: cb.bw, cb.bh; corner: cb.brad; color: mix(ink, ac, if(is_rec_stop, 0.45, cb_b.$i.hover)); opacity: 8% + 16% * cb_b.$i.hover + 12% * if(is_rec_stop, 1, 0) }
-            box { at: bx, cb.by; size: cb.bw, cb.bh; corner: cb.brad; stroke: 1.2 * u; color: mix(ink, ac, max(cb_b.$i.hover, if(is_rec_stop, 1, 0))); opacity: 14% + 58% * cb_b.$i.hover + 24% * if(is_rec_stop, 1, 0) }
-
-            //  Key number chip (top-left)
-            text number(i + 1, 0, "") { at: bx - cb.bw / 2 + 9 * u, cb.by - cb.bh / 2 + 10 * u; anchor: left center; size: 8.5; weight: 700; color: faint; opacity: 75%; family: "Space Grotesk" }
-
-            //  Original crisp vector icons
-            let iy = cb.by - 12 * u
-            //  0: Region / window select (Snap)
+            let icx = bx - bw / 2 + 15 * u
+            //  0: Shot (camera)
             group {
                 show: i == 0
-                path { at: bx, iy; stroke: 2 * u; color: mix(ink, mint, cb_b.$i.hover); move -10 * u, -4 * u; line -10 * u, -10 * u; line -4 * u, -10 * u }
-                path { at: bx, iy; stroke: 2 * u; color: mix(ink, mint, cb_b.$i.hover); move 4 * u, -10 * u; line 10 * u, -10 * u; line 10 * u, -4 * u }
-                path { at: bx, iy; stroke: 2 * u; color: mix(ink, mint, cb_b.$i.hover); move 10 * u, 4 * u; line 10 * u, 10 * u; line 4 * u, 10 * u }
-                path { at: bx, iy; stroke: 2 * u; color: mix(ink, mint, cb_b.$i.hover); move -4 * u, 10 * u; line -10 * u, 10 * u; line -10 * u, 4 * u }
-                box { at: bx, iy; size: 8 * u, 8 * u; corner: 2 * u; color: mint; opacity: 55% + 40% * cb_b.$i.hover }
+                box { at: icx, cb.cy + 1 * u; size: 12 * u, 9 * u; corner: 2.2 * u; stroke: 1.5 * u; color: mix(faint, ink, sel) }
+                box { at: icx, cb.cy - 4.2 * u; size: 5.5 * u, 2.2 * u; corner: 1 * u; color: mix(faint, ink, sel) }
+                ellipse { at: icx, cb.cy + 1 * u; radius: 2.1 * u; stroke: 1.3 * u; color: mix(faint, ink, sel) }
             }
-            //  1: Full Screen
+            //  1: Record (circle dot)
             group {
                 show: i == 1
-                box { at: bx, iy - 1 * u; size: 22 * u, 14 * u; corner: 3 * u; stroke: 1.9 * u; color: mix(ink, mint, cb_b.$i.hover) }
-                box { at: bx, iy + 9 * u; size: 10 * u, 2 * u; corner: 1 * u; color: mix(ink, mint, cb_b.$i.hover) }
+                ellipse { at: icx, cb.cy; radius: 5.8 * u; stroke: 1.5 * u; color: mix(faint, alert, sel) }
+                ellipse { at: icx, cb.cy; radius: 2.8 * u; color: mix(faint, alert, sel) }
             }
-            //  2: Grab Text (OCR)
+            //  2: Text (OCR box)
             group {
                 show: i == 2
-                box { at: bx, iy; size: 20 * u, 20 * u; corner: 4 * u; stroke: 1.5 * u; color: mix(ink, mint, cb_b.$i.hover); opacity: 55% }
-                text "T" { at: bx, iy + 0.5 * u; anchor: center center; size: 15; weight: 700; color: mix(ink, mint, cb_b.$i.hover); family: "Space Grotesk" }
+                box { at: icx, cb.cy; size: 11.5 * u, 11.5 * u; corner: 2.5 * u; stroke: 1.3 * u; color: mix(faint, mint, sel); opacity: 75% + 25% * sel }
+                text "T" { at: icx, cb.cy + 0.3 * u; anchor: center center; size: 9; weight: 700; color: mix(faint, mint, sel); family: "Space Grotesk" }
             }
-            //  3: Record / Stop
+            //  3: Lens (magnifier)
             group {
                 show: i == 3
-                ellipse { at: bx, iy; radius: 10.5 * u; stroke: 1.8 * u; color: if(is_rec_stop, alert, mix(ink, mint, cb_b.$i.hover)) }
-                ellipse { at: bx, iy; radius: 5.5 * u; color: alert; show: not is_rec_stop }
-                box { at: bx, iy; size: 8 * u, 8 * u; corner: 2 * u; color: alert; show: is_rec_stop }
-            }
-            //  4: Google Lens (visual search)
-            group {
-                show: i == 4
-                ellipse { at: bx - 2 * u, iy - 1 * u; radius: 7.5 * u; stroke: 2 * u; color: mix(ink, mint, cb_b.$i.hover) }
-                ellipse { at: bx - 2 * u, iy - 1 * u; radius: 2.6 * u; color: mint }
-                path { at: bx, iy; stroke: 2.2 * u; color: mix(ink, mint, cb_b.$i.hover); move 4 * u, 4 * u; line 9.5 * u, 9.5 * u }
+                ellipse { at: icx - 1 * u, cb.cy - 1 * u; radius: 4.5 * u; stroke: 1.5 * u; color: mix(faint, mint, sel) }
+                path { at: icx, cb.cy; stroke: 1.6 * u; color: mix(faint, mint, sel); move 2.2 * u, 2.2 * u; line 5.5 * u, 5.5 * u }
             }
 
-            //  Label + concise sublabel
-            text pick(i, "Region", "Full Screen", "Grab Text", "Record", "Lens Search") {
-                at: bx, cb.by + 12 * u
-                anchor: center center; align: center
-                size: 11; weight: 700
-                color: mix(ink, minthi, cb_b.$i.hover * cy_k)
+            text pick(i, "Shot", "Record", "Text", "Lens") {
+                at: icx + 10 * u, cb.cy
+                anchor: left center
+                size: 11; weight: if(sel > 0.5, 700, 500)
+                color: mix(faint, ink, sel)
                 family: "Space Grotesk"
-                show: not is_rec_stop
-            }
-            text "Stop Rec" {
-                at: bx, cb.by + 12 * u
-                anchor: center center; align: center
-                size: 11; weight: 700
-                color: alert
-                family: "Space Grotesk"
-                show: is_rec_stop
-            }
-            text pick(i, "Snap & edit", "Whole screen", "Copy OCR", "RecFrame", "Google Lens") {
-                at: bx, cb.by + 25 * u
-                anchor: center center; align: center
-                size: 8.5; color: faint; opacity: 84%; family: "Space Grotesk"
-                show: not is_rec_stop
-            }
-            text "Click to save" {
-                at: bx, cb.by + 25 * u
-                anchor: center center; align: center
-                size: 8.5; color: alert; opacity: 90%; family: "Space Grotesk"
-                show: is_rec_stop
             }
         }
+
+        //  Divider 1
+        let cb.d1x = cb.tx0 + cb.type_w + cb.div_gap
+        box { at: cb.d1x, cb.cy; size: 1, 22 * u; color: ink; opacity: 18% }
+
+        //  ── 2. Area Mode: Region | Window | Full ─────────────────────────────────────────────────────────────────────────────
+        let cb.ax0 = cb.d1x + 1 + cb.div_gap
+        repeat j in 0..3 {
+            let bw = pick(j, cb.aw0, cb.aw1, cb.aw2)
+            let ox = pick(j, 0, cb.aw0 + cb.gap, cb.aw0 + cb.aw1 + 2 * cb.gap)
+            let bx = floor(cb.ax0 + ox + bw / 2 + 0.5)
+            let sel = if(capbar_area == j, 1, 0)
+
+            zone box cb_area.$j { at: bx, cb.cy; size: bw, cb.bh; corner: cb.brad; cursor: pointer; active: capbar_show > 0.5 }
+            on press cb_area.$j { emit capbar_set_area(j) }
+            on press right cb_area.$j { }
+
+            box { at: bx, cb.cy; size: bw, cb.bh; corner: cb.brad; color: mix(ink, mint, sel * 0.22); opacity: 16% * sel + 9% * cb_area.$j.hover * (1 - sel) }
+            box { at: bx, cb.cy; size: bw, cb.bh; corner: cb.brad; stroke: 1 * u; color: mix(ink, mint, sel); opacity: 32% * sel }
+
+            let icx = bx - bw / 2 + 15 * u
+            //  0: Region (corner brackets)
+            group {
+                show: j == 0
+                path { at: icx, cb.cy; stroke: 1.5 * u; color: mix(faint, ink, sel); move -5.5 * u, -2 * u; line -5.5 * u, -5.5 * u; line -2 * u, -5.5 * u }
+                path { at: icx, cb.cy; stroke: 1.5 * u; color: mix(faint, ink, sel); move 2 * u, -5.5 * u; line 5.5 * u, -5.5 * u; line 5.5 * u, -2 * u }
+                path { at: icx, cb.cy; stroke: 1.5 * u; color: mix(faint, ink, sel); move 5.5 * u, 2 * u; line 5.5 * u, 5.5 * u; line 2 * u, 5.5 * u }
+                path { at: icx, cb.cy; stroke: 1.5 * u; color: mix(faint, ink, sel); move -2 * u, 5.5 * u; line -5.5 * u, 5.5 * u; line -5.5 * u, 2 * u }
+            }
+            //  1: Window
+            group {
+                show: j == 1
+                box { at: icx, cb.cy; size: 12 * u, 10 * u; corner: 2 * u; stroke: 1.4 * u; color: mix(faint, ink, sel) }
+                box { at: icx, cb.cy - 2.6 * u; size: 10.5 * u, 1.4 * u; color: mix(faint, ink, sel); opacity: 75% }
+            }
+            //  2: Full Screen
+            group {
+                show: j == 2
+                box { at: icx, cb.cy - 0.5 * u; size: 13 * u, 9 * u; corner: 1.8 * u; stroke: 1.4 * u; color: mix(faint, ink, sel) }
+                box { at: icx, cb.cy + 5.2 * u; size: 6 * u, 1.4 * u; corner: 0.7 * u; color: mix(faint, ink, sel) }
+            }
+
+            text pick(j, "Region", "Window", "Full") {
+                at: icx + 10 * u, cb.cy
+                anchor: left center
+                size: 11; weight: if(sel > 0.5, 700, 500)
+                color: mix(faint, ink, sel)
+                family: "Space Grotesk"
+            }
+        }
+
+        //  ── 3. Audio Toggles (only when Record is selected): Sys | Mic ───────────────────────────────────────────────────────
+        let cb.d2x = cb.ax0 + cb.area_w + cb.div_gap
+        group {
+            show: cb.is_rec > 0.5
+            box { at: cb.d2x, cb.cy; size: 1, 22 * u; color: ink; opacity: 18% }
+            let cb.ux0 = cb.d2x + 1 + cb.div_gap
+            repeat k in 0..2 {
+                let bw = pick(k, cb.aud0, cb.aud1)
+                let bx = floor(cb.ux0 + k * (bw + cb.gap) + bw / 2 + 0.5)
+                let aon = if(k == 0, if(rec_sys, 1, 0), if(rec_mic, 1, 0))
+
+                zone box cb_aud.$k { at: bx, cb.cy; size: bw, cb.bh; corner: cb.brad; cursor: pointer; active: capbar_show > 0.5 and cb.is_rec > 0.5 }
+                on press cb_aud.$k { emit capbar_audio(k) }
+                on press right cb_aud.$k { }
+
+                box { at: bx, cb.cy; size: bw, cb.bh; corner: cb.brad; color: mix(ink, mint, aon * 0.4); opacity: 18% * aon + 9% * cb_aud.$k.hover * (1 - aon) }
+                box { at: bx, cb.cy; size: bw, cb.bh; corner: cb.brad; stroke: 1 * u; color: mint; opacity: 70% * aon }
+
+                text pick(k, "Sys", "Mic") {
+                    at: bx, cb.cy
+                    anchor: center center; align: center
+                    size: 11; weight: if(aon > 0.5, 700, 500)
+                    color: mix(faint, mint, aon)
+                    family: "Space Grotesk"
+                }
+            }
+        }
+
+        //  Divider before shutter
+        let cb.d3x = cb.ax0 + cb.area_w + cb.aud_block + cb.div_gap
+        box { at: cb.d3x, cb.cy; size: 1, 22 * u; color: ink; opacity: 18% }
+
+        //  ── 4. Shutter / Record / Stop Button + Close ────────────────────────────────────────────────────────────────────────
+        let cb.sx = floor(cb.d3x + 1 + cb.div_gap + cb.shutter_w / 2 + 0.5)
+        let cb.stop = if(rec_on, 1, 0)
+        let cb.scol = if(cb.stop > 0.5 or cb.is_rec > 0.5, alert, if(capbar_type == 2 or capbar_type == 3, mint, ink))
+
+        zone box cb_go { at: cb.sx, cb.cy; size: cb.shutter_w, cb.shutter_w; corner: cb.shutter_w / 2; cursor: pointer; active: capbar_show > 0.5 }
+        on press cb_go { emit capbar_go }
+        on press right cb_go { }
+
+        ellipse { at: cb.sx, cb.cy; radius: 19 * u; stroke: 2 * u; color: cb.scol; opacity: 90% + 10% * cb_go.hover }
+        ellipse { at: cb.sx, cb.cy; radius: 14 * u; color: cb.scol; show: cb.stop < 0.5; opacity: 92% + 8% * cb_go.hover }
+        box { at: cb.sx, cb.cy; size: 14 * u, 14 * u; corner: 3.5 * u; color: alert; show: cb.stop > 0.5 }
+
+        //  Close button (`×`)
+        let cb.clx = floor(cb.sx + cb.shutter_w / 2 + 8 * u + cb.close_w / 2 + 0.5)
+        zone box cb_x { at: cb.clx, cb.cy; size: cb.close_w, cb.close_w; corner: cb.close_w / 2; cursor: pointer; active: capbar_show > 0.5 }
+        on press cb_x { emit capbar_close }
+        on press right cb_x { }
+        ellipse { at: cb.clx, cb.cy; radius: 13 * u; color: ink; opacity: 14% * cb_x.hover }
+        text "×" { at: cb.clx, cb.cy - 0.5 * u; anchor: center center; size: 14; color: faint; family: "Space Grotesk" }
     }
 }

@@ -1,22 +1,23 @@
--- Sidr Capture Bar (`SUPER + SHIFT + S`): unified quick launcher for
---   0: Region / Window Select (opens Snap with hovered window suggestion & annotations)
---   1: Full Screen (opens Snap with whole screen)
---   2: Grab Text (OCR region via slurp + grim + 2x grayscale magick + tesseract -> clipboard)
---   3: Screen Record / Stop (delegates to Sidr RecFrame `rec_toggle`)
---   4: Google Lens (select region -> grim + clipboard + temporary upload -> lens.google.com)
+-- Sidr Capture Bar (`SUPER + SHIFT + S`): compact bottom-center pill bar with
+--   Type: Shot (0) | Record (1) | Text OCR (2) | Lens (3)
+--   Area: Region (0) | Window (1) | Full (2)
+--   Audio (when Record selected): Sys (0) | Mic (1) -> synced with Sidr's `rec_sys` / `rec_mic`
+--   Shutter / Stop button executes the selected combination cleanly without leaving the bar in view.
 return function()
     local function close()
         fact.capbar_open = false
     end
 
-    local function run_ocr_region()
+    local function run_ocr(full)
         close()
         after(180, function()
+            local grab = full
+                and 'mon=$(hyprctl monitors -j | jq -r ".[] | select(.focused) | .name" | head -n1); grim -o "$mon" "$tmp"'
+                or  'g=$(slurp 2>/dev/null) || { rm -f "$tmp"; exit 0; }; grim -g "$g" "$tmp"'
             exec_on_desktop(
-                'g=$(slurp 2>/dev/null) || exit 0; '
-                .. 'if ! command -v tesseract >/dev/null 2>&1; then notify-send -a Sidr "OCR unavailable" "Install tesseract to grab text from screen."; exit 1; fi; '
+                'if ! command -v tesseract >/dev/null 2>&1; then notify-send -a Sidr "OCR unavailable" "Install tesseract to grab text from screen."; exit 1; fi; '
                 .. 'tmp=$(mktemp /tmp/sidr-ocr-XXXXXX.png); trap "rm -f \"$tmp\"" EXIT; '
-                .. 'grim -g "$g" "$tmp" || exit 1; '
+                .. grab .. ' || exit 1; '
                 .. 'txt=$(magick -limit thread 1 "$tmp" -colorspace Gray -resize 200% png:- 2>/dev/null | tesseract stdin stdout 2>/dev/null | sed -e "s/^[[:space:]]*//" -e "s/[[:space:]]*$//" || tesseract "$tmp" stdout 2>/dev/null); '
                 .. 'if [ -n "$txt" ]; then printf "%s" "$txt" | wl-copy; prev=$(printf "%s" "$txt" | tr "\\n" " " | cut -c1-90); notify-send -a Sidr "Text copied" "$prev"; '
                 .. 'else notify-send -a Sidr "No text found" "Try selecting a sharper region with readable text."; fi'
@@ -24,15 +25,17 @@ return function()
         end)
     end
 
-    local function run_lens_region()
+    local function run_lens(full)
         close()
         after(180, function()
+            local grab = full
+                and 'mon=$(hyprctl monitors -j | jq -r ".[] | select(.focused) | .name" | head -n1); grim -o "$mon" "$tmp"'
+                or  'g=$(slurp 2>/dev/null) || { rm -f "$tmp"; exit 0; }; grim -g "$g" "$tmp"'
             exec_on_desktop(
-                'g=$(slurp 2>/dev/null) || exit 0; '
-                .. 'tmp=$(mktemp /tmp/sidr-lens-XXXXXX.png); '
-                .. 'grim -g "$g" "$tmp" || { rm -f "$tmp"; exit 1; }; '
+                'tmp=$(mktemp /tmp/sidr-lens-XXXXXX.png); '
+                .. grab .. ' || { rm -f "$tmp"; exit 1; }; '
                 .. 'wl-copy -t image/png < "$tmp" 2>/dev/null || true; '
-                .. 'notify-send -a Sidr "Google Lens" "Uploading selected region for visual search…"; '
+                .. 'notify-send -a Sidr "Google Lens" "Uploading capture for visual search…"; '
                 .. 'url=$(curl -fsS -m 12 -F "reqtype=fileupload" -F "time=1h" -F "fileToUpload=@$tmp" https://litterbox.catbox.moe/resources/internals/api.php 2>/dev/null || true); '
                 .. 'if ! printf "%s" "$url" | grep -q "^https://"; then url=$(curl -fsS -m 12 -F "files[]=@$tmp" https://uguu.se/upload 2>/dev/null | jq -r ".files[0].url // empty" 2>/dev/null || true); fi; '
                 .. 'rm -f "$tmp"; '
@@ -47,21 +50,28 @@ return function()
         end)
     end
 
-    local function pick(idx)
-        local i = math.floor((tonumber(idx) or -1) + 0.5)
-        if i == 0 then
+    local function trigger_go()
+        if fact.rec_on then
             close()
-            emit("shot", 0)
-        elseif i == 1 then
+            emit("rec_stop")
+            return
+        end
+        local ctype = math.floor((tonumber(fact.capbar_type) or 0) + 0.5)
+        local carea = math.floor((tonumber(fact.capbar_area) or 0) + 0.5)
+        local full = (carea == 2)
+
+        if ctype == 0 then
+            -- Shot: Snap opens with window-hover suggestion (0) or full screen (1)
             close()
-            emit("shot", 1)
-        elseif i == 2 then
-            run_ocr_region()
-        elseif i == 3 then
+            emit("shot", full and 1 or 0)
+        elseif ctype == 1 then
+            -- Record: Sidr RecFrame region (0) or full screen (1), honoring Sys/Mic toggles
             close()
-            after(140, function() emit("rec_toggle") end)
-        elseif i == 4 then
-            run_lens_region()
+            after(140, function() emit("rec_start", full and 1 or 0) end)
+        elseif ctype == 2 then
+            run_ocr(full)
+        elseif ctype == 3 then
+            run_lens(full)
         end
     end
 
@@ -73,9 +83,20 @@ return function()
             fact.at_open = false
             fact.wp_picker_open = false
             if tostring(fact.panel) ~= "none" then fact.panel = "none" end
+            if fact.rec_on then fact.capbar_type = 1 end
             fact.capbar_open = true
         end
     end)
     on("capbar_close", close)
-    on("capbar_pick", pick)
+    on("capbar_set_type", function(i)
+        fact.capbar_type = math.max(0, math.min(3, math.floor((tonumber(i) or 0) + 0.5)))
+    end)
+    on("capbar_set_area", function(i)
+        fact.capbar_area = math.max(0, math.min(2, math.floor((tonumber(i) or 0) + 0.5)))
+    end)
+    on("capbar_audio", function(i)
+        local k = math.floor((tonumber(i) or 0) + 0.5)
+        if k == 0 then emit("rec_sys_toggle") else emit("rec_mic_toggle") end
+    end)
+    on("capbar_go", trigger_go)
 end

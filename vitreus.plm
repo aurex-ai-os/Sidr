@@ -3088,19 +3088,24 @@ scene Vitreus {
     on key Up while at_open { emit at_up }
     on key Down while at_open { emit at_down }
     on change at_open while at_open { ov_open = false; dash_open = false; wp_picker_open = false; capbar_open = false }
-    //  Sidr Capture Bar (`SUPER + SHIFT + S`): Region/Snap, Full Screen, Grab Text (OCR), Record, Google Lens.
+    //  Sidr Capture Bar (`SUPER + SHIFT + S`): compact bottom-center pill bar (Shot | Record | Text | Lens, Region | Window | Full, Sys | Mic, Shutter).
     fact capbar_open = false
+    fact capbar_type = 0
+    fact capbar_area = 0
     event capbar_toggle ->
     event capbar_close ->
-    event capbar_pick ->
+    event capbar_set_type ->
+    event capbar_set_area ->
+    event capbar_audio ->
+    event capbar_go ->
     prop capbar_show = 0 ~quick
     follow capbar_show = if(capbar_open, 1, 0)
     on key Escape while capbar_open { emit capbar_close }
-    on key 1 while capbar_open { emit capbar_pick(0) }
-    on key 2 while capbar_open { emit capbar_pick(1) }
-    on key 3 while capbar_open { emit capbar_pick(2) }
-    on key 4 while capbar_open { emit capbar_pick(3) }
-    on key 5 while capbar_open { emit capbar_pick(4) }
+    on key Return while capbar_open { emit capbar_go }
+    on key 1 while capbar_open { emit capbar_set_type(0) }
+    on key 2 while capbar_open { emit capbar_set_type(1) }
+    on key 3 while capbar_open { emit capbar_set_type(2) }
+    on key 4 while capbar_open { emit capbar_set_type(3) }
     //  The dashboard (pages/dashboard.plm): SUPER + SHIFT + D. Opening it puts away whatever else is open.
     fact dash_open = false
     event dash_toggle ->            // opened on the focused monitor only, like the wallpaper picker (vitreus.luau, logic/panel_monitor.luau)
