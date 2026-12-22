@@ -467,6 +467,10 @@ if [ "$action" = uninstall ]; then
         run sed -i '/vitreus\/wptrans\/wptrans\.plm/d' "$autostart"
         say "removed the wallpaper transition's line from $autostart"
     fi
+    if [ -f "$autostart" ] && grep -q 'vitreus/desktopfiles/desktopfiles.plm' "$autostart"; then
+        run sed -i '/vitreus\/desktopfiles\/desktopfiles\.plm/d' "$autostart"
+        say "removed the desktop files' line from $autostart"
+    fi
     if [ -f "$autostart" ] && grep -q 'vitreus/desktopclock/desktopclock.plm' "$autostart"; then
         run sed -i '/vitreus\/desktopclock\/desktopclock\.plm/d' "$autostart"
         say "removed the desktop clock's line from $autostart"
@@ -1526,6 +1530,7 @@ line="vitreus-keep $dest/vitreus.plm \"\$HOME/.local/share/pleamar/vitreus/vitre
 # surface for that ("Null buffer attached"): the lock screen died the moment it showed. Take it out once pleamar fixes it.
 lockline="PLEAMAR_SWAPCHAIN=1 vitreus-keep $dest/lockscreen/lockscreen.plm"
 transline="vitreus-keep $dest/wptrans/wptrans.plm"
+filesline="vitreus-keep $dest/desktopfiles/desktopfiles.plm"
 clockline="vitreus-keep $dest/desktopclock/desktopclock.plm"
 sysmonline="vitreus-keep $dest/desktopsysmon/desktopsysmon.plm"
 # Whether the shell starts with the desktop: the lock screen, the widgets and the daemons are added only then. (They were added after a "no" as
@@ -1572,6 +1577,13 @@ if $do_autostart; then
     else
         if $dry; then would "add to $autostart: $transline"; else printf '%s\n' "$transline" >> "$autostart"; fi
         say "the wallpaper picker's hexagon dissolve starts with the desktop too (a line in $autostart)"
+    fi
+    # Desktop files (icon grid on the bottom layer, below widgets) starts before desktop widgets so widgets remain above empty desktop.
+    if [ -f "$autostart" ] && grep -q 'desktopfiles/desktopfiles.plm' "$autostart"; then
+        say "desktop files are already in $autostart"
+    else
+        if $dry; then would "add to $autostart: $filesline"; else printf '%s\n' "$filesline" >> "$autostart"; fi
+        say "desktop files start with the desktop too (a line in $autostart); \"Desktop files: toggle\" in the launcher turns them off"
     fi
     # The desktop clock (digits of glass on the bottom layer) is a scene of its own as well; it starts shown, and turns off from the launcher.
     if [ -f "$autostart" ] && grep -q 'desktopclock/desktopclock.plm' "$autostart"; then
