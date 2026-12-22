@@ -243,7 +243,7 @@ return function(with_dirs)
     local function focus_addr(addr, minimized)
         if type(addr) == "string" and addr:match("^0x%x+$") then
             if minimized then
-                exec_on_desktop('"$HOME/.config/hypr/scripts/restore-minimized.sh" "address:' .. addr .. '"')
+                exec_on_desktop('r="$HOME/.config/pleamar/shells/vitreus/bin/restore-minimized.sh"; [ -x "$r" ] || r="$HOME/.config/hypr/scripts/restore-minimized.sh"; "$r" "address:' .. addr .. '"')
                 return true
             end
             run("hyprctl", { "dispatch", 'hl.dsp.focus({ window = "address:' .. addr .. '" })' }, function() end)
