@@ -9,13 +9,20 @@ if [[ "${FILE,,}" == *.mp4 ]]; then
     mkdir -p "$CACHE_DIR"
     HASH=$(sha256sum -- "$FILE" | cut -d' ' -f1)
     WEBP="$CACHE_DIR/$HASH.webp"
+    POSTER="$CACHE_DIR/$HASH.poster.jpg"
 
     if [[ ! -s "$WEBP" ]]; then
         TEMP_WEBP="$CACHE_DIR/.$HASH.$$.webp"
         trap 'rm -f -- "$TEMP_WEBP"' EXIT
-        ffmpeg -y -loglevel error -i "$FILE" -an -vcodec libwebp_anim -filter:v 'fps=30' -q:v 75 -loop 0 "$TEMP_WEBP"
+        # Cap at 1080p / 24 fps to prevent huge animated WebP RAM/CPU spikes on 1080p displays.
+        ffmpeg -y -loglevel error -i "$FILE" -an -vcodec libwebp_anim \
+            -filter:v "fps=24,scale=min(1920\\,iw):-2" -q:v 70 -loop 0 "$TEMP_WEBP"
         mv -f -- "$TEMP_WEBP" "$WEBP"
         trap - EXIT
+    fi
+
+    if [[ ! -s "$POSTER" ]]; then
+        ffmpeg -y -loglevel error -i "$FILE" -frames:v 1 -q:v 3 "$POSTER" 2>/dev/null || true
     fi
 
     printf '%s\n' "$FILE" > "$WEBP.source"

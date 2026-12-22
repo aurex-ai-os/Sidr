@@ -40,23 +40,30 @@ hl.bind("SUPER + F", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --
 hl.unbind("SUPER + C")
 hl.bind("SUPER + C", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit controls_toggle\""))
 hl.unbind("SUPER + SHIFT + C")
--- SUPER + A takes a screenshot of a region (Snap), SUPER + CTRL + A of the whole screen, SUPER + SHIFT + A records the screen.
+-- SUPER + A takes a screenshot of a region (Snap), SUPER + CTRL + A of the whole screen, SUPER + SHIFT + A / S record a region.
 hl.unbind("SUPER + A")
-hl.bind("SUPER + A", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit shot 0\""))
+hl.bind("SUPER + A", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit shot 0\""), { desc = "Sidr: Region screenshot (Snap)" })
 hl.unbind("SUPER + CTRL + A")
-hl.bind("SUPER + CTRL + A", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit shot 1\""))
+hl.bind("SUPER + CTRL + A", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit shot 1\""), { desc = "Sidr: Full-screen screenshot (Snap)" })
 hl.unbind("SUPER + SHIFT + A")
-hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit rec_toggle\""))
--- SUPER + SHIFT + S mirrors SUPER + SHIFT + A (region recording with RecFrame).
+hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit rec_toggle\""), { desc = "Sidr: Record screen region (RecFrame)" })
+-- SUPER + SHIFT + S triggers the same region recording action as SUPER + SHIFT + A.
 hl.unbind("SUPER + SHIFT + S")
-hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit rec_toggle\""))
+hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit rec_toggle\""), { desc = "Sidr: Record screen region (RecFrame)" })
+-- SUPER + SHIFT + R reloads Hyprland & Sidr (never falls back to waybar/swaync/mpvpaper).
+hl.unbind("SUPER + SHIFT + R")
+hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd("sh -c '\"$HOME/.config/hypr/scripts/reload-shell.sh\"'"), { desc = "Sidr: Reload Hyprland & shell" })
 -- Print keys: mirror Sidr Capture actions (Snap region editor, full screen, region recording with RecFrame).
 hl.unbind("Print")
-hl.bind("Print", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit shot 0\""))
+hl.bind("Print", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit shot 0\""), { desc = "Sidr: Region screenshot (Snap)" })
 hl.unbind("CTRL + Print")
-hl.bind("CTRL + Print", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit shot 1\""))
+hl.bind("CTRL + Print", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit shot 1\""), { desc = "Sidr: Full-screen screenshot (Snap)" })
 hl.unbind("SHIFT + Print")
-hl.bind("SHIFT + Print", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit rec_toggle\""))
+hl.bind("SHIFT + Print", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit rec_toggle\""), { desc = "Sidr: Record screen region (RecFrame)" })
+-- Clear leftover Quickshell Sidr keybinds that have no handler under pleamar.
+hl.unbind("SUPER + ALT + R")
+hl.unbind("SUPER + CTRL + S")
+hl.unbind("SUPER + ALT + A")
 
 -- The brightness keys, again: the same brightnessctl step as hyprland.lua's, and then the new level told to the shell at once (as a share of the
 -- backlight's maximum), so its pop-up follows each press; the brightness service only looks every 700 ms.

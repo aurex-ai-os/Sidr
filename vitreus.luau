@@ -4588,7 +4588,14 @@ function lens_image(path)
     run("printenv", { "HOME" }, function(h)
         h = (h or ""):gsub("%s+$", "")
         if h == "" then return end
-        run("magick", { path .. "[0]", "-auto-orient", "-resize", "960x540^", "-gravity", "center", "-extent", "960x540", "PNG:" .. h .. "/.cache/pleamar/vitreus/lens.png" }, function() end)
+        local dst = h .. "/.cache/pleamar/vitreus/lens.png"
+        -- Never pass animated WebP to ImageMagick: it decodes every frame into RAM (25+ GB on 4K loops).
+        if path:match("/awww%-webp/[^/]+%.webp$") then
+            local poster = path:gsub("%.webp$", ".poster.jpg")
+            run("sh", { "-c", 'src="$1"; [ -s "$2" ] && src="$2"; exec ffmpeg -v error -y -i "$src" -frames:v 1 -vf "scale=960:540:force_original_aspect_ratio=increase,crop=960:540" "$3"', "sh", path, poster, dst }, function() end)
+            return
+        end
+        run("magick", { path .. "[0]", "-auto-orient", "-resize", "960x540^", "-gravity", "center", "-extent", "960x540", "PNG:" .. dst }, function() end)
     end)
 end
 local function check_wallpaper()
@@ -4623,7 +4630,16 @@ local function check_wallpaper()
                 lens_image(path)
                 if para_fx then para_fx.tell(path, wpv.from_poster(path) ~= nil) end
                 wp_on_change(shown)
-                run_iris(framed or path, not (iris_cfg.enabled and not iris_cfg.preset))
+                local iris_src = framed or path
+                -- Avoid feeding giant animated WebPs to Iris/ImageMagick; use cached single-frame poster.
+                if type(iris_src) == "string" and iris_src:match("/awww%-webp/[^/]+%.webp$") then
+                    local poster = iris_src:gsub("%.webp$", ".poster.jpg")
+                    run("sh", { "-c", '[ -s "$1" ] || ffmpeg -v error -y -i "$2" -frames:v 1 -q:v 3 "$1"', "sh", poster, iris_src }, function(_, pcode)
+                        run_iris(pcode == 0 and poster or iris_src, not (iris_cfg.enabled and not iris_cfg.preset))
+                    end)
+                else
+                    run_iris(iris_src, not (iris_cfg.enabled and not iris_cfg.preset))
+                end
             end
         end
         if path and path:match("/awww%-webp/[^/]+%.webp$") and wpv.sources[path] == nil then
