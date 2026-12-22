@@ -804,6 +804,18 @@ ColumnLayout {
         }
 
         SettingsToggleRow {
+            label: "Remind on every shell & system startup"
+            description: "Always show the update summary card and changelog on each startup until an available update is installed"
+            checked: root.configStore ? root.configStore.updatesRemindOnStartup : true
+            onToggled: function(val) {
+                if (root.configStore) {
+                    root.configStore.updatesRemindOnStartup = val;
+                    root.configStore.saveConfig();
+                }
+            }
+        }
+
+        SettingsToggleRow {
             label: "Auto-reload Sidr Shell after installing an update"
             description: "Seamlessly restart Quickshell once new QML and module files are pulled"
             checked: root.configStore ? root.configStore.updatesAutoReload : true

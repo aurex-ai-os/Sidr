@@ -27,6 +27,7 @@ import "./modules/parcel"
 import "./modules/store"
 import "./modules/companion"
 import "./modules/onboarding"
+import "./modules/updates"
 
 ShellRoot {
     id: root
@@ -40,6 +41,9 @@ ShellRoot {
     property bool nightLightProbeDone: false
     property bool _initialRuntimeRestored: false
     property bool _updateCheckForceNotify: false
+    property bool _updateCheckIsStartup: false
+    property bool _startupUpdateRetried: false
+    property string _sessionNotifiedUpdateKey: ""
     property bool _updateInstallBusy: false
     property string _pendingUpdateTarget: ""
     readonly property string updaterScriptPath: Tokens.repoRoot + "/scripts/sidr-updater.py"
@@ -169,9 +173,10 @@ ShellRoot {
         }
     }
 
-    function checkForUpdates(forceNotify) {
+    function checkForUpdates(forceNotify, isStartup) {
         if (updateCheckProc.running || root._updateInstallBusy) return;
         root._updateCheckForceNotify = !!forceNotify;
+        root._updateCheckIsStartup = !!isStartup;
         updateCheckProc._rawOut = "";
         updateCheckProc.running = true;
     }
@@ -179,6 +184,7 @@ ShellRoot {
     function installShellUpdate(targetRef, stashDirty) {
         if (root._updateInstallBusy || updateInstallProc.running) return;
         root._updateInstallBusy = true;
+        updateNotifier.installing = true;
         root._pendingUpdateTarget = String(targetRef || "");
         const args = ["python3", root.updaterScriptPath, "install"];
         if (root._pendingUpdateTarget !== "") {
@@ -196,25 +202,64 @@ ShellRoot {
         updateInstallProc.running = true;
     }
 
-    function notifyUpdateFromPayload(res, forceNotify) {
-        if (!res || !res.ok || !res.updateAvailable) return;
-        if (!forceNotify && !res.isNewUnnotifiedUpdate) return;
+    function notifyUpdateFromPayload(res, forceNotify, isStartup) {
+        if (!res) return;
+        if (isStartup && !res.ok && !res.updateAvailable) {
+            if (!root._startupUpdateRetried) {
+                root._startupUpdateRetried = true;
+                startupUpdateRetryTimer.restart();
+            }
+            return;
+        }
+        if (!res.ok || !res.updateAvailable) {
+            if (res.ok && !res.updateAvailable) {
+                updateNotifier.open = false;
+                updateNotifier.payload = null;
+            }
+            return;
+        }
 
+        const updateKey = String(res.updateKey || res.remoteSha || "update");
+        const remindOnStartup = cfgStore.updatesRemindOnStartup;
+        const isNewInSession = updateKey !== root._sessionNotifiedUpdateKey;
+        let shouldNotify = false;
+        if (forceNotify) {
+            shouldNotify = true;
+        } else if (isStartup) {
+            shouldNotify = remindOnStartup ? true : !!res.isNewUnnotifiedUpdate;
+        } else {
+            shouldNotify = isNewInSession && (remindOnStartup || !!res.isNewUnnotifiedUpdate);
+        }
+        if (!shouldNotify) return;
+
+        root._sessionNotifiedUpdateKey = updateKey;
+        const isDemo = !!res._demoPreview;
         const targetRef = String(res.recommendedTarget || "");
         const versionLabel = String(res.remoteVersion || (res.newerRelease && res.newerRelease.tag) || "New");
         const behind = Number(res.behindCount || 0);
         const subject = String(res.remoteSubject || (res.newerRelease && res.newerRelease.name) || "");
+        const changelogLines = Array.isArray(res.changelogLines) ? res.changelogLines : [];
         let bodyText = "";
-        if (behind > 0) {
+        if (changelogLines.length > 0) {
+            const topLines = changelogLines.slice(0, 3);
+            const headline = behind > 0
+                             ? (behind + " new commit" + (behind === 1 ? "" : "s") + " on GitHub")
+                             : (res.newerRelease && res.newerRelease.tag ? ("Release " + res.newerRelease.tag) : "New update ready");
+            bodyText = headline + "\n• " + topLines.join("\n• ");
+            if (behind > topLines.length) {
+                bodyText += "\n+" + (behind - topLines.length) + " more in Update card";
+            }
+        } else if (behind > 0) {
             bodyText = behind + " new commit" + (behind === 1 ? "" : "s") + " on GitHub";
-            if (subject !== "") bodyText += " · " + subject;
+            if (res.whatsNewSummary) bodyText += " · " + String(res.whatsNewSummary);
+            else if (subject !== "") bodyText += " · " + subject;
         } else if (res.newerRelease && res.newerRelease.tag) {
             bodyText = "New release " + res.newerRelease.tag + " is ready to install.";
         } else {
             bodyText = String(res.statusMessage || "A new Sidr update is available.");
         }
 
-        if (res.updateKey && res.updateKey !== "") {
+        if (!isDemo && res.updateKey && res.updateKey !== "") {
             updateMarkNotifiedProc.command = [
                 "python3",
                 root.updaterScriptPath,
@@ -226,6 +271,10 @@ ShellRoot {
             updateMarkNotifiedProc.running = true;
         }
 
+        updateNotifier.payload = res;
+        updateNotifier.installing = root._updateInstallBusy;
+        updateNotifier.open = true;
+
         notifService.pushInternalNotification({
             appName: "Sidr Updater",
             appIcon: "sidr",
@@ -236,11 +285,17 @@ ShellRoot {
                 {
                     identifier: "install",
                     text: "Install Update",
-                    invoke: function() { root.installShellUpdate(targetRef, false); }
+                    invoke: function() {
+                        if (isDemo) {
+                            root.launchSettingsApp("updates");
+                        } else {
+                            root.installShellUpdate(targetRef, false);
+                        }
+                    }
                 },
                 {
                     identifier: "details",
-                    text: "View Details",
+                    text: "View in Settings",
                     invoke: function() { root.launchSettingsApp("updates"); }
                 }
             ]
@@ -505,13 +560,20 @@ ShellRoot {
         running: cfgStore.caffeineEnabled
     }
 
-    // Background GitHub Update Checker & One-Click Notification Installer
+    // Background GitHub Update Checker & Every-Startup Notifier
     Timer {
         id: startupUpdateTimer
-        interval: 15000
+        interval: 12000
         repeat: false
         running: cfgStore.loadedFromFile && cfgStore.updatesAutoCheck
-        onTriggered: root.checkForUpdates(false)
+        onTriggered: root.checkForUpdates(false, true)
+    }
+
+    Timer {
+        id: startupUpdateRetryTimer
+        interval: 30000
+        repeat: false
+        onTriggered: root.checkForUpdates(false, true)
     }
 
     Timer {
@@ -519,7 +581,7 @@ ShellRoot {
         interval: 7200000
         repeat: true
         running: cfgStore.loadedFromFile && cfgStore.updatesAutoCheck
-        onTriggered: root.checkForUpdates(false)
+        onTriggered: root.checkForUpdates(false, false)
     }
 
     Timer {
@@ -543,11 +605,13 @@ ShellRoot {
             const raw = updateCheckProc._rawOut;
             updateCheckProc._rawOut = "";
             const force = root._updateCheckForceNotify;
+            const isStartup = root._updateCheckIsStartup;
             root._updateCheckForceNotify = false;
+            root._updateCheckIsStartup = false;
             if (raw === "") return;
             try {
                 const res = JSON.parse(raw);
-                root.notifyUpdateFromPayload(res, force);
+                root.notifyUpdateFromPayload(res, force, isStartup);
             } catch (_e) {}
         }
     }
@@ -568,6 +632,7 @@ ShellRoot {
         }
         onExited: function(_code) {
             root._updateInstallBusy = false;
+            updateNotifier.installing = false;
             const targetRef = root._pendingUpdateTarget;
             root._pendingUpdateTarget = "";
             let res = null;
@@ -579,6 +644,8 @@ ShellRoot {
             updateInstallProc._rawOut = "";
 
             if (res && res.ok) {
+                updateNotifier.open = false;
+                updateNotifier.payload = null;
                 const autoReload = cfgStore.updatesAutoReload;
                 notifService.pushInternalNotification({
                     appName: "Sidr Updater",
@@ -924,6 +991,26 @@ ShellRoot {
 
     RemindersOverlay {
         id: remindersOverlay
+    }
+
+    UpdateNotifierOverlay {
+        id: updateNotifier
+        configStore: cfgStore
+        onInstallRequested: function(targetRef) {
+            if (updateNotifier.payload && updateNotifier.payload._demoPreview) {
+                updateNotifier.open = false;
+                root.launchSettingsApp("updates");
+            } else {
+                root.installShellUpdate(targetRef, false);
+            }
+        }
+        onViewSettingsRequested: {
+            updateNotifier.open = false;
+            root.launchSettingsApp("updates");
+        }
+        onDismissRequested: {
+            updateNotifier.open = false;
+        }
     }
 
     OnboardingWizard {
@@ -1543,7 +1630,49 @@ ShellRoot {
         }
 
         function checkForUpdates(forceNotify: bool): void {
-            root.checkForUpdates(!!forceNotify);
+            root.checkForUpdates(!!forceNotify, false);
+        }
+
+        function previewUpdateNotifier(payloadJson: string): void {
+            let parsed = null;
+            const raw = String(payloadJson || "").trim();
+            if (raw !== "" && raw !== "demo") {
+                try {
+                    parsed = JSON.parse(raw);
+                } catch (_e) {
+                    parsed = null;
+                }
+            }
+            if (!parsed) {
+                parsed = {
+                    ok: true,
+                    updateAvailable: true,
+                    startupRemindEligible: true,
+                    isNewUnnotifiedUpdate: true,
+                    _demoPreview: true,
+                    updateKey: "demo-preview",
+                    localVersion: "r120 (local01)",
+                    remoteVersion: "r123 (demo003)",
+                    behindCount: 3,
+                    diffStat: "4 files changed, 82 insertions(+)",
+                    whatsNewSummary: "Startup Update Notifier card · Rich GitHub changelog · Ricelin & Sidr parity",
+                    changelogLines: [
+                        "demo003 — Add Startup Update Notifier card with What's New list",
+                        "demo002 — Ensure startup reminders fire on every boot until updated",
+                        "demo001 — Sync Ricelin and Sidr notification actions"
+                    ],
+                    whatsNew: [
+                        { shortSha: "demo003", subject: "Add Startup Update Notifier card with What's New list", author: "Sidr", date: "10 minutes ago" },
+                        { shortSha: "demo002", subject: "Ensure startup reminders fire on every boot until updated", author: "Sidr", date: "1 hour ago" },
+                        { shortSha: "demo001", subject: "Sync Ricelin and Sidr notification actions", author: "Sidr", date: "2 hours ago" }
+                    ]
+                };
+            }
+            root.notifyUpdateFromPayload(parsed, true, false);
+        }
+
+        function dismissUpdateNotifier(): void {
+            updateNotifier.open = false;
         }
 
         function installShellUpdate(targetRef: string): void {

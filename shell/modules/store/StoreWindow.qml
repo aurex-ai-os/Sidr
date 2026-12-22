@@ -20,6 +20,10 @@ FloatingWindow {
     property bool busy: false
     property int progressPercent: 0
     property string progressText: ""
+    property string activeCategory: "all"
+    property var categories: ["all"]
+    property string currentJobId: ""
+    property string jobStatus: ""
     property real wineDiskMb: 0
     property int wineLimitMb: 1024
 
@@ -47,10 +51,7 @@ FloatingWindow {
             catalogProc.command = [storeWin.sidrBin, "store", "library", "--json"];
         } else {
             const eng = storeWin.activeSection === "home" ? "all" : storeWin.activeSection;
-            const args = [storeWin.sidrBin, "store", "search", storeWin.searchQuery.trim(), "--engine", eng, "--json"];
-            if (storeWin.searchQuery.trim() === "") {
-                args.push("--offline");
-            }
+            const args = [storeWin.sidrBin, "store", "search", storeWin.searchQuery.trim(), "--engine", eng, "--category", storeWin.activeCategory, "--json"];
             catalogProc.command = args;
         }
         catalogProc.running = false;
@@ -59,6 +60,7 @@ FloatingWindow {
 
     function selectSection(sectionId) {
         storeWin.activeSection = sectionId;
+        storeWin.activeCategory = "all";
         storeWin.selectedItem = null;
         storeWin.loadCatalog();
     }
@@ -73,36 +75,27 @@ FloatingWindow {
         const tgt = String(item.package_id || item.slug || item.id || "");
         const eng = String(item.engine || "");
         const src = String(item.source || "");
+        const remote = String(item.remote || "");
         storeWin.busy = true;
         storeWin.progressPercent = 15;
         storeWin.progressText = (actionName === "uninstall" ? "Removing " : "Installing ")
                                 + String(item.name || item.id) + "…";
 
-        // AUR / interactive Linux packages require a TTY for sudo prompt
-        if (actionName === "install" && eng === "native_linux" && src === "aur") {
-            const safePkg = tgt.replace(/[^a-zA-Z0-9._+-]/g, "");
-            actionProc.command = [
-                "kitty", "--title", "Installing " + String(item.name || safePkg), "-e", "bash", "-c",
-                "if command -v paru >/dev/null 2>&1; then paru -S --noconfirm '" + safePkg + "'; "
-                + "elif command -v yay >/dev/null 2>&1; then yay -S --noconfirm '" + safePkg + "'; "
-                + "else sudo pacman -S --noconfirm '" + safePkg + "'; fi; "
-                + "rc=$?; echo; if [ $rc -ne 0 ]; then read -n 1 -s -r -p 'Failed (press any key)...'; fi; exit $rc"
-            ];
-            actionProc.running = false;
-            actionProc.running = true;
-            return;
-        }
+        const cmd = [storeWin.sidrBin, "store", "job-start", actionName, tgt, "--json"];
+        if (eng !== "") cmd.push("--engine", eng);
+        if (actionName === "install" && item.name) cmd.push("--name", String(item.name));
+        if (src !== "") cmd.push("--source", src);
+        if (remote !== "") cmd.push("--remote", remote);
+        jobStartProc.command = cmd;
+        jobStartProc.running = false;
+        jobStartProc.running = true;
+    }
 
-        const cmd = [storeWin.sidrBin, "store", actionName, tgt, "--stream", "--json"];
-        if (eng !== "") {
-            cmd.push("--engine", eng);
-        }
-        if (actionName === "install" && eng === "webapp" && item.name) {
-            cmd.push("--name", String(item.name));
-        }
-        actionProc.command = cmd;
-        actionProc.running = false;
-        actionProc.running = true;
+    function controlJob(actionName) {
+        if (!storeWin.currentJobId) return;
+        jobControlProc.command = [storeWin.sidrBin, "store", "job-control", storeWin.currentJobId, actionName, "--json"];
+        jobControlProc.running = false;
+        jobControlProc.running = true;
     }
 
     function launchItem(item) {
@@ -125,6 +118,79 @@ FloatingWindow {
         onTriggered: storeWin.loadCatalog()
     }
 
+    Timer {
+        id: jobPollTimer
+        interval: 900
+        repeat: true
+        running: storeWin.currentJobId !== ""
+        onTriggered: {
+            if (jobStatusProc.running) return;
+            jobStatusProc.command = [storeWin.sidrBin, "store", "job-status", storeWin.currentJobId, "--json"];
+            jobStatusProc.running = true;
+        }
+    }
+
+    Process {
+        id: jobStartProc
+        command: ["true"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    if (obj.ok && obj.job) {
+                        storeWin.currentJobId = String(obj.job.id || "");
+                        storeWin.jobStatus = "running";
+                    } else {
+                        storeWin.busy = false;
+                        storeWin.progressPercent = 0;
+                        storeWin.progressText = String(obj.error || "Could not start Store operation");
+                    }
+                } catch (e) {
+                    storeWin.busy = false;
+                    storeWin.progressText = "Could not read Store job response";
+                }
+            }
+        }
+        onExited: function(exitCode) {
+            if (exitCode !== 0 && storeWin.currentJobId === "") storeWin.busy = false;
+        }
+    }
+
+    Process {
+        id: jobControlProc
+        command: ["true"]
+        running: false
+    }
+
+    Process {
+        id: jobStatusProc
+        command: ["true"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const obj = JSON.parse((text || "").trim() || "{}");
+                    const job = obj.job || {};
+                    if (!obj.ok) return;
+                    storeWin.jobStatus = String(job.status || "running");
+                    const p = job.progress || {};
+                    if (p.message) storeWin.progressText = String(p.message);
+                    if (p.percent !== undefined) storeWin.progressPercent = Number(p.percent);
+                    if (job.status === "paused") storeWin.progressText = "Paused · " + (p.message || "Download or install paused");
+                    if (["completed", "failed", "cancelled"].indexOf(job.status) >= 0) {
+                        storeWin.busy = false;
+                        storeWin.progressPercent = job.status === "completed" ? 100 : 0;
+                        storeWin.progressText = job.status === "completed" ? "Completed successfully"
+                            : (job.status === "cancelled" ? "Cancelled" : String((job.result && job.result.error) || "Store operation failed"));
+                        storeWin.currentJobId = "";
+                        storeWin.loadCatalog();
+                    }
+                } catch (e) {}
+            }
+        }
+    }
+
     Process {
         id: catalogProc
         command: ["true"]
@@ -136,6 +202,12 @@ FloatingWindow {
                     const obj = JSON.parse((text || "").trim() || "{}");
                     if (obj && Array.isArray(obj.items)) {
                         storeWin.items = obj.items;
+                        const found = ["all"];
+                        for (let i = 0; i < obj.items.length; i++) {
+                            const c = String(obj.items[i].category || "Other");
+                            if (found.indexOf(c) < 0) found.push(c);
+                        }
+                        storeWin.categories = found;
                         storeWin.wineDiskMb = Number(obj.wine_disk_mb || 0);
                         storeWin.wineLimitMb = Number(obj.wine_limit_mb || 1024);
                         if (storeWin.selectedItem && storeWin.selectedItem.id) {
@@ -152,63 +224,6 @@ FloatingWindow {
             }
         }
         onExited: storeWin.loading = false
-    }
-
-    Process {
-        id: actionProc
-        command: ["true"]
-        running: false
-        property string _errText: ""
-        stdout: StdioCollector {
-            onStreamFinished: {
-                storeWin.busy = false;
-                let parsedFinal = false;
-                const lines = (text || "").trim().split("\n");
-                for (let i = 0; i < lines.length; i++) {
-                    const ln = lines[i].trim();
-                    if (!ln) continue;
-                    try {
-                        const obj = JSON.parse(ln);
-                        if (obj.event === "progress") {
-                            storeWin.progressPercent = Number(obj.percent || 50);
-                            storeWin.progressText = String(obj.message || "");
-                        } else if (typeof obj.ok === "boolean") {
-                            parsedFinal = true;
-                            storeWin.progressPercent = obj.ok ? 100 : 0;
-                            storeWin.progressText = obj.ok
-                                ? "Completed successfully"
-                                : String(obj.error || "Action failed");
-                            if (!obj.ok && obj.needs_payload && obj.download_url) {
-                                Quickshell.execDetached(["xdg-open", String(obj.download_url)]);
-                            }
-                        }
-                    } catch (e) {}
-                }
-                if (!parsedFinal && actionProc._errText.trim() !== "") {
-                    storeWin.progressPercent = 0;
-                    storeWin.progressText = actionProc._errText.trim().split("\n").slice(-1)[0];
-                }
-                actionProc._errText = "";
-                storeWin.loadCatalog();
-            }
-        }
-        stderr: StdioCollector {
-            onStreamFinished: {
-                actionProc._errText = (text || "").trim();
-            }
-        }
-        onExited: function(exitCode) {
-            storeWin.busy = false;
-            if (exitCode === 0 && storeWin.progressText.indexOf("Installing") === 0) {
-                storeWin.progressPercent = 100;
-                storeWin.progressText = "Completed successfully";
-                storeWin.loadCatalog();
-            } else if (exitCode !== 0 && actionProc._errText !== "") {
-                storeWin.progressPercent = 0;
-                storeWin.progressText = actionProc._errText.split("\n").slice(-1)[0];
-                storeWin.loadCatalog();
-            }
-        }
     }
 
     StyledRect {
@@ -539,6 +554,46 @@ FloatingWindow {
                     }
                 }
 
+                // Repository catalog category filters
+                Flickable {
+                    Layout.fillWidth: true
+                    implicitHeight: 34
+                    contentWidth: categoryRow.implicitWidth
+                    clip: true
+                    Row {
+                        id: categoryRow
+                        spacing: 6
+                        Repeater {
+                            model: storeWin.categories
+                            delegate: Rectangle {
+                                id: categoryChip
+                                required property var modelData
+                                implicitWidth: categoryLabel.implicitWidth + 18
+                                implicitHeight: 28
+                                radius: 9
+                                color: storeWin.activeCategory === String(modelData) ? Qt.rgba(0.537, 0.706, 0.980, 0.22) : Tokens.surface0
+                                border.color: storeWin.activeCategory === String(modelData) ? Tokens.accentBlue : Tokens.border
+                                Text {
+                                    id: categoryLabel
+                                    anchors.centerIn: parent
+                                    text: String(categoryChip.modelData) === "all" ? "All categories" : String(categoryChip.modelData)
+                                    font.family: Tokens.fontSans
+                                    font.pixelSize: Tokens.fontSizeXs
+                                    color: Tokens.text
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        storeWin.activeCategory = String(categoryChip.modelData);
+                                        storeWin.loadCatalog();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Grid + Drawer Split
                 RowLayout {
                     Layout.fillWidth: true
@@ -638,6 +693,46 @@ FloatingWindow {
                             font.pixelSize: 11
                             font.weight: Font.DemiBold
                             color: Tokens.accentBlue
+                        }
+
+                        Rectangle {
+                            visible: storeWin.currentJobId !== ""
+                            implicitWidth: 72
+                            implicitHeight: 24
+                            radius: 7
+                            color: Tokens.glassRecessed
+                            Text {
+                                anchors.centerIn: parent
+                                text: storeWin.jobStatus === "paused" ? "Resume" : "Pause"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: 10
+                                color: Tokens.text
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: storeWin.controlJob(storeWin.jobStatus === "paused" ? "resume" : "pause")
+                            }
+                        }
+
+                        Rectangle {
+                            visible: storeWin.currentJobId !== ""
+                            implicitWidth: 68
+                            implicitHeight: 24
+                            radius: 7
+                            color: Qt.rgba(0.953, 0.545, 0.659, 0.17)
+                            Text {
+                                anchors.centerIn: parent
+                                text: "Cancel"
+                                font.family: Tokens.fontSans
+                                font.pixelSize: 10
+                                color: Tokens.red
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: storeWin.controlJob("cancel")
+                            }
                         }
                     }
                 }

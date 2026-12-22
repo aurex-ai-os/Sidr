@@ -190,6 +190,73 @@ def _collect_commit_log(rev_range: str, cwd: Path | None = None, limit: int = 20
     return commits
 
 
+def _build_whats_new(
+    commits: list[dict[str, str]],
+    newer_release: dict[str, Any] | None,
+    behind: int,
+    diff_stat: str = "",
+) -> tuple[list[dict[str, str]], list[str], str]:
+    """Return structured what's-new entries, bullet strings, and a concise summary."""
+    whats_new: list[dict[str, str]] = []
+    changelog_lines: list[str] = []
+
+    if commits:
+        for entry in commits[:8]:
+            short_sha = str(entry.get("shortSha") or "").strip()
+            subject = str(entry.get("subject") or "").strip()
+            author = str(entry.get("author") or "").strip()
+            rel_date = str(entry.get("date") or "").strip()
+            if not subject:
+                continue
+            whats_new.append(
+                {
+                    "shortSha": short_sha,
+                    "subject": subject,
+                    "author": author,
+                    "date": rel_date,
+                }
+            )
+            prefix = f"{short_sha} — " if short_sha else ""
+            changelog_lines.append(f"{prefix}{subject}")
+
+        subjects = [item["subject"] for item in whats_new[:3]]
+        summary = " · ".join(subjects)
+        if len(summary) > 150:
+            summary = summary[:147].rstrip() + "..."
+        extra = max(0, behind - len(whats_new[:3]))
+        if extra > 0:
+            summary = f"{summary} (+{extra} more)" if summary else f"{behind} new commit(s)"
+        elif not summary and diff_stat:
+            summary = diff_stat
+        return whats_new, changelog_lines, summary
+
+    if newer_release:
+        rel_tag = str(newer_release.get("tag") or "release").strip()
+        rel_name = str(newer_release.get("name") or rel_tag).strip()
+        rel_body = str(newer_release.get("body") or "").strip()
+        for raw_line in rel_body.splitlines():
+            cleaned = re.sub(r"^\s*(?:[-*•]+|\d+\.|#+)\s*", "", raw_line).strip()
+            if not cleaned:
+                continue
+            whats_new.append(
+                {
+                    "shortSha": rel_tag,
+                    "subject": cleaned,
+                    "author": "",
+                    "date": str(newer_release.get("publishedAt") or "")[:10],
+                }
+            )
+            changelog_lines.append(cleaned)
+            if len(whats_new) >= 8:
+                break
+        summary = whats_new[0]["subject"] if whats_new else f"Release {rel_name} is available on GitHub"
+        if len(summary) > 150:
+            summary = summary[:147].rstrip() + "..."
+        return whats_new, changelog_lines, summary
+
+    return [], [], ""
+
+
 def _is_ancestor(ancestor_ref: str, descendant_ref: str = "HEAD", cwd: Path | None = None) -> bool:
     target_cwd = REPO_ROOT if cwd is None else cwd
     res = run_git(["merge-base", "--is-ancestor", f"{ancestor_ref}^{{commit}}", descendant_ref], cwd=target_cwd)
@@ -327,7 +394,11 @@ def build_status_payload(fetch_remote: bool) -> dict[str, Any]:
             "statusKind": "error",
             "statusMessage": local_info.get("error", "Not a git repository"),
             "updateAvailable": False,
+            "startupRemindEligible": False,
             "commits": [],
+            "whatsNew": [],
+            "changelogLines": [],
+            "whatsNewSummary": "",
             "releases": [],
             "targets": [],
             "lastChecked": cached.get("lastChecked", ""),
@@ -470,6 +541,12 @@ def build_status_payload(fetch_remote: bool) -> dict[str, Any]:
 
     last_notified_key = str(cached.get("lastNotifiedKey") or "")
     is_new_unnotified = bool(update_available and update_key and update_key != last_notified_key)
+    whats_new, changelog_lines, whats_new_summary = _build_whats_new(
+        comp.get("commits", []),
+        newer_release,
+        behind,
+        str(comp.get("diffStat") or ""),
+    )
 
     payload = {
         "ok": status_kind != "error",
@@ -477,10 +554,14 @@ def build_status_payload(fetch_remote: bool) -> dict[str, Any]:
         **comp,
         "remoteVersion": remote_version,
         "updateAvailable": update_available,
+        "startupRemindEligible": bool(update_available),
         "updateKey": update_key,
         "recommendedTarget": recommended_target,
         "isNewUnnotifiedUpdate": is_new_unnotified,
         "lastNotifiedKey": last_notified_key,
+        "whatsNew": whats_new,
+        "changelogLines": changelog_lines,
+        "whatsNewSummary": whats_new_summary,
         "statusKind": status_kind,
         "statusMessage": status_msg,
         "fetchError": fetch_error,

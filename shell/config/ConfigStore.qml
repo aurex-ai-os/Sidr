@@ -221,6 +221,7 @@ Item {
 
     // GitHub Updates preferences
     property bool updatesAutoCheck: true
+    property bool updatesRemindOnStartup: true
     property bool updatesAutoReload: true
     property bool updatesSyncConfig: false
 
@@ -490,6 +491,7 @@ Item {
         store.exeAutoEscalateVm = true;
         store.exeVmProfile = "auto";
         store.updatesAutoCheck = true;
+        store.updatesRemindOnStartup = true;
         store.updatesAutoReload = true;
         store.updatesSyncConfig = false;
         store.loadedFromFile = false;
@@ -857,6 +859,7 @@ Item {
 
             const updSec = (typeof parsed.updates === "object" && parsed.updates !== null) ? parsed.updates : {};
             store.updatesAutoCheck = (typeof updSec.auto_check === "boolean") ? updSec.auto_check : true;
+            store.updatesRemindOnStartup = (typeof updSec.remind_on_startup === "boolean") ? updSec.remind_on_startup : true;
             store.updatesAutoReload = (typeof updSec.auto_reload === "boolean") ? updSec.auto_reload : true;
             store.updatesSyncConfig = (typeof updSec.sync_config === "boolean") ? updSec.sync_config : false;
 
@@ -1022,6 +1025,7 @@ Item {
 
         baseObj.updates = (typeof baseObj.updates === "object" && baseObj.updates !== null) ? baseObj.updates : {};
         baseObj.updates.auto_check = store.updatesAutoCheck;
+        baseObj.updates.remind_on_startup = store.updatesRemindOnStartup;
         baseObj.updates.auto_reload = store.updatesAutoReload;
         baseObj.updates.sync_config = store.updatesSyncConfig;
 

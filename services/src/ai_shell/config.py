@@ -1175,14 +1175,15 @@ class ProfileConfig:
 
 @dataclass(slots=True)
 class UpdatesConfig:
-    """Shell update check, hot-reload, and config-sync preferences written by ConfigStore.qml."""
+    """Shell update check, startup-reminder, hot-reload, and config-sync preferences written by ConfigStore.qml."""
 
     auto_check: bool = True
+    remind_on_startup: bool = True
     auto_reload: bool = True
     sync_config: bool = False
 
     def validate(self) -> None:
-        for flag_name in ("auto_check", "auto_reload", "sync_config"):
+        for flag_name in ("auto_check", "remind_on_startup", "auto_reload", "sync_config"):
             if not isinstance(getattr(self, flag_name), bool):
                 raise ConfigValidationError(f"updates.{flag_name} must be a boolean")
 
