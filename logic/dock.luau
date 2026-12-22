@@ -56,6 +56,12 @@ return function(with_dirs)
         end
         return partial
     end
+    dock_fx = dock_fx or {}
+    function dock_fx.icon_for(cls)
+        local a = find_app_for_class(cls)
+        if a and a.icon and a.icon ~= "" then return a.icon end
+        return nil
+    end
     local function render()
         local rows = {}
         slots = {}

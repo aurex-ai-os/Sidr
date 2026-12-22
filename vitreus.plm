@@ -85,7 +85,7 @@ scene Vitreus {
     //  `rate:` is the rate chosen in Settings > Display (`bar_fps`), or 60 while the music moves the frame (its ripple and waves) or the Island (its swell on the bass, with no panel open: at the
     //  screen's 165 a second that swell alone took half a processor core for as long as anything played). There is no idle cap: a scene with nothing
     //  moving paints nothing, so a cap only ever slowed what was moving (the notches, the drawers, the bar's hovers each needed an exemption from the old 12 a second).
-    surface { size: full, full; anchor: bar_anchor; margin: 0; level: top, overlay while panel == launch or panel == settings or panel == volume or panel == notif; reserve: 62 while bar_anchor == top and not bar_frame and bar_size > 0.995 and bar_size < 1.005 and not bar_ah; rate: 480, 120 while bar_fps == 120 and not (media.playing and (fw_on or (bar_beat and panel == none and lm < 0.5 and sg < 0.5))) and not sky.calm, 60 while ((media.playing and (fw_on or (bar_beat and panel == none and lm < 0.5 and sg < 0.5))) or bar_fps == 60) and not sky.calm, 30 while sky.calm; screens: each max 1; open: sb > 0.5 or bar_others; keyboard: on_demand while (panel != none and panel != volume and panel != notif) or wp_picker_open or ov_open or pk_open or desk_kb or (desk_open and ws_empty) or (((cdk_hot > 0.5 and cdk_ga > 0.5) or cdk_down > 0.5) and ws_empty) or dash_open or (axf_on and ax_open) or ph_any > 0 }
+    surface { size: full, full; anchor: bar_anchor; margin: 0; level: top, overlay while panel == launch or panel == settings or panel == volume or panel == notif or at_open; reserve: 62 while bar_anchor == top and not bar_frame and bar_size > 0.995 and bar_size < 1.005 and not bar_ah; rate: 480, 120 while bar_fps == 120 and not (media.playing and (fw_on or (bar_beat and panel == none and lm < 0.5 and sg < 0.5))) and not sky.calm, 60 while ((media.playing and (fw_on or (bar_beat and panel == none and lm < 0.5 and sg < 0.5))) or bar_fps == 60) and not sky.calm, 30 while sky.calm; screens: each max 1; open: sb > 0.5 or bar_others; keyboard: on_demand while (panel != none and panel != volume and panel != notif) or wp_picker_open or ov_open or at_open or pk_open or desk_kb or (desk_open and ws_empty) or (((cdk_hot > 0.5 and cdk_ga > 0.5) or cdk_down > 0.5) and ws_empty) or dash_open or (axf_on and ax_open) or ph_any > 0 }
     permissions { services: "say:*", "files", "files.write", "files.remove", "auth", "clock", "clock.seconds", "thumbnails", "thumbnails.*", "audio", "audio.*", "window", "window.activate", "media", "media.*", "workspaces", "workspaces.focus", "brightness", "brightness.*", "battery", "network", "network.*", "bluetooth", "bluetooth.*", "apps", "tray", "tray.*", "notifications", "notifications.*"
                   run: "timeout 15 pw-play", "git", "fc-list", "fc-match", "pleamar", "fuser", "ps", "pleamar-update", "locale", "cava", "playerctl", "curl", "notify-send", "which", "pgrep", "pkill", "systemctl", "hyprctl", "umbriel", "socat", "printenv", "awww", "vitreus-awww", "iris", "cp", "cmp", "ls", "xdg-user-dir", "mv", "gio", "niri", "magick", "grim", "mkdir", "bluetoothctl", "nmcli", "busctl", "chmod", "wl-copy", "find", "vitreus-term", "vitreus-themes", "vitreus-palettes", "vitreus-zen", "vitreus-wallhaven", "vitreus-wallscan", "claude", "ollama", "codex", "pacman", "checkupdates", "paru", "yay", "gemini", "cliphist", "stat", "file", "vitreus-clipimg", "grep", "pactl", "sed", "setsid", "powerprofilesctl", "loginctl", "vitreus-polkit-agent", "vitreus-sysmon", "vitreus-xfer", "vitreus-nettraf", "vitreus-watch", "vitreus-addons", "vitreus-sync-addons", "vitreus-eq", "vitreus-keep", "vitreus-inhibit", "pw-play", "ffmpeg", "tesseract", "cat", "date", "udevadm", "vitreus-battery", "vitreus-greeter", "test", "wl-paste", "ffprobe", "nordvpn", "vitreus-vpn-split", "yt-dlp", "wlr-randr", "vitreus-calsync", "vitreus-lyrics", "vitreus-mail", "vitreus-umbriel" }
 
@@ -3065,6 +3065,29 @@ scene Vitreus {
     follow ov_show = if(ov_open, 1, 0)
     on key Escape while ov_open { ov_open = false }
     on change ov_open while not ov_open { ov_drag = -1; ov_dx = 0; ov_dy = 0; ov_hot = -1 }
+    //  Windows-style Alt+Tab / Alt+Shift+Tab visual switcher (pages/alttab.plm, logic/alttab.luau): reuses `wthumbs` live snapshots.
+    model at_items max 12 { title: text; app: text; icon: image 48, 48; ws: number; active: bool; minimized: bool; snap: bool }
+    model at_map max 45 { pos: number; used: bool; snap: bool }
+    fact at_open = false
+    fact at_sel = 0
+    fact at_count = 0
+    fact at_ws = 1
+    event at_next ->
+    event at_prev ->
+    event at_up ->
+    event at_down ->
+    event at_commit ->
+    event at_cancel ->
+    event at_pick ->
+    prop at_show = 0 ~quick
+    follow at_show = if(at_open, 1, 0)
+    on key Escape while at_open { emit at_cancel }
+    on key Return while at_open { emit at_commit }
+    on key Left while at_open { emit at_prev }
+    on key Right while at_open { emit at_next }
+    on key Up while at_open { emit at_up }
+    on key Down while at_open { emit at_down }
+    on change at_open while at_open { ov_open = false; dash_open = false; wp_picker_open = false }
     //  The dashboard (pages/dashboard.plm): SUPER + SHIFT + D. Opening it puts away whatever else is open.
     fact dash_open = false
     event dash_toggle ->            // opened on the focused monitor only, like the wallpaper picker (vitreus.luau, logic/panel_monitor.luau)
@@ -10645,6 +10668,7 @@ scene Vitreus {
     }
 
     include "pages/overview.plm"
+    include "pages/alttab.plm"
     include "pages/dashboard.plm"
 
     //  ── the authentication dialog ────────────────────────────────────────────────────────────────────────────────────────────

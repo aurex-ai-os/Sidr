@@ -2821,7 +2821,7 @@ function tpx.set(v)
     tpx.open = v
     tpx.sig = "\0"                                                     -- ask again whatever was asked before
     if v then return tpx.sync() end
-    if fact.ov_open ~= true then sys.call("thumbnails.live"); THUMB_UNTIL = os.time() + 4 end
+    if fact.ov_open ~= true and fact.at_open ~= true then sys.call("thumbnails.live"); THUMB_UNTIL = os.time() + 4 end
 end
 task_cards = {}          -- each Apps card's first window, by card (pleamar-wm)
 function task_ws_counts(rows, keys, labels, act)
@@ -12036,6 +12036,7 @@ end)()
         local s = table.concat(parts, "\n")
         TH = list
         tpx.thumbs(list)
+        if alttab_fx and alttab_fx.thumbs then alttab_fx.thumbs(list) end
         if s ~= TH_sig then
             TH_sig = s
             if open then render() end
@@ -12080,7 +12081,7 @@ end)()
             refresh()
         else
             THUMB_UNTIL = os.time() + 4
-            sys.call("thumbnails.live")
+            if fact.at_open ~= true then sys.call("thumbnails.live") end
             if tpx.open then tpx.sig = "\0"; tpx.sync() end             -- the Apps tab is open: its windows stay live
             want_front(1200)
         end
@@ -12933,6 +12934,8 @@ require("logic/privacy")()
 
 -- corner docks: see logic/dock.luau
 require("logic/dock")(with_dirs)
+-- Alt+Tab / Alt+Shift+Tab visual switcher: see logic/alttab.luau
+require("logic/alttab")(apps_by_class, focus_window)
 
 -- shelf: see logic/shelf.luau
 require("logic/shelf")(with_dirs)

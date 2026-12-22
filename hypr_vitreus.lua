@@ -30,6 +30,89 @@ hl.bind("SUPER + SHIFT + D", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pl
 hl.unbind("SUPER + TAB")
 hl.bind("SUPER + TAB", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit ov_toggle\""))
 
+-- Windows-style ALT + TAB / ALT + SHIFT + TAB visual switcher (hold Alt to browse, release to switch).
+-- Uses fresh submap names (`sidr_alttab`, `sidr_alttab_cancel`) so any legacy Quickshell submaps cannot shadow it.
+do
+    local at_active = false
+    local at_ticks = 0
+    local say = function(msg)
+        hl.dispatch(hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"" .. msg .. "\""))
+    end
+    local function alt_held()
+        if not hl.is_key_down then return false end
+        return hl.is_key_down("Alt_L") or hl.is_key_down("Alt_R")
+    end
+    local function finish(commit)
+        if not at_active then return end
+        at_active = false
+        say(commit and "emit at_commit" or "emit at_cancel")
+        if not commit then
+            hl.dispatch(hl.dsp.submap("sidr_alttab_cancel"))
+        end
+        hl.dispatch(hl.dsp.submap("reset"))
+    end
+    local function poll_release()
+        if not at_active then return end
+        at_ticks = at_ticks + 1
+        if (not alt_held()) or at_ticks >= 600 then
+            finish(true)
+            return
+        end
+        if hl.timer then
+            hl.timer(poll_release, { timeout = 25, type = "oneshot" })
+        end
+    end
+    local function enter(reverse)
+        at_active = true
+        at_ticks = 0
+        say(reverse and "emit at_prev" or "emit at_next")
+        hl.dispatch(hl.dsp.submap("sidr_alttab"))
+        if hl.timer then
+            hl.timer(poll_release, { timeout = 25, type = "oneshot" })
+        end
+    end
+
+    hl.unbind("ALT + Tab")
+    hl.bind("ALT + Tab", function() enter(false) end)
+    hl.unbind("ALT + SHIFT + Tab")
+    hl.bind("ALT + SHIFT + Tab", function() enter(true) end)
+    hl.unbind("ALT + SHIFT + ISO_Left_Tab")
+    hl.bind("ALT + SHIFT + ISO_Left_Tab", function() enter(true) end)
+
+    if hl.define_submap then
+        hl.define_submap("sidr_alttab_cancel", function()
+            hl.bind("Escape", hl.dsp.submap("reset"))
+        end)
+        hl.define_submap("sidr_alttab", function()
+            local function on_release()
+                if at_active and not alt_held() then finish(true) end
+            end
+            hl.bind("ALT + Tab",                  function() say("emit at_next") end)
+            hl.bind("Tab",                        function() say("emit at_next") end)
+            hl.bind("ALT + right",                function() say("emit at_next") end)
+            hl.bind("right",                      function() say("emit at_next") end)
+            hl.bind("ALT + SHIFT + Tab",          function() say("emit at_prev") end)
+            hl.bind("SHIFT + Tab",                function() say("emit at_prev") end)
+            hl.bind("ALT + SHIFT + ISO_Left_Tab", function() say("emit at_prev") end)
+            hl.bind("SHIFT + ISO_Left_Tab",       function() say("emit at_prev") end)
+            hl.bind("ALT + left",                 function() say("emit at_prev") end)
+            hl.bind("left",                       function() say("emit at_prev") end)
+            hl.bind("ALT + up",                   function() say("emit at_up") end)
+            hl.bind("up",                         function() say("emit at_up") end)
+            hl.bind("ALT + down",                 function() say("emit at_down") end)
+            hl.bind("down",                       function() say("emit at_down") end)
+            hl.bind("Return",                     function() finish(true) end)
+            hl.bind("ALT + Return",               function() finish(true) end)
+            hl.bind("Escape",                     function() finish(false) end)
+            hl.bind("ALT + Escape",               function() finish(false) end)
+            hl.bind("ALT + Alt_L",                on_release, { release = true })
+            hl.bind("Alt_L",                      on_release, { release = true })
+            hl.bind("ALT + Alt_R",                on_release, { release = true })
+            hl.bind("Alt_R",                      on_release, { release = true })
+        end)
+    end
+end
+
 -- SUPER + F puts a letter on whatever is pressable (key hints): type it to press it, Escape ends it. They are off until
 -- Settings > Bar > "Key hints" is on, and the key does nothing until then (to keep a SUPER + F of your own, remove this one in Settings > Keybinds).
 hl.unbind("SUPER + F")

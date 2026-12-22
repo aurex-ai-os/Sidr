@@ -1,0 +1,236 @@
+part AltTab {
+    //  ── Windows-style Alt+Tab / Alt+Shift+Tab visual switcher ────────────────────────────────────────────────────────────────
+    //  Centered glass pill matching every Sidr theme (Glass, Obsidian, Cassette, UwU, Milk, Proxy, Paper, Doodle, Cyber).
+    //  Shows live compositor thumbnails (`wthumbs` mapped via `at_map.$n.pos`) with crisp app-icon fallback for minimized or
+    //  unseen windows. Hold Alt to browse, release to focus/restore (with Genie warp from the dock for minimized windows).
+    group {
+        show: at_show > 0.01
+        opacity: at_show
+        let atl.cnt = clamp(at_count, 1, 12)
+        let atl.cols = if(atl.cnt <= 5, atl.cnt, if(atl.cnt == 6, 6, ceil(atl.cnt / 2)))
+        let atl.rows = if(atl.cnt <= 6, 1, 2)
+        let atl.sw = screen.width - 72
+        let atl.sh = vh - 160
+        let atl.cw0 = 232 * u
+        let atl.ch0 = 176 * u
+        let atl.gap0 = 14 * u
+        let atl.pad0 = 18 * u
+        let atl.foot0 = 28 * u
+        let atl.raw_w = atl.cols * atl.cw0 + (atl.cols - 1) * atl.gap0 + 2 * atl.pad0
+        let atl.raw_h = atl.rows * atl.ch0 + (atl.rows - 1) * atl.gap0 + 2 * atl.pad0 + atl.foot0
+        let atl.k = min(1.08, min(atl.sw / max(1, atl.raw_w), atl.sh / max(1, atl.raw_h)))
+        let atu = u * atl.k
+        let atl.cw = 232 * atu
+        let atl.ch = 176 * atu
+        let atl.tw = floor(208 * atu + 0.5)
+        let atl.th = floor(117 * atu + 0.5)
+        let atl.gap = 14 * atu
+        let atl.pad = 18 * atu
+        let atl.foot = 28 * atu
+        let atl.w = atl.cols * atl.cw + (atl.cols - 1) * atl.gap + 2 * atl.pad
+        let atl.h = atl.rows * atl.ch + (atl.rows - 1) * atl.gap + 2 * atl.pad + atl.foot
+        let atl.cx = floor(cx + 0.5)
+        let atl.cy = floor(yo + vh / 2 + 12 * atu * (1 - at_show) + 0.5)
+        let atl.l = floor(atl.cx - atl.w / 2 + 0.5)
+        let atl.t = floor(atl.cy - atl.h / 2 + 0.5)
+        let atl.rad = 22 * atu * (1 - 0.73 * cy_k)
+        let atl.crad = 14 * atu * (1 - 0.73 * cy_k)
+        let atl.trad = 9 * atu * (1 - 0.73 * cy_k)
+        let atl.last_row_n = atl.cnt - (atl.rows - 1) * atl.cols
+        let atl.last_row_pad = (atl.cols - atl.last_row_n) * (atl.cw + atl.gap) / 2
+
+        //  Gentle backdrop veil (click outside to cancel).
+        zone box at_veil { at: cx, yo + vh / 2; size: screen.width, vh; active: at_show > 0.5 }
+        on press at_veil { emit at_cancel }
+        box { at: cx, yo + vh / 2; size: screen.width, vh; color: deep; opacity: 24% * at_show }
+
+        //  Main container body across every Sidr theme (same layers as Overview / bar_glass).
+        body {
+            color: mix(mix(tint, #000000, cy_dark * cy_k), #000000, 0.7 * glass_smoke)
+            glass: 100%
+            opacity: glass_op * (1 - obs)
+            lens: glass_bend
+            refraction: glass_refr
+            dispersion: glass_disp
+            dome: glass_dome
+            milk: glass_milk
+            smoke: glass_smoke
+            tint: 24% + 44% * glass_smoke
+            rim: 16% * glass_rim
+            shadow: 0, 18 * atu, 44 * atu, 50%, deep
+            show: obs < 0.996
+            box { at: atl.cx, atl.cy; size: atl.w, atl.h; corner: atl.rad }
+        }
+        //  Obsidian blur backing + surface.
+        body {
+            color: obsidian
+            glass: 100%
+            lens: false
+            rim: 0%
+            refraction: 0%
+            dispersion: 0%
+            shine: 9000, 9000
+            opacity: obs * 0.34 * (1 - pk)
+            show: obs > 0.97
+            box { at: atl.cx, atl.cy; size: atl.w, atl.h; corner: atl.rad }
+        }
+        body {
+            color: obsidian
+            rim: 0%
+            opacity: obs * (1 - 0.38 * clamp(hy_blur, 0, 1))
+            shadow: 0, 18 * atu, 48 * atu, (58%) * (1 - pk), #000000
+            show: obs > 0.004
+            box { at: atl.cx, atl.cy; size: atl.w, atl.h; corner: atl.rad }
+        }
+        //  Cassette plastic.
+        body {
+            color: obsidian
+            rim: 40% * cas_k
+            border: 1.7 * u * cas_k, deep
+            shadow: 4.5 * u * cas_k, 5.5 * u * cas_k, 0, 55% * cas_k, deep
+            opacity: cas_k
+            show: cas_k > 0.004
+            box { at: atl.cx, atl.cy; size: atl.w, atl.h; corner: atl.rad }
+        }
+        //  UwU candy plastic.
+        body {
+            gradient: 0, 0 to screen.width, screen.height, #ffb3dc, #cfc4ff 38%, #aab4ff 68%, #ffd0ea
+            rim: 55% * uwu_k
+            border: 3 * u * uwu_k, deep
+            shadow: 4 * u * uwu_k, 5 * u * uwu_k, 0, 90% * uwu_k, mix(deep, #ff6ec7, 0.75)
+            opacity: uwu_k
+            show: uwu_k > 0.004
+            box { at: atl.cx, atl.cy; size: atl.w, atl.h; corner: atl.rad }
+        }
+        //  Milk.
+        body {
+            color: obsidian
+            rim: 0%
+            shadow: -3 * u * milk_k, -3 * u * milk_k, 8 * u * milk_k, 38% * milk_k, #ffffff
+            opacity: milk_k
+            show: milk_k > 0.004
+            box { at: atl.cx, atl.cy; size: atl.w, atl.h; corner: atl.rad }
+        }
+        body {
+            color: obsidian
+            rim: 0%
+            shadow: 3 * u * milk_k, 4 * u * milk_k, 10 * u * milk_k, 28% * milk_k, deep
+            opacity: milk_k
+            show: milk_k > 0.004
+            box { at: atl.cx, atl.cy; size: atl.w, atl.h; corner: atl.rad }
+        }
+        //  Proxy.
+        body {
+            color: obsidian
+            rim: 0%
+            border: 1.4 * u * px_k, mix(#e8f1f5, obsidian, 0.4)
+            shadow: 2.5 * u * px_k, 3 * u * px_k, 0, 85% * px_k, deep
+            opacity: px_k
+            show: px_k > 0.004
+            box { at: atl.cx, atl.cy; size: atl.w, atl.h; corner: atl.rad }
+        }
+        //  Paper.
+        body {
+            color: obsidian
+            rim: 0%
+            border: 1.2 * u * pp_k, mix(deep, obsidian, 0.55)
+            shadow: 1.5 * u * pp_k, 3.5 * u * pp_k, 9 * u * pp_k, 42% * pp_k, deep
+            opacity: pp_k
+            show: pp_k > 0.004
+            box { at: atl.cx, atl.cy; size: atl.w, atl.h; corner: atl.rad }
+        }
+        //  Doodle.
+        DdCard(atl.cx, atl.cy, atl.w, atl.h, 409.5, obsidian, dd_k, u) { show: dd_k > 0.004 }
+        //  Cyber HUD matrix + corner brackets.
+        group {
+            show: cy_k > 0.01
+            opacity: cy_k
+            shader matrix { at: atl.l, atl.t; size: atl.w, atl.h; corner: atl.rad; values: 0.28, 1; colors: mint, minthi }
+            repeat atbc in 0..4 {
+                let atbx = if(mod(atbc, 2) == 0, atl.l - 6 * atu, atl.l + atl.w + 6 * atu)
+                let atby = if(atbc < 2, atl.t - 6 * atu, atl.t + atl.h + 6 * atu)
+                let atbsx = if(mod(atbc, 2) == 0, -1, 1)
+                let atbsy = if(atbc < 2, -1, 1)
+                path { at: atbx, atby; stroke: 4 * atu; color: mint; opacity: 18%; move 0, -atbsy * 14 * atu; line 0, 0; line -atbsx * 14 * atu, 0 }
+                path { at: atbx, atby; stroke: 1.6; color: minthi; move 0, -atbsy * 14 * atu; line 0, 0; line -atbsx * 14 * atu, 0 }
+            }
+        }
+        //  Subtle inner rim outline matching theme.
+        box { at: atl.cx, atl.cy; size: atl.w, atl.h; corner: atl.rad; stroke: 1.1 * atu; color: mix(ink, mint, cy_k); opacity: 14% + 26% * cy_k }
+
+        //  Window cards (up to 12 in 1 or 2 balanced rows).
+        repeat i in 0..12 {
+            let atc.on = i < at_count
+            let atc.row = floor(i / atl.cols)
+            let atc.col = i - atc.row * atl.cols
+            let atc.off = if(atc.row == atl.rows - 1, atl.last_row_pad, 0)
+            let atc.x = floor(atl.l + atl.pad + atc.off + atc.col * (atl.cw + atl.gap) + atl.cw / 2 + 0.5)
+            let atc.y = floor(atl.t + atl.pad + atc.row * (atl.ch + atl.gap) + atl.ch / 2 + 0.5)
+            let atc.tx = atc.x
+            let atc.ty = floor(atc.y - 17 * atu + 0.5)
+            let atc.sel = if(i == at_sel, 1, 0)
+            let atc.other_ws = if(at_items.$i.ws != at_ws and at_items.$i.ws > 0, 1, 0)
+
+            group {
+                show: atc.on
+                zone box at_hz.$i { at: atc.x, atc.y; size: atl.cw, atl.ch; corner: atl.crad; cursor: pointer; active: atc.on and at_show > 0.5 }
+                on press at_hz.$i { emit at_pick(i) }
+
+                //  Card backing + selected highlight.
+                body {
+                    color: deep
+                    opacity: 28% * atc.sel
+                    shadow: 0, 6 * atu, 18 * atu, 38%, #000000
+                    show: atc.sel > 0.5
+                    box { at: atc.x, atc.y; size: atl.cw, atl.ch; corner: atl.crad }
+                }
+                box { at: atc.x, atc.y; size: atl.cw, atl.ch; corner: atl.crad; color: mix(ink, mint, atc.sel); opacity: 5% + 13% * atc.sel + 5% * at_hz.$i.hover }
+                box { at: atc.x, atc.y; size: atl.cw, atl.ch; corner: atl.crad; stroke: if(atc.sel > 0.5, 2 * atu, 1 * atu); color: mix(ink, mint, max(atc.sel, cy_k * 0.8)); opacity: 12% + 88% * atc.sel + 16% * at_hz.$i.hover }
+
+                //  16:9 thumbnail frame background.
+                box { at: atc.tx, atc.ty; size: atl.tw, atl.th; corner: atl.trad; color: deep; opacity: 44% }
+
+                //  Fallback icon centered when no thumbnail snapshot exists yet (or minimized).
+                image at_items.$i.icon { at: floor(atc.tx - 21 * atu + 0.5), floor(atc.ty - 21 * atu + 0.5); size: floor(42 * atu + 0.5), floor(42 * atu + 0.5); opacity: if(at_items.$i.minimized, 76%, 94%); show: not at_items.$i.snap }
+
+                //  Thin outline over thumbnail box.
+                box { at: atc.tx, atc.ty; size: atl.tw, atl.th; corner: atl.trad; stroke: 1 * atu; color: mix(ink, mint, atc.sel); opacity: 10% + 26% * atc.sel }
+
+                //  Small top-right badge: Minimized or other workspace number.
+                box { at: floor(atc.tx + atl.tw / 2 - 34 * atu + 0.5), floor(atc.ty - atl.th / 2 + 13 * atu + 0.5); size: 58 * atu, 18 * atu; corner: 9 * atu; color: card; opacity: 88%; show: at_items.$i.minimized }
+                text "Minimized" { at: floor(atc.tx + atl.tw / 2 - 34 * atu + 0.5), floor(atc.ty - atl.th / 2 + 13 * atu + 0.5); anchor: center; align: center; size: 9; weight: 600; color: mint; family: "Space Grotesk"; show: at_items.$i.minimized }
+
+                box { at: floor(atc.tx + atl.tw / 2 - 22 * atu + 0.5), floor(atc.ty - atl.th / 2 + 13 * atu + 0.5); size: 34 * atu, 18 * atu; corner: 9 * atu; color: card; opacity: 86%; show: (not at_items.$i.minimized) and atc.other_ws > 0.5 }
+                text number(at_items.$i.ws, 0, "") { at: floor(atc.tx + atl.tw / 2 - 22 * atu + 0.5), floor(atc.ty - atl.th / 2 + 13 * atu + 0.5); anchor: center; align: center; size: 9.5; weight: 700; color: ink; family: "Space Grotesk"; show: (not at_items.$i.minimized) and atc.other_ws > 0.5 }
+
+                //  Bottom title row: crisp app icon + window title + app name.
+                image at_items.$i.icon { at: floor(atc.x - atl.cw / 2 + 12 * atu + 0.5), floor(atc.y + atl.ch / 2 - 34 * atu + 0.5); size: floor(22 * atu + 0.5), floor(22 * atu + 0.5) }
+                text at_items.$i.title { at: floor(atc.x - atl.cw / 2 + 40 * atu + 0.5), floor(atc.y + atl.ch / 2 - 29 * atu + 0.5); anchor: left center; size: 11.5; weight: if(atc.sel > 0.5, 700, 500); width: atl.cw - 52 * atu; lines: 1; color: mix(ink, minthi, atc.sel * cy_k); family: "Space Grotesk" }
+                text at_items.$i.app { at: floor(atc.x - atl.cw / 2 + 40 * atu + 0.5), floor(atc.y + atl.ch / 2 - 14 * atu + 0.5); anchor: left center; size: 9.5; width: atl.cw - 52 * atu; lines: 1; color: faint; opacity: 82%; family: "Space Grotesk" }
+            }
+        }
+
+        //  Live compositor thumbnails drawn directly into their matched switcher card (`at_map.$n.pos`).
+        repeat n in 0..45 {
+            let atm.p = clamp(at_map.$n.pos, 0, 11)
+            let atm.row = floor(atm.p / atl.cols)
+            let atm.col = atm.p - atm.row * atl.cols
+            let atm.off = if(atm.row == atl.rows - 1, atl.last_row_pad, 0)
+            let atm.x = floor(atl.l + atl.pad + atm.off + atm.col * (atl.cw + atl.gap) + atl.cw / 2 + 0.5)
+            let atm.y = floor(atl.t + atl.pad + atm.row * (atl.ch + atl.gap) + atl.ch / 2 - 17 * atu + 0.5)
+            let atm.on = at_map.$n.used and at_map.$n.snap and atm.p < at_count
+            group {
+                show: atm.on
+                clip box { at: atm.x, atm.y; size: atl.tw, atl.th; corner: atl.trad }
+                image wthumbs.$n.picture { at: atm.x - atl.tw / 2, atm.y - atl.th / 2; size: atl.tw, atl.th; opacity: if(wthumbs.$n.stale, 76%, 100%) }
+            }
+        }
+
+        //  Subtle footer hint line.
+        text "Alt+Tab next  ·  Alt+Shift+Tab previous  ·  Enter switch  ·  Esc cancel" {
+            at: atl.cx, floor(atl.t + atl.h - 15 * atu + 0.5)
+            anchor: center; align: center
+            size: 10; color: ink; opacity: 56%; family: "Space Grotesk"
+        }
+    }
+}
