@@ -112,7 +112,7 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
                     if #all >= 30 then break end
                     all[#all + 1] = r
                 end
-                if model and model.upd_log then model.upd_log = all end
+                model.upd_log = all
                 if #new_rows > 0 then
                     text.upd_summary = #new_rows .. " new · " .. #past_rows .. " past"
                 else
@@ -243,15 +243,18 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
                             end)
                             return
                         end
-                        git_in(r, { "fetch", "--quiet" }, function(_, fc)
-                            if fc ~= 0 then
-                                if r == "pleamar" then pl_unreachable = true end
-                                return repo(i + 1)
-                            end
-                            git_in(r, { "rev-list", "--count", "HEAD..@{u}" }, function(o, rc)
-                                local k = tonumber(lines(o)[1] or "")
-                                if rc == 0 and k then A.pl_behind = A.pl_behind + k end
-                                repo(i + 1)
+                        run("test", { "-d", A.src .. "/" .. r .. "/.git" }, function(_, has_git)
+                            if has_git ~= 0 then return repo(i + 1) end
+                            git_in(r, { "fetch", "--quiet" }, function(_, fc)
+                                if fc ~= 0 then
+                                    if r == "pleamar" then pl_unreachable = true end
+                                    return repo(i + 1)
+                                end
+                                git_in(r, { "rev-list", "--count", "HEAD..@{u}" }, function(o, rc)
+                                    local k = tonumber(lines(o)[1] or "")
+                                    if rc == 0 and k then A.pl_behind = A.pl_behind + k end
+                                    repo(i + 1)
+                                end)
                             end)
                         end)
                     end
