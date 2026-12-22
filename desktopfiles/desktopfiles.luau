@@ -514,7 +514,11 @@ local function show_desktop_menu()
             scan(true)
         end },
         { label = "Edit Desktop…", fn = function()
-            run("pleamar", { "--say", "vitreus", "emit desk_edit" }, function() end)
+            local open_cmd = 'if ! pleamar --say desktopedit "fact emon -1" "fact open true" >/dev/null 2>&1; then '
+                .. 'setsid -f env PATH="$HOME/.local/bin:$PATH" vitreus-keep "${XDG_CONFIG_HOME:-$HOME/.config}/pleamar/shells/vitreus/desktopedit/desktopedit.plm" >/dev/null 2>&1 < /dev/null; '
+                .. 'for _ in $(seq 1 20); do sleep 0.15; pleamar --say desktopedit "fact emon -1" "fact open true" >/dev/null 2>&1 && break; done; '
+                .. 'fi'
+            run("sh", { "-c", open_cmd }, function() end)
         end },
         { label = "Hide Desktop Files", fn = function()
             cfg.shown = false
