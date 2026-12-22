@@ -130,9 +130,9 @@ hl.unbind("SUPER + CTRL + A")
 hl.bind("SUPER + CTRL + A", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit shot 1\""), { desc = "Sidr: Full-screen screenshot (Snap)" })
 hl.unbind("SUPER + SHIFT + A")
 hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit rec_toggle\""), { desc = "Sidr: Record screen region (RecFrame)" })
--- SUPER + SHIFT + S triggers the same region recording action as SUPER + SHIFT + A.
+-- SUPER + SHIFT + S opens the Sidr Capture Bar (Region/Snap, Full Screen, Grab Text OCR, Record, Google Lens).
 hl.unbind("SUPER + SHIFT + S")
-hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit rec_toggle\""), { desc = "Sidr: Record screen region (RecFrame)" })
+hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit capbar_toggle\""), { desc = "Sidr: Capture bar (Region, OCR, Record, Lens)" })
 -- SUPER + SHIFT + R reloads Hyprland & Sidr (never falls back to waybar/swaync/mpvpaper).
 hl.unbind("SUPER + SHIFT + R")
 hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd("sh -c '\"$HOME/.config/hypr/scripts/reload-shell.sh\"'"), { desc = "Sidr: Reload Hyprland & shell" })

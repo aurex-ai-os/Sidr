@@ -12936,6 +12936,8 @@ require("logic/privacy")()
 require("logic/dock")(with_dirs)
 -- Alt+Tab / Alt+Shift+Tab visual switcher: see logic/alttab.luau
 require("logic/alttab")(apps_by_class, focus_window)
+-- Capture Bar (`SUPER + SHIFT + S`): Region/Snap, Full Screen, OCR Grab Text, Record, Google Lens
+require("logic/capture_bar")()
 
 -- shelf: see logic/shelf.luau
 require("logic/shelf")(with_dirs)
