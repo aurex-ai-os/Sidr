@@ -551,6 +551,7 @@ if [ "$action" = uninstall ]; then
     if [ -L "$HOME/.local/bin/vitreus-clipimg" ]; then run rm -f "$HOME/.local/bin/vitreus-clipimg"; fi
     if [ -L "$HOME/.local/bin/vitreus-awww" ]; then run rm -f "$HOME/.local/bin/vitreus-awww"; fi
     if [ -L "$HOME/.local/bin/vitreus-rec" ]; then run rm -f "$HOME/.local/bin/vitreus-rec"; fi
+    if [ -L "$HOME/.local/bin/sidr-dock-target" ]; then run rm -f "$HOME/.local/bin/sidr-dock-target"; fi
     if [ -L "$HOME/.local/bin/vitreus-polkit-agent" ]; then run rm -f "$HOME/.local/bin/vitreus-polkit-agent"; fi
     if [ -L "$HOME/.local/bin/vitreus-sysmon" ]; then run rm -f "$HOME/.local/bin/vitreus-sysmon"; fi
     if [ -L "$HOME/.local/bin/vitreus-xfer" ]; then run rm -f "$HOME/.local/bin/vitreus-xfer"; fi
@@ -1185,6 +1186,7 @@ if [ -x "$dest/bin/vitreus-clipimg" ] || $dry; then
     run ln -sf "$dest/bin/vitreus-clipimg" "$HOME/.local/bin/vitreus-clipimg"
     [ -x "$dest/bin/vitreus-awww" ] && run ln -sf "$dest/bin/vitreus-awww" "$HOME/.local/bin/vitreus-awww"
     [ -x "$dest/bin/vitreus-rec" ] && run ln -sf "$dest/bin/vitreus-rec" "$HOME/.local/bin/vitreus-rec"
+    [ -x "$dest/bin/sidr-dock-target" ] && run ln -sf "$dest/bin/sidr-dock-target" "$HOME/.local/bin/sidr-dock-target"
     # The authentication dialog's agent, which the shell starts by itself. Only one polkit agent can hold a session: if another is
     # already running (polkit-gnome, hyprpolkitagent...), it keeps answering and this one says so and ends.
     [ -x "$dest/bin/vitreus-polkit-agent" ] && run ln -sf "$dest/bin/vitreus-polkit-agent" "$HOME/.local/bin/vitreus-polkit-agent"

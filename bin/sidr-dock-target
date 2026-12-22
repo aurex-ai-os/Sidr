@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# sidr-dock-target [MON_NAME]: prints "X,Y" (global Hyprland coordinates) pointing at the live
+# Sidr dock across ALL bar styles (Island corner/centered, top/bottom frame, notches, left/right strip).
+set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
+
+MON_ARG="${1:-}"
+get_fact() { pleamar --say vitreus "get $1" 2>/dev/null | tr -d '"\r\n[:space:]' || true; }
+
+# Resolve target monitor geometry in global Hyprland coords (pleamar surface is full monitor from 0,0)
+mon_json="$(hyprctl monitors -j 2>/dev/null || echo '[]')"
+read -r mon_idx mx my mw mh rl rt_ins rr rb_ins <<EOF
+$(printf '%s' "$mon_json" | jq -r --arg name "$MON_ARG" '
+  ([to_entries[] | select((if $name != "" then .value.name == $name else .value.focused end))][0] // (to_entries[0])) as $e
+  | $e.value as $m
+  | "\($e.key // 0) \($m.x // 0) \($m.y // 0) \(((($m.width // 1920) / ($m.scale // 1)) | floor)) \(((($m.height // 1080) / ($m.scale // 1)) | floor)) \($m.reserved[0] // 0) \($m.reserved[1] // 0) \($m.reserved[2] // 0) \($m.reserved[3] // 0)"
+' 2>/dev/null || echo "0 0 0 1920 1080 0 0 0 0")
+EOF
+
+# Query live dock coordinates (per-screen facts cdk_cx.<idx>/cdk_cy.<idx>) and mirror flags
+# Matches vitreus.plm:
+#   rt = (bar_frame and bar_anchor == right) ? 1 : 0
+#   bt = (bar_frame and bar_anchor == bottom) ? 1 : 0
+#   rcx = rt ? (screen.width - cx) : cx
+#   rcy = bt ? (screen.height - cy) : cy
+cx=""
+cy=""
+if [[ "$mon_idx" =~ ^[0-9]+$ && "$mon_idx" -le 3 ]]; then
+    cx="$(get_fact "cdk_cx.${mon_idx}")"
+    cy="$(get_fact "cdk_cy.${mon_idx}")"
+fi
+if ! [[ "$cx" =~ ^-?[0-9]+([.][0-9]+)?$ && "$cy" =~ ^-?[0-9]+([.][0-9]+)?$ ]] || [[ "$cx" == "0" && "$cy" == "0" ]]; then
+    cx="$(get_fact "cdk_cx.0")"
+    cy="$(get_fact "cdk_cy.0")"
+fi
+
+bar_frame="$(get_fact bar_frame)"
+anchor="$(get_fact bar_anchor)"
+
+# Primary: live exact dock pill center from Sidr's layout engine (handles Island, dock_mid, frame, notches, side strips, drag)
+if [[ "$cx" =~ ^-?[0-9]+([.][0-9]+)?$ && "$cy" =~ ^-?[0-9]+([.][0-9]+)?$ ]]; then
+    out="$(awk -v cx="$cx" -v cy="$cy" \
+        -v mx="$mx" -v my="$my" -v mw="$mw" -v mh="$mh" \
+        -v frame="$bar_frame" -v anchor="$anchor" '
+        BEGIN {
+            if (cx == 0 && cy == 0) exit 1
+            rt = (frame == "true" && anchor == "right") ? 1 : 0
+            bt = (frame == "true" && anchor == "bottom") ? 1 : 0
+            rcx = rt ? (mw - cx) : cx
+            rcy = bt ? (mh - cy) : cy
+            gx = int(mx + rcx + 0.5)
+            gy = int(my + rcy + 0.5)
+            if (gx < mx + 12) gx = mx + 12
+            if (gx > mx + mw - 12) gx = mx + mw - 12
+            if (gy < my + 12) gy = my + 12
+            if (gy > my + mh - 12) gy = my + mh - 12
+            printf "%d,%d\n", gx, gy
+        }')" && { printf '%s\n' "$out"; exit 0; }
+fi
+
+# Fallback: compute resting dock corner/center for every bar style when pleamar facts are unavailable
+mid="$(get_fact dock_mid)"
+corner="$(get_fact cdk_corner)"
+case "$bar_frame:$anchor" in
+    true:bottom)
+        if [[ "$mid" == "true" || "$mid" == "1" ]]; then
+            gx=$((mx + mw / 2))
+        elif [[ "$corner" == "1" ]]; then
+            gx=$((mx + mw - 96))
+        else
+            gx=$((mx + 96))
+        fi
+        gy=$((my + rt_ins + 22))
+        ;;
+    true:left)
+        gx=$((mx + mw - rr - 22))
+        if [[ "$corner" == "1" ]]; then
+            gy=$((my + mh - 96))
+        else
+            gy=$((my + 96))
+        fi
+        ;;
+    true:right)
+        gx=$((mx + rl + 22))
+        if [[ "$corner" == "1" ]]; then
+            gy=$((my + mh - 96))
+        else
+            gy=$((my + 96))
+        fi
+        ;;
+    *)  # Island (top) / top frame / notches
+        if [[ "$mid" == "true" || "$mid" == "1" ]]; then
+            gx=$((mx + mw / 2))
+        elif [[ "$corner" == "1" ]]; then
+            gx=$((mx + mw - 96))
+        else
+            gx=$((mx + 96))
+        fi
+        gy=$((my + mh - rb_ins - 22))
+        ;;
+esac
+printf '%d,%d\n' "$gx" "$gy"

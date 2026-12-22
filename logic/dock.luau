@@ -69,7 +69,7 @@ return function(with_dirs)
                 active = st ~= nil and st.active == true,
                 sep = false,
             }
-            slots[#slots + 1] = { kind = "pin", pin_i = i, addr = st and st.addr or nil }
+            slots[#slots + 1] = { kind = "pin", pin_i = i, addr = st and st.addr or nil, minimized = st and st.minimized == true }
         end
         if #pins > 0 and #open_apps > 0 then
             rows[#rows + 1] = { icon = "", logo = "", mono = false, running = false, active = false, sep = true }
@@ -84,7 +84,7 @@ return function(with_dirs)
                 active = o.active == true,
                 sep = false,
             }
-            slots[#slots + 1] = { kind = "open", addr = o.addr, app = o.app, cls = o.cls }
+            slots[#slots + 1] = { kind = "open", addr = o.addr, app = o.app, cls = o.cls, minimized = o.minimized == true }
         end
         model.cdk_pins = rows
         fact.cdk_on = shown
@@ -233,8 +233,19 @@ return function(with_dirs)
         return true
     end
 
-    local function focus_addr(addr)
+    local function has_min_tag(cl)
+        if type(cl.tags) ~= "table" then return false end
+        for _, tg in ipairs(cl.tags) do
+            if type(tg) == "string" and tg:match("^sidr%-minimized") then return true end
+        end
+        return false
+    end
+    local function focus_addr(addr, minimized)
         if type(addr) == "string" and addr:match("^0x%x+$") then
+            if minimized then
+                exec_on_desktop('"$HOME/.config/hypr/scripts/restore-minimized.sh" "address:' .. addr .. '"')
+                return true
+            end
             run("hyprctl", { "dispatch", 'hl.dsp.focus({ window = "address:' .. addr .. '" })' }, function() end)
             return true
         end
@@ -244,12 +255,12 @@ return function(with_dirs)
         local s = slots[math.floor(i + 0.5) + 1]
         if not s or s.kind == "sep" then return end
         if s.kind == "open" then
-            focus_addr(s.addr)
+            focus_addr(s.addr, s.minimized)
             return
         end
         local p = pins[s.pin_i]
         if not p then return end
-        if s.addr and focus_addr(s.addr) then return end
+        if s.addr and focus_addr(s.addr, s.minimized) then return end
         exec_on_desktop(p.terminal and in_terminal(clean_exec(p.exec)) or clean_exec(p.exec))
     end)
     on("cdk_unpin", function(i)
@@ -335,10 +346,11 @@ return function(with_dirs)
             local new_open = {}
             local seen_open = {}
             for _, cl in ipairs(clients) do
-                if type(cl) == "table" and cl.mapped ~= false and not cl.hidden then
+                local is_min = type(cl) == "table" and has_min_tag(cl)
+                if type(cl) == "table" and cl.mapped ~= false and (not cl.hidden or is_min) then
                     local cls = tostring(cl.class or cl.initialClass or "")
                     local addr = tostring(cl.address or "")
-                    local is_act = active_addr ~= "" and addr == active_addr
+                    local is_act = (not is_min) and active_addr ~= "" and addr == active_addr
                     if cls ~= "" and addr:match("^0x%x+$") then
                         local matched_pin = nil
                         for i, p in ipairs(pins) do
@@ -346,7 +358,7 @@ return function(with_dirs)
                         end
                         if matched_pin then
                             local cur = new_pin_run[matched_pin]
-                            if not cur or is_act then new_pin_run[matched_pin] = { addr = addr, active = is_act } end
+                            if not cur or is_act then new_pin_run[matched_pin] = { addr = addr, active = is_act, minimized = is_min } end
                         else
                             local key = norm(cls)
                             local cur = seen_open[key]
@@ -354,13 +366,14 @@ return function(with_dirs)
                                 if #new_open < MAX_OPEN then
                                     local a = find_app_for_class(cls)
                                     local icon = (a and a.icon and a.icon ~= "") and a.icon or cls:lower()
-                                    local entry = { key = key, cls = cls, addr = addr, active = is_act, app = a, icon = icon }
+                                    local entry = { key = key, cls = cls, addr = addr, active = is_act, minimized = is_min, app = a, icon = icon }
                                     seen_open[key] = entry
                                     new_open[#new_open + 1] = entry
                                 end
                             elseif is_act then
                                 cur.addr = addr
                                 cur.active = true
+                                cur.minimized = false
                             end
                         end
                     end
