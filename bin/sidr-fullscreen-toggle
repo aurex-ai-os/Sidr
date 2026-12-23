@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# sidr-fullscreen-toggle <up|down>:
+#   up:   in Tiling mode -> true fullscreen (zero gaps/bars/borders around app)
+#         in Floating mode -> maximize active window cleanly
+#   down: if fullscreen -> restore back to normal tiled/floating
+#         else -> minimize active window
+set -euo pipefail
+DIR="$(dirname "$(readlink -f "$0")")"
+ACTION="${1:-up}"
+
+FS=$(hyprctl -j activewindow 2>/dev/null | python3 -c 'import json,sys; d=sys.stdin.read().strip(); print(int(json.loads(d).get("fullscreen",0) or 0) if d else 0)' 2>/dev/null || echo 0)
+MODE=$("$DIR/sidr-window-mode" get 2>/dev/null || echo "tiling")
+
+if [ "$ACTION" = "up" ]; then
+    if [ "$MODE" = "tiling" ]; then
+        if [ "$FS" -lt 2 ]; then
+            hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "fullscreen", action = "set" })' >/dev/null 2>&1 || true
+        fi
+    else
+        if [ -x "$HOME/.config/hypr/scripts/toggle-maximize.sh" ]; then
+            exec "$HOME/.config/hypr/scripts/toggle-maximize.sh"
+        elif [ -x "$DIR/toggle-maximize.sh" ]; then
+            exec "$DIR/toggle-maximize.sh"
+        else
+            hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle" })' >/dev/null 2>&1 || true
+        fi
+    fi
+elif [ "$ACTION" = "down" ]; then
+    if [ "$FS" -ge 2 ]; then
+        hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "fullscreen", action = "unset" })' >/dev/null 2>&1 || true
+    elif [ -x "$HOME/.config/hypr/scripts/minimize-active.sh" ]; then
+        exec "$HOME/.config/hypr/scripts/minimize-active.sh"
+    elif [ -x "$DIR/minimize-active.sh" ]; then
+        exec "$DIR/minimize-active.sh"
+    fi
+fi

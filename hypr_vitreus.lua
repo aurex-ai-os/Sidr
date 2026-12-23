@@ -194,6 +194,15 @@ if hl.plugin and hl.plugin.hyprglass then
     hl.window_rule({ name = "vitreus-files-hyprglass", match = { class = "^vitreus\\.files$" }, tag = "+hyprglass_enabled" })
 end
 
+-- Laptop trackpad gestures (Windows/macOS multitasking; 2-finger pinch stays native for smooth app zoom).
+if hl.gesture then
+    hl.gesture({ fingers = 3, direction = "up",         action = function() hl.dispatch(hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit ov_toggle\"")) end })
+    hl.gesture({ fingers = 3, direction = "down",       action = function() hl.dispatch(hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" sidr-show-desktop")) end })
+    hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
+    hl.gesture({ fingers = 4, direction = "up",         action = function() hl.dispatch(hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" sidr-fullscreen-toggle up")) end })
+    hl.gesture({ fingers = 4, direction = "down",       action = function() hl.dispatch(hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" sidr-fullscreen-toggle down")) end })
+end
+
 -- Optional window mode override (Floating vs Tiling) managed by Sidr Settings > Hyprland (`bin/sidr-window-mode`).
 pcall(require, "sidr_window_mode")
 

@@ -4,32 +4,41 @@ set -euo pipefail
 FILE="${1:?Usage: vitreus-awww <image-or-video> [awww img options...]}"
 shift
 
-if [[ "${FILE,,}" == *.mp4 ]]; then
+if [[ "${FILE,,}" == *.mp4 || "${FILE,,}" == *.webm || "${FILE,,}" == *.mov ]]; then
     CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/awww-webp"
     mkdir -p "$CACHE_DIR"
     HASH=$(sha256sum -- "$FILE" | cut -d' ' -f1)
-    WEBP="$CACHE_DIR/$HASH.webp"
     POSTER="$CACHE_DIR/$HASH.poster.jpg"
 
+    if [[ ! -s "$POSTER" ]]; then
+        ffmpeg -y -loglevel error -ss 00:00:01 -i "$FILE" -frames:v 1 -vf "scale='min(2560,iw)':-2:flags=lanczos" -q:v 1 "$POSTER" 2>/dev/null \
+            || ffmpeg -y -loglevel error -i "$FILE" -frames:v 1 -vf "scale='min(2560,iw)':-2:flags=lanczos" -q:v 1 "$POSTER" 2>/dev/null || true
+    fi
+
+    # Prefer native hardware-accelerated mpvpaper for crystal-clear full-res 60 fps playback.
+    if command -v mpvpaper >/dev/null 2>&1; then
+        # Transition the crisp poster through awww first so static -> live shows a smooth transition.
+        if [[ -s "$POSTER" ]]; then
+            awww img "$POSTER" "$@" || true
+        fi
+        pkill -9 -x mpvpaper 2>/dev/null || true
+        setsid -f mpvpaper -vs -p -o "input-terminal=no loop-file=inf panscan=1.0 video-unscaled=no hwdec=auto-safe no-audio scale=spline36 dscale=mitchell cscale=spline36 deband=yes" '*' "$FILE" </dev/null >/dev/null 2>&1
+        exit 0
+    fi
+
+    # Fallback when mpvpaper is unavailable: high-quality animated WebP.
+    WEBP="$CACHE_DIR/$HASH.hq.webp"
     if [[ ! -s "$WEBP" ]]; then
         TEMP_WEBP="$CACHE_DIR/.$HASH.$$.webp"
         trap 'rm -f -- "$TEMP_WEBP"' EXIT
-        # Cap at 1080p / 24 fps to prevent huge animated WebP RAM/CPU spikes on 1080p displays.
         ffmpeg -y -loglevel error -i "$FILE" -an -vcodec libwebp_anim \
-            -filter:v "fps=24,scale=min(1920\\,iw):-2" -q:v 70 -loop 0 "$TEMP_WEBP"
+            -filter:v "fps=30,scale='min(1920,iw)':-2:flags=lanczos" -q:v 92 -preset picture -compression_level 4 -loop 0 "$TEMP_WEBP"
         mv -f -- "$TEMP_WEBP" "$WEBP"
         trap - EXIT
     fi
-
-    if [[ ! -s "$POSTER" ]]; then
-        ffmpeg -y -loglevel error -i "$FILE" -frames:v 1 -q:v 3 "$POSTER" 2>/dev/null || true
-    fi
-
     printf '%s\n' "$FILE" > "$WEBP.source"
     FILE="$WEBP"
 fi
 
-# A video wallpaper uses mpvpaper only for formats awww cannot animate directly.
-# Clear any old overlay before awww takes ownership of the desktop background.
-pkill -x mpvpaper 2>/dev/null || true
+pkill -9 -x mpvpaper 2>/dev/null || true
 exec awww img "$FILE" "$@"

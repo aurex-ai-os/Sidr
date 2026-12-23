@@ -4444,7 +4444,7 @@ function wpv.src(f, fn)
     local function grab(ss, then_fn)
         local args = { "-y", "-loglevel", "error" }
         if ss then args[#args + 1] = "-ss"; args[#args + 1] = ss end
-        for _, a in ipairs({ "-i", f, "-frames:v", "1", "-vf", "scale=960:-1", "-q:v", "2", p }) do args[#args + 1] = a end
+        for _, a in ipairs({ "-i", f, "-frames:v", "1", "-vf", "scale='min(2560,iw)':-2:flags=lanczos", "-q:v", "1", p }) do args[#args + 1] = a end
         run("ffmpeg", args, then_fn)
     end
     if wpv.url(f) then
@@ -4453,7 +4453,7 @@ function wpv.src(f, fn)
         wpv.fresh = wpv.fresh or {}
         if wpv.fresh[f] and os.time() - wpv.fresh[f] < 60 then finish(true) return end
         local function take(src)
-            run("ffmpeg", { "-y", "-loglevel", "error", "-rw_timeout", "15000000", "-i", src, "-frames:v", "1", "-vf", "scale=960:-1", "-q:v", "2", p }, function(_, code)
+            run("ffmpeg", { "-y", "-loglevel", "error", "-rw_timeout", "15000000", "-i", src, "-frames:v", "1", "-vf", "scale='min(2560,iw)':-2:flags=lanczos", "-q:v", "1", p }, function(_, code)
                 if code == 0 then wpv.fresh[f] = os.time() end
                 finish(code == 0)
             end)
@@ -4508,7 +4508,7 @@ function wpv.target(f)
     return f, nil
 end
 function wpv.opts(f)
-    local o = "input-terminal=no loop-file=inf panscan=1.0 video-unscaled=no hwdec=auto-safe"
+    local o = "input-terminal=no loop-file=inf panscan=1.0 video-unscaled=no hwdec=auto-safe scale=spline36 dscale=mitchell cscale=spline36 deband=yes"
     if not wpv.url(f) then return o .. " no-audio" end
     local v = wpv.target(f)
     if v == f then o = o .. " ytdl-format=bv*[height<=1080]+ba/b[height<=1080]/b" end
@@ -4516,18 +4516,10 @@ function wpv.opts(f)
     if wpv.sock then o = o .. " input-ipc-server=" .. wpv.sock end
     return o
 end
--- The command that starts the player on `f` (after `exec`, in a shell line). A site that keeps the sound apart from the picture: the picture starts alone, and
--- the sound is added through the socket once the player answers (`audio-add`). Opened together, the player waited for both, and the picture took twice
--- as long to move (2.7 s against 1.4). (`-t 8`: socat waits for the answer; opening the sound takes over a second, and with socat's half second the answer never
--- came, and the loop added the sound again and again.)
 function wpv.launch(f)
-    if wpv.is_mp4(f) then
-        local q = function(x) return "'" .. x:gsub("'", "'\\''") .. "'" end
-        return "exec vitreus-awww " .. q(f)
-    end
     local v, a = wpv.target(f)
     local q = function(x) return "'" .. x:gsub("'", "'\\''") .. "'" end
-    local cmd = "exec mpvpaper -vs -o '" .. wpv.opts(f) .. "' '*' " .. q(v) .. " < /dev/null > /dev/null 2>&1"
+    local cmd = "command -v mpvpaper >/dev/null 2>&1 && exec mpvpaper -vs -p -o '" .. wpv.opts(f) .. "' '*' " .. q(v) .. " < /dev/null > /dev/null 2>&1 || exec vitreus-awww " .. q(f)
     if not (a and wpv.sock) then return cmd end
     local msg = q('{"command":["audio-add",' .. string.format("%q", a) .. ',"select"]}')
     return "{ (i=0; while [ $i -lt 100 ]; do case $(printf '%s\\n' " .. msg .. " | socat -t 8 - UNIX-CONNECT:" .. q(wpv.sock)
@@ -5574,11 +5566,10 @@ local function wp_apply(path, how, started, hex, quiet)
         -- `pic`: what awww is given: `src`, or the picture the add-on that frames wallpapers made of it (a quick try from the cards is never sent: it can take seconds)
         local function show(pic)
             local function by_awww()
-                local mp4 = wpv.is_mp4(path)
-                local args = mp4 and { path } or { "img", pic }
+                local args = { "img", pic }
                 for _, a in ipairs(how or { "--transition-type", "fade", "--transition-duration", "0.8" }) do args[#args + 1] = a end
-                run(mp4 and "vitreus-awww" or "awww", args, function()
-                    if not quiet then wpv.settle(path, false, mp4) end
+                run("awww", args, function()
+                    if not quiet then wpv.settle(path, false, false) end
                     if started then started() end     -- `started`: awww has the picture, the change is under way
                 end)
             end
