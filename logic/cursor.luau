@@ -196,7 +196,7 @@ return function()
                 apply_gen = apply_gen + 1
                 local g = apply_gen
                 refresh_preview()
-                after(140, function()
+                after(50, function()
                     if g ~= apply_gen then return end
                     run("sidr-cursor", { "apply" }, function() end)
                 end)

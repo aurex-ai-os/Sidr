@@ -50,6 +50,7 @@ part CursorPage {
 
             //  ── 4-section picker bar: Looks | Design | Effects | System ──────────────────────────
             zone box cur_tab_sl { at: spx + 219 * pw, sby + 136 * pu; size: 438 * pw, 28 * pu }
+            on scroll cur_tab_sl { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
             SetPick(spx + 54.75 * pw, sby + 136 * pu, 109.5 * pw, 4, 28 * pu, cur_tab, cur_tab_sl.hover, pu)
             repeat ti in 0..4 {
                 let tx = spx + (54.75 + ti * 109.5) * pw
@@ -136,6 +137,7 @@ part CursorPage {
                     PPillOutline(ax, ay, 124 * pw, 24 * pu, 12 * pu, cur_act.$ai.hover, 1, pu)
                     group { scale: rs; pivot: floor(ax + 0.5), floor(ay + 0.5); text pick(ai, "Undo preset", "Copy look", "Paste look") { at: floor(ax + 0.5), floor(ay + 0.5); anchor: center; align: center; size: 13.5; weight: 600; color: ink; family: "Space Grotesk" } }
                     zone box cur_act.$ai { at: ax, ay; size: 124 * pw, 24 * pu; corner: 12 * pu; cursor: pointer; label: pick(ai, "Undo preset", "Copy look", "Paste look"); active: cur_tab == 0 and ay - cur.off > sby and ay - cur.off < sby + set.h * pu }
+                    on scroll cur_act.$ai { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 }
                 on press cur_act.0 { emit cur_undo }
                 on press cur_act.1 { emit cur_export }
@@ -158,6 +160,7 @@ part CursorPage {
 
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 208 * pu + 0.5); text "Source" { at: floor(spx + 14 * pw + 0.5), floor(sby + 208 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 zone box cur_md_sl { at: spx + 310 * pw, sby + 208 * pu; size: 228 * pw, 24 * pu }
+                on scroll cur_md_sl { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 SetPick(spx + 234 * pw, sby + 208 * pu, 76 * pw, 3, 24 * pu, cur_mode, cur_md_sl.hover, pu)
                 repeat m in 0..3 {
                     let mx = spx + (234 + m * 76) * pw
@@ -172,10 +175,12 @@ part CursorPage {
                 box { at: spx + 246 * pw, sby + 245 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_th_p.hover }
                 group { scale: rs; pivot: floor(spx + 246 * pw + 0.5), floor(sby + 245 * pu + 0.5); text "‹" { at: floor(spx + 246 * pw + 0.5), floor(sby + 245 * pu + 0.5); anchor: center; size: 16; color: ink; family: "Space Grotesk" } }
                 zone box cur_th_p { at: spx + 246 * pw, sby + 245 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Previous theme"; active: cur_tab == 1 and (sby + 245 * pu) - cur.off > sby and (sby + 245 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_th_p { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_th_p { emit cur_theme_step(-1) }
                 box { at: spx + 412 * pw, sby + 245 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_th_n.hover }
                 group { scale: rs; pivot: floor(spx + 412 * pw + 0.5), floor(sby + 245 * pu + 0.5); text "›" { at: floor(spx + 412 * pw + 0.5), floor(sby + 245 * pu + 0.5); anchor: center; size: 16; color: ink; family: "Space Grotesk" } }
                 zone box cur_th_n { at: spx + 412 * pw, sby + 245 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Next theme"; active: cur_tab == 1 and (sby + 245 * pu) - cur.off > sby and (sby + 245 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_th_n { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_th_n { emit cur_theme_step(1) }
 
                 //  Size stepper
@@ -183,11 +188,13 @@ part CursorPage {
                 box { at: spx + 332 * pw, sby + 282 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_sz_m.hover }
                 group { scale: rs; pivot: floor(spx + 332 * pw + 0.5), floor(sby + 282 * pu + 0.5); text "−" { at: floor(spx + 332 * pw + 0.5), floor(sby + 282 * pu + 0.5); anchor: center; size: 15; color: ink; family: "Space Grotesk" } }
                 zone box cur_sz_m { at: spx + 332 * pw, sby + 282 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Smaller cursor"; active: cur_tab == 1 and (sby + 282 * pu) - cur.off > sby and (sby + 282 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_sz_m { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_sz_m { emit cur_size_set(cur_size - 2) }
                 group { scale: rs; pivot: floor(spx + 372 * pw + 0.5), floor(sby + 282 * pu + 0.5); text "{cur_size} px" { at: floor(spx + 372 * pw + 0.5), floor(sby + 282 * pu + 0.5); anchor: center; size: 14.5; weight: 700; color: mint; family: "Space Grotesk" } }
                 box { at: spx + 412 * pw, sby + 282 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_sz_p.hover }
                 group { scale: rs; pivot: floor(spx + 412 * pw + 0.5), floor(sby + 282 * pu + 0.5); text "+" { at: floor(spx + 412 * pw + 0.5), floor(sby + 282 * pu + 0.5); anchor: center; size: 15; color: ink; family: "Space Grotesk" } }
                 zone box cur_sz_p { at: spx + 412 * pw, sby + 282 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Larger cursor"; active: cur_tab == 1 and (sby + 282 * pu) - cur.off > sby and (sby + 282 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_sz_p { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_sz_p { emit cur_size_set(cur_size + 2) }
 
                 //  Card 2: Shape, Surface, Lines, Ornaments
@@ -204,11 +211,13 @@ part CursorPage {
                 box { at: spx + 286 * pw, sby + ry0 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_ar_p.hover }
                 group { scale: rs; pivot: floor(spx + 286 * pw + 0.5), floor(sby + ry0 * pu + 0.5); text "‹" { at: floor(spx + 286 * pw + 0.5), floor(sby + ry0 * pu + 0.5); anchor: center; size: 16; color: ink; family: "Space Grotesk" } }
                 zone box cur_ar_p { at: spx + 286 * pw, sby + ry0 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Previous arrow"; active: cur_tab == 1 and (sby + ry0 * pu) - cur.off > sby and (sby + ry0 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_ar_p { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_ar_p { emit cur_shape_step(-1) }
                 group { scale: rs; pivot: floor(spx + 349 * pw + 0.5), floor(sby + ry0 * pu + 0.5); text cur_shape_lbl { at: floor(spx + 349 * pw + 0.5), floor(sby + ry0 * pu + 0.5); anchor: center; size: 14.5; weight: 700; color: mint; family: "Space Grotesk" } }
                 box { at: spx + 412 * pw, sby + ry0 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_ar_n.hover }
                 group { scale: rs; pivot: floor(spx + 412 * pw + 0.5), floor(sby + ry0 * pu + 0.5); text "›" { at: floor(spx + 412 * pw + 0.5), floor(sby + ry0 * pu + 0.5); anchor: center; size: 16; color: ink; family: "Space Grotesk" } }
                 zone box cur_ar_n { at: spx + 412 * pw, sby + ry0 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Next arrow"; active: cur_tab == 1 and (sby + ry0 * pu) - cur.off > sby and (sby + ry0 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_ar_n { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_ar_n { emit cur_shape_step(1) }
 
                 //  Surface (30) stepper
@@ -217,22 +226,26 @@ part CursorPage {
                 box { at: spx + 286 * pw, sby + ry1 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_sf_p.hover }
                 group { scale: rs; pivot: floor(spx + 286 * pw + 0.5), floor(sby + ry1 * pu + 0.5); text "‹" { at: floor(spx + 286 * pw + 0.5), floor(sby + ry1 * pu + 0.5); anchor: center; size: 16; color: ink; family: "Space Grotesk" } }
                 zone box cur_sf_p { at: spx + 286 * pw, sby + ry1 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Previous surface"; active: cur_tab == 1 and (sby + ry1 * pu) - cur.off > sby and (sby + ry1 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_sf_p { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_sf_p { emit cur_surf_step(-1) }
                 group { scale: rs; pivot: floor(spx + 349 * pw + 0.5), floor(sby + ry1 * pu + 0.5); text cur_surf_lbl { at: floor(spx + 349 * pw + 0.5), floor(sby + ry1 * pu + 0.5); anchor: center; size: 14.5; weight: 700; color: mint; family: "Space Grotesk" } }
                 box { at: spx + 412 * pw, sby + ry1 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_sf_n.hover }
                 group { scale: rs; pivot: floor(spx + 412 * pw + 0.5), floor(sby + ry1 * pu + 0.5); text "›" { at: floor(spx + 412 * pw + 0.5), floor(sby + ry1 * pu + 0.5); anchor: center; size: 16; color: ink; family: "Space Grotesk" } }
                 zone box cur_sf_n { at: spx + 412 * pw, sby + ry1 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Next surface"; active: cur_tab == 1 and (sby + ry1 * pu) - cur.off > sby and (sby + ry1 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_sf_n { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_sf_n { emit cur_surf_step(1) }
 
                 //  Fill picker: Solid | Gradient | Glass
                 let ry2 = 444
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + ry2 * pu + 0.5); text "Fill" { at: floor(spx + 14 * pw + 0.5), floor(sby + ry2 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 zone box cur_fl_sl { at: spx + 319 * pw, sby + ry2 * pu; size: 210 * pw, 24 * pu }
+                on scroll cur_fl_sl { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 SetPick(spx + 249 * pw, sby + ry2 * pu, 70 * pw, 3, 24 * pu, cur_fill_i, cur_fl_sl.hover, pu)
                 repeat f in 0..3 {
                     let fx = spx + (249 + f * 70) * pw
                     group { scale: rs; pivot: floor(fx + 0.5), floor(sby + ry2 * pu + 0.5); text pick(f, "Solid", "Gradient", "Glass") { at: floor(fx + 0.5), floor(sby + ry2 * pu + 0.5); anchor: center; size: 13.5; weight: 600; color: if(cur_fill_i == f, mint, ink); family: "Space Grotesk" } }
                     zone box cur_fl.$f { at: fx, sby + ry2 * pu; size: 68 * pw, 24 * pu; corner: 12 * pu; cursor: pointer; label: pick(f, "Solid fill", "Gradient fill", "Glass fill"); active: cur_tab == 1 and (sby + ry2 * pu) - cur.off > sby and (sby + ry2 * pu) - cur.off < sby + set.h * pu }
+                    on scroll cur_fl.$f { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                     on press cur_fl.$f { emit cur_fill_set(f) }
                 }
 
@@ -240,11 +253,13 @@ part CursorPage {
                 let ry3 = 482
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + ry3 * pu + 0.5); text "Texture" { at: floor(spx + 14 * pw + 0.5), floor(sby + ry3 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 zone box cur_pt_sl { at: spx + 296 * pw, sby + ry3 * pu; size: 256 * pw, 24 * pu }
+                on scroll cur_pt_sl { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 SetPick(spx + 200 * pw, sby + ry3 * pu, 64 * pw, 4, 24 * pu, cur_pat_i, cur_pt_sl.hover, pu)
                 repeat p in 0..4 {
                     let px = spx + (200 + p * 64) * pw
                     group { scale: rs; pivot: floor(px + 0.5), floor(sby + ry3 * pu + 0.5); text pick(p, "None", "Stripes", "Dots", "Grid") { at: floor(px + 0.5), floor(sby + ry3 * pu + 0.5); anchor: center; size: 13; weight: 600; color: if(cur_pat_i == p, mint, ink); family: "Space Grotesk" } }
                     zone box cur_pt.$p { at: px, sby + ry3 * pu; size: 62 * pw, 24 * pu; corner: 12 * pu; cursor: pointer; label: pick(p, "No texture", "Stripes", "Dots", "Grid"); active: cur_tab == 1 and (sby + ry3 * pu) - cur.off > sby and (sby + ry3 * pu) - cur.off < sby + set.h * pu }
+                    on scroll cur_pt.$p { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                     on press cur_pt.$p { emit cur_pat_set(p) }
                 }
 
@@ -252,11 +267,13 @@ part CursorPage {
                 let ry4 = 520
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + ry4 * pu + 0.5); text "Depth" { at: floor(spx + 14 * pw + 0.5), floor(sby + ry4 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 zone box cur_dp_sl { at: spx + 319 * pw, sby + ry4 * pu; size: 210 * pw, 24 * pu }
+                on scroll cur_dp_sl { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 SetPick(spx + 249 * pw, sby + ry4 * pu, 70 * pw, 3, 24 * pu, cur_depth_i, cur_dp_sl.hover, pu)
                 repeat dp in 0..3 {
                     let dx = spx + (249 + dp * 70) * pw
                     group { scale: rs; pivot: floor(dx + 0.5), floor(sby + ry4 * pu + 0.5); text pick(dp, "Flat", "Raised", "Sunken") { at: floor(dx + 0.5), floor(sby + ry4 * pu + 0.5); anchor: center; size: 13.5; weight: 600; color: if(cur_depth_i == dp, mint, ink); family: "Space Grotesk" } }
                     zone box cur_dp.$dp { at: dx, sby + ry4 * pu; size: 68 * pw, 24 * pu; corner: 12 * pu; cursor: pointer; label: pick(dp, "Flat", "Raised", "Sunken"); active: cur_tab == 1 and (sby + ry4 * pu) - cur.off > sby and (sby + ry4 * pu) - cur.off < sby + set.h * pu }
+                    on scroll cur_dp.$dp { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                     on press cur_dp.$dp { emit cur_depth_set(dp) }
                 }
 
@@ -266,11 +283,13 @@ part CursorPage {
                 box { at: spx + 286 * pw, sby + ry5 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_ln_p.hover }
                 group { scale: rs; pivot: floor(spx + 286 * pw + 0.5), floor(sby + ry5 * pu + 0.5); text "‹" { at: floor(spx + 286 * pw + 0.5), floor(sby + ry5 * pu + 0.5); anchor: center; size: 16; color: ink; family: "Space Grotesk" } }
                 zone box cur_ln_p { at: spx + 286 * pw, sby + ry5 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Previous line style"; active: cur_tab == 1 and (sby + ry5 * pu) - cur.off > sby and (sby + ry5 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_ln_p { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_ln_p { emit cur_line_step(-1) }
                 group { scale: rs; pivot: floor(spx + 349 * pw + 0.5), floor(sby + ry5 * pu + 0.5); text cur_line_lbl { at: floor(spx + 349 * pw + 0.5), floor(sby + ry5 * pu + 0.5); anchor: center; size: 14.5; weight: 700; color: mint; family: "Space Grotesk" } }
                 box { at: spx + 412 * pw, sby + ry5 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_ln_n.hover }
                 group { scale: rs; pivot: floor(spx + 412 * pw + 0.5), floor(sby + ry5 * pu + 0.5); text "›" { at: floor(spx + 412 * pw + 0.5), floor(sby + ry5 * pu + 0.5); anchor: center; size: 16; color: ink; family: "Space Grotesk" } }
                 zone box cur_ln_n { at: spx + 412 * pw, sby + ry5 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Next line style"; active: cur_tab == 1 and (sby + ry5 * pu) - cur.off > sby and (sby + ry5 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_ln_n { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_ln_n { emit cur_line_step(1) }
 
                 //  Ornaments (18) stepper
@@ -279,11 +298,13 @@ part CursorPage {
                 box { at: spx + 286 * pw, sby + ry6 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_or_p.hover }
                 group { scale: rs; pivot: floor(spx + 286 * pw + 0.5), floor(sby + ry6 * pu + 0.5); text "‹" { at: floor(spx + 286 * pw + 0.5), floor(sby + ry6 * pu + 0.5); anchor: center; size: 16; color: ink; family: "Space Grotesk" } }
                 zone box cur_or_p { at: spx + 286 * pw, sby + ry6 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Previous ornament"; active: cur_tab == 1 and (sby + ry6 * pu) - cur.off > sby and (sby + ry6 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_or_p { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_or_p { emit cur_orn_step(-1) }
                 group { scale: rs; pivot: floor(spx + 349 * pw + 0.5), floor(sby + ry6 * pu + 0.5); text cur_orn_lbl { at: floor(spx + 349 * pw + 0.5), floor(sby + ry6 * pu + 0.5); anchor: center; size: 14.5; weight: 700; color: mint; family: "Space Grotesk" } }
                 box { at: spx + 412 * pw, sby + ry6 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_or_n.hover }
                 group { scale: rs; pivot: floor(spx + 412 * pw + 0.5), floor(sby + ry6 * pu + 0.5); text "›" { at: floor(spx + 412 * pw + 0.5), floor(sby + ry6 * pu + 0.5); anchor: center; size: 16; color: ink; family: "Space Grotesk" } }
                 zone box cur_or_n { at: spx + 412 * pw, sby + ry6 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Next ornament"; active: cur_tab == 1 and (sby + ry6 * pu) - cur.off > sby and (sby + ry6 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_or_n { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_or_n { emit cur_orn_step(1) }
 
                 //  Roundness & Tilt steppers
@@ -292,21 +313,25 @@ part CursorPage {
                 box { at: spx + 218 * pw, sby + ry7 * pu; size: 22 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_rd_m.hover }
                 group { scale: rs; pivot: floor(spx + 218 * pw + 0.5), floor(sby + ry7 * pu + 0.5); text "−" { at: floor(spx + 218 * pw + 0.5), floor(sby + ry7 * pu + 0.5); anchor: center; size: 14; color: ink; family: "Space Grotesk" } }
                 zone box cur_rd_m { at: spx + 218 * pw, sby + ry7 * pu; size: 22 * pu, 22 * pu; cursor: pointer; label: "Sharper corners"; active: cur_tab == 1 and (sby + ry7 * pu) - cur.off > sby and (sby + ry7 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_rd_m { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_rd_m { emit cur_round_set(cur_round - 10) }
                 group { scale: rs; pivot: floor(spx + 252 * pw + 0.5), floor(sby + ry7 * pu + 0.5); text "{cur_round}%" { at: floor(spx + 252 * pw + 0.5), floor(sby + ry7 * pu + 0.5); anchor: center; size: 13; weight: 700; color: mint; family: "Space Grotesk" } }
                 box { at: spx + 286 * pw, sby + ry7 * pu; size: 22 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_rd_p.hover }
                 group { scale: rs; pivot: floor(spx + 286 * pw + 0.5), floor(sby + ry7 * pu + 0.5); text "+" { at: floor(spx + 286 * pw + 0.5), floor(sby + ry7 * pu + 0.5); anchor: center; size: 14; color: ink; family: "Space Grotesk" } }
                 zone box cur_rd_p { at: spx + 286 * pw, sby + ry7 * pu; size: 22 * pu, 22 * pu; cursor: pointer; label: "Rounder corners"; active: cur_tab == 1 and (sby + ry7 * pu) - cur.off > sby and (sby + ry7 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_rd_p { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_rd_p { emit cur_round_set(cur_round + 10) }
 
                 box { at: spx + 332 * pw, sby + ry7 * pu; size: 22 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_tl_m.hover }
                 group { scale: rs; pivot: floor(spx + 332 * pw + 0.5), floor(sby + ry7 * pu + 0.5); text "−" { at: floor(spx + 332 * pw + 0.5), floor(sby + ry7 * pu + 0.5); anchor: center; size: 14; color: ink; family: "Space Grotesk" } }
                 zone box cur_tl_m { at: spx + 332 * pw, sby + ry7 * pu; size: 22 * pu, 22 * pu; cursor: pointer; label: "Tilt left"; active: cur_tab == 1 and (sby + ry7 * pu) - cur.off > sby and (sby + ry7 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_tl_m { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_tl_m { emit cur_tilt_set(cur_tilt - 4) }
                 group { scale: rs; pivot: floor(spx + 372 * pw + 0.5), floor(sby + ry7 * pu + 0.5); text "{cur_tilt}°" { at: floor(spx + 372 * pw + 0.5), floor(sby + ry7 * pu + 0.5); anchor: center; size: 13; weight: 700; color: mint; family: "Space Grotesk" } }
                 box { at: spx + 412 * pw, sby + ry7 * pu; size: 22 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_tl_p.hover }
                 group { scale: rs; pivot: floor(spx + 412 * pw + 0.5), floor(sby + ry7 * pu + 0.5); text "+" { at: floor(spx + 412 * pw + 0.5), floor(sby + ry7 * pu + 0.5); anchor: center; size: 14; color: ink; family: "Space Grotesk" } }
                 zone box cur_tl_p { at: spx + 412 * pw, sby + ry7 * pu; size: 22 * pu, 22 * pu; cursor: pointer; label: "Tilt right"; active: cur_tab == 1 and (sby + ry7 * pu) - cur.off > sby and (sby + ry7 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_tl_p { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_tl_p { emit cur_tilt_set(cur_tilt + 4) }
 
                 //  Color 1 / Color 2 cycle + Shadow picker + Matched cursors
@@ -315,10 +340,12 @@ part CursorPage {
                 box { at: spx + 258 * pw, sby + ry8 * pu; size: 92 * pw, 22 * pu; corner: 10 * pu; color: ink; opacity: 9% + 12% * cur_c1_z.hover }
                 group { scale: rs; pivot: floor(spx + 258 * pw + 0.5), floor(sby + ry8 * pu + 0.5); text pick(cur_c1_i, "Accent", "Text", "Ground", "Border", "Border 2", "White", "Black") { at: floor(spx + 258 * pw + 0.5), floor(sby + ry8 * pu + 0.5); anchor: center; size: 12.5; weight: 600; color: mint; family: "Space Grotesk" } }
                 zone box cur_c1_z { at: spx + 258 * pw, sby + ry8 * pu; size: 92 * pw, 22 * pu; corner: 10 * pu; cursor: pointer; label: "Primary cursor color"; active: cur_tab == 1 and (sby + ry8 * pu) - cur.off > sby and (sby + ry8 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_c1_z { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_c1_z { emit cur_c1_step(1) }
                 box { at: spx + 368 * pw, sby + ry8 * pu; size: 92 * pw, 22 * pu; corner: 10 * pu; color: ink; opacity: 9% + 12% * cur_c2_z.hover }
                 group { scale: rs; pivot: floor(spx + 368 * pw + 0.5), floor(sby + ry8 * pu + 0.5); text pick(cur_c2_i, "Accent", "Text", "Ground", "Border", "Border 2", "White", "Black") { at: floor(spx + 368 * pw + 0.5), floor(sby + ry8 * pu + 0.5); anchor: center; size: 12.5; weight: 600; color: ink; family: "Space Grotesk" } }
                 zone box cur_c2_z { at: spx + 368 * pw, sby + ry8 * pu; size: 92 * pw, 22 * pu; corner: 10 * pu; cursor: pointer; label: "Secondary cursor color"; active: cur_tab == 1 and (sby + ry8 * pu) - cur.off > sby and (sby + ry8 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_c2_z { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_c2_z { emit cur_c2_step(1) }
 
                 //  Card 3: Shadow & Detail & Other Cursors
@@ -332,77 +359,91 @@ part CursorPage {
                 let sy0 = 754
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + sy0 * pu + 0.5); text "Shadow" { at: floor(spx + 14 * pw + 0.5), floor(sby + sy0 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 zone box cur_sh_sl { at: spx + 294 * pw, sby + sy0 * pu; size: 260 * pw, 24 * pu }
+                on scroll cur_sh_sl { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 SetPick(spx + 190 * pw, sby + sy0 * pu, 52 * pw, 5, 24 * pu, cur_sh_i, cur_sh_sl.hover, pu)
                 repeat sh in 0..5 {
                     let hx = spx + (190 + sh * 52) * pw
                     group { scale: rs; pivot: floor(hx + 0.5), floor(sby + sy0 * pu + 0.5); text pick(sh, "None", "Soft", "Strong", "Hard", "Long") { at: floor(hx + 0.5), floor(sby + sy0 * pu + 0.5); anchor: center; size: 12.5; weight: 600; color: if(cur_sh_i == sh, mint, ink); family: "Space Grotesk" } }
                     zone box cur_sh.$sh { at: hx, sby + sy0 * pu; size: 50 * pw, 24 * pu; corner: 12 * pu; cursor: pointer; label: pick(sh, "No shadow", "Soft shadow", "Strong shadow", "Hard shadow", "Long shadow"); active: cur_tab == 1 and (sby + sy0 * pu) - cur.off > sby and (sby + sy0 * pu) - cur.off < sby + set.h * pu }
+                    on scroll cur_sh.$sh { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                     on press cur_sh.$sh { emit cur_sh_set(sh) }
                 }
 
                 let sy1 = 794
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + sy1 * pu + 0.5); text "Detail" { at: floor(spx + 14 * pw + 0.5), floor(sby + sy1 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 zone box cur_dt_sl { at: spx + 296 * pw, sby + sy1 * pu; size: 256 * pw, 24 * pu }
+                on scroll cur_dt_sl { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 SetPick(spx + 200 * pw, sby + sy1 * pu, 64 * pw, 4, 24 * pu, cur_det_i, cur_dt_sl.hover, pu)
                 repeat dt in 0..4 {
                     let dx = spx + (200 + dt * 64) * pw
                     group { scale: rs; pivot: floor(dx + 0.5), floor(sby + sy1 * pu + 0.5); text pick(dt, "None", "Tip", "Spine", "Spark") { at: floor(dx + 0.5), floor(sby + sy1 * pu + 0.5); anchor: center; size: 13; weight: 600; color: if(cur_det_i == dt, mint, ink); family: "Space Grotesk" } }
                     zone box cur_dt.$dt { at: dx, sby + sy1 * pu; size: 62 * pw, 24 * pu; corner: 12 * pu; cursor: pointer; label: pick(dt, "No detail", "Tip dot", "Spine", "Spark"); active: cur_tab == 1 and (sby + sy1 * pu) - cur.off > sby and (sby + sy1 * pu) - cur.off < sby + set.h * pu }
+                    on scroll cur_dt.$dt { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                     on press cur_dt.$dt { emit cur_det_set(dt) }
                 }
 
                 let sy2 = 834
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + sy2 * pu + 0.5); text "Accent cap" { at: floor(spx + 14 * pw + 0.5), floor(sby + sy2 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 zone box cur_cp_sl { at: spx + 296 * pw, sby + sy2 * pu; size: 256 * pw, 24 * pu }
+                on scroll cur_cp_sl { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 SetPick(spx + 200 * pw, sby + sy2 * pu, 64 * pw, 4, 24 * pu, cur_cap_i, cur_cp_sl.hover, pu)
                 repeat cp in 0..4 {
                     let cxp = spx + (200 + cp * 64) * pw
                     group { scale: rs; pivot: floor(cxp + 0.5), floor(sby + sy2 * pu + 0.5); text pick(cp, "None", "Tip", "Tail", "Both") { at: floor(cxp + 0.5), floor(sby + sy2 * pu + 0.5); anchor: center; size: 13; weight: 600; color: if(cur_cap_i == cp, mint, ink); family: "Space Grotesk" } }
                     zone box cur_cap.$cp { at: cxp, sby + sy2 * pu; size: 62 * pw, 24 * pu; corner: 12 * pu; cursor: pointer; label: pick(cp, "No cap", "Tip cap", "Tail cap", "Both caps"); active: cur_tab == 1 and (sby + sy2 * pu) - cur.off > sby and (sby + sy2 * pu) - cur.off < sby + set.h * pu }
+                    on scroll cur_cap.$cp { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                     on press cur_cap.$cp { emit cur_cap_set(cp) }
                 }
 
                 let sy3 = 874
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + sy3 * pu + 0.5); text "Over links" { at: floor(spx + 14 * pw + 0.5), floor(sby + sy3 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 zone box cur_hn_sl { at: spx + 319 * pw, sby + sy3 * pu; size: 210 * pw, 24 * pu }
+                on scroll cur_hn_sl { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 SetPick(spx + 249 * pw, sby + sy3 * pu, 70 * pw, 3, 24 * pu, cur_hand_i, cur_hn_sl.hover, pu)
                 repeat hn in 0..3 {
                     let hx = spx + (249 + hn * 70) * pw
                     group { scale: rs; pivot: floor(hx + 0.5), floor(sby + sy3 * pu + 0.5); text pick(hn, "Hand", "Arrow", "Ring") { at: floor(hx + 0.5), floor(sby + sy3 * pu + 0.5); anchor: center; size: 13.5; weight: 600; color: if(cur_hand_i == hn, mint, ink); family: "Space Grotesk" } }
                     zone box cur_hn.$hn { at: hx, sby + sy3 * pu; size: 68 * pw, 24 * pu; corner: 12 * pu; cursor: pointer; label: pick(hn, "Hand", "Arrow and dot", "Ring"); active: cur_tab == 1 and (sby + sy3 * pu) - cur.off > sby and (sby + sy3 * pu) - cur.off < sby + set.h * pu }
+                    on scroll cur_hn.$hn { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                     on press cur_hn.$hn { emit cur_hand_set(hn) }
                 }
 
                 let sy4 = 914
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + sy4 * pu + 0.5); text "Over text" { at: floor(spx + 14 * pw + 0.5), floor(sby + sy4 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 zone box cur_bm_sl { at: spx + 319 * pw, sby + sy4 * pu; size: 210 * pw, 24 * pu }
+                on scroll cur_bm_sl { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 SetPick(spx + 249 * pw, sby + sy4 * pu, 70 * pw, 3, 24 * pu, cur_beam_i, cur_bm_sl.hover, pu)
                 repeat bm in 0..3 {
                     let bx = spx + (249 + bm * 70) * pw
                     group { scale: rs; pivot: floor(bx + 0.5), floor(sby + sy4 * pu + 0.5); text pick(bm, "Beam", "Slim", "Caret") { at: floor(bx + 0.5), floor(sby + sy4 * pu + 0.5); anchor: center; size: 13.5; weight: 600; color: if(cur_beam_i == bm, mint, ink); family: "Space Grotesk" } }
                     zone box cur_bm.$bm { at: bx, sby + sy4 * pu; size: 68 * pw, 24 * pu; corner: 12 * pu; cursor: pointer; label: pick(bm, "Beam", "Slim", "Caret"); active: cur_tab == 1 and (sby + sy4 * pu) - cur.off > sby and (sby + sy4 * pu) - cur.off < sby + set.h * pu }
+                    on scroll cur_bm.$bm { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                     on press cur_bm.$bm { emit cur_beam_set(bm) }
                 }
 
                 let sy5 = 954
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + sy5 * pu + 0.5); text "Busy spinner" { at: floor(spx + 14 * pw + 0.5), floor(sby + sy5 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 zone box cur_bs_sl { at: spx + 319 * pw, sby + sy5 * pu; size: 210 * pw, 24 * pu }
+                on scroll cur_bs_sl { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 SetPick(spx + 249 * pw, sby + sy5 * pu, 70 * pw, 3, 24 * pu, cur_busy_i, cur_bs_sl.hover, pu)
                 repeat bs in 0..3 {
                     let bx = spx + (249 + bs * 70) * pw
                     group { scale: rs; pivot: floor(bx + 0.5), floor(sby + sy5 * pu + 0.5); text pick(bs, "Ring", "Dots", "Orbit") { at: floor(bx + 0.5), floor(sby + sy5 * pu + 0.5); anchor: center; size: 13.5; weight: 600; color: if(cur_busy_i == bs, mint, ink); family: "Space Grotesk" } }
                     zone box cur_bs.$bs { at: bx, sby + sy5 * pu; size: 68 * pw, 24 * pu; corner: 12 * pu; cursor: pointer; label: pick(bs, "Ring", "Dots", "Orbit"); active: cur_tab == 1 and (sby + sy5 * pu) - cur.off > sby and (sby + sy5 * pu) - cur.off < sby + set.h * pu }
+                    on scroll cur_bs.$bs { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                     on press cur_bs.$bs { emit cur_busy_set(bs) }
                 }
 
                 let sy6 = 994
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + sy6 * pu + 0.5); text "Busy speed" { at: floor(spx + 14 * pw + 0.5), floor(sby + sy6 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 zone box cur_sp_sl { at: spx + 319 * pw, sby + sy6 * pu; size: 210 * pw, 24 * pu }
+                on scroll cur_sp_sl { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 SetPick(spx + 249 * pw, sby + sy6 * pu, 70 * pw, 3, 24 * pu, cur_bspeed_i, cur_sp_sl.hover, pu)
                 repeat sp in 0..3 {
                     let sxp = spx + (249 + sp * 70) * pw
                     group { scale: rs; pivot: floor(sxp + 0.5), floor(sby + sy6 * pu + 0.5); text pick(sp, "Slow", "Normal", "Fast") { at: floor(sxp + 0.5), floor(sby + sy6 * pu + 0.5); anchor: center; size: 13.5; weight: 600; color: if(cur_bspeed_i == sp, mint, ink); family: "Space Grotesk" } }
                     zone box cur_sp.$sp { at: sxp, sby + sy6 * pu; size: 68 * pw, 24 * pu; corner: 12 * pu; cursor: pointer; label: pick(sp, "Slow", "Normal", "Fast"); active: cur_tab == 1 and (sby + sy6 * pu) - cur.off > sby and (sby + sy6 * pu) - cur.off < sby + set.h * pu }
+                    on scroll cur_sp.$sp { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                     on press cur_sp.$sp { emit cur_bspeed_set(sp) }
                 }
 
@@ -410,6 +451,7 @@ part CursorPage {
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + sy7 * pu + 0.5); text "Gradient lines" { at: floor(spx + 14 * pw + 0.5), floor(sby + sy7 * pu + 0.5); anchor: left center; size: 15.5; weight: 600; color: ink; family: "Space Grotesk" } }
                 SettingsSwitch(spx + 424 * pw, sby + sy7 * pu, if(cur_lgrad, 1, 0), cur_lg_tg.pressed, cur_lg_tg.hover, mint)
                 zone box cur_lg_tg { at: spx + 424 * pw - 19 * du, sby + sy7 * pu; size: 44 * du, 28 * du; corner: 14 * du; cursor: pointer; label: "Gradient lines"; active: cur_tab == 1 and (sby + sy7 * pu) - cur.off > sby and (sby + sy7 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_lg_tg { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_lg_tg { emit cur_lgrad_tg }
             }
 
@@ -428,6 +470,7 @@ part CursorPage {
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 206 * pu + 0.5); text "Click-through overlay (0 RAM when off)" { at: floor(spx + 14 * pw + 0.5), floor(sby + 206 * pu + 0.5); anchor: left center; size: 12.5; color: faint; family: "Space Grotesk" } }
                 SettingsSwitch(spx + 424 * pw, sby + 196 * pu, if(cur_fx_on, 1, 0), cur_fx_sw.pressed, cur_fx_sw.hover, mint)
                 zone box cur_fx_sw { at: spx + 424 * pw - 19 * du, sby + 196 * pu; size: 44 * du, 28 * du; corner: 14 * du; cursor: pointer; label: "Live pointer effects"; active: cur_tab == 2 and (sby + 196 * pu) - cur.off > sby and (sby + 196 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_fx_sw { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_fx_sw { emit cur_fx_tg }
 
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 244 * pu + 0.5); text "TRAIL & HALO" { at: floor(spx + 14 * pw + 0.5), floor(sby + 244 * pu + 0.5); anchor: left center; size: 15.5; weight: 700; color: faint; family: "Space Grotesk" } }
@@ -442,11 +485,13 @@ part CursorPage {
                 box { at: spx + 286 * pw, sby + 286 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_tr_p.hover }
                 group { scale: rs; pivot: floor(spx + 286 * pw + 0.5), floor(sby + 286 * pu + 0.5); text "‹" { at: floor(spx + 286 * pw + 0.5), floor(sby + 286 * pu + 0.5); anchor: center; size: 16; color: ink; family: "Space Grotesk" } }
                 zone box cur_tr_p { at: spx + 286 * pw, sby + 286 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Previous trail"; active: cur_tab == 2 and (sby + 286 * pu) - cur.off > sby and (sby + 286 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_tr_p { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_tr_p { emit cur_fx_trail_step(-1) }
                 group { scale: rs; pivot: floor(spx + 349 * pw + 0.5), floor(sby + 286 * pu + 0.5); text pick(cur_fx_trail_i, "None", "Comet", "Beads", "Ribbon", "Sparks", "Echoes", "Bubbles") { at: floor(spx + 349 * pw + 0.5), floor(sby + 286 * pu + 0.5); anchor: center; size: 14.5; weight: 700; color: mint; family: "Space Grotesk" } }
                 box { at: spx + 412 * pw, sby + 286 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_tr_n.hover }
                 group { scale: rs; pivot: floor(spx + 412 * pw + 0.5), floor(sby + 286 * pu + 0.5); text "›" { at: floor(spx + 412 * pw + 0.5), floor(sby + 286 * pu + 0.5); anchor: center; size: 16; color: ink; family: "Space Grotesk" } }
                 zone box cur_tr_n { at: spx + 412 * pw, sby + 286 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Next trail"; active: cur_tab == 2 and (sby + 286 * pu) - cur.off > sby and (sby + 286 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_tr_n { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_tr_n { emit cur_fx_trail_step(1) }
 
                 //  Trail length / thickness / strength / smoothing steppers
@@ -454,32 +499,38 @@ part CursorPage {
                 box { at: spx + 332 * pw, sby + 328 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_tl1_m.hover }
                 group { scale: rs; pivot: floor(spx + 332 * pw + 0.5), floor(sby + 328 * pu + 0.5); text "−" { at: floor(spx + 332 * pw + 0.5), floor(sby + 328 * pu + 0.5); anchor: center; size: 15; color: ink; family: "Space Grotesk" } }
                 zone box cur_tl1_m { at: spx + 332 * pw, sby + 328 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Shorter trail"; active: cur_tab == 2 and (sby + 328 * pu) - cur.off > sby and (sby + 328 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_tl1_m { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_tl1_m { emit cur_fx_life_set(cur_fx_life - 10) }
                 group { scale: rs; pivot: floor(spx + 372 * pw + 0.5), floor(sby + 328 * pu + 0.5); text number(cur_fx_life / 100, 2, " s") { at: floor(spx + 372 * pw + 0.5), floor(sby + 328 * pu + 0.5); anchor: center; size: 13.5; weight: 700; color: mint; family: "Space Grotesk" } }
                 box { at: spx + 412 * pw, sby + 328 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_tl1_p.hover }
                 group { scale: rs; pivot: floor(spx + 412 * pw + 0.5), floor(sby + 328 * pu + 0.5); text "+" { at: floor(spx + 412 * pw + 0.5), floor(sby + 328 * pu + 0.5); anchor: center; size: 15; color: ink; family: "Space Grotesk" } }
                 zone box cur_tl1_p { at: spx + 412 * pw, sby + 328 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Longer trail"; active: cur_tab == 2 and (sby + 328 * pu) - cur.off > sby and (sby + 328 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_tl1_p { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_tl1_p { emit cur_fx_life_set(cur_fx_life + 10) }
 
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 370 * pu + 0.5); text "Trail size / smooth" { at: floor(spx + 14 * pw + 0.5), floor(sby + 370 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 box { at: spx + 218 * pw, sby + 370 * pu; size: 22 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_ts_m.hover }
                 group { scale: rs; pivot: floor(spx + 218 * pw + 0.5), floor(sby + 370 * pu + 0.5); text "−" { at: floor(spx + 218 * pw + 0.5), floor(sby + 370 * pu + 0.5); anchor: center; size: 14; color: ink; family: "Space Grotesk" } }
                 zone box cur_ts_m { at: spx + 218 * pw, sby + 370 * pu; size: 22 * pu, 22 * pu; cursor: pointer; label: "Thinner trail"; active: cur_tab == 2 and (sby + 370 * pu) - cur.off > sby and (sby + 370 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_ts_m { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_ts_m { emit cur_fx_tsize_set(cur_fx_tsize - 2) }
                 group { scale: rs; pivot: floor(spx + 252 * pw + 0.5), floor(sby + 370 * pu + 0.5); text number(cur_fx_tsize, 0, "") { at: floor(spx + 252 * pw + 0.5), floor(sby + 370 * pu + 0.5); anchor: center; size: 13; weight: 700; color: mint; family: "Space Grotesk" } }
                 box { at: spx + 286 * pw, sby + 370 * pu; size: 22 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_ts_p.hover }
                 group { scale: rs; pivot: floor(spx + 286 * pw + 0.5), floor(sby + 370 * pu + 0.5); text "+" { at: floor(spx + 286 * pw + 0.5), floor(sby + 370 * pu + 0.5); anchor: center; size: 14; color: ink; family: "Space Grotesk" } }
                 zone box cur_ts_p { at: spx + 286 * pw, sby + 370 * pu; size: 22 * pu, 22 * pu; cursor: pointer; label: "Thicker trail"; active: cur_tab == 2 and (sby + 370 * pu) - cur.off > sby and (sby + 370 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_ts_p { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_ts_p { emit cur_fx_tsize_set(cur_fx_tsize + 2) }
 
                 box { at: spx + 332 * pw, sby + 370 * pu; size: 22 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_sm_m.hover }
                 group { scale: rs; pivot: floor(spx + 332 * pw + 0.5), floor(sby + 370 * pu + 0.5); text "−" { at: floor(spx + 332 * pw + 0.5), floor(sby + 370 * pu + 0.5); anchor: center; size: 14; color: ink; family: "Space Grotesk" } }
                 zone box cur_sm_m { at: spx + 332 * pw, sby + 370 * pu; size: 22 * pu, 22 * pu; cursor: pointer; label: "Less smoothing"; active: cur_tab == 2 and (sby + 370 * pu) - cur.off > sby and (sby + 370 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_sm_m { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_sm_m { emit cur_fx_tsmooth_set(cur_fx_tsmooth - 15) }
                 group { scale: rs; pivot: floor(spx + 372 * pw + 0.5), floor(sby + 370 * pu + 0.5); text "{cur_fx_tsmooth}%" { at: floor(spx + 372 * pw + 0.5), floor(sby + 370 * pu + 0.5); anchor: center; size: 13; weight: 700; color: mint; family: "Space Grotesk" } }
                 box { at: spx + 412 * pw, sby + 370 * pu; size: 22 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_sm_p.hover }
                 group { scale: rs; pivot: floor(spx + 412 * pw + 0.5), floor(sby + 370 * pu + 0.5); text "+" { at: floor(spx + 412 * pw + 0.5), floor(sby + 370 * pu + 0.5); anchor: center; size: 14; color: ink; family: "Space Grotesk" } }
                 zone box cur_sm_p { at: spx + 412 * pw, sby + 370 * pu; size: 22 * pu, 22 * pu; cursor: pointer; label: "More smoothing"; active: cur_tab == 2 and (sby + 370 * pu) - cur.off > sby and (sby + 370 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_sm_p { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_sm_p { emit cur_fx_tsmooth_set(cur_fx_tsmooth + 15) }
 
                 //  Halo style (7 options)
@@ -492,6 +543,7 @@ part CursorPage {
                     box { at: hx, hy; size: 96 * pw, 24 * pu; corner: cur.r10; stroke: if(lit > 0, 1.4 * pu, 1 * pu); color: if(lit > 0, mint, ink); opacity: if(lit > 0, 84%, hair * (0.75 + 0.8 * cur_hl.$hl.hover)) }
                     group { scale: rs; pivot: floor(hx + 0.5), floor(hy + 0.5); text pick(hl, "None", "Glow", "Ring", "Pulse", "Spotlight", "Crosshair", "Target") { at: floor(hx + 0.5), floor(hy + 0.5); anchor: center; size: 13; weight: if(lit > 0, 700, 600); color: if(lit > 0, mint, ink); family: "Space Grotesk" } }
                     zone box cur_hl.$hl { at: hx, hy; size: 96 * pw, 24 * pu; corner: 10 * pu; cursor: pointer; label: pick(hl, "No halo", "Glow", "Ring", "Pulse", "Spotlight", "Crosshair", "Target"); active: cur_tab == 2 and hy - cur.off > sby and hy - cur.off < sby + set.h * pu }
+                    on scroll cur_hl.$hl { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                     on press cur_hl.$hl { emit cur_fx_halo_set(hl) }
                 }
 
@@ -500,20 +552,24 @@ part CursorPage {
                 box { at: spx + 332 * pw, sby + 518 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_hs_m.hover }
                 group { scale: rs; pivot: floor(spx + 332 * pw + 0.5), floor(sby + 518 * pu + 0.5); text "−" { at: floor(spx + 332 * pw + 0.5), floor(sby + 518 * pu + 0.5); anchor: center; size: 15; color: ink; family: "Space Grotesk" } }
                 zone box cur_hs_m { at: spx + 332 * pw, sby + 518 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Smaller halo"; active: cur_tab == 2 and (sby + 518 * pu) - cur.off > sby and (sby + 518 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_hs_m { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_hs_m { emit cur_fx_hsize_set(cur_fx_hsize - 12) }
                 group { scale: rs; pivot: floor(spx + 372 * pw + 0.5), floor(sby + 518 * pu + 0.5); text "{cur_fx_hsize} px" { at: floor(spx + 372 * pw + 0.5), floor(sby + 518 * pu + 0.5); anchor: center; size: 13.5; weight: 700; color: mint; family: "Space Grotesk" } }
                 box { at: spx + 412 * pw, sby + 518 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_hs_p.hover }
                 group { scale: rs; pivot: floor(spx + 412 * pw + 0.5), floor(sby + 518 * pu + 0.5); text "+" { at: floor(spx + 412 * pw + 0.5), floor(sby + 518 * pu + 0.5); anchor: center; size: 15; color: ink; family: "Space Grotesk" } }
                 zone box cur_hs_p { at: spx + 412 * pw, sby + 518 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Larger halo"; active: cur_tab == 2 and (sby + 518 * pu) - cur.off > sby and (sby + 518 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_hs_p { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_hs_p { emit cur_fx_hsize_set(cur_fx_hsize + 12) }
 
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 560 * pu + 0.5); text "Show halo" { at: floor(spx + 14 * pw + 0.5), floor(sby + 560 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 zone box cur_hsh_sl { at: spx + 319 * pw, sby + 560 * pu; size: 210 * pw, 24 * pu }
+                on scroll cur_hsh_sl { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 SetPick(spx + 249 * pw, sby + 560 * pu, 70 * pw, 3, 24 * pu, cur_fx_hshow_i, cur_hsh_sl.hover, pu)
                 repeat hs in 0..3 {
                     let hx = spx + (249 + hs * 70) * pw
                     group { scale: rs; pivot: floor(hx + 0.5), floor(sby + 560 * pu + 0.5); text pick(hs, "Always", "Moving", "Still") { at: floor(hx + 0.5), floor(sby + 560 * pu + 0.5); anchor: center; size: 13.5; weight: 600; color: if(cur_fx_hshow_i == hs, mint, ink); family: "Space Grotesk" } }
                     zone box cur_hsh.$hs { at: hx, sby + 560 * pu; size: 68 * pw, 24 * pu; corner: 12 * pu; cursor: pointer; label: pick(hs, "Always", "While moving", "When still"); active: cur_tab == 2 and (sby + 560 * pu) - cur.off > sby and (sby + 560 * pu) - cur.off < sby + set.h * pu }
+                    on scroll cur_hsh.$hs { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                     on press cur_hsh.$hs { emit cur_fx_hshow_set(hs) }
                 }
 
@@ -522,11 +578,13 @@ part CursorPage {
                 box { at: spx + 286 * pw, sby + 606 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_fc_p.hover }
                 group { scale: rs; pivot: floor(spx + 286 * pw + 0.5), floor(sby + 606 * pu + 0.5); text "‹" { at: floor(spx + 286 * pw + 0.5), floor(sby + 606 * pu + 0.5); anchor: center; size: 16; color: ink; family: "Space Grotesk" } }
                 zone box cur_fc_p { at: spx + 286 * pw, sby + 606 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Previous color mode"; active: cur_tab == 2 and (sby + 606 * pu) - cur.off > sby and (sby + 606 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_fc_p { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_fc_p { emit cur_fx_col_step(-1) }
                 group { scale: rs; pivot: floor(spx + 349 * pw + 0.5), floor(sby + 606 * pu + 0.5); text pick(cur_fx_col_i, "Theme", "Palette", "Border", "Custom", "Gradient", "Rainbow", "Drift", "Speed") { at: floor(spx + 349 * pw + 0.5), floor(sby + 606 * pu + 0.5); anchor: center; size: 14.5; weight: 700; color: mint; family: "Space Grotesk" } }
                 box { at: spx + 412 * pw, sby + 606 * pu; size: 24 * pu, 22 * pu; corner: 11 * pu; color: ink; opacity: 10% + 12% * cur_fc_n.hover }
                 group { scale: rs; pivot: floor(spx + 412 * pw + 0.5), floor(sby + 606 * pu + 0.5); text "›" { at: floor(spx + 412 * pw + 0.5), floor(sby + 606 * pu + 0.5); anchor: center; size: 16; color: ink; family: "Space Grotesk" } }
                 zone box cur_fc_n { at: spx + 412 * pw, sby + 606 * pu; size: 24 * pu, 22 * pu; cursor: pointer; label: "Next color mode"; active: cur_tab == 2 and (sby + 606 * pu) - cur.off > sby and (sby + 606 * pu) - cur.off < sby + set.h * pu }
+                on scroll cur_fc_n { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_fc_n { emit cur_fx_col_step(1) }
             }
 
@@ -546,22 +604,26 @@ part CursorPage {
                 //  Hide when idle
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 214 * pu + 0.5); text "Hide idle" { at: floor(spx + 14 * pw + 0.5), floor(sby + 214 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 zone box cur_hi_sl { at: spx + 286 * pw, sby + 214 * pu; size: 276 * pw, 24 * pu }
+                on scroll cur_hi_sl { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 SetPick(spx + 171 * pw, sby + 214 * pu, 46 * pw, 6, 24 * pu, cur_hide_i, cur_hi_sl.hover, pu)
                 repeat hi in 0..6 {
                     let hx = spx + (171 + hi * 46) * pw
                     group { scale: rs; pivot: floor(hx + 0.5), floor(sby + 214 * pu + 0.5); text pick(hi, "Keep", "Off", "2 s", "5 s", "10 s", "20 s") { at: floor(hx + 0.5), floor(sby + 214 * pu + 0.5); anchor: center; size: 12; weight: 600; color: if(cur_hide_i == hi, mint, ink); family: "Space Grotesk" } }
                     zone box cur_hi.$hi { at: hx, sby + 214 * pu; size: 44 * pw, 24 * pu; corner: 12 * pu; cursor: pointer; label: pick(hi, "Keep idle hide", "Never hide", "2 s", "5 s", "10 s", "20 s"); active: cur_tab == 3 }
+                    on scroll cur_hi.$hi { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                     on press cur_hi.$hi { emit cur_hide_set(hi) }
                 }
 
                 //  Hide while typing
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 254 * pu + 0.5); text "Hide typing" { at: floor(spx + 14 * pw + 0.5), floor(sby + 254 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 zone box cur_ht_sl { at: spx + 319 * pw, sby + 254 * pu; size: 210 * pw, 24 * pu }
+                on scroll cur_ht_sl { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 SetPick(spx + 249 * pw, sby + 254 * pu, 70 * pw, 3, 24 * pu, cur_htype_i, cur_ht_sl.hover, pu)
                 repeat ht in 0..3 {
                     let hx = spx + (249 + ht * 70) * pw
                     group { scale: rs; pivot: floor(hx + 0.5), floor(sby + 254 * pu + 0.5); text pick(ht, "Keep", "On", "Off") { at: floor(hx + 0.5), floor(sby + 254 * pu + 0.5); anchor: center; size: 13.5; weight: 600; color: if(cur_htype_i == ht, mint, ink); family: "Space Grotesk" } }
                     zone box cur_ht.$ht { at: hx, sby + 254 * pu; size: 68 * pw, 24 * pu; corner: 12 * pu; cursor: pointer; label: pick(ht, "Keep typing hide", "Hide while typing", "Never hide typing"); active: cur_tab == 3 }
+                    on scroll cur_ht.$ht { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                     on press cur_ht.$ht { emit cur_htype_set(ht) }
                 }
 
@@ -569,18 +631,21 @@ part CursorPage {
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 294 * pu + 0.5); text "Shake to find" { at: floor(spx + 14 * pw + 0.5), floor(sby + 294 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 SettingsSwitch(spx + 424 * pw, sby + 294 * pu, if(cur_fx_shake, 1, 0), cur_shk_sw.pressed, cur_shk_sw.hover, mint)
                 zone box cur_shk_sw { at: spx + 424 * pw - 19 * du, sby + 294 * pu; size: 44 * du, 28 * du; corner: 14 * du; cursor: pointer; label: "Shake to find"; active: cur_tab == 3 }
+                on scroll cur_shk_sw { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_shk_sw { emit cur_fx_shake_tg }
 
                 //  Hide over fullscreen
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 334 * pu + 0.5); text "Hide in fullscreen" { at: floor(spx + 14 * pw + 0.5), floor(sby + 334 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 SettingsSwitch(spx + 424 * pw, sby + 334 * pu, if(cur_fx_fs, 1, 0), cur_fs_sw.pressed, cur_fs_sw.hover, mint)
                 zone box cur_fs_sw { at: spx + 424 * pw - 19 * du, sby + 334 * pu; size: 44 * du, 28 * du; corner: 14 * du; cursor: pointer; label: "Hide over fullscreen"; active: cur_tab == 3 }
+                on scroll cur_fs_sw { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_fs_sw { emit cur_fx_fs_tg }
 
                 //  30 FPS lightweight mode
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 374 * pu + 0.5); text "Light 30 fps effects" { at: floor(spx + 14 * pw + 0.5), floor(sby + 374 * pu + 0.5); anchor: left center; size: 16; weight: 600; color: ink; family: "Space Grotesk" } }
                 SettingsSwitch(spx + 424 * pw, sby + 374 * pu, if(cur_fx_fps30, 1, 0), cur_fps_sw.pressed, cur_fps_sw.hover, mint)
                 zone box cur_fps_sw { at: spx + 424 * pw - 19 * du, sby + 374 * pu; size: 44 * du, 28 * du; corner: 14 * du; cursor: pointer; label: "30 fps mode"; active: cur_tab == 3 }
+                on scroll cur_fps_sw { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_fps_sw { emit cur_fx_fps_tg }
 
                 //  Find now & Restore defaults pills
@@ -588,12 +653,14 @@ part CursorPage {
                 PPillOutline(spx + 114 * pw, sby + 424 * pu, 196 * pw, 26 * pu, cur.r12, cur_fnd_btn.hover, 1, pu)
                 group { scale: rs; pivot: floor(spx + 114 * pw + 0.5), floor(sby + 424 * pu + 0.5); text "Pulse find rings" { at: floor(spx + 114 * pw + 0.5), floor(sby + 424 * pu + 0.5); anchor: center; size: 13.5; weight: 700; color: mint; family: "Space Grotesk" } }
                 zone box cur_fnd_btn { at: spx + 114 * pw, sby + 424 * pu; size: 196 * pw, 26 * pu; corner: cur.r12; cursor: pointer; label: "Pulse find rings"; active: cur_tab == 3 }
+                on scroll cur_fnd_btn { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_fnd_btn { emit cur_find_now }
 
                 box { at: spx + 324 * pw, sby + 424 * pu; size: 196 * pw, 26 * pu; corner: cur.r12; color: ink; opacity: 10% + 12% * cur_rst_btn.hover }
                 PPillOutline(spx + 324 * pw, sby + 424 * pu, 196 * pw, 26 * pu, cur.r12, cur_rst_btn.hover, 1, pu)
                 group { scale: rs; pivot: floor(spx + 324 * pw + 0.5), floor(sby + 424 * pu + 0.5); text "Restore system cursor" { at: floor(spx + 324 * pw + 0.5), floor(sby + 424 * pu + 0.5); anchor: center; size: 13.5; weight: 600; color: ink; family: "Space Grotesk" } }
                 zone box cur_rst_btn { at: spx + 324 * pw, sby + 424 * pu; size: 196 * pw, 26 * pu; corner: cur.r12; cursor: pointer; label: "Restore system cursor"; active: cur_tab == 3 }
+                on scroll cur_rst_btn { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 on press cur_rst_btn { emit cur_restore }
             }
         }

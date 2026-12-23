@@ -938,21 +938,15 @@ def render_svg_png(svg_bytes, px):
     return r.stdout
 
 
-def write_hyprcursor_and_xcursor(cset, target_dir, size, slot_name):
+def write_hyprcursor(cset, target_dir, slot_name):
+    """Fast path (~30 ms): writes SVG vector .hlc archives + manifest.hl for instant Hyprland reload."""
     hc_dir = target_dir / "hyprcursors"
-    xc_dir = target_dir / "cursors"
     hc_dir.mkdir(parents=True, exist_ok=True)
-    xc_dir.mkdir(parents=True, exist_ok=True)
+    for item in hc_dir.iterdir():
+        if item.is_symlink() or item.is_file():
+            item.unlink(missing_ok=True)
 
-    # Clear stale files safely inside our own slot dir
-    for sub in (hc_dir, xc_dir):
-        for item in sub.iterdir():
-            if item.is_symlink() or item.is_file():
-                item.unlink(missing_ok=True)
-
-    has_rsvg = shutil.which("rsvg-convert") is not None
     for name, hx, hy, frames, overrides in cset:
-        # 1. Hyprcursor .hlc archive (SVG vector frames)
         meta = [
             "resize_algorithm = none",
             f"hotspot_x = {hx:.4f}",
@@ -971,29 +965,64 @@ def write_hyprcursor_and_xcursor(cset, target_dir, size, slot_name):
                     meta.append(f"define_size = 0, {fname}")
             zf.writestr("meta.hl", "\n".join(meta) + "\n")
 
-        # 2. XCursor copy (for GTK3 / XWayland apps)
-        if has_rsvg:
-            imgs = []
-            for px in (size, min(256, size * 2)):
-                for svg_bytes, delay in frames:
-                    w, h, rgba = png_rgba(render_svg_png(svg_bytes, px))
-                    imgs.append((px, w, h, min(w - 1, round(hx * w)), min(h - 1, round(hy * h)), delay, rgba_to_xcur_argb(rgba)))
-            if imgs:
-                tmp = xc_dir / f".tmp.{name}"
-                tmp.write_bytes(pack_xcursor(imgs))
-                tmp.chmod(0o644)
-                tmp.replace(xc_dir / name)
-                for ov in overrides:
-                    if ov != name and THEME_NAME_RE.match(ov):
-                        lnk = xc_dir / ov
-                        lnk.unlink(missing_ok=True)
-                        lnk.symlink_to(name)
-
     manifest = f"name = {slot_name}\ndescription = Sidr custom cursor\nversion = 1.0\ncursors_directory = hyprcursors\n"
     (target_dir / "manifest.hl").write_text(manifest)
     (target_dir / "manifest.hl.off").unlink(missing_ok=True)
-    # index.theme so GTK/X11 tools recognize it cleanly
     (target_dir / "index.theme").write_text(f"[Icon Theme]\nName={slot_name}\nComment=Sidr custom cursor\n")
+
+
+def write_xcursor_from_slot(target_dir, size):
+    """Background pass: rasterizes every hyprcursors/*.hlc into binary XCursor files for GTK3/XWayland."""
+    if shutil.which("rsvg-convert") is None:
+        return
+    hc_dir = target_dir / "hyprcursors"
+    xc_dir = target_dir / "cursors"
+    if not hc_dir.is_dir():
+        return
+    xc_dir.mkdir(parents=True, exist_ok=True)
+    for item in xc_dir.iterdir():
+        if item.is_symlink() or item.is_file():
+            item.unlink(missing_ok=True)
+    for hlc in sorted(hc_dir.glob("*.hlc")):
+        name = hlc.stem
+        if not THEME_NAME_RE.match(name):
+            continue
+        hx, hy, frames, overrides = 0.0, 0.0, [], []
+        try:
+            with zipfile.ZipFile(hlc) as zf:
+                for line in zf.read("meta.hl").decode("utf-8").splitlines():
+                    k, _, v = (s.strip() for s in line.partition("="))
+                    if k == "hotspot_x":
+                        hx = float(v)
+                    elif k == "hotspot_y":
+                        hy = float(v)
+                    elif k == "define_override":
+                        overrides.append(v)
+                    elif k == "define_size":
+                        parts = [p.strip() for p in v.split(",")]
+                        frames.append((zf.read(parts[1]), int(parts[2]) if len(parts) > 2 else 0))
+        except Exception:
+            continue
+        imgs = []
+        for px in (size, min(256, size * 2)):
+            for svg_bytes, delay in frames:
+                w, h, rgba = png_rgba(render_svg_png(svg_bytes, px))
+                imgs.append((px, w, h, min(w - 1, round(hx * w)), min(h - 1, round(hy * h)), delay, rgba_to_xcur_argb(rgba)))
+        if imgs:
+            tmp = xc_dir / f".tmp.{name}"
+            tmp.write_bytes(pack_xcursor(imgs))
+            tmp.chmod(0o644)
+            tmp.replace(xc_dir / name)
+            for ov in overrides:
+                if ov != name and THEME_NAME_RE.match(ov):
+                    lnk = xc_dir / ov
+                    lnk.unlink(missing_ok=True)
+                    lnk.symlink_to(name)
+
+
+def write_hyprcursor_and_xcursor(cset, target_dir, size, slot_name):
+    write_hyprcursor(cset, target_dir, slot_name)
+    write_xcursor_from_slot(target_dir, size)
 
 
 def disable_own_slots():
@@ -1170,7 +1199,7 @@ def apply_all(cfg):
         slot = OWN_SLOTS[0] if last_slot == OWN_SLOTS[1] else OWN_SLOTS[1]
         other = OWN_SLOTS[1] if slot == OWN_SLOTS[0] else OWN_SLOTS[0]
         target = ICONS_DIR / slot
-        write_hyprcursor_and_xcursor(cset, target, size, slot)
+        write_hyprcursor(cset, target, slot)
         other_m = ICONS_DIR / other / "manifest.hl"
         if other_m.exists():
             other_m.replace(ICONS_DIR / other / "manifest.hl.off")
@@ -1179,9 +1208,11 @@ def apply_all(cfg):
         opts["enable_hyprcursor"] = True
         hypr_cursor_opts(opts)
         subprocess.run(["hyprctl", "setcursor", slot, str(size)], capture_output=True, timeout=3)
-        if shutil.which("gsettings"):
-            subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", slot], capture_output=True, timeout=2)
-            subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", str(size)], capture_output=True, timeout=2)
+        # Rasterize XCursor copy asynchronously so the Design UI feels instantaneous (~35 ms).
+        subprocess.Popen(
+            [sys.argv[0], "xcursor", slot, str(size)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+        )
         return slot
     elif pt and THEME_NAME_RE.match(pt):
         disable_own_slots()
@@ -1243,6 +1274,18 @@ def main(argv):
         for t in scan_themes():
             print(t)
         return
+    if cmd == "xcursor":
+        slot = argv[2] if len(argv) > 2 else ""
+        size = max(16, min(96, int(argv[3]))) if len(argv) > 3 and argv[3].isdigit() else 24
+        if slot not in OWN_SLOTS:
+            sys.exit(2)
+        target = ICONS_DIR / slot
+        write_xcursor_from_slot(target, size)
+        bk = load_backup()
+        if bk.get("active_slot") == slot and shutil.which("gsettings"):
+            subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", slot], capture_output=True, timeout=2)
+            subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", str(size)], capture_output=True, timeout=2)
+        return
     if cmd == "apply":
         cfg = load_state()
         slot = apply_all(cfg)
@@ -1289,6 +1332,10 @@ def main(argv):
                 sys.exit(2)
         else:
             cfg[k] = raw
+        # Editing any custom cursor design attribute automatically activates "Made in Sidr"
+        # so the user immediately sees every change on their real mouse cursor.
+        if k.startswith("cursor"):
+            cfg["pointerTheme"] = MINE_TOKEN
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         STATE_FILE.write_text(json.dumps(cfg, indent=2))
         print(json.dumps(state_with_meta(cfg)))
