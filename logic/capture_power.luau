@@ -36,7 +36,7 @@ return function(set_panel)
         start_snap(true, 0, 'export SNAP_FILE="' .. path .. '"; ')
         return true
     end
-    on("shot", function(mode)
+    local function shot_do(mode)
         -- Snap is started at once, while the drawer closes: it takes the picture only once the drawer is gone (SNAP_NOT_BEFORE, the 450 ms
         -- `after_closed` waits; the whole screen waits 800, since its picture shows the drawer's closing ripple if it is taken sooner), and pleamar's own start (~220 ms) happens meanwhile instead of after.
         if mode == 0 or mode == 1 then
@@ -55,7 +55,9 @@ return function(set_panel)
             spawn(sh('d="$HOME/Pictures/Screenshots"; mkdir -p "$d"; f="$d/screenshot_$(date +%F_%H-%M-%S).png"; '
                 .. 'grim "$f" && wl-copy < "$f" && pleamar --say vitreus "text shot_path $f" && pleamar --say vitreus "emit shot_done"'))
         end)
-    end)
+    end
+    CAPTURE_SHOT = shot_do
+    on("shot", shot_do)
 
     -- ── Screen recording ─────────────────────────────────────────────────────────────────────────────────────────
     -- `wf-recorder`, video only (or with the microphone, when `rec_mic` is on, or the system sound, when `rec_sys` is), into ~/Videos. The whole-screen one names the focused monitor (`-o`): with two, wf-recorder
@@ -80,10 +82,11 @@ return function(set_panel)
     local function rec_poll()
         run("pgrep", { "-x", "wf-recorder|vitreus-rec" }, function(_, code) rec_show(code == 0) end)
     end
-    local function rec_start(mode)
+    local function rec_start(mode, pre_geom)
         if fact.rec_on then return end
+        local safe_geom = (type(pre_geom) == "string" and pre_geom:match("^%d+,%d+ %d+x%d+$")) and pre_geom or nil
         starting_until = os.time() + 120
-        after_closed(function()
+        local function begin()
             local a = fact.rec_sys and ' -a"$(pactl get-default-sink).monitor"'   -- the system sound: the monitor of the default output
                 or (fact.rec_mic and " -a" or "")                          -- -a: the default input (the microphone) goes into the file too
             -- A region gets a frame while it records (recframe/recframe.plm): slurp's box is gone once it is picked. The frame goes on the monitor the region
@@ -94,24 +97,49 @@ return function(set_panel)
                 .. [[m=$(hyprctl -j monitors 2> /dev/null | jq -r --argjson x "$x" --argjson y "$y" ".[] | (if .transform % 2 == 1 then [.height, .width] else [.width, .height] end) as \$s ]]
                 .. [[| select(\$x >= .x and \$y >= .y and \$x < .x + \$s[0] / .scale and \$y < .y + \$s[1] / .scale) | \"\(.name) \(.x + .reserved[0]) \(.y + .reserved[1]) \(.reserved[0]) \(.reserved[1]) \(\$s[0] / .scale | floor) \(\$s[1] / .scale | floor)\"" 2> /dev/null | head -n 1); ]]
                 .. [[if [ -n "$m" ]; then set -- $m; REC_FRAME="$((x - $2)) $((y - $3)) $w $h $2 $3 $((-$4)) $((-$5)) $(($6 - $4)) $(($7 - $5))" pleamar --scene "$HOME/.config/pleamar/shells/vitreus/recframe/recframe.plm" --no-hud --screen "$1" > /dev/null 2>&1 & fi; ]]
-            local pick = (mode == 0) and ('g=$(slurp) || exit 0; ' .. frame .. '"$r" start "$f" "$g"' .. a .. ' $c') or ('"$r" start "$f" ""' .. a .. ' $c -o "$(hyprctl monitors | awk "/^Monitor /{n=\\$2} /focused: yes/{print n; exit}")"')
+            local pick
+            if safe_geom then
+                pick = 'g="' .. safe_geom .. '"; ' .. frame .. '"$r" start "$f" "$g"' .. a .. ' $c'
+            elseif mode == 0 then
+                pick = 'g=$(slurp) || exit 0; ' .. frame .. '"$r" start "$f" "$g"' .. a .. ' $c'
+            else
+                pick = '"$r" start "$f" ""' .. a .. ' $c -o "$(hyprctl monitors | awk "/^Monitor /{n=\\$2} /focused: yes/{print n; exit}")"'
+            end
             -- `c`: encode on an NVIDIA card (NVENC) when there is one and ffmpeg has the encoder, else wf-recorder's default, x264 on the CPU. Measured on
             -- the RTX A2000, 6 s of 3440 x 1440: 2.0 s of CPU time against 23 s, at about the same size (constant quality 23, not the 2 Mb/s default).
             spawn(sh('d="$HOME/Videos"; mkdir -p "$d"; f="$d/recording_$(date +%F_%H-%M-%S).mp4"; c=""; r="$HOME/.config/pleamar/shells/vitreus/bin/vitreus-rec"; '
                 .. '[ -e /dev/nvidia0 ] && ffmpeg -hide_banner -encoders 2>/dev/null | grep -q h264_nvenc && c="-c h264_nvenc -p rc=vbr -p cq=23 -p b=0 -p preset=p4"; '
                 .. pick .. '; if [ -s "$f" ]; then notify-send -a Sidr "Recording saved" "$f"; else notify-send -a Sidr "Recording failed" "Nothing was saved"; fi'))
             after(1500, rec_poll)
-        end)
+        end
+        if safe_geom then
+            set_panel("none")
+            begin()
+        else
+            after_closed(begin)
+        end
     end
     local function rec_stop()
         -- vitreus-rec ends a paused recording too, and joins its pieces; then pkill for a wf-recorder started some other way.
         spawn(sh('"$HOME/.config/pleamar/shells/vitreus/bin/vitreus-rec" stop'))
         after(800, rec_poll)
     end
+    local function rec_mic_toggle()
+        fact.rec_mic = not fact.rec_mic
+        if fact.rec_mic then fact.rec_sys = false end
+    end
+    local function rec_sys_toggle()
+        fact.rec_sys = not fact.rec_sys
+        if fact.rec_sys then fact.rec_mic = false end
+    end
+    CAPTURE_REC_START = rec_start
+    CAPTURE_REC_STOP = rec_stop
+    CAPTURE_REC_MIC_TOGGLE = rec_mic_toggle
+    CAPTURE_REC_SYS_TOGGLE = rec_sys_toggle
     on("rec_start", rec_start)
     on("rec_stop", rec_stop)
-    on("rec_mic_toggle", function() fact.rec_mic = not fact.rec_mic; if fact.rec_mic then fact.rec_sys = false end end)
-    on("rec_sys_toggle", function() fact.rec_sys = not fact.rec_sys; if fact.rec_sys then fact.rec_mic = false end end)
+    on("rec_mic_toggle", rec_mic_toggle)
+    on("rec_sys_toggle", rec_sys_toggle)
     -- The tile's button: stop if recording, else record a region.
     on("rec_toggle", function()
         if fact.rec_on then rec_stop() else rec_start(0) end

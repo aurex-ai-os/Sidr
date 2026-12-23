@@ -2636,7 +2636,7 @@ scene Vitreus {
     follow bar_dr_pill = if(bar_dockroom, 0, 1)         // the switch says "Corner docks overlap windows": on when there is no room
     follow ah_bpill = if(bar_ah, 1, 0)
     follow ah_ckpill = if(bar_ah_clock, 1, 0)
-    follow ah_ck = if(ah.bh and bar_ah_clock, 1, 0)
+    follow ah_ck = if(ah.bh and bar_ah_clock and bzo < 0.02, 1, 0)
     follow ah_b = if(ah.bh, 1, 0)
     follow ah_bt = if(edit, 0, if(ah_top_z.hover > 0.01 or ah_bar_z.hover > 0.01, 1, 0))      // (in Edit Desktop the bar stays away, so the kept clock can be grabbed)
     follow ah_dt = if(ah_bot_z.hover > 0.01 or ah_dk_z.hover > 0.01 or cdk_bg.hover > 0.01 or adk_bg.hover > 0.01, 1, 0)
@@ -7954,7 +7954,7 @@ scene Vitreus {
     //  Island (they belong to the layouts with a frame), so the walk does not name them.)
     let ph_up = if(ph_any > 0.5 and (walk_mon < 0 or walk_mon == screen.index), 1, 0)
     let ph_walk_here = if(ph_bar > 0.5 and (walk_mon < 0 or walk_mon == screen.index), 1, 0)
-    let ah.bh = ah.on and ah_bt < 0.1 and ph_walk_here < 0.5 and panel == none and not desk_open and not ov_open and not dash_open and not wp_picker_open and not pk_open and not (ax_open and bv.ax)
+    let ah.bh = ah.on and ah_bt < 0.1 and ph_walk_here < 0.5 and panel == none and not desk_open and not ov_open and not dash_open and not wp_picker_open and not pk_open and not (ax_open and bv.ax) and not bz.on
     let ah.dh = ah.on and ah_dt < 0.1 and not (panel == none and ph_up > 0.5) and cdk_down < 0.5 and adk_down < 0.5 and cdk_drag < 0.5 and adk_drag < 0.5 and not (ax_open and not bv.ax)
     let ah.dko = if(ah.dh, cdk.t + 8 + 40, 0) * (1 - fm) * (1 - lm)
     //  The auto-hide clock (`bar_ah_clock`): a pill `ahc.d` deep, as wide as the time and a margin. At its default place (`bar_ah_clock_side` 1, `bar_ah_clock_x` 0.5) it hangs from
