@@ -4,8 +4,16 @@ part CaptureBar {
     //    [ Shot | Record | Text | Lens ]  │  [ Region | Window | Full ]  │  [ Sys | Mic ] (Record)  │  ( Shutter )  ×
     //  No dim backdrop or blur takeover — purely the bar itself, rendered natively across every Sidr theme
     //  (Liquid Glass, Obsidian, Cassette, UwU, Milk, Proxy, Paper, Doodle `DdCard`, and Cyber HUD).
+    //  Crisp 1:1 frozen frame behind the Capture Bar (zero blur, zero dimming).
+    //  Held across ALL modes while the Capture Bar is open OR while slurp is selecting a region/window,
+    //  so video frames, hover menus, tooltips, and auto-hide bars never move or vanish mid-capture.
     group {
-        show: capbar_show > 0.01
+        show: capbar_open and capbar_frozen
+        image capbar_freeze { at: 0, yo; size: screen.width, vh }
+    }
+
+    group {
+        show: capbar_show > 0.01 and not capbar_picking
         opacity: capbar_show
 
         let cb.is_rec = if(capbar_type == 1, 1, 0)
@@ -45,12 +53,12 @@ part CaptureBar {
         let cb.brad = 12 * u * (1 - 0.73 * cy_k)
 
         //  Invisible click-outside dismiss area declared FIRST so the bar body and its buttons win hit-testing (no blur, no dimming).
-        zone box cb_veil { at: cx, yo + vh / 2; size: screen.width, vh; active: capbar_show > 0.5; label: "Close capture bar" }
+        zone box cb_veil { at: cx, yo + vh / 2; size: screen.width, vh; active: capbar_show > 0.5 and not capbar_picking; label: "Close capture bar" }
         on press cb_veil { emit capbar_close }
         on press right cb_veil { emit capbar_close }
 
         //  Trap clicks & right-clicks on the bar body itself so padding/divider clicks never dismiss or close the shell.
-        zone box cb_body { at: cb.cx, cb.cy; size: cb.w, cb.h; corner: cb.rad; active: capbar_show > 0.5; label: "Capture bar" }
+        zone box cb_body { at: cb.cx, cb.cy; size: cb.w, cb.h; corner: cb.rad; active: capbar_show > 0.5 and not capbar_picking; label: "Capture bar" }
         on press cb_body { }
         on press right cb_body { }
 
@@ -170,7 +178,7 @@ part CaptureBar {
             let sel = if(capbar_type == i, 1, 0)
             let tc = if(i == 1, alert, mint)
 
-            zone box cb_type.$i { at: bx, cb.cy; size: bw, cb.bh; corner: cb.brad; cursor: pointer; active: capbar_show > 0.5; label: pick(i, "Screenshot", "Record", "Grab text", "Google Lens"); role: button }
+            zone box cb_type.$i { at: bx, cb.cy; size: bw, cb.bh; corner: cb.brad; cursor: pointer; active: capbar_show > 0.5 and not capbar_picking; label: pick(i, "Screenshot", "Record", "Grab text", "Google Lens"); role: button }
             on press cb_type.$i { emit capbar_set_type(i) }
             on press right cb_type.$i { }
 
@@ -225,7 +233,7 @@ part CaptureBar {
             let bx = floor(cb.ax0 + ox + bw / 2 + 0.5)
             let sel = if(capbar_area == j, 1, 0)
 
-            zone box cb_area.$j { at: bx, cb.cy; size: bw, cb.bh; corner: cb.brad; cursor: pointer; active: capbar_show > 0.5; label: pick(j, "Region", "Window", "Full screen"); role: button }
+            zone box cb_area.$j { at: bx, cb.cy; size: bw, cb.bh; corner: cb.brad; cursor: pointer; active: capbar_show > 0.5 and not capbar_picking; label: pick(j, "Region", "Window", "Full screen"); role: button }
             on press cb_area.$j { emit capbar_set_area(j) }
             on press right cb_area.$j { }
 
@@ -274,7 +282,7 @@ part CaptureBar {
                 let bx = floor(cb.ux0 + k * (bw + cb.gap) + bw / 2 + 0.5)
                 let aon = if(k == 0, if(rec_sys, 1, 0), if(rec_mic, 1, 0))
 
-                zone box cb_aud.$k { at: bx, cb.cy; size: bw, cb.bh; corner: cb.brad; cursor: pointer; active: capbar_show > 0.5 and cb.is_rec > 0.5; label: pick(k, "System audio", "Microphone"); role: toggle }
+                zone box cb_aud.$k { at: bx, cb.cy; size: bw, cb.bh; corner: cb.brad; cursor: pointer; active: capbar_show > 0.5 and cb.is_rec > 0.5 and not capbar_picking; label: pick(k, "System audio", "Microphone"); role: toggle }
                 on press cb_aud.$k { emit capbar_audio(k) }
                 on press right cb_aud.$k { }
 
@@ -300,7 +308,7 @@ part CaptureBar {
         let cb.stop = if(rec_on, 1, 0)
         let cb.scol = if(cb.stop > 0.5 or cb.is_rec > 0.5, alert, if(capbar_type == 2 or capbar_type == 3, mint, ink))
 
-        zone box cb_go { at: cb.sx, cb.cy; size: cb.shutter_w, cb.shutter_w; corner: cb.shutter_w / 2; cursor: pointer; active: capbar_show > 0.5; label: if(rec_on, "Stop recording", "Start capture"); role: button }
+        zone box cb_go { at: cb.sx, cb.cy; size: cb.shutter_w, cb.shutter_w; corner: cb.shutter_w / 2; cursor: pointer; active: capbar_show > 0.5 and not capbar_picking; label: if(rec_on, "Stop recording", "Start capture"); role: button }
         on press cb_go { emit capbar_go }
         on press right cb_go { }
 
@@ -310,7 +318,7 @@ part CaptureBar {
 
         //  Close button (`×`)
         let cb.clx = floor(cb.sx + cb.shutter_w / 2 + 8 * u + cb.close_w / 2 + 0.5)
-        zone box cb_x { at: cb.clx, cb.cy; size: cb.close_w, cb.close_w; corner: cb.close_w / 2; cursor: pointer; active: capbar_show > 0.5; label: "Close capture bar"; role: button }
+        zone box cb_x { at: cb.clx, cb.cy; size: cb.close_w, cb.close_w; corner: cb.close_w / 2; cursor: pointer; active: capbar_show > 0.5 and not capbar_picking; label: "Close capture bar"; role: button }
         on press cb_x { emit capbar_close }
         on press right cb_x { }
         ellipse { at: cb.clx, cb.cy; radius: 13 * u; color: ink; opacity: 14% * cb_x.hover }

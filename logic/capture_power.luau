@@ -101,7 +101,9 @@ return function(set_panel)
             if safe_geom then
                 pick = 'g="' .. safe_geom .. '"; ' .. frame .. '"$r" start "$f" "$g"' .. a .. ' $c'
             elseif mode == 0 then
-                pick = 'g=$(slurp) || exit 0; ' .. frame .. '"$r" start "$f" "$g"' .. a .. ' $c'
+                pick = 'hp=""; command -v hyprpicker >/dev/null 2>&1 && { hyprpicker -r -z -q >/dev/null 2>&1 & hp=$!; sleep 0.08; }; '
+                    .. 'g=$(slurp); rc=$?; [ -n "$hp" ] && { kill "$hp" 2>/dev/null || true; wait "$hp" 2>/dev/null || true; }; [ $rc -eq 0 ] || exit 0; '
+                    .. frame .. '"$r" start "$f" "$g"' .. a .. ' $c'
             else
                 pick = '"$r" start "$f" ""' .. a .. ' $c -o "$(hyprctl monitors | awk "/^Monitor /{n=\\$2} /focused: yes/{print n; exit}")"'
             end

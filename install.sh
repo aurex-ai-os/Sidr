@@ -552,6 +552,7 @@ if [ "$action" = uninstall ]; then
     if [ -L "$HOME/.local/bin/vitreus-awww" ]; then run rm -f "$HOME/.local/bin/vitreus-awww"; fi
     if [ -L "$HOME/.local/bin/vitreus-rec" ]; then run rm -f "$HOME/.local/bin/vitreus-rec"; fi
     if [ -L "$HOME/.local/bin/sidr-dock-target" ]; then run rm -f "$HOME/.local/bin/sidr-dock-target"; fi
+    if [ -L "$HOME/.local/bin/sidr-capbar" ]; then run rm -f "$HOME/.local/bin/sidr-capbar"; fi
     for s in minimize-active.sh restore-minimized.sh switch-window.sh toggle-maximize.sh; do
         if [ -L "$HOME/.local/bin/$s" ]; then run rm -f "$HOME/.local/bin/$s"; fi
         if [ -L "$HOME/.config/hypr/scripts/$s" ]; then run rm -f "$HOME/.config/hypr/scripts/$s"; fi
@@ -1191,6 +1192,7 @@ if [ -x "$dest/bin/vitreus-clipimg" ] || $dry; then
     [ -x "$dest/bin/vitreus-awww" ] && run ln -sf "$dest/bin/vitreus-awww" "$HOME/.local/bin/vitreus-awww"
     [ -x "$dest/bin/vitreus-rec" ] && run ln -sf "$dest/bin/vitreus-rec" "$HOME/.local/bin/vitreus-rec"
     [ -x "$dest/bin/sidr-dock-target" ] && run ln -sf "$dest/bin/sidr-dock-target" "$HOME/.local/bin/sidr-dock-target"
+    [ -x "$dest/bin/sidr-capbar" ] && run ln -sf "$dest/bin/sidr-capbar" "$HOME/.local/bin/sidr-capbar"
     for s in minimize-active.sh restore-minimized.sh switch-window.sh toggle-maximize.sh; do
         if [ -x "$dest/bin/$s" ]; then
             run ln -sf "$dest/bin/$s" "$HOME/.local/bin/$s"

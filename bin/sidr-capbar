@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# sidr-capbar — helper for Sidr Capture Bar (`SUPER + SHIFT + S`) freeze-frame capture,
+# region/window picking, exact PIL cropping, cleanup, and flicker-free Snap handoff.
+set -euo pipefail
+
+CAPDIR="${XDG_RUNTIME_DIR:-/tmp}/sidr-capbar"
+SHELL_DIR="${HOME}/.config/pleamar/shells/vitreus"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/vitreus"
+
+safe_rm() {
+    local p="${1:-}"
+    [ -n "$p" ] || return 0
+    case "$p" in
+        "${CAPDIR}"/*) rm -f -- "$p" ;;
+    esac
+}
+
+setup_fonts() {
+    local fc
+    if fc="$("$SHELL_DIR/bin/vitreus-fonts" "$DATA_DIR" 2>/dev/null)" && [ -n "$fc" ]; then
+        export FONTCONFIG_FILE="$fc"
+    fi
+}
+
+cmd="${1:-}"
+shift || true
+
+case "$cmd" in
+    freeze)
+        seq="${1:-1}"
+        case "$seq" in *[!0-9]*|"") seq=1 ;; esac
+        mkdir -p "$CAPDIR"
+        rm -f "$CAPDIR"/freeze-*.png
+        f="$CAPDIR/freeze-${seq}.png"
+        info=$(hyprctl -j monitors 2>/dev/null | jq -r '.[] | select(.focused) | "\(.name) \(.x) \(.y) \(if (.transform % 2 == 1) then (.height / .scale) else (.width / .scale) end) \(if (.transform % 2 == 1) then (.width / .scale) else (.height / .scale) end)"' 2>/dev/null | head -n 1 || true)
+        mon=$(printf '%s' "$info" | awk '{print $1}')
+        if [ -n "$mon" ]; then
+            grim -l 0 -o "$mon" "$f"
+        else
+            grim -l 0 "$f"
+        fi
+        printf '%s\n%s\n' "$f" "$info"
+        ;;
+
+    pick)
+        mode="${1:-region}"
+        if [ "$mode" = "window" ]; then
+            ws=$(hyprctl monitors -j 2>/dev/null | jq -r '.[].activeWorkspace.id' | paste -sd, - || true)
+            rects=$(hyprctl clients -j 2>/dev/null | jq -r --arg ws ",$ws," '.[] | (.workspace.id | tostring) as $wid | select(.mapped and (.hidden | not) and ($ws | contains("," + $wid + ","))) | "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"' 2>/dev/null || true)
+            if [ -n "$rects" ]; then
+                printf '%s\n' "$rects" | slurp 2>/dev/null
+            else
+                slurp 2>/dev/null
+            fi
+        else
+            slurp 2>/dev/null
+        fi
+        ;;
+
+    crop)
+        src="$1"; dst="$2"; geom="$3"; mx="$4"; my="$5"; lw="$6"; lh="$7"
+        python3 - "$src" "$dst" "$geom" "$mx" "$my" "$lw" "$lh" <<'PY'
+import re, sys
+from PIL import Image
+
+src, dst, geom, mx, my, lw, lh = sys.argv[1:8]
+m = re.match(r'^(-?\d+),(-?\d+) (\d+)x(\d+)$', geom.strip())
+if not m:
+    sys.exit(1)
+gx, gy, gw, gh = map(int, m.groups())
+mx, my, lw, lh = map(float, (mx, my, lw, lh))
+
+im = Image.open(src)
+pw, ph = im.size
+sx = pw / max(1.0, lw)
+sy = ph / max(1.0, lh)
+x0 = max(0, min(pw - 1, int(round((gx - mx) * sx))))
+y0 = max(0, min(ph - 1, int(round((gy - my) * sy))))
+x1 = max(x0 + 1, min(pw, int(round((gx - mx + gw) * sx))))
+y1 = max(y0 + 1, min(ph, int(round((gy - my + gh) * sy))))
+im.crop((x0, y0, x1, y1)).save(dst, 'PNG', compress_level=1)
+PY
+        ;;
+
+    snap)
+        src="$1"; full="${2:-0}"; mon="${3:-}"
+        snap_dir="${XDG_RUNTIME_DIR:-/tmp}/vitreus-snap"
+        mkdir -p "$snap_dir"
+        cp -f -- "$src" "$snap_dir/shot.png"
+        p="$SHELL_DIR/snap/snap.plm"
+        pgrep -f "pleamar --scene $p" >/dev/null && exit 0
+        export SNAP_NO_CAPTURE=1 SNAP_DIR="$snap_dir"
+        [ "$full" = "1" ] && export SNAP_FULL=1
+        [ -n "$mon" ] && export SNAP_OUTPUT="$mon"
+        setup_fonts
+        if [ -n "$mon" ]; then
+            exec pleamar --scene "$p" --no-hud --screen "$mon"
+        else
+            exec pleamar --scene "$p" --no-hud
+        fi
+        ;;
+
+    snap-crop)
+        crop="$1"; mon="${2:-}"
+        p="$SHELL_DIR/snap/snap.plm"
+        export SNAP_FILE="$crop" SNAP_FULL=1
+        [ -n "$mon" ] && export SNAP_OUTPUT="$mon"
+        setup_fonts
+        if [ -n "$mon" ]; then
+            pleamar --scene "$p" --no-hud --screen "$mon" || true
+        else
+            pleamar --scene "$p" --no-hud || true
+        fi
+        safe_rm "$crop"
+        ;;
+
+    rm)
+        safe_rm "${1:-}"
+        ;;
+
+    clean)
+        rm -f "$CAPDIR"/freeze-*.png
+        ;;
+
+    *)
+        echo "usage: sidr-capbar {freeze|pick|crop|snap|snap-crop|rm|clean}" >&2
+        exit 2
+        ;;
+esac

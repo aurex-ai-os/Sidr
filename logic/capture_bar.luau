@@ -2,89 +2,118 @@
 --   Type: Shot (0) | Record (1) | Text OCR (2) | Lens (3)
 --   Area: Region (0) | Window (1) | Full (2)
 --   Audio (when Record selected): Sys (0) | Mic (1) -> synced with Sidr's `rec_sys` / `rec_mic`
---   Shutter / Stop button executes the selected combination cleanly without leaving the bar in view.
--- Note: pleamar Luau modules cannot hear each other's `emit(...)` events, so we call the global
--- helpers exported by `logic/capture_power.luau` (`CAPTURE_SHOT`, `CAPTURE_REC_*`, `CAPTURE_SNAP_FILE`).
+-- Every mode freezes the exact current frame (zero blur, zero dimming) the moment the bar opens,
+-- and holds that frozen frame while picking a region/window so animations, hover menus, tooltips,
+-- and auto-hide bars never move or vanish mid-capture. Uses `bin/sidr-capbar` so no raw `sh`/`rm`/`python3`
+-- permission is added to `vitreus.plm`.
 return function()
-    local function close()
-        fact.capbar_open = false
-    end
+    local freeze_seq = 0
+    local freeze_file = nil
+    local freeze_mon = { name = "", x = 0, y = 0, lw = 1920, lh = 1080 }
+    local opening = false
 
-    -- Feeds visible window rects on active workspaces to slurp so hovering suggests each window cleanly.
-    local WINDOW_PICK = 'ws=$(hyprctl monitors -j 2>/dev/null | jq -r ".[].activeWorkspace.id" | paste -sd, -); '
-        .. 'rects=$(hyprctl clients -j 2>/dev/null | jq -r --arg ws ",$ws," ".[] | (.workspace.id | tostring) as \\$wid | select(.mapped and (.hidden|not) and (\\$ws | contains(\\",\\" + \\$wid + \\",\\"))) | \\"\\(.at[0]),\\(.at[1]) \\(.size[0])x\\(.size[1])\\""); '
-        .. 'if [ -n "$rects" ]; then g=$(printf "%s\\n" "$rects" | slurp 2>/dev/null); else g=$(slurp 2>/dev/null); fi'
-
-    local function grab_cmd(carea)
-        if carea == 2 then
-            return 'mon=$(hyprctl monitors -j | jq -r ".[] | select(.focused) | .name" | head -n1); grim -o "$mon" "$tmp"'
-        elseif carea == 1 then
-            return WINDOW_PICK .. ' && [ -n "$g" ] || { rm -f "$tmp"; exit 0; }; grim -g "$g" "$tmp"'
+    local function rm_file(path)
+        if path and path ~= "" then
+            run("sidr-capbar", { "rm", path }, function() end)
         end
-        return 'g=$(slurp 2>/dev/null) || { rm -f "$tmp"; exit 0; }; grim -g "$g" "$tmp"'
     end
 
-    local function run_window_shot()
-        close()
-        after(180, function()
-            exec_on_desktop(
-                'tmp=$(mktemp /tmp/sidr-shot-XXXXXX.png); '
-                .. grab_cmd(1) .. ' || { rm -f "$tmp"; exit 1; }; '
-                .. 'p="$HOME/.config/pleamar/shells/vitreus/snap/snap.plm"; '
-                .. 'fc=$("$HOME/.config/pleamar/shells/vitreus/bin/vitreus-fonts" "${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/vitreus" 2>/dev/null) && [ -n "$fc" ] && export FONTCONFIG_FILE="$fc"; '
-                .. 'o=$(hyprctl -j monitors 2>/dev/null | jq -r ".[] | select(.focused) | .name" 2>/dev/null | head -n 1); '
-                .. 'SNAP_FILE="$tmp" SNAP_FULL=1 SNAP_OUTPUT="$o" pleamar --scene "$p" --no-hud ${o:+--screen "$o"}; '
-                .. 'rm -f "$tmp"'
-            )
+    local function close(keep_file)
+        if fact.capbar_picking then
+            run("pkill", { "-x", "slurp" }, function() end)
+        end
+        fact.capbar_picking = false
+        fact.capbar_frozen = false
+        fact.capbar_open = false
+        text.capbar_freeze_path = ""
+        local old = freeze_file
+        freeze_file = nil
+        if old and not keep_file then
+            rm_file(old)
+        end
+    end
+
+    local function pick_geom(carea, cb)
+        run("sidr-capbar", { "pick", (carea == 1) and "window" or "region" }, function(out, code)
+            local geom = (out or ""):gsub("%s+$", "")
+            if code == 0 and geom:match("^%-?%d+,%-?%d+ %d+x%d+$") then
+                cb(geom)
+            else
+                cb(nil)
+            end
         end)
     end
 
-    local function run_window_record()
-        close()
+    local function crop_from_freeze(src_png, geom, dst_png, cb)
+        run("sidr-capbar", {
+            "crop", src_png, dst_png, geom,
+            tostring(freeze_mon.x), tostring(freeze_mon.y),
+            tostring(freeze_mon.lw), tostring(freeze_mon.lh),
+        }, function(_, code)
+            cb(code == 0)
+        end)
+    end
+
+    local function launch_snap_from_freeze(src_png, full)
+        run("sidr-capbar", { "snap", src_png, full and "1" or "0", freeze_mon.name or "" }, function() end, { output = false })
         after(180, function()
-            run("sh", { "-c", WINDOW_PICK .. '; printf "%s" "$g"' }, function(out, code)
-                if code ~= 0 then return end
-                local geom = (out or ""):gsub("%s+$", "")
-                if geom:match("^%d+,%d+ %d+x%d+$") and CAPTURE_REC_START then
-                    CAPTURE_REC_START(0, geom)
+            close(true)
+            rm_file(src_png)
+        end)
+    end
+
+    local function launch_snap_crop(crop_png, orig_png)
+        run("sidr-capbar", { "snap-crop", crop_png, freeze_mon.name or "" }, function() end, { output = false })
+        after(180, function()
+            close(true)
+            rm_file(orig_png)
+        end)
+    end
+
+    local function finish_ocr(img_path, cleanup_extra)
+        exec_on_desktop(
+            'if ! command -v tesseract >/dev/null 2>&1; then notify-send -a Sidr "OCR unavailable" "Install tesseract to grab text from screen."; rm -f "' .. img_path .. '"' .. (cleanup_extra and (' "' .. cleanup_extra .. '"') or '') .. '; exit 1; fi; '
+            .. 'txt=$(magick -limit thread 1 "' .. img_path .. '" -colorspace Gray -resize 200% png:- 2>/dev/null | tesseract stdin stdout 2>/dev/null | sed -e "s/^[[:space:]]*//" -e "s/[[:space:]]*$//" || tesseract "' .. img_path .. '" stdout 2>/dev/null); '
+            .. 'rm -f "' .. img_path .. '"' .. (cleanup_extra and (' "' .. cleanup_extra .. '"') or '') .. '; '
+            .. 'if [ -n "$txt" ]; then printf "%s" "$txt" | wl-copy; prev=$(printf "%s" "$txt" | tr "\\n" " " | cut -c1-90); notify-send -a Sidr "Text copied" "$prev"; '
+            .. 'else notify-send -a Sidr "No text found" "Try selecting a sharper region with readable text."; fi'
+        )
+    end
+
+    local function finish_lens(img_path, cleanup_extra)
+        exec_on_desktop(
+            'wl-copy -t image/png < "' .. img_path .. '" 2>/dev/null || true; '
+            .. 'notify-send -a Sidr "Google Lens" "Uploading capture for visual search…"; '
+            .. 'url=$(curl -fsS -m 12 -F "reqtype=fileupload" -F "time=1h" -F "fileToUpload=@' .. img_path .. '" https://litterbox.catbox.moe/resources/internals/api.php 2>/dev/null || true); '
+            .. 'if ! printf "%s" "$url" | grep -q "^https://"; then url=$(curl -fsS -m 12 -F "files[]=@' .. img_path .. '" https://uguu.se/upload 2>/dev/null | jq -r ".files[0].url // empty" 2>/dev/null || true); fi; '
+            .. 'rm -f "' .. img_path .. '"' .. (cleanup_extra and (' "' .. cleanup_extra .. '"') or '') .. '; '
+            .. 'if printf "%s" "$url" | grep -q "^https://"; then '
+            .. '  enc=$(python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=\"\"))" "$url"); '
+            .. '  xdg-open "https://lens.google.com/uploadbyurl?url=$enc" >/dev/null 2>&1 & '
+            .. 'else '
+            .. '  xdg-open "https://lens.google.com/" >/dev/null 2>&1 & '
+            .. '  notify-send -a Sidr "Google Lens" "Image copied to clipboard — press Ctrl+V on Lens."; '
+            .. 'fi'
+        )
+    end
+
+    local function run_pick_then_crop(carea, handler)
+        local src = freeze_file
+        if not src then close(); return end
+        fact.capbar_picking = true
+        pick_geom(carea, function(geom)
+            if not geom then
+                close()
+                return
+            end
+            local dst = src:gsub("%.png$", "-crop.png")
+            crop_from_freeze(src, geom, dst, function(ok)
+                if not ok then
+                    close()
+                    return
                 end
+                handler(dst, src)
             end)
-        end)
-    end
-
-    local function run_ocr(carea)
-        close()
-        after(180, function()
-            exec_on_desktop(
-                'if ! command -v tesseract >/dev/null 2>&1; then notify-send -a Sidr "OCR unavailable" "Install tesseract to grab text from screen."; exit 1; fi; '
-                .. 'tmp=$(mktemp /tmp/sidr-ocr-XXXXXX.png); trap "rm -f \"$tmp\"" EXIT; '
-                .. grab_cmd(carea) .. ' || exit 1; '
-                .. 'txt=$(magick -limit thread 1 "$tmp" -colorspace Gray -resize 200% png:- 2>/dev/null | tesseract stdin stdout 2>/dev/null | sed -e "s/^[[:space:]]*//" -e "s/[[:space:]]*$//" || tesseract "$tmp" stdout 2>/dev/null); '
-                .. 'if [ -n "$txt" ]; then printf "%s" "$txt" | wl-copy; prev=$(printf "%s" "$txt" | tr "\\n" " " | cut -c1-90); notify-send -a Sidr "Text copied" "$prev"; '
-                .. 'else notify-send -a Sidr "No text found" "Try selecting a sharper region with readable text."; fi'
-            )
-        end)
-    end
-
-    local function run_lens(carea)
-        close()
-        after(180, function()
-            exec_on_desktop(
-                'tmp=$(mktemp /tmp/sidr-lens-XXXXXX.png); '
-                .. grab_cmd(carea) .. ' || { rm -f "$tmp"; exit 1; }; '
-                .. 'wl-copy -t image/png < "$tmp" 2>/dev/null || true; '
-                .. 'notify-send -a Sidr "Google Lens" "Uploading capture for visual search…"; '
-                .. 'url=$(curl -fsS -m 12 -F "reqtype=fileupload" -F "time=1h" -F "fileToUpload=@$tmp" https://litterbox.catbox.moe/resources/internals/api.php 2>/dev/null || true); '
-                .. 'if ! printf "%s" "$url" | grep -q "^https://"; then url=$(curl -fsS -m 12 -F "files[]=@$tmp" https://uguu.se/upload 2>/dev/null | jq -r ".files[0].url // empty" 2>/dev/null || true); fi; '
-                .. 'rm -f "$tmp"; '
-                .. 'if printf "%s" "$url" | grep -q "^https://"; then '
-                .. '  enc=$(python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=\"\"))" "$url"); '
-                .. '  xdg-open "https://lens.google.com/uploadbyurl?url=$enc" >/dev/null 2>&1 & '
-                .. 'else '
-                .. '  xdg-open "https://lens.google.com/" >/dev/null 2>&1 & '
-                .. '  notify-send -a Sidr "Google Lens" "Image copied to clipboard — press Ctrl+V on Lens."; '
-                .. 'fi'
-            )
         end)
     end
 
@@ -96,43 +125,129 @@ return function()
         end
         local ctype = math.floor((tonumber(fact.capbar_type) or 0) + 0.5)
         local carea = math.floor((tonumber(fact.capbar_area) or 0) + 0.5)
+        local src = freeze_file
 
         if ctype == 0 then
-            if carea == 1 then
-                run_window_shot()
+            -- Shot: always uses the exact frozen frame (no flicker, no moving windows or auto-hide bars).
+            if carea == 1 and src then
+                run_pick_then_crop(1, function(dst, orig)
+                    freeze_file = nil
+                    launch_snap_crop(dst, orig)
+                end)
+            elseif src then
+                freeze_file = nil
+                launch_snap_from_freeze(src, carea == 2)
             else
                 close()
                 if CAPTURE_SHOT then CAPTURE_SHOT(carea == 2 and 1 or 0) end
             end
         elseif ctype == 1 then
-            if carea == 1 then
-                run_window_record()
-            else
+            -- Record: keep frozen frame visible while picking Region/Window, then unfreeze & start recording.
+            if carea == 2 then
                 close()
-                after(140, function()
-                    if CAPTURE_REC_START then CAPTURE_REC_START(carea == 2 and 1 or 0) end
+                after(60, function()
+                    if CAPTURE_REC_START then CAPTURE_REC_START(1) end
+                end)
+            else
+                fact.capbar_picking = true
+                pick_geom(carea, function(geom)
+                    close()
+                    if geom and CAPTURE_REC_START then
+                        CAPTURE_REC_START(0, geom)
+                    end
                 end)
             end
         elseif ctype == 2 then
-            run_ocr(carea)
+            -- Text OCR: crop directly from the frozen frame so text never shifts or disappears.
+            if carea == 2 then
+                if src then
+                    freeze_file = nil
+                    close(true)
+                    finish_ocr(src)
+                else
+                    close()
+                end
+            else
+                run_pick_then_crop(carea, function(dst, orig)
+                    freeze_file = nil
+                    close(true)
+                    finish_ocr(dst, orig)
+                end)
+            end
         elseif ctype == 3 then
-            run_lens(carea)
+            -- Google Lens: crop directly from the frozen frame.
+            if carea == 2 then
+                if src then
+                    freeze_file = nil
+                    close(true)
+                    finish_lens(src)
+                else
+                    close()
+                end
+            else
+                run_pick_then_crop(carea, function(dst, orig)
+                    freeze_file = nil
+                    close(true)
+                    finish_lens(dst, orig)
+                end)
+            end
         end
+    end
+
+    local function open_frozen()
+        if opening then return end
+        opening = true
+        freeze_seq = freeze_seq + 1
+        local seq = freeze_seq
+        run("sidr-capbar", { "freeze", tostring(seq) }, function(out, code)
+            opening = false
+            local lines = {}
+            for line in (out or ""):gmatch("[^\n]+") do lines[#lines + 1] = line end
+            local f = lines[1]
+            if code == 0 and f and f:sub(1, 1) == "/" then
+                if lines[2] then
+                    local nm, mx, my, lw, lh = lines[2]:match("^(%S+) (%-?%d+) (%-?%d+) ([%d%.]+) ([%d%.]+)$")
+                    if nm then
+                        freeze_mon = {
+                            name = nm,
+                            x = tonumber(mx) or 0,
+                            y = tonumber(my) or 0,
+                            lw = tonumber(lw) or 1920,
+                            lh = tonumber(lh) or 1080,
+                        }
+                    end
+                end
+                freeze_file = f
+                text.capbar_freeze_path = f .. "?" .. seq
+                fact.capbar_frozen = true
+            else
+                freeze_file = nil
+                text.capbar_freeze_path = ""
+                fact.capbar_frozen = false
+            end
+            fact.capbar_picking = false
+            if fact.rec_on then fact.capbar_type = 1 end
+            fact.capbar_open = true
+        end)
     end
 
     on("capbar_toggle", function()
         if fact.capbar_open then
             close()
+            return
+        end
+        local had_overlay = fact.ov_open or fact.at_open or fact.wp_picker_open or (tostring(fact.panel) ~= "none")
+        fact.ov_open = false
+        fact.at_open = false
+        fact.wp_picker_open = false
+        if tostring(fact.panel) ~= "none" then fact.panel = "none" end
+        if had_overlay then
+            after(180, open_frozen)
         else
-            fact.ov_open = false
-            fact.at_open = false
-            fact.wp_picker_open = false
-            if tostring(fact.panel) ~= "none" then fact.panel = "none" end
-            if fact.rec_on then fact.capbar_type = 1 end
-            fact.capbar_open = true
+            open_frozen()
         end
     end)
-    on("capbar_close", close)
+    on("capbar_close", function() close() end)
     on("capbar_set_type", function(i)
         fact.capbar_type = math.max(0, math.min(3, math.floor((tonumber(i) or 0) + 0.5)))
     end)
