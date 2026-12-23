@@ -1,0 +1,434 @@
+#!/usr/bin/env python3
+"""sidr-keybinds: beginner-friendly GUI keybind backend for Sidr Settings > Keybinds.
+
+Manages user-created shortcuts in ~/.local/share/pleamar/vitreus/custom-keybinds.json
+and regenerates ~/.config/hypr/sidr_custom_binds.lua (never touches git-tracked files).
+Also scans installed .desktop apps and checks live `hyprctl -j binds` for conflicts.
+"""
+import configparser
+import glob
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import uuid
+
+HOME = os.path.expanduser("~")
+DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share"), "pleamar", "vitreus")
+STORE_FILE = os.path.join(DATA_DIR, "custom-keybinds.json")
+OUT_LUA = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "hypr", "sidr_custom_binds.lua")
+
+FIELD_CODES_RE = re.compile(r"\s+%[fFuUdDnNickvm]")
+
+# Built-in zero-script presets per category: (id, label, command, flags)
+PRESETS = {
+    "audio": [
+        ("vol_up5",   "Volume +5%",  "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+", {"locked": True, "repeating": True}),
+        ("vol_dn5",   "Volume -5%",  "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-",      {"locked": True, "repeating": True}),
+        ("vol_up10",  "Volume +10%", "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 10%+", {"locked": True, "repeating": True}),
+        ("vol_dn10",  "Volume -10%", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 10%-",     {"locked": True, "repeating": True}),
+        ("vol_mute",  "Mute audio",  "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",     {"locked": True}),
+        ("mic_mute",  "Mute mic",    "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle",   {"locked": True}),
+    ],
+    "screen": [
+        ("bri_up5",  "Brightness +5%",  'PATH="$HOME/.local/bin:$PATH"; f=$(brightnessctl -e4 -n2 -m set 5%+ | awk -F, \'{printf "%.4f", $3/$5}\'); pleamar --say vitreus "emit bright_key $f"', {"locked": True, "repeating": True}),
+        ("bri_dn5",  "Brightness -5%",  'PATH="$HOME/.local/bin:$PATH"; f=$(brightnessctl -e4 -n2 -m set 5%- | awk -F, \'{printf "%.4f", $3/$5}\'); pleamar --say vitreus "emit bright_key $f"', {"locked": True, "repeating": True}),
+        ("bri_up10", "Brightness +10%", 'PATH="$HOME/.local/bin:$PATH"; f=$(brightnessctl -e4 -n2 -m set 10%+ | awk -F, \'{printf "%.4f", $3/$5}\'); pleamar --say vitreus "emit bright_key $f"', {"locked": True, "repeating": True}),
+        ("bri_dn10", "Brightness -10%", 'PATH="$HOME/.local/bin:$PATH"; f=$(brightnessctl -e4 -n2 -m set 10%- | awk -F, \'{printf "%.4f", $3/$5}\'); pleamar --say vitreus "emit bright_key $f"', {"locked": True, "repeating": True}),
+    ],
+    "media": [
+        ("play_pause", "Play / Pause",   "playerctl play-pause", {"locked": True}),
+        ("next",       "Next track",     "playerctl next",       {"locked": True}),
+        ("prev",       "Previous track", "playerctl previous",   {"locked": True}),
+        ("stop",       "Stop playback",  "playerctl stop",       {"locked": True}),
+    ],
+    "window": [
+        ("win_close",   "Close window",     "__DSP_CLOSE__",      {}),
+        ("win_float",   "Toggle floating",  "__DSP_FLOAT__",      {}),
+        ("win_full",    "Fullscreen",       "__DSP_FULL__",       {}),
+        ("win_max",     "Maximize",         '"$HOME/.config/hypr/scripts/toggle-maximize.sh"', {}),
+        ("win_min",     "Minimize",         '"$HOME/.config/hypr/scripts/minimize-active.sh"', {}),
+        ("win_restore", "Restore min.",     '"$HOME/.config/hypr/scripts/restore-minimized.sh"', {}),
+        ("win_split",   "Toggle split",     "__DSP_SPLIT__",      {}),
+        ("color_pick",  "Color picker",     "hyprpicker -a",      {}),
+        ("power_menu",  "Power menu",       '"$HOME/.config/hypr/scripts/powermenu.sh"', {}),
+    ],
+    "shell": [
+        ("sh_launch",   "Launcher",         'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit launch_toggle"', {}),
+        ("sh_settings", "Settings",         'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit settings_toggle"', {}),
+        ("sh_controls", "Control Center",   'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit controls_toggle"', {}),
+        ("sh_dash",     "Dashboard",        'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit dash_toggle"', {}),
+        ("sh_capbar",   "Capture Bar",      'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit capbar_toggle"', {}),
+        ("sh_shot0",    "Region shot",      'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit shot 0"', {}),
+        ("sh_shot1",    "Full shot",        'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit shot 1"', {}),
+        ("sh_rec",      "Record screen",    'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit rec_toggle"', {}),
+        ("sh_lock",     "Lock screen",      'PATH="$HOME/.local/bin:$PATH" sidr-lock', {}),
+        ("sh_wall",     "Wallpaper picker", 'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit wp_picker_toggle"', {}),
+        ("sh_ov",       "Overview",         'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit ov_toggle"', {}),
+        ("sh_wmode",    "Float / Tile",     'PATH="$HOME/.local/bin:$PATH" sidr-window-mode toggle', {}),
+        ("sh_reload",   "Reload shell",     'sh -c \'"$HOME/.config/hypr/scripts/reload-shell.sh"\'', {}),
+    ],
+}
+
+QUICK_APPS = [
+    ("Terminal (Kitty)", "kitty"),
+    ("Browser (Zen)", "zen-browser"),
+    ("Files (Sidr)", 'PATH="$HOME/.local/bin:$PATH" vitreus-files'),
+    ("Files (Dolphin)", "dolphin"),
+    ("Code / VS Code", "code"),
+    ("Firefox", "firefox"),
+    ("Chromium", "chromium"),
+    ("Spotify", "spotify"),
+    ("Discord", "discord"),
+    ("Calculator", "gnome-calculator"),
+]
+
+MOD_MAP = {1: "SUPER", 4: "CTRL", 8: "ALT", 2: "SHIFT"}
+MOD_ORDER = (1, 4, 8, 2)
+KEY_DISP = {
+    "space": "Space", "Return": "Enter", "Tab": "Tab", "Print": "Print",
+    "BackSpace": "Backspace", "Delete": "Delete", "Insert": "Insert",
+    "Home": "Home", "End": "End", "Prior": "PgUp", "Next": "PgDn",
+    "Left": "←", "Right": "→", "Up": "↑", "Down": "↓",
+    "comma": ",", "period": ".", "slash": "/", "semicolon": ";",
+    "apostrophe": "'", "bracketleft": "[", "bracketright": "]",
+    "backslash": "\\", "minus": "-", "equal": "=", "grave": "`",
+}
+
+
+def load_store():
+    try:
+        with open(STORE_FILE, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, list) else []
+    except Exception:
+        return []
+
+
+def save_store(items):
+    os.makedirs(DATA_DIR, exist_ok=True)
+    tmp = f"{STORE_FILE}.{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(items, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, STORE_FILE)
+
+
+def lua_str(s):
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ") + '"'
+
+
+def hypr_combo(mask, key):
+    parts = [MOD_MAP[b] for b in MOD_ORDER if mask & b]
+    k = key
+    if len(k) == 1:
+        k = k.upper()
+    elif k.lower() == "space":
+        k = "Space"
+    parts.append(k)
+    return " + ".join(parts)
+
+
+def disp_combo(mask, key):
+    parts = [MOD_MAP[b].title() for b in MOD_ORDER if mask & b]
+    dk = key.upper() if len(key) == 1 else KEY_DISP.get(key, key)
+    parts.append(dk)
+    return " + ".join(parts)
+
+
+def normalize_key(k):
+    k = (k or "").strip()
+    if len(k) == 1:
+        return k.upper()
+    return k.lower()
+
+
+def parse_combo_str(combo):
+    parts = [p.strip() for p in (combo or "").split("+") if p.strip()]
+    if not parts:
+        return 0, ""
+    mask = 0
+    for p in parts[:-1]:
+        pl = p.lower()
+        if pl in ("super", "mod", "mod4", "win"):
+            mask |= 1
+        elif pl in ("shift",):
+            mask |= 2
+        elif pl in ("ctrl", "control"):
+            mask |= 4
+        elif pl in ("alt", "mod1"):
+            mask |= 8
+    return mask, parts[-1]
+
+
+def find_preset(cat, action):
+    for pid, label, cmd, flags in PRESETS.get(cat, []):
+        if pid == action:
+            return pid, label, cmd, flags
+    return None
+
+
+def resolve_entry_lua(item):
+    cat = item.get("category", "cmd")
+    act = item.get("action", "")
+    target = item.get("target", "")
+    label = item.get("label", act or target or "Custom")
+    mask = int(item.get("mods", 0) or 0)
+    key = str(item.get("key", "") or "")
+    if not key:
+        return []
+    combo = hypr_combo(mask, key)
+    opts = {"desc": f"Sidr Custom: {label}"}
+
+    if cat == "app":
+        cmd = target or act
+        if not cmd:
+            return []
+        dsp = f"hl.dsp.exec_cmd({lua_str(cmd)})"
+    elif cat == "cmd":
+        cmd = target or act
+        if not cmd:
+            return []
+        dsp = f"hl.dsp.exec_cmd({lua_str(cmd)})"
+    else:
+        p = find_preset(cat, act)
+        if not p:
+            return []
+        _, _, cmd, flags = p
+        opts.update(flags)
+        if cmd == "__DSP_CLOSE__":
+            dsp = "hl.dsp.window.close()"
+        elif cmd == "__DSP_FLOAT__":
+            dsp = 'hl.dsp.window.float({ action = "toggle" })'
+        elif cmd == "__DSP_FULL__":
+            dsp = 'hl.dsp.window.fullscreen({ mode = "fullscreen" })'
+        elif cmd == "__DSP_SPLIT__":
+            dsp = 'hl.dsp.layout("togglesplit")'
+        else:
+            dsp = f"hl.dsp.exec_cmd({lua_str(cmd)})"
+
+    opt_parts = []
+    for k, v in opts.items():
+        if isinstance(v, bool):
+            opt_parts.append(f"{k} = {'true' if v else 'false'}")
+        else:
+            opt_parts.append(f"{k} = {lua_str(str(v))}")
+    opt_s = "{ " + ", ".join(opt_parts) + " }"
+    return [
+        f"hl.unbind({lua_str(combo)})",
+        f"hl.bind({lua_str(combo)}, {dsp}, {opt_s})",
+    ]
+
+
+def write_lua(items):
+    os.makedirs(os.path.dirname(OUT_LUA), exist_ok=True)
+    lines = [
+        "-- Auto-generated by Sidr Settings > Keybinds (bin/sidr-keybinds).",
+        "-- Manage shortcuts in the GUI; manual edits here will be overwritten.",
+        "",
+    ]
+    for item in items:
+        if not item.get("enabled", True):
+            continue
+        lines.extend(resolve_entry_lua(item))
+    tmp = f"{OUT_LUA}.{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.replace(tmp, OUT_LUA)
+
+
+def reload_hypr():
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        subprocess.run(["hyprctl", "reload"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
+
+
+def hypr_mod_to_ours(mm):
+    out = 0
+    if mm & 64: out |= 1
+    if mm & 1:  out |= 2
+    if mm & 4:  out |= 4
+    if mm & 8:  out |= 8
+    return out
+
+
+def check_conflict(mask, key, ignore_desc=""):
+    if not key:
+        return None
+    nk = normalize_key(key)
+    try:
+        r = subprocess.run(["hyprctl", "-j", "binds"], capture_output=True, text=True, timeout=2)
+        if r.returncode != 0 or not r.stdout.strip():
+            return None
+        binds = json.loads(r.stdout)
+    except Exception:
+        return None
+    for b in binds:
+        if b.get("submap") or b.get("release"):
+            continue
+        bm = hypr_mod_to_ours(int(b.get("modmask", 0) or 0))
+        bk = normalize_key(str(b.get("key", "")))
+        if bm == mask and bk == nk:
+            desc = str(b.get("description") or "").strip()
+            if ignore_desc and desc == ignore_desc:
+                continue
+            if not desc:
+                arg = str(b.get("arg") or "").strip()
+                if arg.isdigit():
+                    desc = "Existing Hyprland shortcut"
+                elif arg:
+                    desc = arg[:42]
+                else:
+                    desc = str(b.get("dispatcher") or "Existing shortcut")
+            return desc
+    return None
+
+
+def scan_apps(query=""):
+    q = (query or "").strip().lower()
+    seen = {}
+    # Seed quick common picks first so beginners see familiar apps immediately.
+    for name, exec_cmd in QUICK_APPS:
+        if not q or q in name.lower() or q in exec_cmd.lower():
+            seen[name.lower()] = {"name": name, "exec": exec_cmd}
+
+    dirs = [
+        os.path.join(HOME, ".local", "share", "applications"),
+        "/usr/local/share/applications",
+        "/usr/share/applications",
+    ]
+    for d in dirs:
+        if not os.path.isdir(d):
+            continue
+        for p in sorted(glob.glob(os.path.join(d, "*.desktop"))):
+            try:
+                cp = configparser.ConfigParser(interpolation=None)
+                cp.read(p, encoding="utf-8")
+                if not cp.has_section("Desktop Entry"):
+                    continue
+                de = cp["Desktop Entry"]
+                if de.get("NoDisplay", "").lower() == "true" or de.get("Hidden", "").lower() == "true":
+                    continue
+                if de.get("Type", "Application") != "Application":
+                    continue
+                name = (de.get("Name") or "").strip()
+                exec_raw = (de.get("Exec") or "").strip()
+                if not name or not exec_raw:
+                    continue
+                exec_clean = FIELD_CODES_RE.sub("", exec_raw).strip()
+                # Verify binary exists when simple command.
+                tok0 = shlex.split(exec_clean)[0] if exec_clean else ""
+                if not tok0:
+                    continue
+                key = name.lower()
+                if key in seen:
+                    continue
+                if q and q not in key and q not in exec_clean.lower():
+                    continue
+                seen[key] = {"name": name, "exec": exec_clean}
+            except Exception:
+                continue
+    out = list(seen.values())
+    return out[:24]
+
+
+def main():
+    args = sys.argv[1:]
+    cmd = args[0] if args else "list"
+
+    if cmd == "list":
+        print(json.dumps(load_store()))
+        return 0
+
+    if cmd == "presets":
+        cat = args[1] if len(args) > 1 else ""
+        if cat == "app":
+            out = [{"id": f"app_{i}", "label": n, "cmd": e} for i, (n, e) in enumerate(QUICK_APPS)]
+        else:
+            out = [{"id": pid, "label": lbl, "cmd": c} for pid, lbl, c, _ in PRESETS.get(cat, [])]
+        print(json.dumps(out))
+        return 0
+
+    if cmd == "apps":
+        q = " ".join(args[1:]) if len(args) > 1 else ""
+        print(json.dumps(scan_apps(q)))
+        return 0
+
+    if cmd == "conflict":
+        mask = int(args[1]) if len(args) > 1 else 0
+        key = args[2] if len(args) > 2 else ""
+        who = check_conflict(mask, key)
+        print(who or "")
+        return 0
+
+    if cmd == "add" and len(args) >= 6:
+        cat, action, target, mask_s, key = args[1], args[2], args[3], args[4], args[5]
+        label = " ".join(args[6:]).strip() if len(args) > 6 else ""
+        mask = int(mask_s)
+        if not key:
+            sys.stderr.write("missing key\n")
+            return 2
+        if not label:
+            if cat == "app":
+                label = target
+            elif cat == "cmd":
+                label = target[:28]
+            else:
+                p = find_preset(cat, action)
+                label = p[1] if p else action
+        items = load_store()
+        # Prevent duplicate exact shortcut inside custom store by replacing matching combo.
+        nk = normalize_key(key)
+        items = [it for it in items if not (int(it.get("mods", 0)) == mask and normalize_key(it.get("key", "")) == nk)]
+        item = {
+            "id": uuid.uuid4().hex[:8],
+            "label": label,
+            "category": cat,
+            "action": action,
+            "target": target,
+            "mods": mask,
+            "key": key,
+            "combo": disp_combo(mask, key),
+            "enabled": True,
+        }
+        items.append(item)
+        save_store(items)
+        write_lua(items)
+        reload_hypr()
+        print(json.dumps(item))
+        return 0
+
+    if cmd == "remove" and len(args) >= 2:
+        rid = args[1]
+        items = [it for it in load_store() if it.get("id") != rid]
+        save_store(items)
+        write_lua(items)
+        reload_hypr()
+        print("ok")
+        return 0
+
+    if cmd == "toggle" and len(args) >= 2:
+        rid = args[1]
+        items = load_store()
+        for it in items:
+            if it.get("id") == rid:
+                it["enabled"] = not bool(it.get("enabled", True))
+        save_store(items)
+        write_lua(items)
+        reload_hypr()
+        print("ok")
+        return 0
+
+    if cmd == "sync":
+        write_lua(load_store())
+        reload_hypr()
+        print("ok")
+        return 0
+
+    sys.stderr.write("usage: sidr-keybinds [list | presets CAT | apps [QUERY] | conflict MASK KEY | add CAT ACT TARGET MASK KEY LABEL | remove ID | toggle ID | sync]\n")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

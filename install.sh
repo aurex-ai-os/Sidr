@@ -556,6 +556,7 @@ if [ "$action" = uninstall ]; then
     if [ -L "$HOME/.local/bin/sidr-perf-env" ]; then run rm -f "$HOME/.local/bin/sidr-perf-env"; fi
     if [ -L "$HOME/.local/bin/sidr-lock" ]; then run rm -f "$HOME/.local/bin/sidr-lock"; fi
     if [ -L "$HOME/.local/bin/sidr-window-mode" ]; then run rm -f "$HOME/.local/bin/sidr-window-mode"; fi
+    if [ -L "$HOME/.local/bin/sidr-keybinds" ]; then run rm -f "$HOME/.local/bin/sidr-keybinds"; fi
     if [ -L "$HOME/.local/bin/sidr-cursor" ]; then run rm -f "$HOME/.local/bin/sidr-cursor"; fi
     if [ -L "$HOME/.local/bin/sidr-cursor-stream" ]; then run rm -f "$HOME/.local/bin/sidr-cursor-stream"; fi
     for s in minimize-active.sh restore-minimized.sh switch-window.sh toggle-maximize.sh; do
@@ -1201,6 +1202,7 @@ if [ -x "$dest/bin/vitreus-clipimg" ] || $dry; then
     [ -x "$dest/bin/sidr-perf-env" ] && run ln -sf "$dest/bin/sidr-perf-env" "$HOME/.local/bin/sidr-perf-env"
     [ -x "$dest/bin/sidr-lock" ] && run ln -sf "$dest/bin/sidr-lock" "$HOME/.local/bin/sidr-lock"
     [ -x "$dest/bin/sidr-window-mode" ] && run ln -sf "$dest/bin/sidr-window-mode" "$HOME/.local/bin/sidr-window-mode"
+    [ -x "$dest/bin/sidr-keybinds" ] && run ln -sf "$dest/bin/sidr-keybinds" "$HOME/.local/bin/sidr-keybinds"
     [ -x "$dest/bin/sidr-cursor" ] && run ln -sf "$dest/bin/sidr-cursor" "$HOME/.local/bin/sidr-cursor"
     [ -x "$dest/bin/sidr-cursor-stream" ] && run ln -sf "$dest/bin/sidr-cursor-stream" "$HOME/.local/bin/sidr-cursor-stream"
     for s in minimize-active.sh restore-minimized.sh switch-window.sh toggle-maximize.sh; do

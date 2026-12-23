@@ -1,234 +1,331 @@
 part Keybinds {
-        //  The Keybinds page (System): the shell's keybinds as the window manager has them, one row each with its keys drawn as caps. A row pressed opens its
-        //  editor under the list, which listens: the next shortcut pressed is shown there as keys; Save writes it into the window manager's own
-        //  file, Reset puts the key this shell ships with. (logic/keybinds.luau reads and writes the file; pages/keybinds_keys.plm are the rules that hear a key.)
+        //  Settings > Keybinds:
+        //    Tab 0 ("Shortcuts"): Sidr shell shortcuts with live capture, reset, delete, and reset-to-defaults.
+        //    Tab 1 ("+ Create & Custom"): beginner-friendly GUI builder (Launch App, Audio, Brightness, Media,
+        //                                 Window, Shell, Custom Command) with live system-wide conflict checking.
         group {
             show: set_pgy > 0.01
             opacity: set_pgy
+            let kb.xr = spx + 424 * pw
+            let kb.base = mix(obsidian, dd_cream, dd_k)
+            let kb.r14 = 14 * pu * (1 - 0.55 * dd_k)
+            let kb.r10 = 10 * pu * (1 - 0.65 * dd_k)
+            let kb.r8 = 8 * pu * (1 - 0.7 * dd_k)
+
+            //  Top segmented tabs: Shortcuts | + Create & Custom
+            let kb.taby = sby + 16 * pu
+            box { at: spx + 219 * pw, kb.taby; size: 438 * pw, 30 * pu; corner: kb.r14; color: obsidian; opacity: card_fill * (1 - obs) }
+            box { at: spx + 219 * pw, kb.taby; size: 438 * pw, 30 * pu; corner: kb.r14; color: ink; opacity: (veil) * (1 - obs) }
+            box { at: spx + 219 * pw, kb.taby; size: 438 * pw, 30 * pu; corner: kb.r14; stroke: 1 * pu; color: ink; opacity: hair * (1 - dd_k) }
+            zone box kb_tab_sl { at: spx + 219 * pw, kb.taby; size: 438 * pw, 28 * pu; active: set_pgy > 0.5 }
+            SetPick(spx + 109.5 * pw, kb.taby, 219 * pw, 2, 24 * pu, kb_tab, kb_tab_sl.hover, pu, 1, 0, 0, 1)
+            repeat t in 0..2 {
+                let tx_c = spx + (109.5 + t * 219) * pw
+                group { scale: rs; pivot: floor(tx_c + 0.5), floor(kb.taby + 0.5); text pick(t, "Shortcuts", "+ Create & Custom") { at: floor(tx_c + 0.5), floor(kb.taby + 0.5); anchor: center; align: center; size: 15.5; weight: 700; color: if(kb_tab == t, minthi, ink); opacity: if(kb_tab == t, 100%, 72%); family: "Space Grotesk" } }
+                zone box kb_tab_hit.$t { at: tx_c, kb.taby; size: 215 * pw, 28 * pu; corner: 12 * pu; cursor: pointer; label: pick(t, "Existing shortcuts", "Create custom shortcut") }
+                on press kb_tab_hit.$t { emit kb_tab_set(t) }
+            }
+
+            //  ── Scrollable content area below tabs ──
+            let kb.vy = sby + 38 * pu
+            let kb.vh = set.h - 38
             let kb.n = max(1, kb_rows.count)
-            let kb.rh = 26 * pu                                         // a row
-            let kb.h1 = 12 * pu + kb.n * kb.rh                          // the list's card
-            let kb.t1 = sby                                             // its top: the page starts with it
-            let kb.t2 = kb.t1 + kb.h1 + 30 * pu                         // the editor's top (its name, CHANGE, 13 above it)
+            let kb.rh = 26 * pu
+            let kb.h1 = 12 * pu + kb.n * kb.rh
+            let kb.t1 = kb.vy
+            let kb.t2 = kb.t1 + kb.h1 + 30 * pu
             let kb.h2 = if(kb_sel >= 0, 118, 54) * pu
-            let kb.xr = spx + 424 * pw                                  // the right end of a row
-            //  The page scrolls inside the panel, as the other long pages do: the list, then the editor (taller while a row is in edit), then
-            //  the line under it. `kb.h` is all of it, in units; `kb.off` is how far it has gone up, in whole pixels.
-            let kb.h = 12 + kb.n * 26 + 30 + if(kb_sel >= 0, 118, 54) + 34
-            let kb.sc = clamp(kb_scroll, 0, max(0, kb.h - set.h))
+            let kb.h_short = 12 + kb.n * 26 + 30 + if(kb_sel >= 0, 118, 54) + 34
+
+            //  Tab 1 heights
+            let kb.is_cmd = if(kb_cat == 6, 1, 0)
+            let kb.pick_n = kb_picks.count
+            let kb.pick_rows = if(kb.is_cmd > 0.5, 0, max(1, floor((kb.pick_n + 2) / 3)))
+            let kb.act_h = if(kb.is_cmd > 0.5, 76, kb.pick_rows * 30 + if(kb_cat == 0, 34, 4))
+            let kb.b_h = 18 + 30 + 18 + kb.act_h + 14 + 34 + 22 + 34 + 14
+            let kb.cn = max(1, kb_custom.count)
+            let kb.c_h = 16 + kb.cn * 32
+            let kb.h_create = kb.b_h + 32 + kb.c_h + 24
+
+            let kb.h = if(kb_tab == 0, kb.h_short, kb.h_create)
+            let kb.sc = clamp(kb_scroll, 0, max(0, kb.h - kb.vh))
             let kb.off = floor(kb.sc * pu + 0.5)
-            let kb.top = sby + kb.off                                   // what is at the top of the view and at its foot, in the page's own y
-            let kb.bot = sby + kb.off + set.h * pu
-            clip box { at: spx + 224 * pw, sby + set.h / 2 * pu; size: 456 * pw, set.h * pu }
-            zone box kb_wheel { at: spx + 219 * pw, sby + set.h / 2 * pu; size: 446 * pw, set.h * pu; active: set_pgy > 0.5 }
-            on scroll kb_wheel { kb_scroll_to = clamp(kb_scroll_to - wheel * 44, 0, max(0, kb.h - set.h)) }
-            //  The same keys, for while the walk holds the keyboard: a page down and a page up.
-            on scroll_down while panel == settings and set_page == pg_keys and scroll_pick != 0 and scroll_pick != 2 { kb_scroll_to = clamp(kb_scroll_to + 320, 0, max(0, kb.h - set.h)) }
-            on scroll_up while panel == settings and set_page == pg_keys and scroll_pick != 0 and scroll_pick != 2 { kb_scroll_to = clamp(kb_scroll_to - 320, 0, max(0, kb.h - set.h)) }
+            let kb.top = kb.vy + kb.off
+            let kb.bot = kb.vy + kb.off + kb.vh * pu
+
+            clip box { at: spx + 224 * pw, kb.vy + kb.vh / 2 * pu; size: 456 * pw, kb.vh * pu }
+            zone box kb_wheel { at: spx + 219 * pw, kb.vy + kb.vh / 2 * pu; size: 446 * pw, kb.vh * pu; active: set_pgy > 0.5 }
+            on scroll kb_wheel { kb_scroll_to = clamp(kb_scroll_to - wheel * 44, 0, max(0, kb.h - kb.vh)) }
+            on scroll_down while panel == settings and set_page == pg_keys and scroll_pick != 0 and scroll_pick != 2 { kb_scroll_to = clamp(kb_scroll_to + 320, 0, max(0, kb.h - kb.vh)) }
+            on scroll_up while panel == settings and set_page == pg_keys and scroll_pick != 0 and scroll_pick != 2 { kb_scroll_to = clamp(kb_scroll_to - 320, 0, max(0, kb.h - kb.vh)) }
+
+            //  ════════════════════════════════════════════════════════════════════
+            //  TAB 0: EXISTING SIDR SHORTCUTS
+            //  ════════════════════════════════════════════════════════════════════
             group {
-            move: 0, -kb.off
+                show: kb_tab == 0
+                move: 0, -kb.off
 
-            //  Card one: the list.
-            //  Obsidian: a solid plate a step lighter than the shell, with a small tight shadow, in place of the veil.
-            body { color: mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k); opacity: (obs) * (1 - dd_k); border: 2.4 * pu * dd_k, ink; shadow: 0, 2 * pu, 7 * pu, 40% * (1 - dd_k), #000000; show: obs > 0.004; box { at: spx + 219 * pw, (kb.t1 + kb.h1 / 2) * 1; size: 438 * pw, kb.h1; corner: 14 * pu } }
-            DdCard(spx + 219 * pw, (kb.t1 + kb.h1 / 2) * 1, 438 * pw, kb.h1, 345.5, mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k), (obs) * dd_k, pu) { show: dd_k > 0.004 and (obs > 0.004) }      // Doodle: the hand-drawn card
-            box { at: spx + 219 * pw, kb.t1 + kb.h1 / 2; size: 438 * pw, kb.h1; corner: 14 * pu; color: obsidian; opacity: card_fill * (1 - obs) }      // the card's deeper backing (see `card_fill`)
-            box { at: spx + 219 * pw, kb.t1 + kb.h1 / 2; size: 438 * pw, kb.h1; corner: 14 * pu; color: ink; opacity: (veil) * (1 - obs) }
-            box { at: spx + 219 * pw, kb.t1 + kb.h1 / 2; size: 438 * pw, kb.h1; corner: 14 * pu; stroke: 1 * pu; color: ink; opacity: hair * (1 - dd_k) }
-            group { scale: rs; pivot: floor(spx + 219 * pw + 0.5), floor(kb.t1 + kb.h1 / 2 + 0.5); text "No keybinds found in this window manager's file" { at: floor(spx + 219 * pw + 0.5), floor(kb.t1 + kb.h1 / 2 + 0.5); anchor: center; align: center; size: 15.5; color: faint; family: "Space Grotesk"; show: not kb_ok } }
+                body { color: mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k); opacity: (obs) * (1 - dd_k); border: 2.4 * pu * dd_k, ink; shadow: 0, 2 * pu, 7 * pu, 40% * (1 - dd_k), #000000; show: obs > 0.004; box { at: spx + 219 * pw, (kb.t1 + kb.h1 / 2) * 1; size: 438 * pw, kb.h1; corner: kb.r14 } }
+                DdCard(spx + 219 * pw, (kb.t1 + kb.h1 / 2) * 1, 438 * pw, kb.h1, 345.5, mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k), (obs) * dd_k, pu) { show: dd_k > 0.004 and (obs > 0.004) }
+                box { at: spx + 219 * pw, kb.t1 + kb.h1 / 2; size: 438 * pw, kb.h1; corner: kb.r14; color: obsidian; opacity: card_fill * (1 - obs) }
+                box { at: spx + 219 * pw, kb.t1 + kb.h1 / 2; size: 438 * pw, kb.h1; corner: kb.r14; color: ink; opacity: (veil) * (1 - obs) }
+                box { at: spx + 219 * pw, kb.t1 + kb.h1 / 2; size: 438 * pw, kb.h1; corner: kb.r14; stroke: 1 * pu; color: ink; opacity: hair * (1 - dd_k) }
+                group { scale: rs; pivot: floor(spx + 219 * pw + 0.5), floor(kb.t1 + kb.h1 / 2 + 0.5); text "No keybinds found in this window manager's file" { at: floor(spx + 219 * pw + 0.5), floor(kb.t1 + kb.h1 / 2 + 0.5); anchor: center; align: center; size: 15.5; color: faint; family: "Space Grotesk"; show: not kb_ok } }
 
-            //  The row in edit: one lit plate that travels from row to row (`kb_gy`, a spring), the accent glowing under it.
-            let kb.base = mix(obsidian, dd_cream, dd_k)                 // what a keycap is cut from: the shell's dark tint (the paper, on the Doodle)
-            let kb.gy = kb.t1 + 6 * pu + kb_gy * kb.rh + kb.rh / 2
-            body { color: mint; opacity: 22% * kb_gk; shadow: 0, 0, 16 * pu, 60% * kb_gk * (1 - dd_k), mint; show: kb_gk > 0.004; box { at: spx + 219 * pw, kb.gy; size: 426 * pw, 24 * pu; corner: 9 * pu } }
-            box { at: spx + 219 * pw, kb.gy; size: 426 * pw, 24 * pu; corner: 9 * pu; stroke: 1.2 * pu; color: mint; opacity: 65% * kb_gk }
+                let kb.gy = kb.t1 + 6 * pu + kb_gy * kb.rh + kb.rh / 2
+                body { color: mint; opacity: 22% * kb_gk; shadow: 0, 0, 16 * pu, 60% * kb_gk * (1 - dd_k), mint; show: kb_gk > 0.004; box { at: spx + 219 * pw, kb.gy; size: 426 * pw, 24 * pu; corner: 9 * pu } }
+                box { at: spx + 219 * pw, kb.gy; size: 426 * pw, 24 * pu; corner: 9 * pu; stroke: 1.2 * pu; color: mint; opacity: 65% * kb_gk }
 
-            //  The rows. They come in one after another as the page opens (`kbi.e`, off the page's own spring); the pointer lifts a row's keys off
-            //  their shadow and a press pushes them down; while one row is in edit the others step back.
-            repeat i in 0..24 {
-                let kbi.y = kb.t1 + 6 * pu + i * kb.rh + kb.rh / 2
-                let kbi.e = clamp(set_pgy * 2.6 - i * 0.13, 0, 1)
-                let kbi.on = if(kb_sel == i, 1, 0)
-                let kbi.up = 1.6 * pu * (kb_hit.$i.hover + kbi.on * (1 - kb_hit.$i.hover)) * (1 - kb_hit.$i.pressed)
-                group {
-                    show: kb_rows.count > i
-                    opacity: kbi.e * (1 - 0.5 * kb_gk * (1 - kbi.on))
-                    move: (1 - kbi.e) * 30 * pu, 0
-                    box { at: spx + 219 * pw, kbi.y - kb.rh / 2; size: 406 * pw, 1; color: ink; opacity: 7% * (1 - kb_gk); show: i > 0 }
-                    box { at: spx + 219 * pw, kbi.y; size: 426 * pw, 24 * pu; corner: 9 * pu; color: mint; opacity: 10% * kb_hit.$i.hover * (1 - kbi.on) }
-                    box { at: spx + 8 * pw, kbi.y; size: 3 * pu, (3 + 11 * kb_hit.$i.hover + 11 * kbi.on * (1 - kb_hit.$i.hover)) * pu; corner: 1.5 * pu; color: mint; opacity: kb_hit.$i.hover + kbi.on * (1 - kb_hit.$i.hover) }
-                    group { scale: rs; pivot: floor(spx + 16 * pw + 0.5), floor(kbi.y + 0.5); move: 5 * pu * kb_hit.$i.hover, 0; text kb_rows.$i.name { at: floor(spx + 16 * pw + 0.5), floor(kbi.y + 0.5); anchor: left center; size: 16; weight: 600; width: (220 * pw) / rs; lines: 1; color: mix(ink, mint, kbi.on); family: "Space Grotesk" } }
-                    //  The keys, as caps (up to four: the modifiers and the key, the key itself in the accent): a dark lip under each, and its top above it.
-                    box { at: kb.xr - kb_rows.$i.rd * pu, kbi.y + 1.6 * pu; size: kb_rows.$i.wd * pu, 17 * pu; corner: 6 * pu; color: #000000; opacity: 42% * (1 - dd_k); show: kb_rows.$i.wd > 0 }
+                repeat i in 0..24 {
+                    let kbi.y = kb.t1 + 6 * pu + i * kb.rh + kb.rh / 2
+                    let kbi.e = clamp(set_pgy * 2.6 - i * 0.1, 0, 1)
+                    let kbi.on = if(kb_sel == i, 1, 0)
+                    let kbi.up = 1.6 * pu * (kb_hit.$i.hover + kbi.on * (1 - kb_hit.$i.hover)) * (1 - kb_hit.$i.pressed)
                     group {
-                        move: 0, 0 - kbi.up
-                        show: kb_rows.$i.wd > 0
-                        box { at: kb.xr - kb_rows.$i.rd * pu, kbi.y; size: kb_rows.$i.wd * pu, 17 * pu; corner: 6 * pu; color: if(1 > 0, mint, mix(kb.base, ink, 0.24)); opacity: 96% }
-                        box { at: kb.xr - kb_rows.$i.rd * pu, kbi.y; size: kb_rows.$i.wd * pu, 17 * pu; corner: 6 * pu; stroke: 1 * pu; color: if(1 > 0, #ffffff, ink); opacity: if(1 > 0, 38%, 20% + 30% * kbi.on) }
-                        group { scale: rs; pivot: floor(kb.xr - kb_rows.$i.rd * pu + 0.5), floor(kbi.y + 0.5); text kb_rows.$i.d { at: floor(kb.xr - kb_rows.$i.rd * pu + 0.5), floor(kbi.y + 0.5); anchor: center; align: center; size: 14.5; weight: 700; color: if(1 > 0, kb.base, ink); family: "Space Grotesk" } }
+                        show: kb_rows.count > i
+                        opacity: kbi.e * (1 - 0.5 * kb_gk * (1 - kbi.on))
+                        move: (1 - kbi.e) * 24 * pu, 0
+                        box { at: spx + 219 * pw, kbi.y - kb.rh / 2; size: 406 * pw, 1; color: ink; opacity: 7% * (1 - kb_gk); show: i > 0 }
+                        box { at: spx + 219 * pw, kbi.y; size: 426 * pw, 24 * pu; corner: 9 * pu; color: mint; opacity: 10% * kb_hit.$i.hover * (1 - kbi.on) }
+                        box { at: spx + 8 * pw, kbi.y; size: 3 * pu, (3 + 11 * kb_hit.$i.hover + 11 * kbi.on * (1 - kb_hit.$i.hover)) * pu; corner: 1.5 * pu; color: mint; opacity: kb_hit.$i.hover + kbi.on * (1 - kb_hit.$i.hover) }
+                        group { scale: rs; pivot: floor(spx + 16 * pw + 0.5), floor(kbi.y + 0.5); move: 5 * pu * kb_hit.$i.hover, 0; text kb_rows.$i.name { at: floor(spx + 16 * pw + 0.5), floor(kbi.y + 0.5); anchor: left center; size: 16; weight: 600; width: (220 * pw) / rs; lines: 1; color: mix(ink, mint, kbi.on); family: "Space Grotesk" } }
+                        box { at: kb.xr - kb_rows.$i.rd * pu, kbi.y + 1.6 * pu; size: kb_rows.$i.wd * pu, 17 * pu; corner: 6 * pu; color: #000000; opacity: 42% * (1 - dd_k); show: kb_rows.$i.wd > 0 }
+                        group {
+                            move: 0, 0 - kbi.up; show: kb_rows.$i.wd > 0
+                            box { at: kb.xr - kb_rows.$i.rd * pu, kbi.y; size: kb_rows.$i.wd * pu, 17 * pu; corner: 6 * pu; color: mint; opacity: 96% }
+                            box { at: kb.xr - kb_rows.$i.rd * pu, kbi.y; size: kb_rows.$i.wd * pu, 17 * pu; corner: 6 * pu; stroke: 1 * pu; color: #ffffff; opacity: 38% }
+                            group { scale: rs; pivot: floor(kb.xr - kb_rows.$i.rd * pu + 0.5), floor(kbi.y + 0.5); text kb_rows.$i.d { at: floor(kb.xr - kb_rows.$i.rd * pu + 0.5), floor(kbi.y + 0.5); anchor: center; align: center; size: 14.5; weight: 700; color: kb.base; family: "Space Grotesk" } }
+                        }
+                        box { at: kb.xr - kb_rows.$i.rc * pu, kbi.y + 1.6 * pu; size: kb_rows.$i.wc * pu, 17 * pu; corner: 6 * pu; color: #000000; opacity: 42% * (1 - dd_k); show: kb_rows.$i.wc > 0 }
+                        group {
+                            move: 0, 0 - kbi.up; show: kb_rows.$i.wc > 0
+                            box { at: kb.xr - kb_rows.$i.rc * pu, kbi.y; size: kb_rows.$i.wc * pu, 17 * pu; corner: 6 * pu; color: if(kb_rows.$i.wd == 0, mint, mix(kb.base, ink, 0.24)); opacity: 96% }
+                            box { at: kb.xr - kb_rows.$i.rc * pu, kbi.y; size: kb_rows.$i.wc * pu, 17 * pu; corner: 6 * pu; stroke: 1 * pu; color: if(kb_rows.$i.wd == 0, #ffffff, ink); opacity: if(kb_rows.$i.wd == 0, 38%, 20% + 30% * kbi.on) }
+                            group { scale: rs; pivot: floor(kb.xr - kb_rows.$i.rc * pu + 0.5), floor(kbi.y + 0.5); text kb_rows.$i.c { at: floor(kb.xr - kb_rows.$i.rc * pu + 0.5), floor(kbi.y + 0.5); anchor: center; align: center; size: 14.5; weight: 700; color: if(kb_rows.$i.wd == 0, kb.base, ink); family: "Space Grotesk" } }
+                        }
+                        box { at: kb.xr - kb_rows.$i.rb * pu, kbi.y + 1.6 * pu; size: kb_rows.$i.wb * pu, 17 * pu; corner: 6 * pu; color: #000000; opacity: 42% * (1 - dd_k); show: kb_rows.$i.wb > 0 }
+                        group {
+                            move: 0, 0 - kbi.up; show: kb_rows.$i.wb > 0
+                            box { at: kb.xr - kb_rows.$i.rb * pu, kbi.y; size: kb_rows.$i.wb * pu, 17 * pu; corner: 6 * pu; color: if(kb_rows.$i.wc == 0, mint, mix(kb.base, ink, 0.24)); opacity: 96% }
+                            box { at: kb.xr - kb_rows.$i.rb * pu, kbi.y; size: kb_rows.$i.wb * pu, 17 * pu; corner: 6 * pu; stroke: 1 * pu; color: if(kb_rows.$i.wc == 0, #ffffff, ink); opacity: if(kb_rows.$i.wc == 0, 38%, 20% + 30% * kbi.on) }
+                            group { scale: rs; pivot: floor(kb.xr - kb_rows.$i.rb * pu + 0.5), floor(kbi.y + 0.5); text kb_rows.$i.b { at: floor(kb.xr - kb_rows.$i.rb * pu + 0.5), floor(kbi.y + 0.5); anchor: center; align: center; size: 14.5; weight: 700; color: if(kb_rows.$i.wc == 0, kb.base, ink); family: "Space Grotesk" } }
+                        }
+                        box { at: kb.xr - kb_rows.$i.ra * pu, kbi.y + 1.6 * pu; size: kb_rows.$i.wa * pu, 17 * pu; corner: 6 * pu; color: #000000; opacity: 42% * (1 - dd_k); show: kb_rows.$i.wa > 0 }
+                        group {
+                            move: 0, 0 - kbi.up; show: kb_rows.$i.wa > 0
+                            box { at: kb.xr - kb_rows.$i.ra * pu, kbi.y; size: kb_rows.$i.wa * pu, 17 * pu; corner: 6 * pu; color: if(kb_rows.$i.wb == 0, mint, mix(kb.base, ink, 0.24)); opacity: 96% }
+                            box { at: kb.xr - kb_rows.$i.ra * pu, kbi.y; size: kb_rows.$i.wa * pu, 17 * pu; corner: 6 * pu; stroke: 1 * pu; color: if(kb_rows.$i.wb == 0, #ffffff, ink); opacity: if(kb_rows.$i.wb == 0, 38%, 20% + 30% * kbi.on) }
+                            group { scale: rs; pivot: floor(kb.xr - kb_rows.$i.ra * pu + 0.5), floor(kbi.y + 0.5); text kb_rows.$i.a { at: floor(kb.xr - kb_rows.$i.ra * pu + 0.5), floor(kbi.y + 0.5); anchor: center; align: center; size: 14.5; weight: 700; color: if(kb_rows.$i.wb == 0, kb.base, ink); family: "Space Grotesk" } }
+                        }
+                        group { scale: rs; pivot: floor(kb.xr + 0.5), floor(kbi.y + 0.5); text "No key yet" { at: floor(kb.xr + 0.5), floor(kbi.y + 0.5); anchor: right center; align: right; size: 14.5; color: faint; family: "Space Grotesk"; show: kb_rows.$i.nokey } }
+                        ellipse { at: kb.xr - (kb_rows.$i.ra + kb_rows.$i.wa / 2 + 9) * pu, kbi.y; radius: 2.4 * pu; color: mint; show: kb_rows.$i.chg }
                     }
-                    box { at: kb.xr - kb_rows.$i.rc * pu, kbi.y + 1.6 * pu; size: kb_rows.$i.wc * pu, 17 * pu; corner: 6 * pu; color: #000000; opacity: 42% * (1 - dd_k); show: kb_rows.$i.wc > 0 }
-                    group {
-                        move: 0, 0 - kbi.up
-                        show: kb_rows.$i.wc > 0
-                        box { at: kb.xr - kb_rows.$i.rc * pu, kbi.y; size: kb_rows.$i.wc * pu, 17 * pu; corner: 6 * pu; color: if(kb_rows.$i.wd == 0, mint, mix(kb.base, ink, 0.24)); opacity: 96% }
-                        box { at: kb.xr - kb_rows.$i.rc * pu, kbi.y; size: kb_rows.$i.wc * pu, 17 * pu; corner: 6 * pu; stroke: 1 * pu; color: if(kb_rows.$i.wd == 0, #ffffff, ink); opacity: if(kb_rows.$i.wd == 0, 38%, 20% + 30% * kbi.on) }
-                        group { scale: rs; pivot: floor(kb.xr - kb_rows.$i.rc * pu + 0.5), floor(kbi.y + 0.5); text kb_rows.$i.c { at: floor(kb.xr - kb_rows.$i.rc * pu + 0.5), floor(kbi.y + 0.5); anchor: center; align: center; size: 14.5; weight: 700; color: if(kb_rows.$i.wd == 0, kb.base, ink); family: "Space Grotesk" } }
-                    }
-                    box { at: kb.xr - kb_rows.$i.rb * pu, kbi.y + 1.6 * pu; size: kb_rows.$i.wb * pu, 17 * pu; corner: 6 * pu; color: #000000; opacity: 42% * (1 - dd_k); show: kb_rows.$i.wb > 0 }
-                    group {
-                        move: 0, 0 - kbi.up
-                        show: kb_rows.$i.wb > 0
-                        box { at: kb.xr - kb_rows.$i.rb * pu, kbi.y; size: kb_rows.$i.wb * pu, 17 * pu; corner: 6 * pu; color: if(kb_rows.$i.wc == 0, mint, mix(kb.base, ink, 0.24)); opacity: 96% }
-                        box { at: kb.xr - kb_rows.$i.rb * pu, kbi.y; size: kb_rows.$i.wb * pu, 17 * pu; corner: 6 * pu; stroke: 1 * pu; color: if(kb_rows.$i.wc == 0, #ffffff, ink); opacity: if(kb_rows.$i.wc == 0, 38%, 20% + 30% * kbi.on) }
-                        group { scale: rs; pivot: floor(kb.xr - kb_rows.$i.rb * pu + 0.5), floor(kbi.y + 0.5); text kb_rows.$i.b { at: floor(kb.xr - kb_rows.$i.rb * pu + 0.5), floor(kbi.y + 0.5); anchor: center; align: center; size: 14.5; weight: 700; color: if(kb_rows.$i.wc == 0, kb.base, ink); family: "Space Grotesk" } }
-                    }
-                    box { at: kb.xr - kb_rows.$i.ra * pu, kbi.y + 1.6 * pu; size: kb_rows.$i.wa * pu, 17 * pu; corner: 6 * pu; color: #000000; opacity: 42% * (1 - dd_k); show: kb_rows.$i.wa > 0 }
-                    group {
-                        move: 0, 0 - kbi.up
-                        show: kb_rows.$i.wa > 0
-                        box { at: kb.xr - kb_rows.$i.ra * pu, kbi.y; size: kb_rows.$i.wa * pu, 17 * pu; corner: 6 * pu; color: if(kb_rows.$i.wb == 0, mint, mix(kb.base, ink, 0.24)); opacity: 96% }
-                        box { at: kb.xr - kb_rows.$i.ra * pu, kbi.y; size: kb_rows.$i.wa * pu, 17 * pu; corner: 6 * pu; stroke: 1 * pu; color: if(kb_rows.$i.wb == 0, #ffffff, ink); opacity: if(kb_rows.$i.wb == 0, 38%, 20% + 30% * kbi.on) }
-                        group { scale: rs; pivot: floor(kb.xr - kb_rows.$i.ra * pu + 0.5), floor(kbi.y + 0.5); text kb_rows.$i.a { at: floor(kb.xr - kb_rows.$i.ra * pu + 0.5), floor(kbi.y + 0.5); anchor: center; align: center; size: 14.5; weight: 700; color: if(kb_rows.$i.wb == 0, kb.base, ink); family: "Space Grotesk" } }
-                    }
-                    //  An action with no key yet (its file has no line for it): pressed, it gets one like any other row.
-                    group { scale: rs; pivot: floor(kb.xr + 0.5), floor(kbi.y + 0.5); text "No key yet" { at: floor(kb.xr + 0.5), floor(kbi.y + 0.5); anchor: right center; align: right; size: 14.5; color: faint; family: "Space Grotesk"; show: kb_rows.$i.nokey } }
-                    //  A bind that is not the one the shell ships with: a dot before its keys.
-                    ellipse { at: kb.xr - (kb_rows.$i.ra + kb_rows.$i.wa / 2 + 9) * pu, kbi.y; radius: 2.4 * pu; color: mint; show: kb_rows.$i.chg }
+                    zone box kb_hit.$i { at: spx + 219 * pw, kbi.y; size: 430 * pw, 24 * pu; corner: 9 * pu; cursor: pointer; active: kb_tab == 0 and kb_rows.count > i and set_pgy > 0.5 and kbi.y > kb.top and kbi.y < kb.bot }
+                    on scroll kb_hit.$i { kb_scroll_to = clamp(kb_scroll_to - wheel * 44, 0, max(0, kb.h - kb.vh)) }
+                    on press kb_hit.$i { emit kb_select(i); kb_scroll_to = max(0, kb.h_short - kb.vh) }
                 }
-                zone box kb_hit.$i { at: spx + 219 * pw, kbi.y; size: 430 * pw, 24 * pu; corner: 9 * pu; cursor: pointer; active: kb_rows.count > i and set_pgy > 0.5 and kbi.y > kb.top and kbi.y < kb.bot }
-                on scroll kb_hit.$i { kb_scroll_to = clamp(kb_scroll_to - wheel * 44, 0, max(0, kb.h - set.h)) }
-                //  The editor opens under the list: the page goes down to it, so its keys and Save are in view (the row stays lit in the list).
-                on press kb_hit.$i { emit kb_select(i); kb_scroll_to = max(0, 12 + kb.n * 26 + 30 + 118 + 34 - set.h) }
+
+                //  Editor card (CHANGE)
+                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.t2 - 13 * pu + 0.5); text "CHANGE" { at: floor(spx + 14 * pw + 0.5), floor(kb.t2 - 13 * pu + 0.5); anchor: left center; size: 16; weight: 700; color: faint; family: "Space Grotesk" } }
+                body { color: mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k); opacity: (obs) * (1 - dd_k); border: 2.4 * pu * dd_k, ink; shadow: 0, 2 * pu, 7 * pu, 40% * (1 - dd_k), #000000; show: obs > 0.004; box { at: spx + 219 * pw, kb.t2 + kb.h2 / 2; size: 438 * pw, kb.h2; corner: kb.r14 } }
+                DdCard(spx + 219 * pw, kb.t2 + kb.h2 / 2, 438 * pw, kb.h2, 555.5, mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k), (obs) * dd_k, pu) { show: dd_k > 0.004 and (obs > 0.004) }
+                box { at: spx + 219 * pw, kb.t2 + kb.h2 / 2; size: 438 * pw, kb.h2; corner: kb.r14; color: obsidian; opacity: card_fill * (1 - obs) }
+                box { at: spx + 219 * pw, kb.t2 + kb.h2 / 2; size: 438 * pw, kb.h2; corner: kb.r14; color: ink; opacity: (veil) * (1 - obs) }
+                box { at: spx + 219 * pw, kb.t2 + kb.h2 / 2; size: 438 * pw, kb.h2; corner: kb.r14; stroke: 1 * pu; color: ink; opacity: hair * (1 - dd_k) }
+                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.t2 + 27 * pu + 0.5); text "Press a row to change its keys" { at: floor(spx + 14 * pw + 0.5), floor(kb.t2 + 27 * pu + 0.5); anchor: left center; size: 15.5; color: faint; family: "Space Grotesk"; show: kb_sel < 0 } }
+                group {
+                    show: kb_sel >= 0
+                    group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.t2 + 24 * pu + 0.5); text kb_name { at: floor(spx + 14 * pw + 0.5), floor(kb.t2 + 24 * pu + 0.5); anchor: left center; size: 16.5; weight: 700; width: (410 * pw) / rs; lines: 1; color: ink; family: "Space Grotesk" } }
+                    let kbe.s = mod(kb_mod, 2)
+                    let kbe.h = mod(floor(kb_mod / 2), 2)
+                    let kbe.c = mod(floor(kb_mod / 4), 2)
+                    let kbe.a = mod(floor(kb_mod / 8), 2)
+                    let kbe.x2 = kbe.s * 70
+                    let kbe.x3 = kbe.x2 + kbe.h * 64
+                    let kbe.x4 = kbe.x3 + kbe.c * 56
+                    let kbe.x5 = kbe.x4 + kbe.a * 50
+                    let kbe.lit = if(kb_cap, 30% + 26% * sin(time * 200), 0%) * if(kb_dirty, 0, 1) + if(kb_dirty, 85%, 0%)
+                    group { show: kbe.s > 0.5; box { from: spx + 14 * pw, kb.t2 + 40 * pu; size: 64 * pu, 28 * pu; corner: kb.r8; color: mix(kb.base, ink, 0.26); stroke: 1.4 * pu; opacity: 96% }; group { scale: rs; pivot: floor(spx + 46 * pw + 0.5), floor(kb.t2 + 54 * pu + 0.5); text "Super" { at: floor(spx + 46 * pw + 0.5), floor(kb.t2 + 54 * pu + 0.5); anchor: center; size: 17; weight: 700; color: ink; family: "Space Grotesk" } } }
+                    group { show: kbe.h > 0.5; box { from: spx + 14 * pw + kbe.x2 * pu, kb.t2 + 40 * pu; size: 58 * pu, 28 * pu; corner: kb.r8; color: mix(kb.base, ink, 0.26); opacity: 96% }; group { scale: rs; pivot: floor(spx + 14 * pw + (kbe.x2 + 29) * pu + 0.5), floor(kb.t2 + 54 * pu + 0.5); text "Shift" { at: floor(spx + 14 * pw + (kbe.x2 + 29) * pu + 0.5), floor(kb.t2 + 54 * pu + 0.5); anchor: center; size: 17; weight: 700; color: ink; family: "Space Grotesk" } } }
+                    group { show: kbe.c > 0.5; box { from: spx + 14 * pw + kbe.x3 * pu, kb.t2 + 40 * pu; size: 50 * pu, 28 * pu; corner: kb.r8; color: mix(kb.base, ink, 0.26); opacity: 96% }; group { scale: rs; pivot: floor(spx + 14 * pw + (kbe.x3 + 25) * pu + 0.5), floor(kb.t2 + 54 * pu + 0.5); text "Ctrl" { at: floor(spx + 14 * pw + (kbe.x3 + 25) * pu + 0.5), floor(kb.t2 + 54 * pu + 0.5); anchor: center; size: 17; weight: 700; color: ink; family: "Space Grotesk" } } }
+                    group { show: kbe.a > 0.5; box { from: spx + 14 * pw + kbe.x4 * pu, kb.t2 + 40 * pu; size: 44 * pu, 28 * pu; corner: kb.r8; color: mix(kb.base, ink, 0.26); opacity: 96% }; group { scale: rs; pivot: floor(spx + 14 * pw + (kbe.x4 + 22) * pu + 0.5), floor(kb.t2 + 54 * pu + 0.5); text "Alt" { at: floor(spx + 14 * pw + (kbe.x4 + 22) * pu + 0.5), floor(kb.t2 + 54 * pu + 0.5); anchor: center; size: 17; weight: 700; color: ink; family: "Space Grotesk" } } }
+                    group { show: kb_has; box { from: spx + 14 * pw + kbe.x5 * pu, kb.t2 + 40 * pu; size: kb_kw * pu, 28 * pu; corner: kb.r8; color: mint; opacity: 96% }; box { from: spx + 14 * pw + kbe.x5 * pu, kb.t2 + 40 * pu; size: kb_kw * pu, 28 * pu; corner: kb.r8; stroke: 1.4 * pu; color: mint; opacity: kbe.lit }; group { scale: rs; pivot: floor(spx + 14 * pw + (kbe.x5 + kb_kw / 2) * pu + 0.5), floor(kb.t2 + 54 * pu + 0.5); text kb_key { at: floor(spx + 14 * pw + (kbe.x5 + kb_kw / 2) * pu + 0.5), floor(kb.t2 + 54 * pu + 0.5); anchor: center; size: 17; weight: 700; color: kb.base; family: "Space Grotesk" } } }
+                    ellipse { at: kb.xr - 4 * pu, kb.t2 + 24 * pu; radius: 3.2 * pu; color: mint; opacity: 55% + 45% * sin(time * 200); show: kb_cap }
+                    group { scale: rs; pivot: floor(kb.xr - 13 * pu + 0.5), floor(kb.t2 + 24 * pu + 0.5); text "Listening" { at: floor(kb.xr - 13 * pu + 0.5), floor(kb.t2 + 24 * pu + 0.5); anchor: right center; align: right; size: 14; weight: 700; color: mint; family: "Space Grotesk"; show: kb_cap } }
+                    group { scale: rs; pivot: floor(kb.xr + 0.5), floor(kb.t2 + 54 * pu + 0.5); text pick(if(kb_dirty, 1, 0), "Press the new shortcut", "Save to keep it") { at: floor(kb.xr + 0.5), floor(kb.t2 + 54 * pu + 0.5); anchor: right center; align: right; size: 14.5; width: (170 * pw) / rs; lines: 1; color: if(kb_dirty, mint, faint); family: "Space Grotesk" } }
+
+                    box { from: spx + 14 * pw, kb.t2 + 78 * pu; size: 78 * pu, 26 * pu; corner: 13 * pu; color: mint; opacity: if(kb_dirty, 26% + 12% * kb_save_hit.hover, 8%) }
+                    PPillOutline((spx + 14 * pw) + 39 * pu, (kb.t2 + 78 * pu) + 13 * pu, 78 * pu, 26 * pu, 13 * pu, kb_save_hit.hover, clamp(3 * if(kb_dirty, 0.3, 0.08), 0, 1), pu)
+                    group { scale: rs; pivot: floor(spx + 53 * pw + 0.5), floor(kb.t2 + 91 * pu + 0.5); text "Save" { at: floor(spx + 53 * pw + 0.5), floor(kb.t2 + 91 * pu + 0.5); anchor: center; size: 15.5; weight: 600; color: mint; opacity: if(kb_dirty, 100%, 40%); family: "Space Grotesk" } }
+                    zone box kb_save_hit { from: spx + 14 * pw, kb.t2 + 78 * pu; size: 78 * pu, 26 * pu; corner: 13 * pu; cursor: pointer; active: kb_tab == 0 and kb_dirty and set_pgy > 0.5 and kb.t2 + 91 * pu < kb.bot and kb.t2 + 91 * pu > kb.top }
+                    on press kb_save_hit { emit kb_save }
+                    box { from: spx + 14 * pw + 84 * pu, kb.t2 + 78 * pu; size: 78 * pu, 26 * pu; corner: 13 * pu; color: ink; opacity: 8% + 10% * kb_reset_hit.hover }
+                    group { scale: rs; pivot: floor(spx + 14 * pw + 123 * pu + 0.5), floor(kb.t2 + 91 * pu + 0.5); text "Reset" { at: floor(spx + 14 * pw + 123 * pu + 0.5), floor(kb.t2 + 91 * pu + 0.5); anchor: center; size: 15.5; weight: 600; color: ink; opacity: 85%; family: "Space Grotesk" } }
+                    zone box kb_reset_hit { from: spx + 14 * pw + 84 * pu, kb.t2 + 78 * pu; size: 78 * pu, 26 * pu; corner: 13 * pu; cursor: pointer; active: kb_tab == 0 and kb_sel >= 0 and set_pgy > 0.5 and kb.t2 + 91 * pu < kb.bot and kb.t2 + 91 * pu > kb.top }
+                    on press kb_reset_hit { emit kb_reset }
+                    box { from: spx + 14 * pw + 168 * pu, kb.t2 + 78 * pu; size: 78 * pu, 26 * pu; corner: 13 * pu; color: ink; opacity: 8% + 10% * kb_cancel_hit.hover }
+                    group { scale: rs; pivot: floor(spx + 14 * pw + 207 * pu + 0.5), floor(kb.t2 + 91 * pu + 0.5); text "Cancel" { at: floor(spx + 14 * pw + 207 * pu + 0.5), floor(kb.t2 + 91 * pu + 0.5); anchor: center; size: 15.5; weight: 600; color: ink; opacity: 85%; family: "Space Grotesk" } }
+                    zone box kb_cancel_hit { from: spx + 14 * pw + 168 * pu, kb.t2 + 78 * pu; size: 78 * pu, 26 * pu; corner: 13 * pu; cursor: pointer; active: kb_tab == 0 and kb_sel >= 0 and set_pgy > 0.5 and kb.t2 + 91 * pu < kb.bot and kb.t2 + 91 * pu > kb.top }
+                    on press kb_cancel_hit { emit kb_cancel }
+                    box { from: spx + 14 * pw + 252 * pu, kb.t2 + 78 * pu; size: 78 * pu, 26 * pu; corner: 13 * pu; color: #ff6b6b; opacity: 10% + 16% * kb_delete_hit.hover }
+                    group { scale: rs; pivot: floor(spx + 14 * pw + 291 * pu + 0.5), floor(kb.t2 + 91 * pu + 0.5); text "Delete" { at: floor(spx + 14 * pw + 291 * pu + 0.5), floor(kb.t2 + 91 * pu + 0.5); anchor: center; size: 15.5; weight: 600; color: #ff6b6b; family: "Space Grotesk" } }
+                    zone box kb_delete_hit { from: spx + 14 * pw + 252 * pu, kb.t2 + 78 * pu; size: 78 * pu, 26 * pu; corner: 13 * pu; cursor: pointer; active: kb_tab == 0 and kb_sel >= 0 and set_pgy > 0.5 and kb.t2 + 91 * pu < kb.bot and kb.t2 + 91 * pu > kb.top }
+                    on press kb_delete_hit { emit kb_delete }
+                }
+                group {
+                    show: kb_sel < 0
+                    box { from: kb.xr - 140 * pu, kb.t2 + 14 * pu; size: 140 * pu, 26 * pu; corner: 13 * pu; color: if(kb_arm, #ff6b6b, mint); opacity: 12% + 14% * kb_defaults_hit.hover + 14% * if(kb_arm, 1, 0) }
+                    group { scale: rs; pivot: floor(kb.xr - 70 * pu + 0.5), floor(kb.t2 + 27 * pu + 0.5); text pick(if(kb_arm, 1, 0), "Reset to defaults", "Press again to reset") { at: floor(kb.xr - 70 * pu + 0.5), floor(kb.t2 + 27 * pu + 0.5); anchor: center; size: 15; weight: 600; color: if(kb_arm, #ff6b6b, mint); family: "Space Grotesk" } }
+                    zone box kb_defaults_hit { from: kb.xr - 140 * pu, kb.t2 + 14 * pu; size: 140 * pu, 26 * pu; corner: 13 * pu; cursor: pointer; active: kb_tab == 0 and kb_sel < 0 and set_pgy > 0.5 and kb.t2 + 27 * pu < kb.bot and kb.t2 + 27 * pu > kb.top }
+                    on press kb_defaults_hit { emit kb_defaults }
+                }
+                group { scale: rs; pivot: floor(kb.xr + 0.5), floor(kb.t2 + kb.h2 + 17 * pu + 0.5); text kb_msg { at: floor(kb.xr + 0.5), floor(kb.t2 + kb.h2 + 17 * pu + 0.5); anchor: right center; align: right; size: 14.5; width: (420 * pw) / rs; lines: 1; color: mint; family: "Space Grotesk" } }
             }
 
-            //  Card two: the editor, named CHANGE above it.
-            group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.t2 - 13 * pu + 0.5); text "CHANGE" { at: floor(spx + 14 * pw + 0.5), floor(kb.t2 - 13 * pu + 0.5); anchor: left center; size: 16; weight: 700; color: faint; family: "Space Grotesk" } }
-            //  Obsidian: a solid plate a step lighter than the shell, with a small tight shadow, in place of the veil.
-            body { color: mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k); opacity: (obs) * (1 - dd_k); border: 2.4 * pu * dd_k, ink; shadow: 0, 2 * pu, 7 * pu, 40% * (1 - dd_k), #000000; show: obs > 0.004; box { at: spx + 219 * pw, kb.t2 + kb.h2 / 2; size: 438 * pw, kb.h2; corner: 14 * pu } }
-            DdCard(spx + 219 * pw, kb.t2 + kb.h2 / 2, 438 * pw, kb.h2, 555.5, mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k), (obs) * dd_k, pu) { show: dd_k > 0.004 and (obs > 0.004) }      // Doodle: the hand-drawn card
-            box { at: spx + 219 * pw, kb.t2 + kb.h2 / 2; size: 438 * pw, kb.h2; corner: 14 * pu; color: obsidian; opacity: card_fill * (1 - obs) }      // the card's deeper backing (see `card_fill`)
-            box { at: spx + 219 * pw, kb.t2 + kb.h2 / 2; size: 438 * pw, kb.h2; corner: 14 * pu; color: ink; opacity: (veil) * (1 - obs) }
-            box { at: spx + 219 * pw, kb.t2 + kb.h2 / 2; size: 438 * pw, kb.h2; corner: 14 * pu; stroke: 1 * pu; color: ink; opacity: hair * (1 - dd_k) }
-            group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.t2 + 27 * pu + 0.5); text "Press a row to change its keys" { at: floor(spx + 14 * pw + 0.5), floor(kb.t2 + 27 * pu + 0.5); anchor: left center; size: 15.5; color: faint; family: "Space Grotesk"; show: kb_sel < 0 } }
+            //  ════════════════════════════════════════════════════════════════════
+            //  TAB 1: + CREATE & CUSTOM (BEGINNER NO-SCRIPT GUI BUILDER)
+            //  ════════════════════════════════════════════════════════════════════
             group {
-                show: kb_sel >= 0
-                //  Which one, and what the chips and the box now say.
-                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.t2 + 24 * pu + 0.5); text kb_name { at: floor(spx + 14 * pw + 0.5), floor(kb.t2 + 24 * pu + 0.5); anchor: left center; size: 16.5; weight: 700; width: (410 * pw) / rs; lines: 1; color: ink; family: "Space Grotesk" } }
-                //  The shortcut itself, as keys: what the row has, until one is pressed. The page listens from the moment a row is chosen (`kb_cap`):
-                //  the keys held with the one pressed are the modifiers (`kb_mod`), and each new press replaces the last. Save keeps it.
-                let kbe.s = mod(kb_mod, 2)
-                let kbe.h = mod(floor(kb_mod / 2), 2)
-                let kbe.c = mod(floor(kb_mod / 4), 2)
-                let kbe.a = mod(floor(kb_mod / 8), 2)
-                let kbe.x2 = kbe.s * 70
-                let kbe.x3 = kbe.x2 + kbe.h * 64
-                let kbe.x4 = kbe.x3 + kbe.c * 56
-                let kbe.x5 = kbe.x4 + kbe.a * 50
-                let kbe.lit = if(kb_cap, 30% + 26% * sin(time * 200), 0%) * if(kb_dirty, 0, 1) + if(kb_dirty, 85%, 0%)
-                group {
-                    show: kbe.s > 0.5
-                    box { from: spx + 14 * pw + (0) * pu, kb.t2 + 42.5 * pu; size: (64) * pu, 28 * pu; corner: 8 * pu; color: #000000; opacity: 45% * (1 - dd_k) }
-                    box { from: spx + 14 * pw + (0) * pu, kb.t2 + 40 * pu; size: (64) * pu, 28 * pu; corner: 8 * pu; color: mix(kb.base, ink, 0.26); opacity: 96% }
-                    box { from: spx + 14 * pw + (0) * pu, kb.t2 + 40 * pu; size: (64) * pu, 28 * pu; corner: 8 * pu; stroke: 1 * pu; color: ink; opacity: 24% }
-                    box { from: spx + 14 * pw + (0) * pu, kb.t2 + 40 * pu; size: (64) * pu, 28 * pu; corner: 8 * pu; stroke: 1.4 * pu; color: mint; opacity: kbe.lit }
-                    group { scale: rs; pivot: floor(spx + 14 * pw + (0) * pu + (64) * pu / 2 + 0.5), floor(kb.t2 + 54 * pu + 0.5); text "Super" { at: floor(spx + 14 * pw + (0) * pu + (64) * pu / 2 + 0.5), floor(kb.t2 + 54 * pu + 0.5); anchor: center; align: center; size: 17; weight: 700; color: ink; family: "Space Grotesk" } }
+                show: kb_tab == 1
+                move: 0, -kb.off
+
+                //  Builder card
+                body { color: mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k); opacity: (obs) * (1 - dd_k); border: 2.4 * pu * dd_k, ink; shadow: 0, 2 * pu, 7 * pu, 40% * (1 - dd_k), #000000; show: obs > 0.004; box { at: spx + 219 * pw, kb.vy + kb.b_h / 2 * pu; size: 438 * pw, kb.b_h * pu; corner: kb.r14 } }
+                box { at: spx + 219 * pw, kb.vy + kb.b_h / 2 * pu; size: 438 * pw, kb.b_h * pu; corner: kb.r14; color: obsidian; opacity: card_fill * (1 - obs) }
+                box { at: spx + 219 * pw, kb.vy + kb.b_h / 2 * pu; size: 438 * pw, kb.b_h * pu; corner: kb.r14; color: ink; opacity: (veil) * (1 - obs) }
+                box { at: spx + 219 * pw, kb.vy + kb.b_h / 2 * pu; size: 438 * pw, kb.b_h * pu; corner: kb.r14; stroke: 1 * pu; color: ink; opacity: hair * (1 - dd_k) }
+
+                //  Step 1: Category pills (App, Audio, Screen, Media, Window, Shell, Cmd)
+                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.vy + 13 * pu + 0.5); text "1 · WHAT SHOULD IT DO?" { at: floor(spx + 14 * pw + 0.5), floor(kb.vy + 13 * pu + 0.5); anchor: left center; size: 13.5; weight: 700; color: faint; family: "Space Grotesk" } }
+                let kb.cw = 58.5 * pw
+                repeat c in 0..7 {
+                    let cx = spx + (14 + c * 59.5) * pw + kb.cw / 2
+                    let cy = kb.vy + 35 * pu
+                    let con = if(kb_cat == c, 1, 0)
+                    box { at: cx, cy; size: kb.cw - 3 * pw, 24 * pu; corner: kb.r10; color: mix(ink, mint, con); opacity: if(con > 0.5, 24%, 7% + 8% * kb_cat_hit.$c.hover) }
+                    box { at: cx, cy; size: kb.cw - 3 * pw, 24 * pu; corner: kb.r10; stroke: 1.2 * pu; color: mix(ink, mint, con); opacity: if(con > 0.5, 70%, 14%) }
+                    group { scale: rs; pivot: floor(cx + 0.5), floor(cy + 0.5); text pick(c, "App", "Audio", "Screen", "Media", "Window", "Shell", "Cmd") { at: floor(cx + 0.5), floor(cy + 0.5); anchor: center; size: 13.5; weight: 700; color: if(con > 0.5, mint, ink); family: "Space Grotesk" } }
+                    zone box kb_cat_hit.$c { at: cx, cy; size: kb.cw, 26 * pu; corner: 10 * pu; cursor: pointer; active: kb_tab == 1 and set_pgy > 0.5 }
+                    on scroll kb_cat_hit.$c { kb_scroll_to = clamp(kb_scroll_to - wheel * 44, 0, max(0, kb.h - kb.vh)) }
+                    on press kb_cat_hit.$c { emit kb_cat_set(c) }
                 }
+
+                //  Step 2: Action / App picker
+                let kb.s2y = kb.vy + 61 * pu
+                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.s2y + 0.5); text pick(kb_cat, "2 · PICK AN APP (NO SCRIPTS NEEDED)", "2 · PICK AUDIO ACTION", "2 · PICK BRIGHTNESS ACTION", "2 · PICK MEDIA ACTION", "2 · PICK WINDOW ACTION", "2 · PICK SIDR ACTION", "2 · ENTER CUSTOM COMMAND") { at: floor(spx + 14 * pw + 0.5), floor(kb.s2y + 0.5); anchor: left center; size: 13.5; weight: 700; color: faint; family: "Space Grotesk" } }
+
+                //  Optional search box for Apps
                 group {
-                    show: kbe.h > 0.5
-                    box { from: spx + 14 * pw + (kbe.x2) * pu, kb.t2 + 42.5 * pu; size: (58) * pu, 28 * pu; corner: 8 * pu; color: #000000; opacity: 45% * (1 - dd_k) }
-                    box { from: spx + 14 * pw + (kbe.x2) * pu, kb.t2 + 40 * pu; size: (58) * pu, 28 * pu; corner: 8 * pu; color: mix(kb.base, ink, 0.26); opacity: 96% }
-                    box { from: spx + 14 * pw + (kbe.x2) * pu, kb.t2 + 40 * pu; size: (58) * pu, 28 * pu; corner: 8 * pu; stroke: 1 * pu; color: ink; opacity: 24% }
-                    box { from: spx + 14 * pw + (kbe.x2) * pu, kb.t2 + 40 * pu; size: (58) * pu, 28 * pu; corner: 8 * pu; stroke: 1.4 * pu; color: mint; opacity: kbe.lit }
-                    group { scale: rs; pivot: floor(spx + 14 * pw + (kbe.x2) * pu + (58) * pu / 2 + 0.5), floor(kb.t2 + 54 * pu + 0.5); text "Shift" { at: floor(spx + 14 * pw + (kbe.x2) * pu + (58) * pu / 2 + 0.5), floor(kb.t2 + 54 * pu + 0.5); anchor: center; align: center; size: 17; weight: 700; color: ink; family: "Space Grotesk" } }
+                    show: kb_cat == 0
+                    box { from: spx + 14 * pw, kb.s2y + 12 * pu; size: 410 * pw, 26 * pu; corner: kb.r8; color: deep; opacity: 52% }
+                    box { from: spx + 14 * pw, kb.s2y + 12 * pu; size: 410 * pw, 26 * pu; corner: kb.r8; stroke: 1 * pu; color: ink; opacity: 16% }
+                    group { scale: rs; pivot: floor(spx + 24 * pw + 0.5), floor(kb.s2y + 18 * pu + 0.5); input kb_app_q { at: floor(spx + 24 * pw + 0.5), floor(kb.s2y + 18 * pu + 0.5); width: (390 * pw) / rs; size: 14.5; color: ink; family: "Space Grotesk"; placeholder: "Filter installed apps (e.g. firefox, code, spotify)…" } }
                 }
+
+                //  3-column visual preset/app chips (up to 18 items)
+                let kb.grid_y = kb.s2y + if(kb_cat == 0, 44, 14) * pu
+                repeat p in 0..18 {
+                    let col = mod(p, 3)
+                    let row = floor(p / 3)
+                    let px = spx + (14 + col * 138) * pw + 66 * pw
+                    let py = kb.grid_y + row * 30 * pu + 12 * pu
+                    let pon = if(kb_pick_i == p, 1, 0)
+                    group {
+                        show: kb_cat != 6 and kb_picks.count > p
+                        box { at: px, py; size: 132 * pw, 25 * pu; corner: kb.r8; color: mix(ink, mint, pon); opacity: if(pon > 0.5, 22%, 6% + 8% * kb_pk_hit.$p.hover) }
+                        box { at: px, py; size: 132 * pw, 25 * pu; corner: kb.r8; stroke: 1.2 * pu; color: mix(ink, mint, pon); opacity: if(pon > 0.5, 78%, 14%) }
+                        group { scale: rs; pivot: floor(px + 0.5), floor(py + 0.5); text kb_picks.$p.label { at: floor(px + 0.5), floor(py + 0.5); anchor: center; align: center; size: 13.5; weight: 600; width: (122 * pw) / rs; lines: 1; color: if(pon > 0.5, mint, ink); family: "Space Grotesk" } }
+                    }
+                    zone box kb_pk_hit.$p { at: px, py; size: 134 * pw, 26 * pu; corner: 8 * pu; cursor: pointer; active: kb_tab == 1 and kb_cat != 6 and kb_picks.count > p and set_pgy > 0.5 }
+                    on scroll kb_pk_hit.$p { kb_scroll_to = clamp(kb_scroll_to - wheel * 44, 0, max(0, kb.h - kb.vh)) }
+                    on press kb_pk_hit.$p { emit kb_pick_set(p) }
+                }
+
+                //  Custom Command inputs (only when Cmd category selected)
                 group {
-                    show: kbe.c > 0.5
-                    box { from: spx + 14 * pw + (kbe.x3) * pu, kb.t2 + 42.5 * pu; size: (50) * pu, 28 * pu; corner: 8 * pu; color: #000000; opacity: 45% * (1 - dd_k) }
-                    box { from: spx + 14 * pw + (kbe.x3) * pu, kb.t2 + 40 * pu; size: (50) * pu, 28 * pu; corner: 8 * pu; color: mix(kb.base, ink, 0.26); opacity: 96% }
-                    box { from: spx + 14 * pw + (kbe.x3) * pu, kb.t2 + 40 * pu; size: (50) * pu, 28 * pu; corner: 8 * pu; stroke: 1 * pu; color: ink; opacity: 24% }
-                    box { from: spx + 14 * pw + (kbe.x3) * pu, kb.t2 + 40 * pu; size: (50) * pu, 28 * pu; corner: 8 * pu; stroke: 1.4 * pu; color: mint; opacity: kbe.lit }
-                    group { scale: rs; pivot: floor(spx + 14 * pw + (kbe.x3) * pu + (50) * pu / 2 + 0.5), floor(kb.t2 + 54 * pu + 0.5); text "Ctrl" { at: floor(spx + 14 * pw + (kbe.x3) * pu + (50) * pu / 2 + 0.5), floor(kb.t2 + 54 * pu + 0.5); anchor: center; align: center; size: 17; weight: 700; color: ink; family: "Space Grotesk" } }
+                    show: kb_cat == 6
+                    box { from: spx + 14 * pw, kb.s2y + 12 * pu; size: 410 * pw, 28 * pu; corner: kb.r8; color: deep; opacity: 52% }
+                    box { from: spx + 14 * pw, kb.s2y + 12 * pu; size: 410 * pw, 28 * pu; corner: kb.r8; stroke: 1 * pu; color: ink; opacity: 16% }
+                    group { scale: rs; pivot: floor(spx + 24 * pw + 0.5), floor(kb.s2y + 19 * pu + 0.5); input kb_cmd_in { at: floor(spx + 24 * pw + 0.5), floor(kb.s2y + 19 * pu + 0.5); width: (390 * pw) / rs; size: 14.5; color: ink; family: "Space Grotesk"; placeholder: "Command (e.g. alacritty -e htop)" } }
+                    box { from: spx + 14 * pw, kb.s2y + 46 * pu; size: 410 * pw, 26 * pu; corner: kb.r8; color: deep; opacity: 52% }
+                    box { from: spx + 14 * pw, kb.s2y + 46 * pu; size: 410 * pw, 26 * pu; corner: kb.r8; stroke: 1 * pu; color: ink; opacity: 16% }
+                    group { scale: rs; pivot: floor(spx + 24 * pw + 0.5), floor(kb.s2y + 52 * pu + 0.5); input kb_lbl_in { at: floor(spx + 24 * pw + 0.5), floor(kb.s2y + 52 * pu + 0.5); width: (390 * pw) / rs; size: 14.5; color: ink; family: "Space Grotesk"; placeholder: "Friendly name (optional, e.g. System Monitor)" } }
                 }
-                group {
-                    show: kbe.a > 0.5
-                    box { from: spx + 14 * pw + (kbe.x4) * pu, kb.t2 + 42.5 * pu; size: (44) * pu, 28 * pu; corner: 8 * pu; color: #000000; opacity: 45% * (1 - dd_k) }
-                    box { from: spx + 14 * pw + (kbe.x4) * pu, kb.t2 + 40 * pu; size: (44) * pu, 28 * pu; corner: 8 * pu; color: mix(kb.base, ink, 0.26); opacity: 96% }
-                    box { from: spx + 14 * pw + (kbe.x4) * pu, kb.t2 + 40 * pu; size: (44) * pu, 28 * pu; corner: 8 * pu; stroke: 1 * pu; color: ink; opacity: 24% }
-                    box { from: spx + 14 * pw + (kbe.x4) * pu, kb.t2 + 40 * pu; size: (44) * pu, 28 * pu; corner: 8 * pu; stroke: 1.4 * pu; color: mint; opacity: kbe.lit }
-                    group { scale: rs; pivot: floor(spx + 14 * pw + (kbe.x4) * pu + (44) * pu / 2 + 0.5), floor(kb.t2 + 54 * pu + 0.5); text "Alt" { at: floor(spx + 14 * pw + (kbe.x4) * pu + (44) * pu / 2 + 0.5), floor(kb.t2 + 54 * pu + 0.5); anchor: center; align: center; size: 17; weight: 700; color: ink; family: "Space Grotesk" } }
+
+                //  Step 3: Shortcut chooser (modifier chips + click-to-record key pill)
+                let kb.s3y = kb.s2y + (18 + kb.act_h) * pu
+                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.s3y + 0.5); text "3 · CHOOSE SHORTCUT KEY" { at: floor(spx + 14 * pw + 0.5), floor(kb.s3y + 0.5); anchor: left center; size: 13.5; weight: 700; color: faint; family: "Space Grotesk" } }
+                repeat m in 0..4 {
+                    let mb = pick(m, 1, 4, 8, 2)
+                    let mon = if(mod(floor(kb_new_mod / mb), 2) >= 1, 1, 0)
+                    let mx = spx + (14 + m * 56) * pw + 26 * pw
+                    let my = kb.s3y + 24 * pu
+                    box { at: mx, my; size: 50 * pw, 26 * pu; corner: kb.r8; color: mix(ink, mint, mon); opacity: if(mon > 0.5, 24%, 7% + 8% * kb_nm_hit.$m.hover) }
+                    box { at: mx, my; size: 50 * pw, 26 * pu; corner: kb.r8; stroke: 1.2 * pu; color: mix(ink, mint, mon); opacity: if(mon > 0.5, 75%, 16%) }
+                    group { scale: rs; pivot: floor(mx + 0.5), floor(my + 0.5); text pick(m, "Super", "Ctrl", "Alt", "Shift") { at: floor(mx + 0.5), floor(my + 0.5); anchor: center; size: 14; weight: 700; color: if(mon > 0.5, mint, ink); family: "Space Grotesk" } }
+                    zone box kb_nm_hit.$m { at: mx, my; size: 52 * pw, 28 * pu; corner: 8 * pu; cursor: pointer; active: kb_tab == 1 and set_pgy > 0.5 }
+                    on press kb_nm_hit.$m { emit kb_new_mod_tg(mb) }
                 }
-                group {
-                    show: kb_has
-                    box { from: spx + 14 * pw + (kbe.x5) * pu, kb.t2 + 42.5 * pu; size: (kb_kw) * pu, 28 * pu; corner: 8 * pu; color: #000000; opacity: 45% * (1 - dd_k) }
-                    box { from: spx + 14 * pw + (kbe.x5) * pu, kb.t2 + 40 * pu; size: (kb_kw) * pu, 28 * pu; corner: 8 * pu; color: mint; opacity: 96% }
-                    box { from: spx + 14 * pw + (kbe.x5) * pu, kb.t2 + 40 * pu; size: (kb_kw) * pu, 28 * pu; corner: 8 * pu; stroke: 1 * pu; color: #ffffff; opacity: 40% }
-                    box { from: spx + 14 * pw + (kbe.x5) * pu, kb.t2 + 40 * pu; size: (kb_kw) * pu, 28 * pu; corner: 8 * pu; stroke: 1.4 * pu; color: mint; opacity: kbe.lit }
-                    group { scale: rs; pivot: floor(spx + 14 * pw + (kbe.x5) * pu + (kb_kw) * pu / 2 + 0.5), floor(kb.t2 + 54 * pu + 0.5); text kb_key { at: floor(spx + 14 * pw + (kbe.x5) * pu + (kb_kw) * pu / 2 + 0.5), floor(kb.t2 + 54 * pu + 0.5); anchor: center; align: center; size: 17; weight: 700; color: kb.base; family: "Space Grotesk" } }
+                //  Record key pill
+                let kb.rx = spx + 332 * pw
+                let kb.ry = kb.s3y + 24 * pu
+                box { at: kb.rx, kb.ry; size: 184 * pw, 26 * pu; corner: kb.r8; color: if(kb_new_cap, mint, if(kb_new_has, mint, deep)); opacity: if(kb_new_cap, 28%, if(kb_new_has, 18%, 55%)) }
+                box { at: kb.rx, kb.ry; size: 184 * pw, 26 * pu; corner: kb.r8; stroke: 1.4 * pu; color: if(kb_new_cap or kb_new_has, mint, ink); opacity: if(kb_new_cap, 65% + 35% * sin(time * 220), if(kb_new_has, 75%, 22%)) }
+                group { scale: rs; pivot: floor(kb.rx + 0.5), floor(kb.ry + 0.5); text pick(if(kb_new_cap, 2, if(kb_new_has, 1, 0)), "Click to press key", kb_new_combo, "Press a key…") { at: floor(kb.rx + 0.5), floor(kb.ry + 0.5); anchor: center; align: center; size: 14; weight: 700; width: (172 * pw) / rs; lines: 1; color: if(kb_new_cap or kb_new_has, mint, ink); family: "Space Grotesk" } }
+                zone box kb_ncap_hit { at: kb.rx, kb.ry; size: 184 * pw, 28 * pu; corner: 8 * pu; cursor: pointer; active: kb_tab == 1 and set_pgy > 0.5 }
+                on press kb_ncap_hit { emit kb_new_cap_tg }
+
+                //  Live conflict indicator + Add shortcut button
+                let kb.ay = kb.s3y + 56 * pu
+                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.ay + 0.5); text kb_new_conf_txt { at: floor(spx + 14 * pw + 0.5), floor(kb.ay + 0.5); anchor: left center; size: 13.5; weight: 600; width: (272 * pw) / rs; lines: 1; color: if(kb_new_conf, #ff6b6b, mint); family: "Space Grotesk" } }
+                box { from: kb.xr - 128 * pu, kb.ay - 13 * pu; size: 128 * pu, 28 * pu; corner: 14 * pu; color: mint; opacity: if(kb_new_ok, 28% + 14% * kb_add_hit.hover, 10%) }
+                box { from: kb.xr - 128 * pu, kb.ay - 13 * pu; size: 128 * pu, 28 * pu; corner: 14 * pu; stroke: 1.3 * pu; color: mint; opacity: if(kb_new_ok, 80%, 22%) }
+                group { scale: rs; pivot: floor(kb.xr - 64 * pu + 0.5), floor(kb.ay + 1 * pu + 0.5); text "Add shortcut" { at: floor(kb.xr - 64 * pu + 0.5), floor(kb.ay + 1 * pu + 0.5); anchor: center; size: 15; weight: 700; color: mint; opacity: if(kb_new_ok, 100%, 42%); family: "Space Grotesk" } }
+                zone box kb_add_hit { from: kb.xr - 128 * pu, kb.ay - 13 * pu; size: 128 * pu, 28 * pu; corner: 14 * pu; cursor: pointer; active: kb_tab == 1 and kb_new_ok and set_pgy > 0.5 }
+                on press kb_add_hit { emit kb_new_add }
+                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.ay + 22 * pu + 0.5); text kb_new_msg { at: floor(spx + 14 * pw + 0.5), floor(kb.ay + 22 * pu + 0.5); anchor: left center; size: 13.5; width: (408 * pw) / rs; lines: 1; color: mint; family: "Space Grotesk" } }
+
+                //  Saved Custom Shortcuts Card
+                let kb.ct = kb.vy + (kb.b_h + 32) * pu
+                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.ct - 13 * pu + 0.5); text "YOUR CUSTOM SHORTCUTS" { at: floor(spx + 14 * pw + 0.5), floor(kb.ct - 13 * pu + 0.5); anchor: left center; size: 14; weight: 700; color: faint; family: "Space Grotesk" } }
+                body { color: mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k); opacity: (obs) * (1 - dd_k); border: 2.4 * pu * dd_k, ink; shadow: 0, 2 * pu, 7 * pu, 40% * (1 - dd_k), #000000; show: obs > 0.004; box { at: spx + 219 * pw, kb.ct + kb.c_h / 2 * pu; size: 438 * pw, kb.c_h * pu; corner: kb.r14 } }
+                box { at: spx + 219 * pw, kb.ct + kb.c_h / 2 * pu; size: 438 * pw, kb.c_h * pu; corner: kb.r14; color: obsidian; opacity: card_fill * (1 - obs) }
+                box { at: spx + 219 * pw, kb.ct + kb.c_h / 2 * pu; size: 438 * pw, kb.c_h * pu; corner: kb.r14; color: ink; opacity: (veil) * (1 - obs) }
+                box { at: spx + 219 * pw, kb.ct + kb.c_h / 2 * pu; size: 438 * pw, kb.c_h * pu; corner: kb.r14; stroke: 1 * pu; color: ink; opacity: hair * (1 - dd_k) }
+                group { scale: rs; pivot: floor(spx + 219 * pw + 0.5), floor(kb.ct + kb.c_h / 2 * pu + 0.5); text "No custom shortcuts yet — pick an action above to create one" { at: floor(spx + 219 * pw + 0.5), floor(kb.ct + kb.c_h / 2 * pu + 0.5); anchor: center; align: center; size: 14; color: faint; family: "Space Grotesk"; show: kb_custom.count == 0 } }
+                repeat k in 0..24 {
+                    let cy = kb.ct + 8 * pu + k * 32 * pu + 16 * pu
+                    let con = if(kb_custom.$k.on, 1, 0)
+                    group {
+                        show: kb_custom.count > k
+                        box { at: spx + 219 * pw, cy - 16 * pu; size: 406 * pw, 1; color: ink; opacity: 8%; show: k > 0 }
+                        group { scale: rs; pivot: floor(spx + 16 * pw + 0.5), floor(cy - 5 * pu + 0.5); text kb_custom.$k.label { at: floor(spx + 16 * pw + 0.5), floor(cy - 5 * pu + 0.5); anchor: left center; size: 15; weight: 600; width: (176 * pw) / rs; lines: 1; color: ink; opacity: if(con > 0.5, 100%, 48%); family: "Space Grotesk" } }
+                        group { scale: rs; pivot: floor(spx + 16 * pw + 0.5), floor(cy + 8 * pu + 0.5); text kb_custom.$k.cat { at: floor(spx + 16 * pw + 0.5), floor(cy + 8 * pu + 0.5); anchor: left center; size: 11.5; weight: 600; color: faint; family: "Space Grotesk" } }
+                        box { at: spx + 266 * pw, cy; size: 122 * pw, 21 * pu; corner: 6 * pu; color: mix(kb.base, ink, 0.2); opacity: if(con > 0.5, 92%, 45%) }
+                        group { scale: rs; pivot: floor(spx + 266 * pw + 0.5), floor(cy + 0.5); text kb_custom.$k.combo { at: floor(spx + 266 * pw + 0.5), floor(cy + 0.5); anchor: center; size: 12.5; weight: 700; width: (114 * pw) / rs; lines: 1; color: if(con > 0.5, mint, faint); family: "Space Grotesk" } }
+                        box { at: spx + 362 * pw, cy; size: 42 * pw, 21 * pu; corner: 10 * pu; color: if(con > 0.5, mint, ink); opacity: if(con > 0.5, 22%, 10%) }
+                        group { scale: rs; pivot: floor(spx + 362 * pw + 0.5), floor(cy + 0.5); text if(con > 0.5, "On", "Off") { at: floor(spx + 362 * pw + 0.5), floor(cy + 0.5); anchor: center; size: 12.5; weight: 700; color: if(con > 0.5, mint, faint); family: "Space Grotesk" } }
+                        box { at: spx + 408 * pw, cy; size: 28 * pw, 21 * pu; corner: 10 * pu; color: #ff6b6b; opacity: 12% + 14% * kb_cdel_hit.$k.hover }
+                        group { scale: rs; pivot: floor(spx + 408 * pw + 0.5), floor(cy + 0.5); text "×" { at: floor(spx + 408 * pw + 0.5), floor(cy + 0.5); anchor: center; size: 16; weight: 700; color: #ff6b6b; family: "Space Grotesk" } }
+                    }
+                    zone box kb_ctg_hit.$k { at: spx + 362 * pw, cy; size: 44 * pw, 24 * pu; corner: 10 * pu; cursor: pointer; active: kb_tab == 1 and kb_custom.count > k and set_pgy > 0.5 }
+                    on scroll kb_ctg_hit.$k { kb_scroll_to = clamp(kb_scroll_to - wheel * 44, 0, max(0, kb.h - kb.vh)) }
+                    on press kb_ctg_hit.$k { emit kb_cust_tg(k) }
+                    zone box kb_cdel_hit.$k { at: spx + 408 * pw, cy; size: 30 * pw, 24 * pu; corner: 10 * pu; cursor: pointer; active: kb_tab == 1 and kb_custom.count > k and set_pgy > 0.5 }
+                    on scroll kb_cdel_hit.$k { kb_scroll_to = clamp(kb_scroll_to - wheel * 44, 0, max(0, kb.h - kb.vh)) }
+                    on press kb_cdel_hit.$k { emit kb_cust_del(k) }
                 }
-                //  That it is listening, and what to do next.
-                ellipse { at: kb.xr - 4 * pu, kb.t2 + 24 * pu; radius: 3.2 * pu; color: mint; opacity: 55% + 45% * sin(time * 200); show: kb_cap }
-                group { scale: rs; pivot: floor(kb.xr - 13 * pu + 0.5), floor(kb.t2 + 24 * pu + 0.5); text "Listening" { at: floor(kb.xr - 13 * pu + 0.5), floor(kb.t2 + 24 * pu + 0.5); anchor: right center; align: right; size: 14; weight: 700; color: mint; family: "Space Grotesk"; show: kb_cap } }
-                group { scale: rs; pivot: floor(kb.xr + 0.5), floor(kb.t2 + 54 * pu + 0.5); text pick(if(kb_dirty, 1, 0), "Press the new shortcut", "Save to keep it") { at: floor(kb.xr + 0.5), floor(kb.t2 + 54 * pu + 0.5); anchor: right center; align: right; size: 14.5; width: (170 * pw) / rs; lines: 1; color: if(kb_dirty, mint, faint); family: "Space Grotesk" } }
-                //  Save, Reset and Cancel, and a line about how it went. Side by side, 6 apart: the first on `pw`, the rest from it on `pu`, each word on its pill's middle.
-                box { from: spx + 14 * pw, kb.t2 + 78 * pu; size: 78 * pu, 26 * pu; corner: 13 * pu; color: mint; opacity: if(kb_dirty, 26% + 12% * kb_save_hit.hover, 8%) }
-                PPillOutline((spx + 14 * pw) + 39 * pu, (kb.t2 + 78 * pu) + 13 * pu, 78 * pu, 26 * pu, 13 * pu, kb_save_hit.hover, clamp(3 * (if(kb_dirty, 26% + 12% * kb_save_hit.hover, 8%)), 0, 1), pu)
-                group { scale: rs; pivot: floor(spx + 14 * pw + 39 * pu + 0.5), floor(kb.t2 + 91 * pu + 0.5); text "Save" { at: floor(spx + 14 * pw + 39 * pu + 0.5), floor(kb.t2 + 91 * pu + 0.5); anchor: center; align: center; size: 15.5; weight: 600; color: mint; opacity: if(kb_dirty, 100%, 40%); family: "Space Grotesk" } }
-                zone box kb_save_hit { from: spx + 14 * pw, kb.t2 + 78 * pu; size: 78 * pu, 26 * pu; corner: 13 * pu; cursor: pointer; active: kb_dirty and set_pgy > 0.5 and kb.t2 + 91 * pu < kb.bot and kb.t2 + 91 * pu > kb.top }
-                on press kb_save_hit { emit kb_save }
-                box { from: spx + 14 * pw + 84 * pu, kb.t2 + 78 * pu; size: 78 * pu, 26 * pu; corner: 13 * pu; color: ink; opacity: 8% + 10% * kb_reset_hit.hover }
-                PPillOutline((spx + 14 * pw + 84 * pu) + 39 * pu, (kb.t2 + 78 * pu) + 13 * pu, 78 * pu, 26 * pu, 13 * pu, kb_reset_hit.hover, clamp(3 * (8% + 10% * kb_reset_hit.hover), 0, 1), pu)
-                group { scale: rs; pivot: floor(spx + 14 * pw + 123 * pu + 0.5), floor(kb.t2 + 91 * pu + 0.5); text "Reset" { at: floor(spx + 14 * pw + 123 * pu + 0.5), floor(kb.t2 + 91 * pu + 0.5); anchor: center; align: center; size: 15.5; weight: 600; color: ink; opacity: 85%; family: "Space Grotesk" } }
-                zone box kb_reset_hit { from: spx + 14 * pw + 84 * pu, kb.t2 + 78 * pu; size: 78 * pu, 26 * pu; corner: 13 * pu; cursor: pointer; active: kb_sel >= 0 and set_pgy > 0.5 and kb.t2 + 91 * pu < kb.bot and kb.t2 + 91 * pu > kb.top }
-                on press kb_reset_hit { emit kb_reset }
-                box { from: spx + 14 * pw + 168 * pu, kb.t2 + 78 * pu; size: 78 * pu, 26 * pu; corner: 13 * pu; color: ink; opacity: 8% + 10% * kb_cancel_hit.hover }
-                PPillOutline((spx + 14 * pw + 168 * pu) + 39 * pu, (kb.t2 + 78 * pu) + 13 * pu, 78 * pu, 26 * pu, 13 * pu, kb_cancel_hit.hover, clamp(3 * (8% + 10% * kb_cancel_hit.hover), 0, 1), pu)
-                group { scale: rs; pivot: floor(spx + 14 * pw + 207 * pu + 0.5), floor(kb.t2 + 91 * pu + 0.5); text "Cancel" { at: floor(spx + 14 * pw + 207 * pu + 0.5), floor(kb.t2 + 91 * pu + 0.5); anchor: center; align: center; size: 15.5; weight: 600; color: ink; opacity: 85%; family: "Space Grotesk" } }
-                zone box kb_cancel_hit { from: spx + 14 * pw + 168 * pu, kb.t2 + 78 * pu; size: 78 * pu, 26 * pu; corner: 13 * pu; cursor: pointer; active: kb_sel >= 0 and set_pgy > 0.5 and kb.t2 + 91 * pu < kb.bot and kb.t2 + 91 * pu > kb.top }
-                on press kb_cancel_hit { emit kb_cancel }
-                //  Delete takes the bind out of the file (it stays there as a comment; Restore, in the list, puts it back).
-                box { from: spx + 14 * pw + 252 * pu, kb.t2 + 78 * pu; size: 78 * pu, 26 * pu; corner: 13 * pu; color: #ff6b6b; opacity: 10% + 16% * kb_delete_hit.hover }
-                PPillOutline((spx + 14 * pw + 252 * pu) + 39 * pu, (kb.t2 + 78 * pu) + 13 * pu, 78 * pu, 26 * pu, 13 * pu, kb_delete_hit.hover, clamp(3 * (10% + 16% * kb_delete_hit.hover), 0, 1), pu)
-                group { scale: rs; pivot: floor(spx + 14 * pw + 291 * pu + 0.5), floor(kb.t2 + 91 * pu + 0.5); text "Delete" { at: floor(spx + 14 * pw + 291 * pu + 0.5), floor(kb.t2 + 91 * pu + 0.5); anchor: center; align: center; size: 15.5; weight: 600; color: #ff6b6b; family: "Space Grotesk" } }
-                zone box kb_delete_hit { from: spx + 14 * pw + 252 * pu, kb.t2 + 78 * pu; size: 78 * pu, 26 * pu; corner: 13 * pu; cursor: pointer; label: "Delete this keybind"; active: kb_sel >= 0 and set_pgy > 0.5 and kb.t2 + 91 * pu < kb.bot and kb.t2 + 91 * pu > kb.top }
-                on press kb_delete_hit { emit kb_delete }
-            }
-            //  Every bind of the shell's back to the key it ships with (a second press confirms: it overwrites the keys that were changed).
-            group {
-                show: kb_sel < 0
-                box { from: kb.xr - 140 * pu, kb.t2 + 14 * pu; size: 140 * pu, 26 * pu; corner: 13 * pu; color: if(kb_arm, #ff6b6b, mint); opacity: 12% + 14% * kb_defaults_hit.hover + 14% * if(kb_arm, 1, 0) }
-                PPillOutline((kb.xr - 140 * pu) + 70 * pu, (kb.t2 + 14 * pu) + 13 * pu, 140 * pu, 26 * pu, 13 * pu, kb_defaults_hit.hover, clamp(3 * (12% + 14% * kb_defaults_hit.hover + 14% * if(kb_arm, 1, 0)), 0, 1), pu)
-                group { scale: rs; pivot: floor(kb.xr - 70 * pu + 0.5), floor(kb.t2 + 27 * pu + 0.5); text pick(if(kb_arm, 1, 0), "Reset to defaults", "Press again to reset") { at: floor(kb.xr - 70 * pu + 0.5), floor(kb.t2 + 27 * pu + 0.5); anchor: center; align: center; size: 15; weight: 600; color: if(kb_arm, #ff6b6b, mint); family: "Space Grotesk" } }
-                zone box kb_defaults_hit { from: kb.xr - 140 * pu, kb.t2 + 14 * pu; size: 140 * pu, 26 * pu; corner: 13 * pu; cursor: pointer; label: "Reset every keybind to the default"; active: kb_sel < 0 and set_pgy > 0.5 and kb.t2 + 27 * pu < kb.bot and kb.t2 + 27 * pu > kb.top }
-                on press kb_defaults_hit { emit kb_defaults }
-            }
-            //  How the last save went (or why it did not).
-            group { scale: rs; pivot: floor(kb.xr + 0.5), floor(kb.t2 + kb.h2 + 17 * pu + 0.5); text kb_msg { at: floor(kb.xr + 0.5), floor(kb.t2 + kb.h2 + 17 * pu + 0.5); anchor: right center; align: right; size: 14.5; width: (420 * pw) / rs; lines: 1; color: mint; family: "Space Grotesk" } }
-            group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.t2 + kb.h2 + 17 * pu + 0.5); text "A shortcut the window manager already uses does its own thing and is not heard here" { at: floor(spx + 14 * pw + 0.5), floor(kb.t2 + kb.h2 + 17 * pu + 0.5); anchor: left center; size: 13; width: (420 * pw) / rs; lines: 1; color: faint; opacity: 80%; family: "Space Grotesk"; show: kb_cap } }
             }
 
-            //  The scrollbar and the "More" cue, as on the other long pages: a thumb as tall as the view is of the page, and a pill at the
-            //  foot of the view while there is more below (pressing it scrolls a screenful down).
-            let kb.thh = set.h * set.h / max(set.h, kb.h)
-            let kb.thy = kb.thh / 2 + kb.sc / max(1, kb.h - set.h) * (set.h - kb.thh)
-            box { at: spx + 442 * pw, sby + set.h / 2 * pu; size: 3 * pu, set.h * pu; corner: 1.5 * pu; color: ink; opacity: if(kb.h > set.h, 6%, 0%) }
-            box { at: spx + 442 * pw, sby + kb.thy * pu; size: 3 * pu, kb.thh * pu; corner: 1.5 * pu; color: mix(ink, mint, scroll_pick != 0); opacity: if(kb.h > set.h, mix(18%, 55%, scroll_pick != 0), 0%) }
-            let kb.cue = clamp((kb.h - set.h - kb.sc) / 24, 0, 1)
-            let kb.cuey = sby + (set.h - 26) * pu + 2.5 * pu * sin(time * 270)
-            repeat i in 0..24 {
-                let fk = (i + 1) / 16
-                box { from: spx - 4 * pw, sby + (set.h - 56 + i * 3.5) * pu; size: 448 * pw, 3.5 * pu + 0.5; color: deep; opacity: 45% * fk * fk * kb.cue }
-            }
-            box { at: spx + 224 * pw, kb.cuey; size: 76 * pu, 26 * pu; corner: 13 * pu; color: deep; opacity: 80% * kb.cue }
-            box { at: spx + 224 * pw, kb.cuey; size: 76 * pu, 26 * pu; corner: 13 * pu; color: mint; opacity: (10% + 14% * kb_cue_hit.hover) * kb.cue }
-            path { at: spx + 204 * pw, kb.cuey - 1 * pu; stroke: 1.6 * pu; color: mint; opacity: kb.cue; move -4 * pu, -3 * pu; line 0, 1 * pu; line 4 * pu, -3 * pu }
-            path { at: spx + 204 * pw, kb.cuey + 4 * pu; stroke: 1.6 * pu; color: mint; opacity: kb.cue; move -4 * pu, -3 * pu; line 0, 1 * pu; line 4 * pu, -3 * pu }
-            group { scale: rs; pivot: floor(spx + 232 * pw + 0.5), floor(kb.cuey + 0.5); text "More" { at: floor(spx + 232 * pw + 0.5), floor(kb.cuey + 0.5); anchor: center; size: 16.5; weight: 700; color: ink; opacity: kb.cue; family: "Space Grotesk" } }
-            zone box kb_cue_hit { at: spx + 224 * pw, sby + (set.h - 26) * pu; size: 76 * pu, 26 * pu; corner: 13 * pu; cursor: pointer; active: kb.cue > 0.5 and set_pgy > 0.5 }
-            on press kb_cue_hit { kb_scroll_to = clamp(kb_scroll_to + 342, 0, max(0, kb.h - set.h)) }
-            zone box kb_bar_hit { at: spx + 442 * pw, sby + set.h / 2 * pu; size: 14 * pu, set.h * pu; cursor: pointer; active: kb.h > set.h and set_pgy > 0.5 }
-            on press kb_bar_hit { kb_scroll_to = clamp((((pointer.y - ty.set) - sby) / pu - kb.thh / 2) / max(1, set.h - kb.thh) * (kb.h - set.h), 0, max(0, kb.h - set.h)) }
-            on drag kb_bar_hit { kb_scroll_to = clamp((((pointer.y - ty.set) - sby) / pu - kb.thh / 2) / max(1, set.h - kb.thh) * (kb.h - set.h), 0, max(0, kb.h - set.h)) }
+            //  Scrollbar
+            let kb.thh = kb.vh * kb.vh / max(kb.vh, kb.h)
+            let kb.thy = kb.vy / pu + kb.thh / 2 + kb.sc / max(1, kb.h - kb.vh) * (kb.vh - kb.thh)
+            box { at: spx + 442 * pw, kb.vy + kb.vh / 2 * pu; size: 3 * pu, kb.vh * pu; corner: 1.5 * pu; color: ink; opacity: if(kb.h > kb.vh, 6%, 0%) }
+            box { at: spx + 442 * pw, kb.thy * pu; size: 3 * pu, kb.thh * pu; corner: 1.5 * pu; color: mix(ink, mint, scroll_pick != 0); opacity: if(kb.h > kb.vh, mix(18%, 55%, scroll_pick != 0), 0%) }
+            zone box kb_bar_hit { at: spx + 442 * pw, kb.vy + kb.vh / 2 * pu; size: 14 * pu, kb.vh * pu; cursor: pointer; active: kb.h > kb.vh and set_pgy > 0.5 }
+            on press kb_bar_hit { kb_scroll_to = clamp((((pointer.y - ty.set) - kb.vy) / pu - kb.thh / 2) / max(1, kb.vh - kb.thh) * (kb.h - kb.vh), 0, max(0, kb.h - kb.vh)) }
+            on drag kb_bar_hit { kb_scroll_to = clamp((((pointer.y - ty.set) - kb.vy) / pu - kb.thh / 2) / max(1, kb.vh - kb.thh) * (kb.h - kb.vh), 0, max(0, kb.h - kb.vh)) }
 
             include "keybinds_keys.plm"
         }

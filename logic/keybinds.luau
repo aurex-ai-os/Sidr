@@ -85,6 +85,8 @@ return function()
                            hypr = 'hl.unbind("SUPER + Q") -- Close window has another key (Settings > Keybinds)' }
 
     local K = { rows = {}, sel = 0, mask = 0, key = "" }     -- sel: 1-based, 0 = none
+    local N = { cat = 0, picks = {}, pick_i = -1, custom = {}, mask = 1, key = "", conf = "" }
+    local studio_show_key
     local bind_lines        -- (further down, with Reset to defaults: a row with no key yet writes its first one with it)
 
     local function wm() return fact.wm_niri == true and "niri" or (fact.wm_hypr == true and "hypr" or "pwm") end
@@ -348,7 +350,16 @@ return function()
     on("kb_press", function(code)
         code = tonumber(code) or 0
         local key = KEYS[code % 100 + 1]
-        if not key or K.sel == 0 then return end
+        if not key then return end
+        if fact.kb_tab == 1 and fact.kb_new_cap then
+            -- GUI Studio capture path
+            N.mask, N.key = math.floor(code / 100), key
+            if N.mask == 0 and fact.kb_new_mod ~= 0 then N.mask = fact.kb_new_mod end
+            fact.kb_new_mod = N.mask
+            studio_show_key()
+            return
+        end
+        if K.sel == 0 then return end
         K.mask, K.key = math.floor(code / 100), key
         fact.kb_mod = K.mask        -- (and it goes on listening: another press replaces this one)
         text.kb_msg = ""
@@ -570,5 +581,213 @@ return function()
         local r = K.rows[K.sel]
         if not r or not r.def then text.kb_msg = tr("No stock key for this one") return end
         apply(r, r.def[1], r.def[2])
+    end)
+
+    -- ── Beginner GUI Keybind Studio (`+ Create & Custom` tab, powered by bin/sidr-keybinds) ──
+    local CATS = { "app", "audio", "screen", "media", "window", "shell", "cmd" }
+    local CAT_LABEL = { app = "App", audio = "Audio", screen = "Screen", media = "Media", window = "Window", shell = "Shell", cmd = "Cmd" }
+
+    local function jstr(obj, k) return obj:match('"' .. k .. '"%s*:%s*"([^"]*)"') or "" end
+    local function jbool(obj, k)
+        if obj:match('"' .. k .. '"%s*:%s*true') then return true end
+        if obj:match('"' .. k .. '"%s*:%s*false') then return false end
+        return true
+    end
+    local function jobjs(raw)
+        local out = {}
+        for o in (raw or ""):gmatch("%b{}") do out[#out + 1] = o end
+        return out
+    end
+    local function junesc(s)
+        return (s or ""):gsub('\\"', '"'):gsub("\\\\", "\\")
+    end
+    local function disp_combo(mask, key)
+        if not key or key == "" then return "" end
+        local p = {}
+        for _, m in ipairs(MODS) do if bit32.band(mask, m[1]) ~= 0 then p[#p + 1] = m[2] end end
+        p[#p + 1] = disp_key(key)
+        return table.concat(p, " + ")
+    end
+    local function studio_ready()
+        local cat = CATS[N.cat + 1] or "app"
+        local has_act = (cat == "cmd") and ((text.kb_cmd_in or ""):match("%S") ~= nil) or (N.pick_i >= 0 and N.picks[N.pick_i + 1] ~= nil)
+        fact.kb_new_ok = has_act and N.key ~= ""
+    end
+    local function check_new_conflict()
+        if N.key == "" then
+            N.conf = ""
+            fact.kb_new_conf = false
+            text.kb_new_conf_txt = ""
+            return
+        end
+        run("sidr-keybinds", { "conflict", tostring(N.mask), N.key }, function(out, code)
+            local who = (code == 0 and out) and out:gsub("%s+$", "") or ""
+            N.conf = who
+            fact.kb_new_conf = who ~= ""
+            text.kb_new_conf_txt = who ~= "" and ("Already used by: " .. who) or "Shortcut is free"
+        end)
+    end
+    studio_show_key = function()
+        fact.kb_new_has = N.key ~= ""
+        text.kb_new_key = N.key ~= "" and disp_key(N.key) or ""
+        text.kb_new_combo = disp_combo(N.mask, N.key)
+        studio_ready()
+        check_new_conflict()
+    end
+    local function load_custom()
+        run("sidr-keybinds", { "list" }, function(out, code)
+            if code ~= 0 then return end
+            local list, rows = {}, {}
+            for _, o in ipairs(jobjs(out)) do
+                local id = jstr(o, "id")
+                local lbl = junesc(jstr(o, "label"))
+                local cat = jstr(o, "category")
+                local combo = junesc(jstr(o, "combo"))
+                local on = jbool(o, "enabled")
+                if id ~= "" then
+                    list[#list + 1] = { id = id, label = lbl, cat = cat, combo = combo, on = on }
+                    rows[#rows + 1] = { id = id, label = lbl, cat = CAT_LABEL[cat] or cat, combo = combo, on = on }
+                end
+            end
+            N.custom = list
+            model.kb_custom = rows
+        end)
+    end
+    local function load_picks()
+        local cat = CATS[N.cat + 1] or "app"
+        N.pick_i = -1
+        fact.kb_pick_i = -1
+        if cat == "cmd" then
+            N.picks = {}
+            model.kb_picks = {}
+            text.kb_new_lbl = text.kb_lbl_in or ""
+            studio_ready()
+            return
+        end
+        local args = (cat == "app") and { "apps", text.kb_app_q or "" } or { "presets", cat }
+        run("sidr-keybinds", args, function(out, code)
+            if code ~= 0 then return end
+            local list, rows = {}, {}
+            for _, o in ipairs(jobjs(out)) do
+                if #rows >= 18 then break end
+                local lbl = junesc(jstr(o, "label"))
+                if lbl == "" then lbl = junesc(jstr(o, "name")) end
+                local pid = jstr(o, "id")
+                local cmd = junesc(jstr(o, "cmd"))
+                if cmd == "" then cmd = junesc(jstr(o, "exec")) end
+                if lbl ~= "" then
+                    list[#list + 1] = { label = lbl, id = pid ~= "" and pid or lbl, cmd = cmd }
+                    rows[#rows + 1] = { label = lbl, id = pid ~= "" and pid or lbl, cmd = cmd }
+                end
+            end
+            N.picks = list
+            model.kb_picks = rows
+            if #rows > 0 then
+                N.pick_i = 0
+                fact.kb_pick_i = 0
+                text.kb_new_lbl = rows[1].label
+            else
+                text.kb_new_lbl = ""
+            end
+            studio_ready()
+        end)
+    end
+    local function set_new_cap(on)
+        fact.kb_new_cap = on
+        listen(on)
+        if on then
+            text.kb_new_msg = "Press any shortcut key now (Esc cancels)"
+        end
+    end
+
+    on("kb_tab_set", function(i)
+        local t = (math.floor((tonumber(i) or 0) + 0.5) == 1) and 1 or 0
+        fact.kb_tab = t
+        listen(false)
+        fact.kb_new_cap = false
+        K.sel = 0
+        fact.kb_sel = -1
+        text.kb_new_msg = ""
+        if t == 1 then
+            fact.kb_new_mod = N.mask
+            load_picks()
+            load_custom()
+            studio_show_key()
+        end
+    end)
+    on("kb_cat_set", function(i)
+        local c = math.max(0, math.min(6, math.floor((tonumber(i) or 0) + 0.5)))
+        N.cat = c
+        fact.kb_cat = c
+        text.kb_new_msg = ""
+        load_picks()
+    end)
+    on("kb_pick_set", function(i)
+        local idx = math.floor((tonumber(i) or -1) + 0.5)
+        if not N.picks[idx + 1] then return end
+        N.pick_i = idx
+        fact.kb_pick_i = idx
+        text.kb_new_lbl = N.picks[idx + 1].label
+        text.kb_new_msg = ""
+        studio_ready()
+    end)
+    on("kb_app_search", function() load_picks() end)
+    on("text:kb_app_q", function() if fact.kb_tab == 1 and N.cat == 0 then load_picks() end end)
+    on("text:kb_cmd_in", function() if fact.kb_tab == 1 and N.cat == 6 then studio_ready() end end)
+    on("kb_new_mod_tg", function(bit)
+        bit = tonumber(bit) or 0
+        if bit == 0 then return end
+        N.mask = bit32.bxor(N.mask, bit)
+        fact.kb_new_mod = N.mask
+        studio_show_key()
+    end)
+    on("kb_new_cap_tg", function()
+        set_new_cap(not fact.kb_new_cap)
+    end)
+    on("kb_new_add", function()
+        local cat = CATS[N.cat + 1] or "app"
+        if N.key == "" then text.kb_new_msg = "Choose a shortcut key first" return end
+        local action, target, label = "", "", ""
+        if cat == "cmd" then
+            target = (text.kb_cmd_in or ""):gsub("^%s+", ""):gsub("%s+$", "")
+            if target == "" then text.kb_new_msg = "Type a command first" return end
+            action = "cmd"
+            label = (text.kb_lbl_in or ""):gsub("^%s+", ""):gsub("%s+$", "")
+            if label == "" then label = target:sub(1, 24) end
+        else
+            local p = N.picks[N.pick_i + 1]
+            if not p then text.kb_new_msg = "Pick an action or app first" return end
+            if cat == "app" then
+                action = "app"
+                target = p.cmd
+                label = p.label
+            else
+                action = p.id
+                target = ""
+                label = p.label
+            end
+        end
+        set_new_cap(false)
+        run("sidr-keybinds", { "add", cat, action, target, tostring(N.mask), N.key, label }, function(_, code)
+            if code ~= 0 then text.kb_new_msg = "Could not save shortcut" return end
+            text.kb_new_msg = "Added: " .. label .. " (" .. disp_combo(N.mask, N.key) .. ")"
+            N.key = ""
+            if cat == "cmd" then text.kb_cmd_in = ""; text.kb_lbl_in = "" end
+            studio_show_key()
+            load_custom()
+        end)
+    end)
+    on("kb_cust_tg", function(i)
+        local c = N.custom[(tonumber(i) or -1) + 1]
+        if not c then return end
+        run("sidr-keybinds", { "toggle", c.id }, function() load_custom() end)
+    end)
+    on("kb_cust_del", function(i)
+        local c = N.custom[(tonumber(i) or -1) + 1]
+        if not c then return end
+        run("sidr-keybinds", { "remove", c.id }, function()
+            text.kb_new_msg = "Removed: " .. c.label
+            load_custom()
+        end)
     end)
 end
