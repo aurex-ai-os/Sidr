@@ -1,4 +1,5 @@
 language 0.1
+// vitreus-fonts: lean   (draws only in "Space Grotesk" + fallback icons)
 import "addon-palette.plm"
 import "addon-theme.plm"                          // the theme's own pieces (PThumb: see STYLE.md, "Themes")
 import "addon-pencil.plm"                         // the shell's pencil: PRound and the rest (STYLE.md)

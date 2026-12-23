@@ -103,6 +103,15 @@ def read_cursor_opts(path):
 
 
 def main():
+    hz = 60
+    args = sys.argv[1:]
+    for i, a in enumerate(args):
+        if a == "--hz" and i + 1 < len(args):
+            try:
+                hz = max(20, min(120, int(args[i + 1])))
+            except ValueError:
+                pass
+    move_sleep = 1.0 / hz
     path = sock_path()
     if not path:
         return
@@ -168,11 +177,11 @@ def main():
                 flush()
                 last_emit = now
 
-            if now - last_opt_check >= 2.0:
+            if now - last_opt_check >= 5.0:
                 last_opt_check = now
                 idle_to, hide_key = read_cursor_opts(path)
 
-            if now - last_fs_check >= 0.45:
+            if now - last_fs_check >= 0.75:
                 last_fs_check = now
                 try:
                     aw = query(path, b"j/activewindow")
@@ -197,13 +206,13 @@ def main():
                 out(f"h {hidden}\n")
                 flush()
 
-            # Adaptive cadence: 120 Hz while moving, 30 Hz just after stopping, ~16 Hz when idle
+            # Adaptive cadence: matches requested hz while moving, backs off cleanly when resting/idle.
             if idle < 0.25:
-                time.sleep(0.008)
+                time.sleep(move_sleep)
             elif idle < 1.5:
-                time.sleep(0.025)
+                time.sleep(0.033)
             else:
-                time.sleep(0.050)
+                time.sleep(0.100)
     finally:
         for fd in kbd_fds:
             try:

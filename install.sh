@@ -553,6 +553,8 @@ if [ "$action" = uninstall ]; then
     if [ -L "$HOME/.local/bin/vitreus-rec" ]; then run rm -f "$HOME/.local/bin/vitreus-rec"; fi
     if [ -L "$HOME/.local/bin/sidr-dock-target" ]; then run rm -f "$HOME/.local/bin/sidr-dock-target"; fi
     if [ -L "$HOME/.local/bin/sidr-capbar" ]; then run rm -f "$HOME/.local/bin/sidr-capbar"; fi
+    if [ -L "$HOME/.local/bin/sidr-perf-env" ]; then run rm -f "$HOME/.local/bin/sidr-perf-env"; fi
+    if [ -L "$HOME/.local/bin/sidr-lock" ]; then run rm -f "$HOME/.local/bin/sidr-lock"; fi
     if [ -L "$HOME/.local/bin/sidr-cursor" ]; then run rm -f "$HOME/.local/bin/sidr-cursor"; fi
     if [ -L "$HOME/.local/bin/sidr-cursor-stream" ]; then run rm -f "$HOME/.local/bin/sidr-cursor-stream"; fi
     for s in minimize-active.sh restore-minimized.sh switch-window.sh toggle-maximize.sh; do
@@ -1195,6 +1197,8 @@ if [ -x "$dest/bin/vitreus-clipimg" ] || $dry; then
     [ -x "$dest/bin/vitreus-rec" ] && run ln -sf "$dest/bin/vitreus-rec" "$HOME/.local/bin/vitreus-rec"
     [ -x "$dest/bin/sidr-dock-target" ] && run ln -sf "$dest/bin/sidr-dock-target" "$HOME/.local/bin/sidr-dock-target"
     [ -x "$dest/bin/sidr-capbar" ] && run ln -sf "$dest/bin/sidr-capbar" "$HOME/.local/bin/sidr-capbar"
+    [ -x "$dest/bin/sidr-perf-env" ] && run ln -sf "$dest/bin/sidr-perf-env" "$HOME/.local/bin/sidr-perf-env"
+    [ -x "$dest/bin/sidr-lock" ] && run ln -sf "$dest/bin/sidr-lock" "$HOME/.local/bin/sidr-lock"
     [ -x "$dest/bin/sidr-cursor" ] && run ln -sf "$dest/bin/sidr-cursor" "$HOME/.local/bin/sidr-cursor"
     [ -x "$dest/bin/sidr-cursor-stream" ] && run ln -sf "$dest/bin/sidr-cursor-stream" "$HOME/.local/bin/sidr-cursor-stream"
     for s in minimize-active.sh restore-minimized.sh switch-window.sh toggle-maximize.sh; do

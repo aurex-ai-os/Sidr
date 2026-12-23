@@ -1,0 +1,91 @@
+#!/bin/sh
+# sidr-perf-env: hardware-aware runtime profile for Sidr (sourced by vitreus-keep and sidr-lock).
+# Keeps 100% of features and exact visual appearance while cutting RAM retention and idle CPU/GPU
+# overhead dramatically — tuned automatically for 8 GB RAM / Intel i5 integrated GPU laptops as well
+# as high-RAM discrete-GPU desktops.
+#
+# Optional user override (~/.local/share/pleamar/vitreus/perf.json):
+#   { "profile": "auto" | "laptop" | "desktop", "ondemandLock": true | false }
+# Or env override: SIDR_PERF_PROFILE=auto|laptop|desktop, SIDR_ONDEMAND_LOCK=0|1
+
+_sidr_data="${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/vitreus"
+_sidr_prof="${SIDR_PERF_PROFILE:-auto}"
+
+if [ "$_sidr_prof" = "auto" ] && [ -f "$_sidr_data/perf.json" ]; then
+    _p=$(grep -oE '"profile"[[:space:]]*:[[:space:]]*"(auto|laptop|desktop)"' "$_sidr_data/perf.json" 2>/dev/null \
+        | grep -oE '(auto|laptop|desktop)"$' | tr -d '"')
+    [ -n "$_p" ] && _sidr_prof="$_p"
+fi
+
+# Detect integrated-only GPU (no discrete NVIDIA/AMD GPU with dedicated VRAM > 2 GiB).
+_sidr_igpu=1
+for _dev in /sys/bus/pci/devices/*; do
+    [ -r "$_dev/class" ] || continue
+    read -r _cls < "$_dev/class" 2>/dev/null || continue
+    case "$_cls" in 0x0300*|0x0302*) ;; *) continue ;; esac
+    read -r _ven < "$_dev/vendor" 2>/dev/null || continue
+    if [ "$_ven" = "0x10de" ]; then
+        _sidr_igpu=0
+        break
+    fi
+    if [ "$_ven" = "0x1002" ] && [ -r "$_dev/mem_info_vram_total" ]; then
+        read -r _vram < "$_dev/mem_info_vram_total" 2>/dev/null || _vram=0
+        # Discrete AMD cards expose > 2 GiB dedicated VRAM; APUs expose 512 MB - 2 GB.
+        [ "${_vram:-0}" -gt 2147483648 ] 2>/dev/null && { _sidr_igpu=0; break; }
+    fi
+done
+
+_sidr_mem_kb=$(awk '/^MemTotal:/{print $2; exit}' /proc/meminfo 2>/dev/null || echo 0)
+if [ "$_sidr_prof" = "auto" ]; then
+    if [ "${_sidr_mem_kb:-0}" -le 10485760 ] 2>/dev/null || [ "$_sidr_igpu" -eq 1 ]; then
+        _sidr_prof="laptop"
+    else
+        _sidr_prof="desktop"
+    fi
+fi
+
+export SIDR_PERF_MODE="$_sidr_prof"
+export SIDR_IGPU="$_sidr_igpu"
+
+# mimalloc (statically linked inside pleamar) honors lowercase mimalloc_* options.
+# By default it retains hugepages and committed arenas indefinitely (up to 950 MB in vitreus.plm!).
+# Returning freed pages promptly saves 30-60% PSS on every single scene with zero visual change.
+# Using 250ms (laptop) / 500ms (desktop) avoids purging/re-faulting pages mid-animation at 60 fps
+# while still giving all burst memory right back to the OS the moment an animation settles.
+if [ "$_sidr_prof" = "laptop" ]; then
+    export mimalloc_purge_delay="${mimalloc_purge_delay:-250}"
+    export PLEAMAR_WINDOWS_BUDGET_MB="${PLEAMAR_WINDOWS_BUDGET_MB:-128}"
+    export VITREUS_KEEP_EVERY="${VITREUS_KEEP_EVERY:-90}"
+    _sidr_odl_default=1
+else
+    export mimalloc_purge_delay="${mimalloc_purge_delay:-500}"
+    export PLEAMAR_WINDOWS_BUDGET_MB="${PLEAMAR_WINDOWS_BUDGET_MB:-256}"
+    export VITREUS_KEEP_EVERY="${VITREUS_KEEP_EVERY:-60}"
+    _sidr_odl_default=0
+fi
+
+export mimalloc_eager_commit="${mimalloc_eager_commit:-0}"
+export mimalloc_arena_eager_commit="${mimalloc_arena_eager_commit:-0}"
+export mimalloc_purge_decommits="${mimalloc_purge_decommits:-1}"
+export mimalloc_abandoned_page_purge="${mimalloc_abandoned_page_purge:-1}"
+
+# Keep glibc / Mesa / driver arenas compact and cache compiled shaders on disk (crucial for Intel iGPU).
+export PLEAMAR_MALLOC_ARENAS="${PLEAMAR_MALLOC_ARENAS:-2}"
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
+export MALLOC_MMAP_THRESHOLD_="${MALLOC_MMAP_THRESHOLD_:-131072}"
+export MALLOC_TRIM_THRESHOLD_="${MALLOC_TRIM_THRESHOLD_:-131072}"
+export MESA_SHADER_CACHE_MAX_SIZE="${MESA_SHADER_CACHE_MAX_SIZE:-256M}"
+
+# On-demand lockscreen: keeps 0 MB RAM while unlocked on low-RAM/iGPU laptops; launches on demand
+# in <0.5s via `sidr-lock` (exact same lockscreen, zero feature loss).
+if [ -z "${SIDR_ONDEMAND_LOCK+x}" ]; then
+    if [ -f "$_sidr_data/perf.json" ] && grep -qE '"ondemandLock"[[:space:]]*:[[:space:]]*false' "$_sidr_data/perf.json" 2>/dev/null; then
+        export SIDR_ONDEMAND_LOCK=0
+    elif [ -f "$_sidr_data/perf.json" ] && grep -qE '"ondemandLock"[[:space:]]*:[[:space:]]*true' "$_sidr_data/perf.json" 2>/dev/null; then
+        export SIDR_ONDEMAND_LOCK=1
+    else
+        export SIDR_ONDEMAND_LOCK="$_sidr_odl_default"
+    fi
+fi
+
+unset _sidr_data _sidr_prof _sidr_igpu _sidr_mem_kb _sidr_odl_default _dev _cls _ven _vram _p

@@ -39,7 +39,10 @@ local dir, run_dist, turns = 0, 0, {}
 local find_t0 = nil
 local mon_ox, mon_oy = 0, 0
 local stream_proc = nil
+local stream_hz = 60
 local fs_busy = false
+local had_segs = false
+local last_rebuild_ms = -9999
 
 local function parse_hex(s, fb)
     if type(s) ~= "string" then return fb end
@@ -153,6 +156,7 @@ local function trigger_find()
 end
 
 local function rebuild()
+    last_rebuild_ms = cur_ms
     local life_ms = math.max(150, math.min(1500, (tonumber(cfg.fxTrailLife) or 45) * 10))
     while #pts > 0 and cur_ms - pts[#pts].time > life_ms do table.remove(pts) end
 
@@ -170,19 +174,25 @@ local function rebuild()
     local hc = color_at(0, spd01, 0)
     fact.fx_hr, fact.fx_hg, fact.fx_hb = hc[1], hc[2], hc[3]
 
-    local sm = smooth_pts(pts, cfg.fxTrailSmooth)
-    local rows = {}
-    for i = 1, math.min(48, #sm - 1) do
-        local a, b = sm[i], sm[i + 1]
-        local age = math.max(0, math.min(1, (cur_ms - a.time) / life_ms))
-        local col = color_at(age, spd01, i)
-        rows[#rows + 1] = {
-            x = a.x, y = a.y, x2 = b.x, y2 = b.y,
-            t = age, r = col[1], g = col[2], b = col[3],
-            dx = a.dx or 0, dy = a.dy or 0, spd = spd01,
-        }
+    if #pts >= 2 then
+        local sm = smooth_pts(pts, cfg.fxTrailSmooth)
+        local rows = {}
+        for i = 1, math.min(48, #sm - 1) do
+            local a, b = sm[i], sm[i + 1]
+            local age = math.max(0, math.min(1, (cur_ms - a.time) / life_ms))
+            local col = color_at(age, spd01, i)
+            rows[#rows + 1] = {
+                x = a.x, y = a.y, x2 = b.x, y2 = b.y,
+                t = age, r = col[1], g = col[2], b = col[3],
+                dx = a.dx or 0, dy = a.dy or 0, spd = spd01,
+            }
+        end
+        model.segs = rows
+        had_segs = #rows > 0
+    elseif had_segs then
+        model.segs = {}
+        had_segs = false
     end
-    model.segs = rows
 
     if find_t0 then
         local fp = (cur_ms - find_t0) / 620
@@ -259,13 +269,22 @@ local function on_stream_line(line)
     last_x, last_y = x, y
     fact.fx_px = x - mon_ox
     fact.fx_py = y - mon_oy
-    rebuild()
+    local min_dt = (fact.fx_fps == 30) and 32 or 15
+    if (moved and (t - last_rebuild_ms >= min_dt)) or (#pts > 0 and t - last_rebuild_ms >= min_dt) or find_t0 then
+        rebuild()
+    end
 end
 
 local function start_stream()
-    if stream_proc then return end
+    local want_hz = (tonumber(cfg.fxFps) == 30) and 30 or 60
+    if stream_proc and stream_hz == want_hz then return end
+    if stream_proc then
+        kill(stream_proc, "term")
+        stream_proc = nil
+    end
+    stream_hz = want_hz
     local mine
-    mine = spawn("sidr-cursor-stream", {}, function(line)
+    mine = spawn("sidr-cursor-stream", { "--hz", tostring(want_hz) }, function(line)
         if stream_proc == mine then on_stream_line(line) end
     end, function()
         if stream_proc == mine then
@@ -315,19 +334,28 @@ local function load_all()
         end
         apply_cfg_facts()
         fact.fx_hide_fs = (cfg.fxFullscreen == "hide") and fs_busy or false
-        if cfg.fxEnabled then start_stream() end
+        if cfg.fxEnabled then
+            start_stream()
+        elseif stream_proc then
+            kill(stream_proc, "term")
+            stream_proc = nil
+            pts = {}
+            if had_segs then model.segs = {}; had_segs = false end
+        end
     end)
 end
 
 on("reload_cfg", load_all)
 on("find_pulse", trigger_find)
 
--- Smooth decay tick even when pointer stops completely (fades tail & animates find ring cleanly at 60 Hz).
+-- Smooth decay tick only while trail segments or find-wave are active.
 every(24, function()
     if not cfg.fxEnabled then return end
     if #pts > 0 or find_t0 then
         cur_ms = cur_ms + 24
-        rebuild()
+        if cur_ms - last_rebuild_ms >= ((fact.fx_fps == 30) and 32 or 15) then
+            rebuild()
+        end
     end
 end)
 every(4000, load_palette)

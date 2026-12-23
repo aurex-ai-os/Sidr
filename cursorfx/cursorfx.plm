@@ -1,11 +1,12 @@
 language 0.1
+// vitreus-fonts: lean   (draws vector overlays only; no system font scan needed)
 import "../palette.plm"
 
 //  Sidr CursorFX: silky click-through overlay rendering multi-layer tapered trails,
 //  luminous halos, and shake-to-find waves above all windows (0 zones = 100% click-through).
-//  Pointer position streams at ~120 Hz via `bin/sidr-cursor-stream` (direct Hyprland UNIX socket, zero forks).
+//  Pointer position streams via `bin/sidr-cursor-stream` (direct Hyprland UNIX socket, zero forks).
 scene CursorFX {
-    surface { size: full, full; anchor: top_left; margin: 0; level: overlay; keyboard: none; rate: 120, 60 while fx_fps == 60, 30 while fx_fps == 30 }
+    surface { size: full, full; anchor: top_left; margin: 0; level: overlay; keyboard: none; rate: 120, 60 while fx_fps == 60, 30 while fx_fps == 30 or (not alive and not fx_find_on) }
     permissions { services: "say:*"; run: "hyprctl", "sidr-cursor", "sidr-cursor-stream" }
 
     fact fx_on = false

@@ -274,20 +274,21 @@ def info():
 
 def main():
     once = "--once" in sys.argv
+    card = "--card" in sys.argv
+    interval = 2.0 if card else 1.0
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     signal.signal(signal.SIGPIPE, lambda *_: sys.exit(0))
     iface = default_iface()
     t0 = time.time()
     c0 = cpu_times()
     net0 = net_counters(iface) if iface else None
-    dk0 = disk_counters()
-    p0, _ = procs({}, None, 0, 1)
+    dk0 = None if card else disk_counters()
+    p0, _ = ({}, []) if card else procs({}, None, 0, 1)
     tp = t0
-    last_proc, last_gpu, last_temps, last_mounts = None, None, None, None
     top, g, temps, fans, mnts = [], None, [], [], []
     first = True
     tick = 0
-    time.sleep(0.25 if once else 1.0)
+    time.sleep(0.25 if once else (1.0 if card else 1.0))
     while True:
         now = time.time()
         dt = max(now - t0, 0.001)
@@ -298,7 +299,7 @@ def main():
             if not a or not b or b[1] == a[1]:
                 return 0.0
             return max(0.0, min(100.0, (b[0] - a[0]) * 100.0 / (b[1] - a[1])))
-        cores = [round(pct("cpu%d" % i), 1) for i in range(NCPU)]
+        cores = [] if card else [round(pct("cpu%d" % i), 1) for i in range(NCPU)]
         mhz = []
         for i in range(NCPU):
             v = read("/sys/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq" % i).strip()
@@ -313,17 +314,22 @@ def main():
         net1 = net_counters(iface) if iface else None
         if net0 and net1:
             rx, tx = (net1[0] - net0[0]) / dt, (net1[1] - net0[1]) / dt
-        dk1 = disk_counters()
-        dread, dwrite = (dk1[0] - dk0[0]) / dt, (dk1[1] - dk0[1]) / dt
+        if card:
+            dk1 = None
+            dread = dwrite = 0
+        else:
+            dk1 = disk_counters()
+            dread, dwrite = (dk1[0] - dk0[0]) / dt, (dk1[1] - dk0[1]) / dt
         mem = meminfo()
-        if tick % 2 == 0:
+        if not card and tick % 2 == 0:
             p1, top = procs(p0, now, now - tp, mem["total"])
             p0, tp = p1, now
+        if tick % (2 if not card else 2) == 0:
             g = gpu()
-        if tick % 3 == 0:
+        if tick % (3 if not card else 3) == 0:
             temps, fans = temps_and_fans()
             temps = nice_temps(temps)
-        if tick % 10 == 0:
+        if not card and tick % 10 == 0:
             mnts = mounts()
         line = {
             "cpu": {"total": round(pct("cpu"), 1), "cores": cores, "mhz": mhz, "load": [float(x) for x in read("/proc/loadavg").split()[:3]]},
@@ -342,7 +348,7 @@ def main():
             return 0
         c0, net0, dk0, t0 = c1, net1, dk1, now
         tick += 1
-        time.sleep(max(0.05, 1.0 - (time.time() - now)))
+        time.sleep(max(0.05, interval - (time.time() - now)))
 
 
 if __name__ == "__main__":

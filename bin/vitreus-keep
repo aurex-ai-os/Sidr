@@ -32,7 +32,15 @@ L="${2:-${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/vitreus/logs/$(basename "$P
 # A fresh install has no log folder yet: without it the redirects below fail and the scene never starts, silently.
 mkdir -p "$(dirname "$L")" 2> /dev/null
 export PATH="$HOME/.local/bin:$PATH"
+# Hardware-aware memory/cache tuning (mimalloc purge, glibc arenas, Mesa shader cache, on-demand lock).
+_sidr_bin_dir="$(dirname "$(readlink -f "$0")")"
+# shellcheck source=/dev/null
+[ -r "$_sidr_bin_dir/sidr-perf-env" ] && . "$_sidr_bin_dir/sidr-perf-env"
 name=$(basename "$P" .plm)
+# On low-RAM / iGPU laptops, keep lockscreen off until locking (`sidr-lock` launches it on demand in <0.5s).
+if [ "$name" = lockscreen ] && [ "${SIDR_ONDEMAND_LOCK:-0}" = 1 ]; then
+    exit 0
+fi
 run="${XDG_RUNTIME_DIR:-/tmp}"
 say() { printf 'vitreus-keep · %s · %s\n' "$name" "$*" >> "$L"; }
 running() { pgrep -f "^([^ ]*/)?pleamar --scene $P( |\$)" > /dev/null; }

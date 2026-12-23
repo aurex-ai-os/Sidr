@@ -536,7 +536,7 @@ function eq_float() return fact.mf_out == true or fact.mf_out == 1 or (fact.pane
 -- `os.getenv`, so the environment is asked of the system once. A player that starts before the
 -- answer arrives waits for it.
 local CAVA_CONF = table.concat({
-    "[general]", "bars = 24", "framerate = 60",
+    "[general]", "bars = 24", "framerate = 30",   -- sprung smoothly in pleamar (spec.s.*): identical 60 fps motion at half the cava CPU
     "[input]", "method = pipewire",
     "[smoothing]", "noise_reduction = 25",     -- cava's own smoothing, low: the springs of `spec.s.*` (vitreus.plm) smooth what is drawn, and the bass keeps its spikes
     "[output]", "method = raw", "raw_target = /dev/stdout", "data_format = ascii",

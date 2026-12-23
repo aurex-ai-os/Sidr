@@ -159,7 +159,7 @@ local proc = nil
 local function refresh()
     if fact.shown and not proc then
         local mine
-        mine = spawn("vitreus-sysmon", {}, function(line) if proc == mine then on_line(line) end end,
+        mine = spawn("vitreus-sysmon", { "--card" }, function(line) if proc == mine then on_line(line) end end,
             function() if proc == mine then proc = nil end end)
         proc = mine
     elseif not fact.shown and proc then

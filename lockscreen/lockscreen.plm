@@ -1,4 +1,5 @@
 language 0.1
+// vitreus-fonts: lean   (draws only in "Space Grotesk" + Material Symbols Outlined)
 import "../palette.plm"
 import "../pencil-glyphs.plm"
 import "../lang/lockscreen.plm"            // its words in every language there is (lang/<code>/lockscreen.plm; the list is written by dev/i18n.py imports)
@@ -16,7 +17,7 @@ scene Lockscreen {
 
     permissions {
         services: "clock", "clock.seconds", "battery", "media", "media.*", "auth", "files", "files.write", "session.*"
-        run: "awww", "magick", "getent", "mkdir", "rm", "ls", "cp", "loginctl", "printenv", "hyprctl", "vitreus-watch"
+        run: "awww", "magick", "getent", "mkdir", "rm", "ls", "cp", "loginctl", "printenv", "hyprctl", "vitreus-watch", "pleamar"
     }
 
     service clock as now { hour: number }

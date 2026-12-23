@@ -168,7 +168,7 @@ return function(set_panel)
     end
     local function do_it(i)
         -- `run` finds pleamar in ~/.local/bin; a command handed to the desktop's shell did not where the session's PATH lacks it.
-        if i == 0 then run("pleamar", { "--say", "lockscreen", "fact locked true" }, failed("lock the screen (is the lock screen running?)"), { errors = true })
+        if i == 0 then run("sidr-lock", {}, failed("lock the screen"), { errors = true })
         elseif i == 1 then run("systemctl", { "suspend" }, failed("suspend"), { errors = true })
         elseif i == 2 then
             -- Leave through the compositor, so the session ends by itself and SDDM gets its helper back and shows the login screen again.

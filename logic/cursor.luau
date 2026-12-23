@@ -73,13 +73,15 @@ return function()
         if fx_on then
             run("pgrep", { "-f", "cursorfx/cursorfx.plm" }, function(_, code)
                 if code ~= 0 then
-                    exec_on_desktop('pleamar --scene "$HOME/.config/pleamar/shells/vitreus/cursorfx/cursorfx.plm" --no-hud >/dev/null 2>&1 &')
+                    exec_on_desktop('PATH="$HOME/.local/bin:$PATH" setsid -f vitreus-keep "$HOME/.config/pleamar/shells/vitreus/cursorfx/cursorfx.plm" >/dev/null 2>&1 < /dev/null')
                 else
                     run("pleamar", { "--say", "cursorfx", "emit reload_cfg" }, function() end)
                 end
             end)
         else
-            run("pkill", { "-f", "cursorfx/cursorfx.plm" }, function() end)
+            run("pkill", { "-f", "vitreus-keep .*cursorfx/cursorfx.plm" }, function()
+                run("pleamar", { "--say", "cursorfx", "quit" }, function() end)
+            end)
         end
     end
 

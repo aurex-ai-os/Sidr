@@ -10,9 +10,9 @@ hl.bind("SUPER + Space", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleama
 hl.unbind("SUPER + I")
 hl.bind("SUPER + I", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit settings_toggle\""))
 
--- SUPER + L locks with the pleamar lock screen.
+-- SUPER + L locks with the Sidr lock screen (starts on demand on laptop/iGPU profiles).
 hl.unbind("SUPER + L")
-hl.bind("SUPER + L", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say lockscreen \"fact locked true\""))
+hl.bind("SUPER + L", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" sidr-lock"))
 
 -- SUPER + B opens the wallpaper picker: every wallpaper as a glass hexagon.
 hl.unbind("SUPER + B")

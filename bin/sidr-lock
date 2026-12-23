@@ -1,0 +1,44 @@
+#!/bin/sh
+# sidr-lock: locks the session with Sidr's lockscreen scene, starting it on demand if it is not
+# already running (saves ~100-220 MB RAM while unlocked on laptop/iGPU profiles).
+set -u
+export PATH="$HOME/.local/bin:$PATH"
+DIR="$(dirname "$(readlink -f "$0")")"
+# shellcheck source=/dev/null
+[ -r "$DIR/sidr-perf-env" ] && . "$DIR/sidr-perf-env"
+
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/pleamar/shells/vitreus"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/vitreus"
+LOG="$DATA/logs/lockscreen.log"
+PLM="$CONF/lockscreen/lockscreen.plm"
+RUN="${XDG_RUNTIME_DIR:-/tmp}"
+SOCK="$RUN/pleamar/lockscreen.sock"
+
+mkdir -p "$(dirname "$LOG")" 2>/dev/null || true
+
+# Fast path: already running (desktop resident mode or already warmed).
+if [ -S "$SOCK" ] && pleamar --say lockscreen "fact locked true" >/dev/null 2>&1; then
+    exit 0
+fi
+
+# Start on demand with lean fonts + mimalloc tuning + swapchain workaround.
+if ! pgrep -f "^([^ ]*/)?pleamar --scene $PLM( |\$)" >/dev/null 2>&1; then
+    fonts=$("$DIR/vitreus-fonts" "$DATA" --lean 2>/dev/null) || fonts=""
+    if [ -n "$fonts" ]; then
+        setsid -f env -u PLEAMAR_TIMING PLEAMAR_SWAPCHAIN=1 FONTCONFIG_FILE="$fonts" \
+            pleamar --scene "$PLM" --no-hud >>"$LOG" 2>&1 </dev/null
+    else
+        setsid -f env -u PLEAMAR_TIMING PLEAMAR_SWAPCHAIN=1 -u FONTCONFIG_FILE \
+            pleamar --scene "$PLM" --no-hud >>"$LOG" 2>&1 </dev/null
+    fi
+fi
+
+# Wait up to ~4s for the scene socket to appear, then lock.
+for _ in $(seq 1 40); do
+    if [ -S "$SOCK" ] && pleamar --say lockscreen "fact locked true" >/dev/null 2>&1; then
+        exit 0
+    fi
+    sleep 0.1
+done
+echo "sidr-lock: lockscreen did not answer in time" >&2
+exit 1

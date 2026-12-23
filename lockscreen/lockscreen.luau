@@ -60,8 +60,15 @@ local function save_cfg() pcall(sys.call, "files.write", "lockscreen.json", cfg)
 -- are covered in black. The keyboard goes to the monitor the pointer is on, so the pointer is brought to the chosen one as the lock closes.
 text.cfg_monitor = cfg.monitor
 local auth_ok = false
+local ondemand_lock = false
+local unlock_gen = 0
 local allow_safe_mode = false
 fact.safe = false
+run("printenv", { "SIDR_ONDEMAND_LOCK" }, function(out, code)
+    if code == 0 and (out or ""):gsub("%s+$", "") == "1" then
+        ondemand_lock = true
+    end
+end)
 run("printenv", { "SIDR_LOCK_ALLOW_SAFE" }, function(out, code)
     if code == 0 and (out or ""):gsub("%s+$", "") == "1" then
         allow_safe_mode = true
@@ -496,6 +503,15 @@ local function after_unlock()
     fact.settled = false
     fact.safe = false                        -- a test lock (safe: Esc or a minute opens it) is a test of one lock only
     held_mark(false)
+    if ondemand_lock then
+        unlock_gen = unlock_gen + 1
+        local mine = unlock_gen
+        after(2000, function()
+            if mine == unlock_gen and not fact.locked then
+                run("pleamar", { "--say", "lockscreen", "quit" }, function() end)
+            end
+        end)
+    end
 end
 
 on("safe_exit", function()
@@ -507,6 +523,7 @@ end)
 
 on("fact:locked", function(v)
     if v then
+        unlock_gen = unlock_gen + 1
         auth_ok = false
         held_mark(true)
         focus_monitor()
