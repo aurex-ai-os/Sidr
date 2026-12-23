@@ -1,5 +1,6 @@
--- Sidr CursorFX logic: polls Hyprland cursor position, tracks speed & shake gestures,
--- evaluates 8 color modes, and feeds trails/halos/find rings to cursorfx.plm.
+-- Sidr CursorFX logic: streams pointer coordinates at ~120 Hz from `bin/sidr-cursor-stream`
+-- (direct Hyprland UNIX socket, zero fork/exec!), smooths path segments, evaluates 8 color modes,
+-- detects shake-to-find gestures, and keeps idle CPU near 0%.
 local TRAIL_ID = { none = 0, comet = 1, beads = 2, ribbon = 3, sparks = 4, echoes = 5, bubbles = 6 }
 local HALO_ID = { none = 0, glow = 1, ring = 2, pulse = 3, spotlight = 4, crosshair = 5, target = 6 }
 
@@ -32,12 +33,12 @@ local pal = {
 }
 
 local pts = {}
-local last_x, last_y, last_move_ms = nil, nil, 0
+local last_x, last_y, last_move_ms, cur_ms = nil, nil, 0, 0
 local speed = 0
 local dir, run_dist, turns = 0, 0, {}
 local find_t0 = nil
-local drift_t = 0
 local mon_ox, mon_oy = 0, 0
+local stream_proc = nil
 local fs_busy = false
 
 local function parse_hex(s, fb)
@@ -73,6 +74,7 @@ end
 
 local function color_at(age, spd01, idx)
     local mode = cfg.fxColorMode or "theme"
+    local drift_t = cur_ms / 1000
     if mode == "theme" then return pal.accent end
     if mode == "palette" then
         local L = pal.list
@@ -86,21 +88,18 @@ local function color_at(age, spd01, idx)
     if mode == "gradient" then
         return mix(parse_hex(cfg.fxColor1, pal.accent), parse_hex(cfg.fxColor2, pal.border2), age)
     end
-    if mode == "rainbow" then return hsv((drift_t * 90 + age * 280 + idx * 5) % 360, 0.82, 1.0) end
-    if mode == "fade" then return hsv((drift_t * 36 + age * 45) % 360, 0.72, 1.0) end
+    if mode == "rainbow" then return hsv((drift_t * 110 + age * 260 + idx * 4) % 360, 0.85, 1.0) end
+    if mode == "fade" then return hsv((drift_t * 42 + age * 55) % 360, 0.76, 1.0) end
     if mode == "speed" then
-        -- Cool cyan when slow -> warm gold -> hot coral when flying
         if spd01 < 0.5 then
-            return mix({ 90, 200, 255 }, { 250, 205, 85 }, spd01 * 2)
+            return mix({ 88, 210, 255 }, { 255, 208, 92 }, spd01 * 2)
         end
-        return mix({ 250, 205, 85 }, { 255, 82, 118 }, (spd01 - 0.5) * 2)
+        return mix({ 255, 208, 92 }, { 255, 84, 128 }, (spd01 - 0.5) * 2)
     end
     return pal.accent
 end
 
-local function json_str(raw, key)
-    return raw:match('"' .. key .. '"%s*:%s*"([^"]*)"')
-end
+local function json_str(raw, key) return raw:match('"' .. key .. '"%s*:%s*"([^"]*)"') end
 local function json_num(raw, key)
     local v = raw:match('"' .. key .. '"%s*:%s*(%-?%d+%.?%d*)')
     return v and tonumber(v) or nil
@@ -121,6 +120,154 @@ local function apply_cfg_facts()
     fact.fx_trail_sz = tonumber(cfg.fxTrailSize) or 8
     fact.fx_trail_op = math.max(0.1, math.min(1.0, (tonumber(cfg.fxTrailStrength) or 85) / 100))
     fact.fx_find_sz = tonumber(cfg.fxFindSize) or 60
+end
+
+local function smooth_pts(list, amount)
+    local passes = math.floor(math.max(0, math.min(100, amount or 0)) / 100 * 6 + 0.5)
+    if passes == 0 or #list < 3 then return list end
+    local cur = list
+    for _ = 1, passes do
+        local out = { cur[1] }
+        for i = 2, #cur - 1 do
+            local a, b, c = cur[i - 1], cur[i], cur[i + 1]
+            out[i] = {
+                x = (a.x + 2 * b.x + c.x) * 0.25,
+                y = (a.y + 2 * b.y + c.y) * 0.25,
+                time = b.time, dx = b.dx, dy = b.dy,
+            }
+        end
+        out[#cur] = cur[#cur]
+        cur = out
+    end
+    return cur
+end
+
+local function trigger_find()
+    if last_x then
+        fact.fx_find_x = last_x - mon_ox
+        fact.fx_find_y = last_y - mon_oy
+    end
+    find_t0 = cur_ms
+    fact.fx_find_on = true
+    fact.fx_find_p = 0
+end
+
+local function rebuild()
+    local life_ms = math.max(150, math.min(1500, (tonumber(cfg.fxTrailLife) or 45) * 10))
+    while #pts > 0 and cur_ms - pts[#pts].time > life_ms do table.remove(pts) end
+
+    local still_s = (cur_ms - last_move_ms) / 1000
+    local vis = 1
+    if cfg.fxHaloShow == "moving" then
+        vis = still_s < 0.22 and 1 or math.max(0, 1 - (still_s - 0.22) / 0.22)
+    elseif cfg.fxHaloShow == "still" then
+        vis = still_s > 0.30 and math.min(1, (still_s - 0.30) / 0.22) or 0
+    end
+    fact.fx_halo_vis_t = vis
+    fact.fx_head_a = (still_s < 0.14 and #pts >= 1) and 1 or 0
+
+    local spd01 = math.max(0, math.min(1, speed / 2600))
+    local hc = color_at(0, spd01, 0)
+    fact.fx_hr, fact.fx_hg, fact.fx_hb = hc[1], hc[2], hc[3]
+
+    local sm = smooth_pts(pts, cfg.fxTrailSmooth)
+    local rows = {}
+    for i = 1, math.min(48, #sm - 1) do
+        local a, b = sm[i], sm[i + 1]
+        local age = math.max(0, math.min(1, (cur_ms - a.time) / life_ms))
+        local col = color_at(age, spd01, i)
+        rows[#rows + 1] = {
+            x = a.x, y = a.y, x2 = b.x, y2 = b.y,
+            t = age, r = col[1], g = col[2], b = col[3],
+            dx = a.dx or 0, dy = a.dy or 0, spd = spd01,
+        }
+    end
+    model.segs = rows
+
+    if find_t0 then
+        local fp = (cur_ms - find_t0) / 620
+        if fp >= 1 then
+            find_t0 = nil
+            fact.fx_find_on = false
+            fact.fx_find_p = 0
+        else
+            fact.fx_find_p = fp
+        end
+    end
+end
+
+local function on_stream_line(line)
+    if not cfg.fxEnabled or not line or line == "" then return end
+    local kind = line:sub(1, 1)
+    if kind == "f" then
+        local fs = tonumber(line:sub(3)) or 0
+        fs_busy = fs > 0
+        fact.fx_hide_fs = (cfg.fxFullscreen == "hide") and fs_busy or false
+        return
+    end
+    if kind ~= "p" then return end
+    local xs, ys, ms = line:match("^p (%-?%d+) (%-?%d+) (%d+)$")
+    local x, y, t = tonumber(xs), tonumber(ys), tonumber(ms)
+    if not x or not y or not t then return end
+    cur_ms = t
+    local moved = (last_x == nil) or (x ~= last_x or y ~= last_y)
+    if moved then
+        local dx = last_x and (x - last_x) or 0
+        local dy = last_y and (y - last_y) or 0
+        local dt = math.max(0.008, (t - last_move_ms) / 1000)
+        local dist = math.sqrt(dx * dx + dy * dy)
+        speed = math.min(8000, speed * 0.55 + (dist / dt) * 0.45)
+        last_move_ms = t
+
+        if cfg.fxShake and dx ~= 0 then
+            local nd = dx > 0 and 1 or -1
+            if nd == dir then
+                run_dist = run_dist + math.abs(dx)
+            else
+                if dir ~= 0 and run_dist >= 28 then turns[#turns + 1] = t end
+                dir = nd
+                run_dist = math.abs(dx)
+                while #turns > 12 do table.remove(turns, 1) end
+            end
+            local sens = math.max(1, math.min(10, tonumber(cfg.fxShakeSens) or 5))
+            local need = math.floor(7 - sens * 0.4 + 0.5)
+            local within = 600 + sens * 40
+            local recent = 0
+            for _, tt in ipairs(turns) do if t - tt <= within then recent = recent + 1 end end
+            if recent >= need then turns = {}; trigger_find() end
+        end
+
+        -- Avoid duplicate zero-length segments; keep dense smooth points for curves.
+        local nx = x - mon_ox
+        local ny = y - mon_oy
+        if #pts == 0 or math.abs(nx - pts[1].x) + math.abs(ny - pts[1].y) >= 2 then
+            local ang = t * 0.037 + dist * 0.19
+            table.insert(pts, 1, { x = nx, y = ny, time = t, dx = math.cos(ang), dy = math.sin(ang) })
+            while #pts > 49 do table.remove(pts) end
+        else
+            pts[1].time = t
+        end
+    else
+        speed = speed * 0.72
+    end
+    last_x, last_y = x, y
+    fact.fx_px = x - mon_ox
+    fact.fx_py = y - mon_oy
+    rebuild()
+end
+
+local function start_stream()
+    if stream_proc then return end
+    local mine
+    mine = spawn("sidr-cursor-stream", {}, function(line)
+        if stream_proc == mine then on_stream_line(line) end
+    end, function()
+        if stream_proc == mine then
+            stream_proc = nil
+            if cfg.fxEnabled then after(600, start_stream) end
+        end
+    end)
+    stream_proc = mine
 end
 
 local function load_palette()
@@ -161,145 +308,21 @@ local function load_all()
             if v ~= nil then cfg[k] = v end
         end
         apply_cfg_facts()
-    end)
-end
-
-local t_start = os.time() * 1000
-local tick_ms = 0
-
-local function smooth_pts(list, amount)
-    local passes = math.floor(math.max(0, math.min(100, amount or 0)) / 100 * 6 + 0.5)
-    if passes == 0 or #list < 3 then return list end
-    local cur = list
-    for _ = 1, passes do
-        local out = { cur[1] }
-        for i = 2, #cur - 1 do
-            local a, b, c = cur[i - 1], cur[i], cur[i + 1]
-            out[i] = {
-                x = (a.x + 2 * b.x + c.x) * 0.25,
-                y = (a.y + 2 * b.y + c.y) * 0.25,
-                t = b.t, dx = b.dx, dy = b.dy,
-            }
-        end
-        out[#cur] = cur[#cur]
-        cur = out
-    end
-    return cur
-end
-
-local function trigger_find()
-    if last_x then
-        fact.fx_find_x = last_x - mon_ox
-        fact.fx_find_y = last_y - mon_oy
-    end
-    find_t0 = tick_ms
-    fact.fx_find_on = true
-    fact.fx_find_p = 0
-end
-
-local function poll_cursor()
-    if not cfg.fxEnabled then return end
-    tick_ms = tick_ms + 33
-    drift_t = tick_ms / 1000
-
-    run("hyprctl", { "-j", "cursorpos" }, function(out, code)
-        if code ~= 0 or not out then return end
-        local x, y = out:match('"x"%s*:%s*(%-?%d+).-"y"%s*:%s*(%-?%d+)')
-        x, y = tonumber(x), tonumber(y)
-        if not x or not y then return end
-        local moved = (last_x == nil) or (x ~= last_x or y ~= last_y)
-        if moved then
-            local dx = last_x and (x - last_x) or 0
-            local dy = last_y and (y - last_y) or 0
-            local dist = math.sqrt(dx * dx + dy * dy)
-            speed = math.min(8000, speed * 0.55 + (dist / 0.033) * 0.45)
-            last_move_ms = tick_ms
-
-            if cfg.fxShake and dx ~= 0 then
-                local nd = dx > 0 and 1 or -1
-                if nd == dir then
-                    run_dist = run_dist + math.abs(dx)
-                else
-                    if dir ~= 0 and run_dist >= 30 then turns[#turns + 1] = tick_ms end
-                    dir = nd
-                    run_dist = math.abs(dx)
-                    while #turns > 12 do table.remove(turns, 1) end
-                end
-                local sens = math.max(1, math.min(10, tonumber(cfg.fxShakeSens) or 5))
-                local need = math.floor(7 - sens * 0.4 + 0.5)
-                local within = 600 + sens * 40
-                local recent = 0
-                for _, tt in ipairs(turns) do if tick_ms - tt <= within then recent = recent + 1 end end
-                if recent >= need then turns = {}; trigger_find() end
-            end
-
-            local jx = math.sin(tick_ms * 0.13)
-            local jy = math.cos(tick_ms * 0.17)
-            table.insert(pts, 1, { x = x - mon_ox, y = y - mon_oy, time = tick_ms, dx = jx, dy = jy })
-            while #pts > 36 do table.remove(pts) end
-        else
-            speed = speed * 0.7
-        end
-        last_x, last_y = x, y
-        fact.fx_px = x - mon_ox
-        fact.fx_py = y - mon_oy
-
-        local life_ms = math.max(150, math.min(1500, (tonumber(cfg.fxTrailLife) or 45) * 10))
-        while #pts > 0 and tick_ms - pts[#pts].time > life_ms do table.remove(pts) end
-
-        local still_s = (tick_ms - last_move_ms) / 1000
-        local vis = 1
-        if cfg.fxHaloShow == "moving" then
-            vis = still_s < 0.25 and 1 or math.max(0, 1 - (still_s - 0.25) / 0.25)
-        elseif cfg.fxHaloShow == "still" then
-            vis = still_s > 0.35 and math.min(1, (still_s - 0.35) / 0.25) or 0
-        end
-        fact.fx_halo_vis = vis
-
-        local spd01 = math.max(0, math.min(1, speed / 3000))
-        local hc = color_at(0, spd01, 0)
-        fact.fx_hr, fact.fx_hg, fact.fx_hb = hc[1], hc[2], hc[3]
-
-        local sm = smooth_pts(pts, cfg.fxTrailSmooth)
-        local rows = {}
-        for i, p in ipairs(sm) do
-            local age = math.max(0, math.min(1, (tick_ms - p.time) / life_ms))
-            local col = color_at(age, spd01, i)
-            rows[i] = { x = p.x, y = p.y, t = age, s = spd01, r = col[1], g = col[2], b = col[3], dx = p.dx or 0, dy = p.dy or 0 }
-        end
-        model.pts = rows
-
-        if find_t0 then
-            local fp = (tick_ms - find_t0) / 560
-            if fp >= 1 then
-                find_t0 = nil
-                fact.fx_find_on = false
-                fact.fx_find_p = 0
-            else
-                fact.fx_find_p = fp
-            end
-        end
-    end)
-end
-
-local function poll_fullscreen()
-    if cfg.fxFullscreen ~= "hide" then
-        fs_busy = false
-        fact.fx_hide_fs = false
-        return
-    end
-    run("hyprctl", { "-j", "activewindow" }, function(out, code)
-        if code ~= 0 or not out then return end
-        local f = out:match('"fullscreen"%s*:%s*(%d+)')
-        fs_busy = (tonumber(f) or 0) > 0
-        fact.fx_hide_fs = fs_busy
+        fact.fx_hide_fs = (cfg.fxFullscreen == "hide") and fs_busy or false
+        if cfg.fxEnabled then start_stream() end
     end)
 end
 
 on("reload_cfg", load_all)
 on("find_pulse", trigger_find)
 
-every(33, poll_cursor)
-every(450, poll_fullscreen)
+-- Smooth decay tick even when pointer stops completely (fades tail & animates find ring cleanly at 60 Hz).
+every(24, function()
+    if not cfg.fxEnabled then return end
+    if #pts > 0 or find_t0 then
+        cur_ms = cur_ms + 24
+        rebuild()
+    end
+end)
 every(4000, load_palette)
 load_all()

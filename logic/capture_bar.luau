@@ -236,16 +236,9 @@ return function()
             close()
             return
         end
-        local had_overlay = fact.ov_open or fact.at_open or fact.wp_picker_open or (tostring(fact.panel) ~= "none")
-        fact.ov_open = false
-        fact.at_open = false
-        fact.wp_picker_open = false
-        if tostring(fact.panel) ~= "none" then fact.panel = "none" end
-        if had_overlay then
-            after(180, open_frozen)
-        else
-            open_frozen()
-        end
+        -- Preserve whatever panel/drawer/dashboard (e.g. Settings, Controls, Overview) is currently open
+        -- so the user can capture it directly without it vanishing first.
+        open_frozen()
     end)
     on("capbar_close", function() close() end)
     on("capbar_set_type", function(i)

@@ -1,12 +1,12 @@
 language 0.1
 import "../palette.plm"
 
-//  Sidr CursorFX: lightweight click-through overlay drawing pointer trails, halos, and
-//  shake-to-find rings above all windows (no zones = 100% click-through & key-through).
-//  Controlled via `~/.local/share/pleamar/vitreus/cursor.json` and `pleamar --say cursorfx "emit reload_cfg|find_pulse"`.
+//  Sidr CursorFX: silky click-through overlay rendering multi-layer tapered trails,
+//  luminous halos, and shake-to-find waves above all windows (0 zones = 100% click-through).
+//  Pointer position streams at ~120 Hz via `bin/sidr-cursor-stream` (direct Hyprland UNIX socket, zero forks).
 scene CursorFX {
-    surface { size: full, full; anchor: top_left; margin: 0; level: overlay; keyboard: none; rate: 60, 30 while fx_fps == 30 }
-    permissions { services: "say:*"; run: "hyprctl", "sidr-cursor" }
+    surface { size: full, full; anchor: top_left; margin: 0; level: overlay; keyboard: none; rate: 120, 60 while fx_fps == 60, 30 while fx_fps == 30 }
+    permissions { services: "say:*"; run: "hyprctl", "sidr-cursor", "sidr-cursor-stream" }
 
     fact fx_on = false
     fact fx_hide_fs = false
@@ -15,7 +15,7 @@ scene CursorFX {
     fact fx_halo = 1        // 0 none, 1 glow, 2 ring, 3 pulse, 4 spotlight, 5 crosshair, 6 target
     fact fx_halo_sz = 64
     fact fx_halo_op = 0.7
-    fact fx_halo_vis = 1.0  // fades with moving/still rule
+    fact fx_halo_vis_t = 1.0
     fact fx_trail_sz = 8
     fact fx_trail_op = 0.85
     fact fx_px = -1000
@@ -24,141 +24,212 @@ scene CursorFX {
     fact fx_hg = 199
     fact fx_hb = 236
     fact fx_find_on = false
-    fact fx_find_p = 0      // 0..1 animation progress
+    fact fx_find_p = 0
     fact fx_find_sz = 60
     fact fx_find_x = -1000
     fact fx_find_y = -1000
+    fact fx_head_a = 0
     event reload_cfg ->
     event find_pulse ->
 
-    model pts max 36 { x: number; y: number; t: number; s: number; r: number; g: number; b: number; dx: number; dy: number }
+    //  Silky frame-rate-independent glide for halo & head bloom.
+    prop hpx = -1000 ~28ms
+    prop hpy = -1000 ~28ms
+    follow hpx = fx_px
+    follow hpy = fx_py
+    prop fx_halo_vis = 0 ~140ms
+    follow fx_halo_vis = fx_halo_vis_t
+    prop h_a = 0 ~120ms
+    follow h_a = fx_head_a
+
+    //  Smooth connected path segments (each row connects x,y -> x2,y2).
+    model segs max 48 { x: number; y: number; x2: number; y2: number; t: number; r: number; g: number; b: number; dx: number; dy: number; spd: number }
 
     let alive = fx_on and not fx_hide_fs
     let hcol = rgb(fx_hr, fx_hg, fx_hb)
+    let hcore = mix(hcol, #ffffff, 0.55)
 
-    //  ── Trails (6 styles: comet, beads, ribbon, sparks, echoes, bubbles) ────────────────────────
+    //  ── Trails (6 lush multi-pass vector styles) ────────────────────────────────────────────────
     group {
         show: alive and fx_trail > 0
-        repeat i in 0..36 {
-            let valid = i < pts.count
-            let fade = clamp(1 - pts.$i.t, 0, 1)
-            let pcol = rgb(pts.$i.r, pts.$i.g, pts.$i.b)
-            //  1: Comet (smooth tapering luminous dots)
-            ellipse {
-                at: pts.$i.x, pts.$i.y
-                radius: max(1, fx_trail_sz * 0.55 * fade)
+
+        //  Soft glowing comet head right at the pointer tip when moving.
+        group {
+            show: (fx_trail == 1 or fx_trail == 3) and h_a > 0.02
+            ellipse { at: hpx, hpy; radius: max(4, fx_trail_sz * 1.45); color: hcol; opacity: 0.14 * h_a * fx_trail_op }
+            ellipse { at: hpx, hpy; radius: max(2.5, fx_trail_sz * 0.72); color: hcol; opacity: 0.36 * h_a * fx_trail_op }
+            ellipse { at: hpx, hpy; radius: max(1.5, fx_trail_sz * 0.32); color: hcore; opacity: 0.85 * h_a * fx_trail_op }
+        }
+
+        repeat i in 0..48 {
+            let valid = i < segs.count
+            let fade = clamp(1 - segs.$i.t, 0, 1)
+            let ease = fade * fade
+            let pcol = rgb(segs.$i.r, segs.$i.g, segs.$i.b)
+            let pcore = mix(pcol, #ffffff, 0.58)
+            let sx = segs.$i.x
+            let sy = segs.$i.y
+            let ex = segs.$i.x2
+            let ey = segs.$i.y2
+            let lw = max(0.8, fx_trail_sz * fade)
+
+            //  1: Comet — continuous 3-layer glowing tapered vector streak (bloom + body + white-hot core).
+            line {
+                from: sx, sy; to: ex, ey
+                width: lw * 2.4
                 color: pcol
-                opacity: fade * fade * fx_trail_op
+                opacity: ease * 0.18 * fx_trail_op
                 show: valid and fx_trail == 1
             }
-            //  2: Beads (crisp evenly-spaced pearls with thin white highlight)
-            ellipse {
-                at: pts.$i.x, pts.$i.y
-                radius: max(1.2, fx_trail_sz * 0.45 * (0.4 + 0.6 * fade))
+            line {
+                from: sx, sy; to: ex, ey
+                width: lw * 1.1
                 color: pcol
-                opacity: fade * fx_trail_op
-                show: valid and fx_trail == 2 and mod(i, 2) == 0
+                opacity: fade * 0.72 * fx_trail_op
+                show: valid and fx_trail == 1
             }
-            //  3: Ribbon (soft overlapping wide glowing strip)
-            ellipse {
-                at: pts.$i.x, pts.$i.y
-                radius: max(1.5, fx_trail_sz * 0.72 * (0.35 + 0.65 * fade))
+            line {
+                from: sx, sy; to: ex, ey
+                width: max(0.6, lw * 0.38)
+                color: pcore
+                opacity: ease * 0.88 * fx_trail_op
+                show: valid and fx_trail == 1
+            }
+
+            //  2: Beads — glossy luminous pearls with outer aura + specular glint dot.
+            group {
+                show: valid and fx_trail == 2 and mod(i, 3) == 0
+                let br = max(1.4, fx_trail_sz * 0.48 * (0.28 + 0.72 * fade))
+                ellipse { at: sx, sy; radius: br * 1.9; color: pcol; opacity: ease * 0.22 * fx_trail_op }
+                ellipse { at: sx, sy; radius: br; color: pcol; opacity: fade * 0.90 * fx_trail_op }
+                ellipse { at: sx - br * 0.28, sy - br * 0.28; radius: max(0.6, br * 0.32); color: #ffffff; opacity: fade * 0.82 * fx_trail_op }
+            }
+
+            //  3: Ribbon — continuous silky layered aurora ribbon.
+            line {
+                from: sx, sy; to: ex, ey
+                width: max(2, fx_trail_sz * 2.6 * (0.25 + 0.75 * fade))
                 color: pcol
-                opacity: fade * 0.55 * fx_trail_op
+                opacity: ease * 0.18 * fx_trail_op
                 show: valid and fx_trail == 3
             }
-            //  4: Sparks (scattered flickering diamond embers drifting off the path)
-            box {
-                at: pts.$i.x + pts.$i.dx * pts.$i.t * 28, pts.$i.y + pts.$i.dy * pts.$i.t * 28
-                size: max(1.5, fx_trail_sz * 0.52 * fade), max(1.5, fx_trail_sz * 0.52 * fade)
-                corner: 1
-                rotate: 45deg + pts.$i.t * 90deg
+            line {
+                from: sx, sy; to: ex, ey
+                width: max(1.5, fx_trail_sz * 1.35 * (0.2 + 0.8 * fade))
                 color: pcol
-                opacity: fade * fx_trail_op
-                show: valid and fx_trail == 4
+                opacity: fade * 0.46 * fx_trail_op
+                show: valid and fx_trail == 3
             }
-            //  5: Echoes (hollow fading rings stamped along the pointer path)
-            ellipse {
-                at: pts.$i.x, pts.$i.y
-                radius: max(2, fx_trail_sz * (0.6 + pts.$i.t * 1.4))
-                stroke: max(1, 2.2 * fade)
-                color: pcol
-                opacity: fade * 0.8 * fx_trail_op
-                show: valid and fx_trail == 5 and mod(i, 3) == 0
+            line {
+                from: sx, sy; to: ex, ey
+                width: max(0.7, fx_trail_sz * 0.36 * fade)
+                color: pcore
+                opacity: fade * 0.80 * fx_trail_op
+                show: valid and fx_trail == 3
             }
-            //  6: Bubbles (outlined floating circles rising slowly)
-            ellipse {
-                at: pts.$i.x + pts.$i.dx * 10 * pts.$i.t, pts.$i.y - pts.$i.t * 36
-                radius: max(2, fx_trail_sz * (0.45 + pts.$i.t * 0.75))
-                stroke: 1.4
-                color: pcol
-                opacity: fade * 0.85 * fx_trail_op
-                show: valid and fx_trail == 6 and mod(i, 3) == 0
+
+            //  4: Sparks — glowing embers drifting away with bloom + hot center.
+            group {
+                show: valid and fx_trail == 4 and mod(i, 2) == 0
+                let spx = sx + segs.$i.dx * segs.$i.t * 36
+                let spy = sy + segs.$i.dy * segs.$i.t * 36 + segs.$i.t * segs.$i.t * 14
+                let sr = max(1.2, fx_trail_sz * 0.44 * fade)
+                ellipse { at: spx, spy; radius: sr * 2.1; color: pcol; opacity: ease * 0.28 * fx_trail_op }
+                box { at: spx, spy; size: sr * 1.2, sr * 1.2; corner: 0.8; rotate: 45deg + segs.$i.t * 140deg; color: pcore; opacity: fade * 0.94 * fx_trail_op }
+            }
+
+            //  5: Echoes — expanding crisp ripple rings with subtle soft halo.
+            group {
+                show: valid and fx_trail == 5 and mod(i, 4) == 0
+                let er = max(2.5, fx_trail_sz * (0.65 + segs.$i.t * 2.2))
+                ellipse { at: sx, sy; radius: er; stroke: max(1.2, 3.6 * fade); color: pcol; opacity: ease * 0.24 * fx_trail_op }
+                ellipse { at: sx, sy; radius: er; stroke: max(0.8, 1.5 * fade); color: pcore; opacity: fade * 0.82 * fx_trail_op }
+            }
+
+            //  6: Bubbles — iridescent rising bubbles with translucent fill & specular crescent.
+            group {
+                show: valid and fx_trail == 6 and mod(i, 4) == 0
+                let bx = sx + segs.$i.dx * 16 * segs.$i.t
+                let by = sy - segs.$i.t * 48
+                let ubr = max(2.5, fx_trail_sz * (0.45 + segs.$i.t * 0.9))
+                ellipse { at: bx, by; radius: ubr; color: pcol; opacity: fade * 0.14 * fx_trail_op }
+                ellipse { at: bx, by; radius: ubr; stroke: max(0.9, 1.6 * fade); color: pcore; opacity: fade * 0.86 * fx_trail_op }
+                ellipse { at: bx - ubr * 0.32, by - ubr * 0.32; radius: max(0.8, ubr * 0.20); color: #ffffff; opacity: fade * 0.78 * fx_trail_op }
             }
         }
     }
 
-    //  ── Halos (6 styles: glow, ring, pulse, spotlight, crosshair, target) ───────────────────────
+    //  ── Halos (6 refined luminous styles gliding smoothly on hpx/hpy) ───────────────────────────
     group {
         show: alive and fx_halo > 0 and fx_halo_vis > 0.01
         opacity: fx_halo_vis * fx_halo_op
-        //  1: Glow (layered soft radial halo)
+
+        //  1: Glow — silky 4-layer radial aura
         group {
             show: fx_halo == 1
-            ellipse { at: fx_px, fx_py; radius: fx_halo_sz * 0.62; color: hcol; opacity: 14% }
-            ellipse { at: fx_px, fx_py; radius: fx_halo_sz * 0.40; color: hcol; opacity: 24% }
-            ellipse { at: fx_px, fx_py; radius: fx_halo_sz * 0.22; color: hcol; opacity: 34% }
+            ellipse { at: hpx, hpy; radius: fx_halo_sz * 0.72; color: hcol; opacity: 0.08 }
+            ellipse { at: hpx, hpy; radius: fx_halo_sz * 0.50; color: hcol; opacity: 0.14 }
+            ellipse { at: hpx, hpy; radius: fx_halo_sz * 0.31; color: hcol; opacity: 0.22 }
+            ellipse { at: hpx, hpy; radius: fx_halo_sz * 0.14; color: hcore; opacity: 0.32 }
         }
-        //  2: Ring
-        ellipse {
-            at: fx_px, fx_py
-            radius: fx_halo_sz * 0.48
-            stroke: 2.2
-            color: hcol
-            opacity: 88%
+        //  2: Ring — luminous crisp halo ring
+        group {
             show: fx_halo == 2
+            ellipse { at: hpx, hpy; radius: fx_halo_sz * 0.48; stroke: 6.5; color: hcol; opacity: 0.20 }
+            ellipse { at: hpx, hpy; radius: fx_halo_sz * 0.48; stroke: 2.0; color: hcore; opacity: 0.92 }
         }
-        //  3: Pulse (breathing concentric ring)
+        //  3: Pulse — dual breathing concentric rings
         group {
             show: fx_halo == 3
-            let pr = 0.5 + 0.5 * sin(time * 240)
-            ellipse { at: fx_px, fx_py; radius: fx_halo_sz * (0.34 + 0.22 * pr); stroke: 2.0; color: hcol; opacity: 82% - 38% * pr }
-            ellipse { at: fx_px, fx_py; radius: fx_halo_sz * (0.20 + 0.14 * pr); stroke: 1.3; color: hcol; opacity: 52% }
+            let pr = 0.5 + 0.5 * sin(time * 220)
+            ellipse { at: hpx, hpy; radius: fx_halo_sz * (0.34 + 0.26 * pr); stroke: 4.5; color: hcol; opacity: 0.18 * (1 - 0.5 * pr) }
+            ellipse { at: hpx, hpy; radius: fx_halo_sz * (0.34 + 0.26 * pr); stroke: 1.8; color: hcore; opacity: 0.86 - 0.44 * pr }
+            ellipse { at: hpx, hpy; radius: fx_halo_sz * (0.18 + 0.14 * pr); stroke: 1.2; color: hcol; opacity: 0.55 }
         }
-        //  4: Spotlight (4 dim panels framing a crisp bright cutout around the pointer)
+        //  4: Spotlight — dimmed presentation stage with glowing aperture ring
         group {
             show: fx_halo == 4
-            let sr = fx_halo_sz * 0.9
-            box { from: 0, 0; size: screen.width, max(0, fx_py - sr); color: #000000; opacity: 62% }
-            box { from: 0, fx_py + sr; size: screen.width, max(0, screen.height - (fx_py + sr)); color: #000000; opacity: 62% }
-            box { from: 0, max(0, fx_py - sr); size: max(0, fx_px - sr), sr * 2; color: #000000; opacity: 62% }
-            box { from: fx_px + sr, max(0, fx_py - sr); size: max(0, screen.width - (fx_px + sr)), sr * 2; color: #000000; opacity: 62% }
-            ellipse { at: fx_px, fx_py; radius: sr; stroke: 2; color: hcol; opacity: 70% }
+            let sr = fx_halo_sz * 0.95
+            box { from: 0, 0; size: screen.width, max(0, hpy - sr); color: #000000; opacity: 0.60 }
+            box { from: 0, hpy + sr; size: screen.width, max(0, screen.height - (hpy + sr)); color: #000000; opacity: 0.60 }
+            box { from: 0, max(0, hpy - sr); size: max(0, hpx - sr), sr * 2; color: #000000; opacity: 0.60 }
+            box { from: hpx + sr, max(0, hpy - sr); size: max(0, screen.width - (hpx + sr)), sr * 2; color: #000000; opacity: 0.60 }
+            ellipse { at: hpx, hpy; radius: sr; stroke: 5.5; color: hcol; opacity: 0.22 }
+            ellipse { at: hpx, hpy; radius: sr; stroke: 1.8; color: hcore; opacity: 0.82 }
         }
-        //  5: Crosshair (full-screen hairline axes meeting at the pointer)
+        //  5: Crosshair — full-screen precision hairlines with clean center gap
         group {
             show: fx_halo == 5
-            line { from: 0, fx_py; to: screen.width, fx_py; width: 1.2; color: hcol; opacity: 62% }
-            line { from: fx_px, 0; to: fx_px, screen.height; width: 1.2; color: hcol; opacity: 62% }
-            ellipse { at: fx_px, fx_py; radius: max(6, fx_halo_sz * 0.22); stroke: 1.5; color: hcol; opacity: 85% }
+            let gap = max(8, fx_halo_sz * 0.20)
+            line { from: 0, hpy; to: max(0, hpx - gap), hpy; width: 1.2; color: hcol; opacity: 0.55 }
+            line { from: hpx + gap, hpy; to: screen.width, hpy; width: 1.2; color: hcol; opacity: 0.55 }
+            line { from: hpx, 0; to: hpx, max(0, hpy - gap); width: 1.2; color: hcol; opacity: 0.55 }
+            line { from: hpx, hpy + gap; to: hpx, screen.height; width: 1.2; color: hcol; opacity: 0.55 }
+            ellipse { at: hpx, hpy; radius: gap; stroke: 1.4; color: hcore; opacity: 0.85 }
+            ellipse { at: hpx, hpy; radius: 2.2; color: hcore; opacity: 0.92 }
         }
-        //  6: Target (reticle circle + four short ticks)
+        //  6: Target — crisp reticle + soft outer bloom + precision ticks
         group {
             show: fx_halo == 6
             let tr = fx_halo_sz * 0.42
-            ellipse { at: fx_px, fx_py; radius: tr; stroke: 1.8; color: hcol; opacity: 88% }
-            line { from: fx_px - tr - 10, fx_py; to: fx_px - tr + 6, fx_py; width: 1.8; color: hcol; opacity: 90% }
-            line { from: fx_px + tr - 6, fx_py; to: fx_px + tr + 10, fx_py; width: 1.8; color: hcol; opacity: 90% }
-            line { from: fx_px, fx_py - tr - 10; to: fx_px, fx_py - tr + 6; width: 1.8; color: hcol; opacity: 90% }
-            line { from: fx_px, fx_py + tr - 6; to: fx_px, fx_py + tr + 10; width: 1.8; color: hcol; opacity: 90% }
+            ellipse { at: hpx, hpy; radius: tr; stroke: 5.0; color: hcol; opacity: 0.20 }
+            ellipse { at: hpx, hpy; radius: tr; stroke: 1.7; color: hcore; opacity: 0.92 }
+            line { from: hpx - tr - 11, hpy; to: hpx - tr + 6, hpy; width: 1.8; color: hcol; opacity: 0.92 }
+            line { from: hpx + tr - 6, hpy; to: hpx + tr + 11, hpy; width: 1.8; color: hcol; opacity: 0.92 }
+            line { from: hpx, hpy - tr - 11; to: hpx, hpy - tr + 6; width: 1.8; color: hcol; opacity: 0.92 }
+            line { from: hpx, hpy + tr - 6; to: hpx, hpy + tr + 11; width: 1.8; color: hcol; opacity: 0.92 }
+            ellipse { at: hpx, hpy; radius: 2.0; color: hcore; opacity: 0.95 }
         }
     }
 
-    //  ── Shake-to-find rings ─────────────────────────────────────────────────────────────────────
+    //  ── Shake-to-find expanding ripple rings ────────────────────────────────────────────────────
     group {
         show: fx_find_on
         let fo = clamp(1 - fx_find_p, 0, 1)
-        ellipse { at: fx_find_x, fx_find_y; radius: fx_find_sz * (0.3 + fx_find_p * 2.8); stroke: 3.5 * fo + 0.8; color: hcol; opacity: fo }
-        ellipse { at: fx_find_x, fx_find_y; radius: fx_find_sz * (0.15 + fx_find_p * 1.9); stroke: 2.2 * fo + 0.5; color: #ffffff; opacity: fo * 0.85 }
+        let f_ease = 1 - fo * fo
+        ellipse { at: fx_find_x, fx_find_y; radius: fx_find_sz * (0.28 + f_ease * 3.1); stroke: 7.0 * fo + 1.0; color: hcol; opacity: fo * 0.28 }
+        ellipse { at: fx_find_x, fx_find_y; radius: fx_find_sz * (0.28 + f_ease * 3.1); stroke: 2.8 * fo + 0.6; color: hcore; opacity: fo * 0.95 }
+        ellipse { at: fx_find_x, fx_find_y; radius: fx_find_sz * (0.14 + f_ease * 2.1); stroke: 2.0 * fo + 0.5; color: hcol; opacity: fo * 0.78 }
+        ellipse { at: fx_find_x, fx_find_y; radius: fx_find_sz * (0.06 + f_ease * 1.15); stroke: 1.4 * fo + 0.4; color: #ffffff; opacity: fo * 0.62 }
     }
 }

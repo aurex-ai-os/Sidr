@@ -37,18 +37,15 @@ return function(set_panel)
         return true
     end
     local function shot_do(mode)
-        -- Snap is started at once, while the drawer closes: it takes the picture only once the drawer is gone (SNAP_NOT_BEFORE, the 450 ms
-        -- `after_closed` waits; the whole screen waits 800, since its picture shows the drawer's closing ripple if it is taken sooner), and pleamar's own start (~220 ms) happens meanwhile instead of after.
+        -- Open Snap immediately WITHOUT closing Settings / open drawers / panels so users can
+        -- screenshot Settings or any open Sidr UI directly (Snap freezes whatever is on screen).
         if mode == 0 or mode == 1 then
-            set_panel("none")
-            start_snap(mode == 1, mode == 1 and 800 or 450, "")
+            start_snap(mode == 1, mode == 1 and 260 or 120, "")
             return
         end
-        --  3: the same region, with the panels and drawers left open. Snap freezes what is on screen, so they come out in the
-        --  picture and are still there when Snap closes: for shooting Settings itself, or anything with the panel in it. The
-        --  wait is shorter than the drawer's, since nothing is closing.
+        --  3: the same region, with the panels and drawers left open.
         if mode == 3 then
-            start_snap(false, 300, "")
+            start_snap(false, 120, "")
             return
         end
         after_closed(function()

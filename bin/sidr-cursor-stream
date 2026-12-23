@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""sidr-cursor-stream — ultra-lightweight Hyprland UNIX socket streamer for CursorFX.
+
+Reads `j/cursorpos` directly over Hyprland's UNIX domain socket (~0.013 ms/call, zero fork/exec)
+at ~120 Hz while the pointer moves, backing off to ~16 Hz when resting so idle CPU stays near 0%.
+Also checks `j/activewindow` fullscreen status every ~0.5 s over the same socket.
+
+Output lines (flushed immediately):
+  p <x> <y> <ms>      pointer sample (only emitted on move, or every 0.5 s while resting)
+  f <0|1>             fullscreen state change on focused window
+"""
+import json
+import os
+import socket
+import sys
+import time
+
+
+def sock_path():
+    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+    rt = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return f"{rt}/hypr/{sig}/.socket.sock" if sig else ""
+
+
+def query(path, cmd):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(0.25)
+    try:
+        s.connect(path)
+        s.sendall(cmd)
+        chunks = []
+        while True:
+            buf = s.recv(4096)
+            if not buf:
+                break
+            chunks.append(buf)
+        return b"".join(chunks)
+    finally:
+        s.close()
+
+
+def main():
+    path = sock_path()
+    if not path:
+        return
+    last_x = None
+    last_y = None
+    last_move = time.monotonic()
+    last_emit = 0.0
+    last_fs_check = 0.0
+    last_fs = -1
+    t0 = time.monotonic()
+    out = sys.stdout.write
+    flush = sys.stdout.flush
+
+    while True:
+        now = time.monotonic()
+        try:
+            raw = query(path, b"j/cursorpos")
+            obj = json.loads(raw)
+            x, y = int(obj["x"]), int(obj["y"])
+        except Exception:
+            time.sleep(0.25)
+            continue
+
+        moved = (x != last_x or y != last_y)
+        if moved:
+            last_x, last_y = x, y
+            last_move = now
+            ms = int((now - t0) * 1000)
+            out(f"p {x} {y} {ms}\n")
+            flush()
+            last_emit = now
+        elif now - last_emit >= 0.4:
+            ms = int((now - t0) * 1000)
+            out(f"p {x} {y} {ms}\n")
+            flush()
+            last_emit = now
+
+        if now - last_fs_check >= 0.45:
+            last_fs_check = now
+            try:
+                aw = query(path, b"j/activewindow")
+                aobj = json.loads(aw) if aw else {}
+                fs = 1 if int(aobj.get("fullscreen", 0) or 0) > 0 else 0
+            except Exception:
+                fs = 0
+            if fs != last_fs:
+                last_fs = fs
+                out(f"f {fs}\n")
+                flush()
+
+        # Adaptive cadence: 120 Hz while moving, 30 Hz just after stopping, ~16 Hz when idle
+        idle = now - last_move
+        if idle < 0.25:
+            time.sleep(0.008)
+        elif idle < 1.5:
+            time.sleep(0.025)
+        else:
+            time.sleep(0.060)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass
