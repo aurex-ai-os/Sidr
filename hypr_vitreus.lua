@@ -194,6 +194,9 @@ if hl.plugin and hl.plugin.hyprglass then
     hl.window_rule({ name = "vitreus-files-hyprglass", match = { class = "^vitreus\\.files$" }, tag = "+hyprglass_enabled" })
 end
 
+-- Optional window mode override (Floating vs Tiling) managed by Sidr Settings > Hyprland (`bin/sidr-window-mode`).
+pcall(require, "sidr_window_mode")
+
 -- What starts with the session: pleamar runs ~/.config/pleamar/autostart (the Vitreus scene, lock screen and desktop widgets, and the
 -- daemons the shell relies on: wallpaper, idle lock, clipboard history). Hyprland's PATH has no ~/.local/bin, hence the export.
 -- The daemons are not started from here as well: the installer's lines in autostart start each one only if it is not already running,

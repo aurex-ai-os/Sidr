@@ -7838,6 +7838,11 @@ do
             hy.ready = true
             hy_show()
         end)
+        run("sidr-window-mode", { "get" }, function(out, code)
+            if code == 0 and out then
+                fact.hy_wmode = (out:match("^%s*(%S+)") == "tiling") and 1 or 0
+            end
+        end)
     end
     hy_read_again = hy_read
     table.insert(lang_hooks, hy_show)      -- (the sensitivity is a number written on a change: the session's decimal mark rewrites it)
@@ -7853,6 +7858,15 @@ do
         hy_changed()
     end
 
+    on("hy_wmode_set", function(i)
+        local t = (math.floor((tonumber(i) or 0) + 0.5) == 1) and 1 or 0
+        fact.hy_wmode = t
+        run("sidr-window-mode", { "set", t == 1 and "tiling" or "floating" }, function(out, code)
+            if code == 0 and out then
+                fact.hy_wmode = (out:match("^%s*(%S+)") == "tiling") and 1 or 0
+            end
+        end)
+    end)
     on("hy_layout_set", function(i) hy.layout = math.max(1, math.min(3, math.floor(i + 0.5))); hy_changed() end)
     local function gaps_pick(t) hy.gaps = math.floor(math.max(0, math.min(1, t)) * 30 + 0.5); hy_changed() end
     local function round_pick(t)
