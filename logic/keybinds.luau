@@ -29,14 +29,17 @@ return function()
         ["vitreus emit settings_toggle"] = "Settings",
         ["vitreus emit controls_toggle"] = "Control Center",
         ["lockscreen fact locked true"] = "Lock screen",
+        ["sidr-lock"] = "Lock screen",
         ["vitreus emit wp_picker_toggle"] = "Wallpaper picker",
-        ["vitreus emit desk_toggle"] = "myPad",
+        ["vitreus emit desk_toggle"] = "Desk",
         ["vitreus emit dash_toggle"] = "Dashboard",
         ["vitreus emit hints_toggle"] = "Key hints",
         ["vitreus emit ov_toggle"] = "Workspace overview",
+        ["vitreus emit capbar_toggle"] = "Capture Bar",
         ["vitreus emit shot 0"] = "Screenshot: region",
         ["vitreus emit shot 1"] = "Screenshot: whole screen",
         ["vitreus emit rec_toggle"] = "Record the screen",
+        ["reload-shell"] = "Reload shell",
         ["launch vitreus-files"] = "Files",
         ["vitreus-files"] = "Files",
         ["close"] = "Close window",             -- (pleamar-wm and Hyprland)
@@ -45,10 +48,11 @@ return function()
     local DEFAULTS = {
         hypr = {
             ["vitreus-files"] = { { 1, "e" } },
-            ["vitreus emit launch_toggle"] = { { 1, "space" } }, ["vitreus emit settings_toggle"] = { { 3, "space" } }, ["vitreus emit controls_toggle"] = { { 1, "c" } },
-            ["lockscreen fact locked true"] = { { 1, "l" } }, ["vitreus emit wp_picker_toggle"] = { { 1, "b" } },
+            ["vitreus emit launch_toggle"] = { { 1, "space" } }, ["vitreus emit settings_toggle"] = { { 1, "i" } }, ["vitreus emit controls_toggle"] = { { 1, "c" } },
+            ["sidr-lock"] = { { 1, "l" } }, ["vitreus emit wp_picker_toggle"] = { { 1, "b" } },
             ["vitreus emit desk_toggle"] = { { 1, "d" } }, ["vitreus emit dash_toggle"] = { { 3, "d" } }, ["vitreus emit ov_toggle"] = { { 1, "Tab" } }, ["vitreus emit hints_toggle"] = { { 1, "f" } },
-            ["vitreus emit shot 0"] = { { 1, "a" } }, ["vitreus emit shot 1"] = { { 5, "a" } }, ["vitreus emit rec_toggle"] = { { 3, "a" } },
+            ["vitreus emit capbar_toggle"] = { { 3, "s" } }, ["reload-shell"] = { { 3, "r" } },
+            ["vitreus emit shot 0"] = { { 1, "a" }, { 0, "Print" } }, ["vitreus emit shot 1"] = { { 5, "a" }, { 4, "Print" } }, ["vitreus emit rec_toggle"] = { { 3, "a" }, { 2, "Print" } },
         },
         niri = {
             ["vitreus-files"] = { { 1, "e" } },
@@ -214,6 +218,8 @@ return function()
                     elseif wm() == "hypr" then
                         combo, scene, cmd = line:match('^hl%.bind%("([^"]+)",.-pleamar %-%-say (%S+) \\"(.-)\\"')
                         if not combo then combo, scene, cmd = line:match('^hl%.bind%("([^"]+)", hl%.dsp%.exec_cmd%(".-(vitreus%-files)"%)') end
+                        if not combo then combo, scene = line:match('^hl%.bind%("([^"]+)", hl%.dsp%.exec_cmd%(".-(sidr%-lock)"%)') end
+                        if not combo then combo, scene = line:match('^hl%.bind%("([^"]+)", hl%.dsp%.exec_cmd%(".-(reload%-shell)%.sh') end
                         if not combo then combo, scene = line:match('^hl%.bind%("([^"]+)",%s*hl%.dsp%.window%.(close)%(%)%)') end
                     else
                         combo, scene, cmd = line:match('^bind%s+(%S+)%s+.-pleamar %-%-say (%S+) "(.-)"')
@@ -381,7 +387,8 @@ return function()
         elseif wm() == "hypr" and r.act == "close" then
             script = 's|^hl\\.bind("' .. old .. '",\\([[:space:]]*hl\\.dsp\\.window\\.close()\\)|hl.bind("' .. new .. '",\\1|'
         elseif wm() == "hypr" then
-            script = 's|"' .. old .. '"|"' .. new .. '"|g'
+            script = 's|^hl\\.unbind("' .. old .. '")|hl.unbind("' .. new .. '")|; ' ..
+                     's|^hl\\.bind("' .. old .. '",|hl.bind("' .. new .. '",|'
         elseif wm() == "niri" then
             script = 's|^\\([[:space:]]*\\)' .. old .. '\\([[:space:]]*{\\)|\\1' .. new .. '\\2|'
         else
@@ -455,8 +462,16 @@ return function()
             out[#out + 1] = (act == "vitreus-files") and ("    " .. combo .. ' { spawn "vitreus-files"; }')
                 or ("    " .. combo .. " { spawn-sh \"pleamar --say " .. scene .. " '" .. cmd .. "'\"; }")
         elseif w == "hypr" then
-            local run_it = (act == "vitreus-files") and 'PATH=\\"$HOME/.local/bin:$PATH\\" vitreus-files'
-                or ('PATH=\\"$HOME/.local/bin:$PATH\\" pleamar --say ' .. scene .. ' \\"' .. cmd .. '\\"')
+            local run_it
+            if act == "vitreus-files" then
+                run_it = 'PATH=\\"$HOME/.local/bin:$PATH\\" vitreus-files'
+            elseif act == "sidr-lock" then
+                run_it = 'PATH=\\"$HOME/.local/bin:$PATH\\" sidr-lock'
+            elseif act == "reload-shell" then
+                run_it = 'sh -c \'\\"$HOME/.config/hypr/scripts/reload-shell.sh\\"\''
+            else
+                run_it = 'PATH=\\"$HOME/.local/bin:$PATH\\" pleamar --say ' .. scene .. ' \\"' .. cmd .. '\\"'
+            end
             out[#out + 1] = 'hl.unbind("' .. combo .. '")'
             out[#out + 1] = 'hl.bind("' .. combo .. '", hl.dsp.exec_cmd("' .. run_it .. '"))'
         else
@@ -505,8 +520,8 @@ return function()
             -- unbind of the new key went on taking that key from whatever else had it)
             drop = { "-e", '/^hl\\.unbind\\("SUPER \\+ Q"\\) -- Close window has another key/d',
                      "-e", '/^hl\\.bind\\("[^"]+",[[:space:]]*hl\\.dsp\\.window\\.close\\(\\)\\)/d',
-                     "-e", '/^hl\\.unbind\\(/{N;/\\nhl\\.bind\\(.*(--say (vitreus|lockscreen) \\\\"(' .. alt .. ')\\\\"|vitreus-files)/d;P;D}',
-                     "-e", '/^hl\\.bind\\(.*(--say (vitreus|lockscreen) \\\\"(' .. alt .. ')\\\\"|vitreus-files)/d',
+                     "-e", '/^hl\\.unbind\\(/{N;/\\nhl\\.bind\\(.*(--say (vitreus|lockscreen) \\\\"(' .. alt .. ')\\\\"|vitreus-files|sidr-lock|reload-shell\\.sh)/d;P;D}',
+                     "-e", '/^hl\\.bind\\(.*(--say (vitreus|lockscreen) \\\\"(' .. alt .. ')\\\\"|vitreus-files|sidr-lock|reload-shell\\.sh)/d',
                      "-e", "/^-- removed in Settings: /d",
                      "-e", "/^-- >>> vitreus defaults/,/^-- <<< vitreus defaults/d" }
         else

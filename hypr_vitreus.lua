@@ -197,6 +197,9 @@ end
 -- Optional window mode override (Floating vs Tiling) managed by Sidr Settings > Hyprland (`bin/sidr-window-mode`).
 pcall(require, "sidr_window_mode")
 
+-- Optional user-created GUI keybinds managed by Sidr Settings > Keybinds (`bin/sidr-keybinds`).
+pcall(require, "sidr_custom_binds")
+
 -- What starts with the session: pleamar runs ~/.config/pleamar/autostart (the Vitreus scene, lock screen and desktop widgets, and the
 -- daemons the shell relies on: wallpaper, idle lock, clipboard history). Hyprland's PATH has no ~/.local/bin, hence the export.
 -- The daemons are not started from here as well: the installer's lines in autostart start each one only if it is not already running,
@@ -204,3 +207,5 @@ pcall(require, "sidr_window_mode")
 hl.on("hyprland.start", function ()
     hl.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --autostart")
 end)
+hl.unbind("SUPER + L")
+hl.bind("SUPER + L", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say lockscreen \"fact locked true\""))

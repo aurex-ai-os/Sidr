@@ -45,7 +45,7 @@ part Keybinds {
 
             //  The rows. They come in one after another as the page opens (`kbi.e`, off the page's own spring); the pointer lifts a row's keys off
             //  their shadow and a press pushes them down; while one row is in edit the others step back.
-            repeat i in 0..16 {
+            repeat i in 0..24 {
                 let kbi.y = kb.t1 + 6 * pu + i * kb.rh + kb.rh / 2
                 let kbi.e = clamp(set_pgy * 2.6 - i * 0.13, 0, 1)
                 let kbi.on = if(kb_sel == i, 1, 0)
@@ -215,7 +215,7 @@ part Keybinds {
             box { at: spx + 442 * pw, sby + kb.thy * pu; size: 3 * pu, kb.thh * pu; corner: 1.5 * pu; color: mix(ink, mint, scroll_pick != 0); opacity: if(kb.h > set.h, mix(18%, 55%, scroll_pick != 0), 0%) }
             let kb.cue = clamp((kb.h - set.h - kb.sc) / 24, 0, 1)
             let kb.cuey = sby + (set.h - 26) * pu + 2.5 * pu * sin(time * 270)
-            repeat i in 0..16 {
+            repeat i in 0..24 {
                 let fk = (i + 1) / 16
                 box { from: spx - 4 * pw, sby + (set.h - 56 + i * 3.5) * pu; size: 448 * pw, 3.5 * pu + 0.5; color: deep; opacity: 45% * fk * fk * kb.cue }
             }
