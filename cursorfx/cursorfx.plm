@@ -189,16 +189,15 @@ scene CursorFX {
             ellipse { at: hx, hy; radius: fx_halo_sz * (0.34 + 0.26 * pr); stroke: 1.5; color: hcore; opacity: 0.86 - 0.44 * pr }
             ellipse { at: hx, hy; radius: fx_halo_sz * (0.18 + 0.14 * pr); stroke: 1.1; color: hcol; opacity: 0.52 }
         }
-        //  4: Spotlight — dimmed presentation stage with glowing aperture ring
+        //  4: Spotlight — dimmed presentation stage with a TRUE circular cutout (massive SDF ring mask)
         group {
             show: fx_halo == 4
             let sr = fx_halo_sz * 0.95
-            box { from: 0, 0; size: screen.width, max(0, hy - sr); color: #000000; opacity: 0.60 }
-            box { from: 0, hy + sr; size: screen.width, max(0, screen.height - (hy + sr)); color: #000000; opacity: 0.60 }
-            box { from: 0, max(0, hy - sr); size: max(0, hx - sr), sr * 2; color: #000000; opacity: 0.60 }
-            box { from: hx + sr, max(0, hy - sr); size: max(0, screen.width - (hx + sr)), sr * 2; color: #000000; opacity: 0.60 }
+            let sw = 4800
+            ellipse { at: hx, hy; radius: sr + sw / 2; stroke: sw; color: #000000; opacity: 0.62 }
+            ellipse { at: hx, hy; radius: sr; stroke: 8.0; color: #000000; opacity: 0.22 }
             ellipse { at: hx, hy; radius: sr; stroke: 4.5; color: hcol; opacity: 0.20 }
-            ellipse { at: hx, hy; radius: sr; stroke: 1.5; color: hcore; opacity: 0.82 }
+            ellipse { at: hx, hy; radius: sr; stroke: 1.5; color: hcore; opacity: 0.86 }
         }
         //  5: Crosshair — full-screen precision hairlines with clean center gap
         group {
