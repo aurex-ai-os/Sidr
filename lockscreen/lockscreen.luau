@@ -60,6 +60,8 @@ local function save_cfg() pcall(sys.call, "files.write", "lockscreen.json", cfg)
 -- are covered in black. The keyboard goes to the monitor the pointer is on, so the pointer is brought to the chosen one as the lock closes.
 text.cfg_monitor = cfg.monitor
 local auth_ok = false
+local fp_proc = nil
+local fp_gen = 0
 local ondemand_lock = false
 local unlock_gen = 0
 local allow_safe_mode = false
@@ -497,7 +499,48 @@ end
 -- A lock that was going on when the logic was reloaded starts clean: no check in progress, no verdict showing (both kept the password box shut).
 if fact.locked then fact.authing = false; fact.right = false; fact.wrong = false end
 
+local function stop_fp()
+    fp_gen = fp_gen + 1
+    if fp_proc then
+        pcall(kill, fp_proc, "term")
+        fp_proc = nil
+    end
+end
+local function start_fp()
+    stop_fp()
+    local mine_gen = fp_gen
+    run("sidr-fprint", { "status" }, function(out, code)
+        if mine_gen ~= fp_gen or not fact.locked or auth_ok then return end
+        if code ~= 0 or not out then return end
+        if not out:match('"state"%s*:%s*"ready"') then return end
+        local n = tonumber(out:match('"enrolledCount"%s*:%s*(%d+)')) or 0
+        if n < 1 then return end
+        local proc
+        proc = spawn("fprintd-verify", {}, function(line)
+            if mine_gen ~= fp_gen or not fact.locked or auth_ok then return end
+            if (line or ""):match("verify%-match") then
+                stop_fp()
+                auth_ok = true
+                fact.right = true
+                text.status = "Unlocked with fingerprint"
+                after(260, function()
+                    if not auth_ok then return end
+                    run("loginctl", { "unlock-session" }, function() end)
+                    fact.locked = false
+                    after_unlock()
+                end)
+            elseif (line or ""):match("verify%-no%-match") then
+                text.status = "Fingerprint not recognized — try again or use password"
+            end
+        end, function()
+            if fp_proc == proc then fp_proc = nil end
+        end)
+        fp_proc = proc
+    end)
+end
+
 local function after_unlock()
+    stop_fp()
     auth_ok = false
     reset()
     fact.settled = false
@@ -531,6 +574,8 @@ on("fact:locked", function(v)
         fact.settled = false
         -- the entrance is 2.2 s; after that nothing on the screen needs the clock any more
         after(2400, function() fact.settled = true end)
+        -- Async fingerprint check: only activates if hardware is ready & enrolled; never blocks password entry.
+        after(600, start_fp)
     else
         if not auth_ok then
             fact.locked = true
@@ -551,6 +596,7 @@ on("tryauth", function()
     local asked, ok = pcall(sys.ask, "auth.check", pw)
     fact.authing = false
     if asked and ok == true then
+        stop_fp()
         auth_ok = true
         fact.right = true
         text.status = "Unlocked!"

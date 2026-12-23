@@ -35,8 +35,10 @@ fn shade(s: Shader) -> vec4<f32> {
     var col = mix(s.color.rgb, s.color2.rgb, g);
     col = mix(col, mid, h * 0.5);
 
-    // a soft halo outside it
+    // a soft halo outside it, smoothly faded to zero well before the square shader bounds
     let halo = exp(-max(d - r1, 0.0) / 9.0) * 0.30 * (1.0 - a1);
+    let max_r = min(s.size.x, s.size.y) * 0.5;
+    let edge_fade = 1.0 - smoothstep(max_r * 0.78, max_r - 1.0, d);
 
     // the ghost: darker, inset about 11 %, turning the other way
     let th2 = ang + TAU * t / 9.0;
@@ -44,6 +46,6 @@ fn shade(s: Shader) -> vec4<f32> {
     let a2 = cover(d, r2) * 0.55;
 
     let body = col * (1.0 - a2);
-    let alpha = max(a1, halo) * s.a.x;
+    let alpha = max(a1, halo) * edge_fade * s.a.x;
     return vec4<f32>(mix(col, body, a1), alpha);
 }

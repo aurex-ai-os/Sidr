@@ -91,7 +91,47 @@ return function(key, with_dirs)
             fact.lk_pal = PAL_BACK[trim(r[11])] or "lkc_accent"
         end)
     end
-    on("lk_refresh", function() refresh() end)
+    local function fp_refresh()
+        run("sidr-fprint", { "status" }, function(out, code)
+            if code ~= 0 or not out then fact.fp_state = 0 return end
+            local st = out:match('"state"%s*:%s*"([^"]*)"') or "no_hardware"
+            local n = tonumber(out:match('"enrolledCount"%s*:%s*(%d+)')) or 0
+            local pam = out:match('"pamEnabled"%s*:%s*true') ~= nil
+            local hint = (out:match('"hint"%s*:%s*"([^"]*)"') or ""):gsub('\\"', '"')
+            local prod = (out:match('"product"%s*:%s*"([^"]*)"') or ""):gsub('\\"', '"')
+            fact.fp_enr = n
+            fact.fp_pam = pam
+            if st == "ready" then
+                fact.fp_state = 2
+                text.fp_title = "Fingerprint  ·  Ready"
+                text.fp_hint = hint
+            elseif st == "driver_missing" then
+                fact.fp_state = 1
+                text.fp_title = "Fingerprint  ·  Driver / service missing"
+                text.fp_hint = hint ~= "" and hint or (prod .. " detected, fprintd driver missing")
+            else
+                fact.fp_state = 0
+                text.fp_title = ""
+                text.fp_hint = ""
+            end
+        end)
+    end
+    on("fp_refresh", fp_refresh)
+    on("fp_enroll", function()
+        text.fp_msg = "Opening enrollment terminal…"
+        run("sidr-fprint", { "enroll" }, function()
+            after(4000, function() text.fp_msg = ""; fp_refresh() end)
+        end)
+    end)
+    on("fp_pam_apply", function()
+        text.fp_msg = "Waiting for authentication…"
+        run("sidr-fprint", { "pam-apply" }, function(_, code)
+            text.fp_msg = (code == 0) and "Enabled safe pam_fprintd fallback for sudo/polkit" or "Could not update PAM (enroll a finger first)"
+            fp_refresh()
+        end)
+    end)
+    on("lk_refresh", function() refresh(); fp_refresh() end)
+    after(5000, fp_refresh)
 
     on("lk_blur_set", function(i)
         local v = BLUR[math.floor(i + 0.5) + 1]

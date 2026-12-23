@@ -17,7 +17,7 @@ scene Lockscreen {
 
     permissions {
         services: "clock", "clock.seconds", "battery", "media", "media.*", "auth", "files", "files.write", "session.*"
-        run: "awww", "magick", "getent", "mkdir", "rm", "ls", "cp", "loginctl", "printenv", "hyprctl", "vitreus-watch", "pleamar"
+        run: "awww", "magick", "getent", "mkdir", "rm", "ls", "cp", "loginctl", "printenv", "hyprctl", "vitreus-watch", "pleamar", "sidr-fprint", "fprintd-verify"
     }
 
     service clock as now { hour: number }
@@ -264,7 +264,8 @@ scene Lockscreen {
                 text clock_date { at: cx, cb + 263; anchor: center; size: 21; weight: 500; color: faint; family: "Space Grotesk"; letter_scale: 1 + 0.6 * (1 - (1 - pow(1 - clamp((e - 0.35 - letter * 0.012) / 0.3, 0, 1), 3))); letter_move: 0, 16 * (1 - (1 - pow(1 - clamp((e - 0.35 - letter * 0.012) / 0.3, 0, 1), 3))); letter_opacity: (1 - pow(1 - clamp((e - 0.35 - letter * 0.012) / 0.3, 0, 1), 3)) }
 
                 //  The avatar: a 200 px disc inside a morphing aurora blob (blob.wgsl).
-                shader blob { at: cx - 130, cb + 270; size: 260, 260; values: 1; colors: mintlo, minthi }
+                //  Sized generously (360×360) so the outer halo always fades completely to 0 before the box edge.
+                shader blob { at: cx - 180, cb + 220; size: 360, 360; values: 1; colors: mintlo, minthi }
                 //  Glass: the lock paints its own wallpaper, so the glass bends that picture (pleamar sees what the scene painted under it), with
                 //  nothing to capture from the compositor and nothing to pay while the lock is not up.
                 body {

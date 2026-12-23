@@ -559,6 +559,7 @@ if [ "$action" = uninstall ]; then
     if [ -L "$HOME/.local/bin/sidr-keybinds" ]; then run rm -f "$HOME/.local/bin/sidr-keybinds"; fi
     if [ -L "$HOME/.local/bin/sidr-show-desktop" ]; then run rm -f "$HOME/.local/bin/sidr-show-desktop"; fi
     if [ -L "$HOME/.local/bin/sidr-fullscreen-toggle" ]; then run rm -f "$HOME/.local/bin/sidr-fullscreen-toggle"; fi
+    if [ -L "$HOME/.local/bin/sidr-fprint" ]; then run rm -f "$HOME/.local/bin/sidr-fprint"; fi
     if [ -L "$HOME/.local/bin/sidr-cursor" ]; then run rm -f "$HOME/.local/bin/sidr-cursor"; fi
     if [ -L "$HOME/.local/bin/sidr-cursor-stream" ]; then run rm -f "$HOME/.local/bin/sidr-cursor-stream"; fi
     for s in minimize-active.sh restore-minimized.sh switch-window.sh toggle-maximize.sh; do
@@ -1207,6 +1208,7 @@ if [ -x "$dest/bin/vitreus-clipimg" ] || $dry; then
     [ -x "$dest/bin/sidr-keybinds" ] && run ln -sf "$dest/bin/sidr-keybinds" "$HOME/.local/bin/sidr-keybinds"
     [ -x "$dest/bin/sidr-show-desktop" ] && run ln -sf "$dest/bin/sidr-show-desktop" "$HOME/.local/bin/sidr-show-desktop"
     [ -x "$dest/bin/sidr-fullscreen-toggle" ] && run ln -sf "$dest/bin/sidr-fullscreen-toggle" "$HOME/.local/bin/sidr-fullscreen-toggle"
+    [ -x "$dest/bin/sidr-fprint" ] && run ln -sf "$dest/bin/sidr-fprint" "$HOME/.local/bin/sidr-fprint"
     [ -x "$dest/bin/sidr-cursor" ] && run ln -sf "$dest/bin/sidr-cursor" "$HOME/.local/bin/sidr-cursor"
     [ -x "$dest/bin/sidr-cursor-stream" ] && run ln -sf "$dest/bin/sidr-cursor-stream" "$HOME/.local/bin/sidr-cursor-stream"
     for s in minimize-active.sh restore-minimized.sh switch-window.sh toggle-maximize.sh; do

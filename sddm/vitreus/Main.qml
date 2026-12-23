@@ -251,7 +251,7 @@ Item {
         // The frame: an aurora blob that slowly morphs (6 s) and turns (9 s), with a darker "ghost" blob set inside it turning the other way; the disc is over the middle.
         Canvas {
             id: blob
-            width: parent.width * 1.3
+            width: parent.width * 1.75
             height: width
             anchors.centerIn: parent
             // Drawn on the graphics card and off the main thread, and only 20 times a second: a slow morph does not need more, and the greeter has no GPU to spare.

@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""sidr-fprint: safe multi-backend fingerprint hardware detector, status reporter, and opt-in helper.
+
+Always inspects real hardware buses (USB sysfs, lsusb, SPI sysfs) BEFORE querying fprintd/open-fprintd
+so users with unsupported or uninitialized readers never see a false "No sensor detected" error.
+
+States:
+  ready           Hardware present AND recognized by net.reactivated.Fprint D-Bus (fprintd / open-fprintd)
+  driver_missing  Hardware IS present on USB/SPI, but fprintd reports no devices or service missing/inactive/masked
+  no_hardware     No fingerprint sensor found on the system (UI stays hidden cleanly)
+"""
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+# Known USB fingerprint reader vendor IDs -> (Vendor Name, Driver/Setup Hint)
+USB_VENDORS = {
+    "27c6": ("Goodix", "Try libfprint-tod + libfprint-2-tod1-goodix (AUR) or check linux-hardware.org for your model."),
+    "06cb": ("Synaptics / Validity", "Try open-fprintd + python-validity (or libfprint-tod-git)."),
+    "138a": ("Validity / Synaptics", "Try open-fprintd + python-validity (legacy VFS sensors)."),
+    "04f3": ("ELAN Microelectronics", "Ensure libfprint >= 1.94 & fprintd are up to date; some models need libfprint-elanmoc2."),
+    "2808": ("FocalTech", "Try libfprint-ft9366 / libfprint-tod + focaltech TOD driver (AUR)."),
+    "2541": ("Chipsailing / ShenZhen", "Check AUR for libfprint-cs9711 / libfprint-tod community drivers."),
+    "1c7a": ("Egistec (LighTuning)", "Ensure libfprint >= 1.94; some Egis models need libfprint-egismoc."),
+    "08ff": ("AuthenTec", "Legacy sensor; check libfprint-aes support."),
+    "10a5": ("Fingerprint Cards (FPC)", "Ensure fprintd + libfprint >= 1.94; FPC sensors may need libfprint-tod."),
+    "147e": ("Upek / TouchChip", "Legacy sensor; check libfprint Upek driver."),
+    "0483": ("STMicroelectronics Fingerprint", "Check lsusb product ID against libfprint supported device list."),
+    "298d": ("Next Biometrics", "Check vendor TOD driver for libfprint."),
+}
+
+# Product-level hint keywords (for multi-device vendors like ELAN 04f3, which also makes touchpads/touchscreens!)
+FP_KEYWORDS = re.compile(r"finger|fprint|biometric|validity|goodix|egistec|egis|authentec|chipsailing|focaltech|vfs\d|elan:arm|moc", re.I)
+SPI_KEYWORDS = re.compile(r"fpc|goodix|gxfp|elan.*fp|syna.*fp|cs9711|focaltech|finger", re.I)
+
+
+def read_text(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def detect_hardware():
+    """Inspect USB sysfs, lsusb fallback, and SPI sysfs for real fingerprint hardware."""
+    # 1. USB sysfs (fast, zero subprocesses)
+    for dev in sorted(glob.glob("/sys/bus/usb/devices/*")):
+        vid = read_text(os.path.join(dev, "idVendor")).lower()
+        pid = read_text(os.path.join(dev, "idProduct")).lower()
+        if not vid or not pid:
+            continue
+        prod = read_text(os.path.join(dev, "product"))
+        mfg = read_text(os.path.join(dev, "manufacturer"))
+        combined = f"{mfg} {prod}".strip()
+        if vid in USB_VENDORS:
+            # ELAN (04f3) and Synaptics (06cb) also ship touchpads/touchscreens — avoid false positives!
+            if vid in ("04f3", "06cb", "0483"):
+                if not FP_KEYWORDS.search(combined):
+                    continue
+            vname, hint = USB_VENDORS[vid]
+            return {
+                "bus": "usb",
+                "vendor_id": vid,
+                "product_id": pid,
+                "vendor": vname,
+                "product": prod or f"{vname} ({vid}:{pid})",
+                "hint": hint,
+            }
+        if FP_KEYWORDS.search(combined):
+            return {
+                "bus": "usb",
+                "vendor_id": vid,
+                "product_id": pid,
+                "vendor": mfg or "Unknown",
+                "product": prod or f"{vid}:{pid}",
+                "hint": "Check libfprint supported devices or AUR libfprint-tod packages.",
+            }
+
+    # 2. lsusb fallback (catches names from usb.ids even when sysfs product string is empty)
+    if shutil.which("lsusb"):
+        try:
+            r = subprocess.run(["lsusb"], capture_output=True, text=True, timeout=3)
+            for line in (r.stdout or "").splitlines():
+                m = re.search(r"ID\s+([0-9a-f]{4}):([0-9a-f]{4})\s*(.*)", line, re.I)
+                if not m:
+                    continue
+                vid, pid, desc = m.group(1).lower(), m.group(2).lower(), m.group(3).strip()
+                if vid in USB_VENDORS:
+                    if vid in ("04f3", "06cb", "0483") and not FP_KEYWORDS.search(desc):
+                        continue
+                    vname, hint = USB_VENDORS[vid]
+                    return {"bus": "usb", "vendor_id": vid, "product_id": pid, "vendor": vname, "product": desc or f"{vname} ({vid}:{pid})", "hint": hint}
+                if FP_KEYWORDS.search(desc):
+                    return {"bus": "usb", "vendor_id": vid, "product_id": pid, "vendor": "Fingerprint", "product": desc, "hint": "Check libfprint / AUR libfprint-tod drivers."}
+        except Exception:
+            pass
+
+    # 3. SPI sysfs (modern Ultrabooks / ARM laptops)
+    for dev in sorted(glob.glob("/sys/bus/spi/devices/*")):
+        modalias = read_text(os.path.join(dev, "modalias"))
+        name = os.path.basename(dev)
+        if SPI_KEYWORDS.search(f"{name} {modalias}"):
+            return {
+                "bus": "spi",
+                "vendor_id": "",
+                "product_id": "",
+                "vendor": "SPI Fingerprint",
+                "product": f"{name} ({modalias[:40]})",
+                "hint": "SPI sensors often require a vendor libfprint-tod or kernel driver.",
+            }
+
+    return None
+
+
+def service_state(unit):
+    if not shutil.which("systemctl"):
+        return "unknown"
+    try:
+        r = subprocess.run(["systemctl", "is-enabled", unit], capture_output=True, text=True, timeout=2)
+        en = (r.stdout or "").strip()
+        if en == "masked":
+            return "masked"
+        a = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True, timeout=2)
+        act = (a.stdout or "").strip()
+        if act == "active":
+            return "active"
+        if r.returncode != 0 and "not-found" in ((r.stderr or "") + (r.stdout or "")).lower():
+            return "missing"
+        return act or "inactive"
+    except Exception:
+        return "unknown"
+
+
+def detect_backend():
+    fprintd_st = service_state("fprintd.service")
+    openfp_st = service_state("open-fprintd.service")
+    validity_st = service_state("python3-validity.service")
+    active_name = "open-fprintd" if openfp_st == "active" else ("fprintd" if fprintd_st == "active" else "")
+    return {
+        "fprintd": fprintd_st,
+        "open_fprintd": openfp_st,
+        "python_validity": validity_st,
+        "active": active_name,
+        "has_cli": shutil.which("fprintd-list") is not None,
+    }
+
+
+def query_dbus_devices():
+    """Check net.reactivated.Fprint.Manager.GetDevices cleanly without hanging."""
+    if not shutil.which("busctl"):
+        return None
+    try:
+        r = subprocess.run(
+            ["busctl", "--system", "--timeout=3", "call",
+             "net.reactivated.Fprint", "/net/reactivated/Fprint/Manager",
+             "net.reactivated.Fprint.Manager", "GetDevices"],
+            capture_output=True, text=True, timeout=4
+        )
+        if r.returncode != 0:
+            return []
+        return re.findall(r"/net/reactivated/Fprint/Device/\d+", r.stdout or "")
+    except Exception:
+        return None
+
+
+def list_enrolled():
+    user = os.environ.get("USER") or os.environ.get("LOGNAME") or ""
+    if not user or not shutil.which("fprintd-list"):
+        return [], False
+    try:
+        r = subprocess.run(["fprintd-list", user], capture_output=True, text=True, timeout=4)
+        txt = (r.stdout or "") + "\n" + (r.stderr or "")
+        if "no devices available" in txt.lower() or "no devices" in txt.lower():
+            return [], False
+        fingers = re.findall(r"^\s*-\s*#\d+:\s*(\S+)", r.stdout or "", re.M)
+        has_dev = r.returncode == 0 and ("found" in txt.lower() or "finger" in txt.lower())
+        return fingers, has_dev
+    except Exception:
+        return [], False
+
+
+def pam_enabled():
+    for p in ("/etc/pam.d/sudo", "/etc/pam.d/polkit-1", "/etc/pam.d/system-auth"):
+        txt = read_text(p)
+        for line in txt.splitlines():
+            s = line.strip()
+            if s.startswith("auth") and "pam_fprintd.so" in s and not s.startswith("#"):
+                return True
+    return False
+
+
+def get_status():
+    hw = detect_hardware()
+    bk = detect_backend()
+    dbus_devs = query_dbus_devices() if bk["has_cli"] or bk["active"] else None
+    enrolled, cli_has_dev = list_enrolled() if (dbus_devs is None or len(dbus_devs) > 0) else ([], False)
+    has_dev = bool((dbus_devs and len(dbus_devs) > 0) or cli_has_dev)
+
+    if has_dev:
+        state = "ready"
+        hint = (
+            f"{len(enrolled)} finger(s) enrolled — ready for unlock"
+            if enrolled else
+            "Sensor ready — enroll a finger to enable fingerprint unlock"
+        )
+    elif hw:
+        state = "driver_missing"
+        if not bk["has_cli"]:
+            hint = f"{hw['product']} found, but fprintd is not installed. {hw['hint']}"
+        elif bk["fprintd"] == "masked":
+            hint = f"{hw['product']} found, but fprintd.service is masked (run: sudo systemctl unmask fprintd)."
+        elif bk["open_fprintd"] == "masked":
+            hint = f"{hw['product']} found, but open-fprintd.service is masked."
+        else:
+            hint = f"{hw['product']} found ({hw['bus'].upper()}), no fprintd driver claimed it. {hw['hint']}"
+    else:
+        state = "no_hardware"
+        hint = "No fingerprint sensor detected on USB or SPI buses."
+
+    return {
+        "state": state,
+        "vendor": hw["vendor"] if hw else "",
+        "product": hw["product"] if hw else "",
+        "bus": hw["bus"] if hw else "",
+        "service": bk["active"] or bk["fprintd"],
+        "fprintd": bk["fprintd"],
+        "openFprintd": bk["open_fprintd"],
+        "enrolled": enrolled,
+        "enrolledCount": len(enrolled),
+        "pamEnabled": pam_enabled(),
+        "hint": hint,
+    }
+
+
+def cmd_pam_snippet():
+    return (
+        "# Add right above pam_unix.so (requires at least 1 enrolled finger; falls back safely to password):\n"
+        "auth sufficient pam_fprintd.so max-tries=3 timeout=10\n"
+    )
+
+
+def cmd_pam_apply():
+    st = get_status()
+    if st["state"] != "ready" or st["enrolledCount"] < 1:
+        sys.stderr.write("Refusing to modify PAM: no enrolled fingerprint found (enroll a finger first).\n")
+        return 1
+    if not shutil.which("pkexec"):
+        sys.stderr.write("pkexec not found; please add manually:\n" + cmd_pam_snippet())
+        return 1
+    # Safe, backed-up, opt-in injection into sudo & polkit-1 only (never touches login/sshd).
+    py = (
+        "import os, shutil\n"
+        "line = 'auth sufficient pam_fprintd.so max-tries=3 timeout=10\\n'\n"
+        "for p in ('/etc/pam.d/sudo', '/etc/pam.d/polkit-1'):\n"
+        "    if not os.path.isfile(p): continue\n"
+        "    txt = open(p).read()\n"
+        "    if 'pam_fprintd.so' in txt: continue\n"
+        "    bak = p + '.before-sidr-fprint'\n"
+        "    if not os.path.exists(bak): shutil.copy2(p, bak)\n"
+        "    out, done = [], False\n"
+        "    for ln in txt.splitlines(True):\n"
+        "        if not done and ln.strip().startswith('auth') and not ln.strip().startswith('#'):\n"
+        "            out.append(line); done = True\n"
+        "        out.append(ln)\n"
+        "    if not done: out.insert(0, line)\n"
+        "    open(p, 'w').write(''.join(out))\n"
+    )
+    r = subprocess.run(["pkexec", "python3", "-c", py])
+    return r.returncode
+
+
+def cmd_enroll(finger="right-index-finger"):
+    if not shutil.which("fprintd-enroll"):
+        sys.stderr.write("fprintd-enroll is not installed.\n")
+        return 1
+    term = shutil.which("vitreus-term") or shutil.which("kitty") or shutil.which("alacritty") or shutil.which("foot")
+    if term:
+        user = os.environ.get("USER") or ""
+        cmd = f'echo "=== Sidr Fingerprint Enrollment ({finger}) ==="; fprintd-enroll -f {finger} {user}; echo ""; read -p "Press Enter to close..." _'
+        subprocess.Popen([term, "-e", "sh", "-c", cmd], start_new_session=True)
+        return 0
+    return subprocess.call(["fprintd-enroll", "-f", finger])
+
+
+def main():
+    args = sys.argv[1:]
+    cmd = args[0] if args else "status"
+    if cmd == "status":
+        print(json.dumps(get_status()))
+        return 0
+    if cmd == "enroll":
+        return cmd_enroll(args[1] if len(args) > 1 else "right-index-finger")
+    if cmd == "pam-snippet":
+        print(cmd_pam_snippet())
+        return 0
+    if cmd == "pam-apply":
+        return cmd_pam_apply()
+    if cmd == "activate":
+        # Safe D-Bus wake (no sudo needed if fprintd is D-Bus activatable)
+        query_dbus_devices()
+        print(json.dumps(get_status()))
+        return 0
+    sys.stderr.write("usage: sidr-fprint [status | activate | enroll [FINGER] | pam-snippet | pam-apply]\n")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

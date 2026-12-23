@@ -341,6 +341,38 @@ part LockScreen {
                 on press lk_mn.$k { emit lk_mon_set(k + 1) }
             }
             group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 865 * pu + 0.5); text "The lock screen is not running: start it to change these" { at: floor(spx + 14 * pw + 0.5), floor(sby + 865 * pu + 0.5); anchor: left center; size: 15; width: (400 * pw) / rs; lines: 1; color: #ef4444; family: "Space Grotesk"; show: not lk_ok } }
+
+            //  Fingerprint card: ONLY shown when real USB/SPI fingerprint hardware exists (zero clutter for desktops/non-fingerprint laptops).
+            group {
+                show: fp_state > 0
+                body { color: mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k); opacity: (obs) * (1 - dd_k); border: 2.4 * pu * dd_k, ink; shadow: 0, 2 * pu, 7 * pu, 40% * (1 - dd_k), #000000; show: obs > 0.004; box { at: spx + 219 * pw, sby + 936 * pu; size: 438 * pw, 126 * pu; corner: 14 * pu } }
+                DdCard(spx + 219 * pw, sby + 936 * pu, 438 * pw, 126 * pu, 642.5, mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k), (obs) * dd_k, pu) { show: dd_k > 0.004 and (obs > 0.004) }
+                box { at: spx + 219 * pw, sby + 936 * pu; size: 438 * pw, 126 * pu; corner: 14 * pu; color: obsidian; opacity: card_fill * (1 - obs) }
+                box { at: spx + 219 * pw, sby + 936 * pu; size: 438 * pw, 126 * pu; corner: 14 * pu; color: ink; opacity: (veil) * (1 - obs) }
+                box { at: spx + 219 * pw, sby + 936 * pu; size: 438 * pw, 126 * pu; corner: 14 * pu; stroke: 1 * pu; color: ink; opacity: hair * (1 - dd_k) }
+                ellipse { at: spx + 20 * pw, sby + 899 * pu; radius: 4 * pu; color: if(fp_state == 2, mint, #f59e0b) }
+                group { scale: rs; pivot: floor(spx + 32 * pw + 0.5), floor(sby + 899 * pu + 0.5); text fp_title { at: floor(spx + 32 * pw + 0.5), floor(sby + 899 * pu + 0.5); anchor: left center; size: 17.5; weight: 700; width: (380 * pw) / rs; lines: 1; color: ink; family: "Space Grotesk" } }
+                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 924 * pu + 0.5); text fp_hint { at: floor(spx + 14 * pw + 0.5), floor(sby + 924 * pu + 0.5); anchor: left center; size: 13.5; width: (408 * pw) / rs; lines: 2; color: faint; family: "Space Grotesk" } }
+                //  Enroll finger (only when ready)
+                box { from: spx + 14 * pw, sby + 952 * pu; size: 118 * pu, 26 * pu; corner: 13 * pu; color: mint; opacity: 22% + 14% * fp_enr_hit.hover; show: fp_state == 2 }
+                group { scale: rs; pivot: floor(spx + 73 * pw + 0.5), floor(sby + 965 * pu + 0.5); text "Enroll finger" { at: floor(spx + 73 * pw + 0.5), floor(sby + 965 * pu + 0.5); anchor: center; size: 14.5; weight: 700; color: mint; family: "Space Grotesk"; show: fp_state == 2 } }
+                zone box fp_enr_hit { from: spx + 14 * pw, sby + 952 * pu; size: 118 * pu, 26 * pu; corner: 13 * pu; cursor: pointer; active: fp_state == 2 and (sby + 965 * pu) - lk.off > sby and (sby + 965 * pu) - lk.off < sby + set.h * pu }
+                on scroll fp_enr_hit { lk_scroll_to = clamp(lk_scroll_to - wheel * 44, 0, max(0, lk.h - set.h)) }
+                on press fp_enr_hit { emit fp_enroll }
+                //  Opt-in safe PAM fallback for sudo/polkit (only when enrolled >= 1 and not enabled yet)
+                box { from: spx + 140 * pw, sby + 952 * pu; size: 158 * pu, 26 * pu; corner: 13 * pu; color: ink; opacity: 12% + 12% * fp_pam_hit.hover; show: fp_state == 2 and fp_enr > 0 and not fp_pam }
+                group { scale: rs; pivot: floor(spx + 219 * pw + 0.5), floor(sby + 965 * pu + 0.5); text "Enable sudo/polkit" { at: floor(spx + 219 * pw + 0.5), floor(sby + 965 * pu + 0.5); anchor: center; size: 14.5; weight: 700; color: ink; family: "Space Grotesk"; show: fp_state == 2 and fp_enr > 0 and not fp_pam } }
+                zone box fp_pam_hit { from: spx + 140 * pw, sby + 952 * pu; size: 158 * pu, 26 * pu; corner: 13 * pu; cursor: pointer; active: fp_state == 2 and fp_enr > 0 and not fp_pam and (sby + 965 * pu) - lk.off > sby and (sby + 965 * pu) - lk.off < sby + set.h * pu }
+                on scroll fp_pam_hit { lk_scroll_to = clamp(lk_scroll_to - wheel * 44, 0, max(0, lk.h - set.h)) }
+                on press fp_pam_hit { emit fp_pam_apply }
+                //  Check again / activate
+                box { from: spx + 308 * pw, sby + 952 * pu; size: 112 * pu, 26 * pu; corner: 13 * pu; color: ink; opacity: 10% + 12% * fp_ref_hit.hover }
+                group { scale: rs; pivot: floor(spx + 364 * pw + 0.5), floor(sby + 965 * pu + 0.5); text "Check again" { at: floor(spx + 364 * pw + 0.5), floor(sby + 965 * pu + 0.5); anchor: center; size: 14.5; weight: 600; color: ink; family: "Space Grotesk" } }
+                zone box fp_ref_hit { from: spx + 308 * pw, sby + 952 * pu; size: 112 * pu, 26 * pu; corner: 13 * pu; cursor: pointer; active: fp_state > 0 and (sby + 965 * pu) - lk.off > sby and (sby + 965 * pu) - lk.off < sby + set.h * pu }
+                on scroll fp_ref_hit { lk_scroll_to = clamp(lk_scroll_to - wheel * 44, 0, max(0, lk.h - set.h)) }
+                on press fp_ref_hit { emit fp_refresh }
+                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 987 * pu + 0.5); text fp_msg { at: floor(spx + 14 * pw + 0.5), floor(sby + 987 * pu + 0.5); anchor: left center; size: 13; width: (408 * pw) / rs; lines: 1; color: mint; family: "Space Grotesk" } }
+            }
             }
 
             let lk.thh = set.h * set.h / max(set.h, lk.h)
