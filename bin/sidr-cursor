@@ -1208,6 +1208,35 @@ def apply_all(cfg):
         return base
 
 
+FX_LOOK_ORDER = ["classic", "neon", "ember", "bubbles", "echo", "beads", "aurora", "drift", "presenter", "crosshair", "target", "minimal"]
+CURSOR_PRESET_ORDER = ["sidr", "ink", "paper", "accent", "neon", "glass", "candy", "gilded", "marble", "nebula", "stitched", "dot", "sharp", "glitch", "terrazzo", "hologram"]
+FX_MATCH_KEYS = [k for k in DEFAULTS if k.startswith("fx") and k not in ("fxEnabled", "fxFullscreen", "fxFps", "fxStartLook", "fxShake", "fxShakeSens", "fxFindSize")]
+CURSOR_MATCH_KEYS = [k for k in DEFAULTS if k.startswith("cursor")]
+
+
+def state_with_meta(cfg=None):
+    if cfg is None:
+        cfg = load_state()
+    out = dict(cfg)
+    active_fx = -1
+    if cfg.get("fxEnabled"):
+        for idx, nm in enumerate(FX_LOOK_ORDER):
+            spec = FX_LOOKS[nm]
+            if all(str(cfg.get(k)) == str(spec.get(k, DEFAULTS[k])) for k in FX_MATCH_KEYS):
+                active_fx = idx
+                break
+    active_cur = -1
+    if cfg.get("pointerTheme") == MINE_TOKEN:
+        for idx, nm in enumerate(CURSOR_PRESET_ORDER):
+            spec = CURSOR_PRESETS[nm]
+            if all(str(cfg.get(k)) == str(spec.get(k, DEFAULTS[k])) for k in CURSOR_MATCH_KEYS):
+                active_cur = idx
+                break
+    out["activeFx"] = active_fx
+    out["activeCursor"] = active_cur
+    return out
+
+
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
     if cmd == "themes":
@@ -1240,7 +1269,7 @@ def main(argv):
         subprocess.run(["pleamar", "--say", "cursorfx", "emit find_pulse"], capture_output=True, timeout=2)
         return
     if cmd == "state-json" or cmd == "get":
-        print(json.dumps(load_state()))
+        print(json.dumps(state_with_meta()))
         return
     if cmd == "save-set":
         # usage: sidr-cursor save-set <key> <value>
@@ -1262,7 +1291,7 @@ def main(argv):
             cfg[k] = raw
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         STATE_FILE.write_text(json.dumps(cfg, indent=2))
-        print(json.dumps(cfg))
+        print(json.dumps(state_with_meta(cfg)))
         return
     if cmd == "save-preset":
         # usage: sidr-cursor save-preset cursor|fx <name>
@@ -1289,14 +1318,14 @@ def main(argv):
             sys.exit(2)
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         STATE_FILE.write_text(json.dumps(cfg, indent=2))
-        print(json.dumps(cfg))
+        print(json.dumps(state_with_meta(cfg)))
         return
     if cmd == "undo":
         undo_f = DATA_DIR / "cursor-undo.json"
         if undo_f.exists():
             STATE_FILE.write_text(undo_f.read_text())
             undo_f.unlink(missing_ok=True)
-            print(STATE_FILE.read_text())
+            print(json.dumps(state_with_meta()))
         return
     if cmd == "slot":
         # usage: sidr-cursor slot save|load|clear <1..12>

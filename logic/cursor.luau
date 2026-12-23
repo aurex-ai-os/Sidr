@@ -97,7 +97,11 @@ return function()
     local function refresh_slots()
         run("sidr-cursor", { "slots-mask" }, function(out, code)
             if code == 0 and out then
-                text.cur_slots_mask = out:gsub("%s+$", "")
+                local m = out:gsub("%s+$", "")
+                text.cur_slots_mask = m
+                for i = 0, 11 do
+                    fact["cur_sf." .. i] = (m:sub(i + 1, i + 1) == "1")
+                end
             end
         end)
     end
@@ -166,6 +170,8 @@ return function()
         fact.cur_fx_fsz = jnum(raw, "fxFindSize") or 60
         fact.cur_fx_fs = (jstr(raw, "fxFullscreen") ~= "show")
         fact.cur_fx_fps30 = (jnum(raw, "fxFps") == 30)
+        fact.cur_fx_pre = jnum(raw, "activeFx") or -1
+        fact.cur_pre = jnum(raw, "activeCursor") or -1
     end
 
     local function load_state(and_apply)
@@ -316,6 +322,7 @@ return function()
         local action = filled and "load" or "save"
         run("sidr-cursor", { "slot", action, tostring(n) }, function(_, code)
             if code == 0 then
+                fact.cur_slot_i = n - 1
                 refresh_slots()
                 if action == "load" then load_state(true); run("sidr-cursor", { "apply" }, function() end) end
             end
@@ -323,11 +330,17 @@ return function()
     end)
     on("cur_slot_save", function(i)
         local n = math.floor(tonumber(i) or 0) + 1
-        run("sidr-cursor", { "slot", "save", tostring(n) }, function() refresh_slots() end)
+        run("sidr-cursor", { "slot", "save", tostring(n) }, function()
+            fact.cur_slot_i = n - 1
+            refresh_slots()
+        end)
     end)
     on("cur_slot_clear", function(i)
         local n = math.floor(tonumber(i) or 0) + 1
-        run("sidr-cursor", { "slot", "clear", tostring(n) }, function() refresh_slots() end)
+        run("sidr-cursor", { "slot", "clear", tostring(n) }, function()
+            if fact.cur_slot_i == n - 1 then fact.cur_slot_i = -1 end
+            refresh_slots()
+        end)
     end)
     on("cur_export", function()
         exec_on_desktop('sidr-cursor export | wl-copy && notify-send -a Sidr "Cursor look copied" "Paste it in another Sidr setup to import."')

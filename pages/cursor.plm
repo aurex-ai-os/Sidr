@@ -78,10 +78,11 @@ part CursorPage {
                     let row = floor(fi / 4)
                     let px = spx + (64 + col * 103.3) * pw
                     let py = sby + (208 + row * 31) * pu
-                    box { at: px, py; size: 96 * pw, 25 * pu; corner: cur.r10; color: ink; opacity: 8% + 12% * cur_fxp.$fi.hover }
-                    box { at: px, py; size: 96 * pw, 25 * pu; corner: cur.r10; stroke: 1 * pu; color: mix(ink, mint, cur_fxp.$fi.hover * 0.7); opacity: hair * (0.75 + 0.8 * cur_fxp.$fi.hover) }
-                    group { scale: rs; pivot: floor(px + 0.5), floor(py + 0.5); text pick(fi, "Classic", "Neon", "Ember", "Bubbles", "Echo", "Beads", "Aurora", "Drift", "Presenter", "Crosshair", "Target", "Minimal") { at: floor(px + 0.5), floor(py + 0.5); anchor: center; align: center; size: 13; weight: 600; color: ink; family: "Space Grotesk" } }
-                    zone box cur_fxp.$fi { at: px, py; size: 96 * pw, 25 * pu; corner: 10 * pu; cursor: pointer; label: pick(fi, "Classic", "Neon", "Ember", "Bubbles", "Echo", "Beads", "Aurora", "Drift", "Presenter", "Crosshair", "Target", "Minimal"); active: cur_tab == 0 and py - cur.off > sby and py - cur.off < sby + set.h * pu }
+                    let lit = if(cur_fx_pre == fi, 1, 0)
+                    box { at: px, py; size: 96 * pw, 25 * pu; corner: cur.r10; color: if(lit > 0, mint, ink); opacity: if(lit > 0, 24%, 8% + 12% * cur_fxp.$fi.hover) }
+                    box { at: px, py; size: 96 * pw, 25 * pu; corner: cur.r10; stroke: if(lit > 0, 1.4 * pu, 1 * pu); color: mix(ink, mint, max(lit, cur_fxp.$fi.hover * 0.7)); opacity: if(lit > 0, 82%, hair * (0.75 + 0.8 * cur_fxp.$fi.hover)) }
+                    group { scale: rs; pivot: floor(px + 0.5), floor(py + 0.5); text pick(fi, "Classic", "Neon", "Ember", "Bubbles", "Echo", "Beads", "Aurora", "Drift", "Presenter", "Crosshair", "Target", "Minimal") { at: floor(px + 0.5), floor(py + 0.5); anchor: center; align: center; size: 13; weight: if(lit > 0, 700, 600); color: if(lit > 0, mint, ink); family: "Space Grotesk" } }
+                    zone box cur_fxp.$fi { at: px, py; size: 96 * pw, 25 * pu; corner: cur.r10; cursor: pointer; label: pick(fi, "Classic", "Neon", "Ember", "Bubbles", "Echo", "Beads", "Aurora", "Drift", "Presenter", "Crosshair", "Target", "Minimal"); active: cur_tab == 0 and py - cur.off > sby and py - cur.off < sby + set.h * pu }
                     on press cur_fxp.$fi { emit cur_preset_fx(fi) }
                     on scroll cur_fxp.$fi { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 }
@@ -97,10 +98,11 @@ part CursorPage {
                     let row = floor(ci / 4)
                     let px = spx + (64 + col * 103.3) * pw
                     let py = sby + (348 + row * 31) * pu
-                    box { at: px, py; size: 96 * pw, 25 * pu; corner: cur.r10; color: ink; opacity: 8% + 12% * cur_cp.$ci.hover }
-                    box { at: px, py; size: 96 * pw, 25 * pu; corner: cur.r10; stroke: 1 * pu; color: mix(ink, mint, cur_cp.$ci.hover * 0.7); opacity: hair * (0.75 + 0.8 * cur_cp.$ci.hover) }
-                    group { scale: rs; pivot: floor(px + 0.5), floor(py + 0.5); text pick(ci, "Sidr", "Ink", "Paper", "Accent", "Neon", "Glass", "Candy", "Gilded", "Marble", "Nebula", "Stitched", "Dot", "Sharp", "Glitch", "Terrazzo", "Holo") { at: floor(px + 0.5), floor(py + 0.5); anchor: center; align: center; size: 13; weight: 600; color: ink; family: "Space Grotesk" } }
-                    zone box cur_cp.$ci { at: px, py; size: 96 * pw, 25 * pu; corner: 10 * pu; cursor: pointer; label: pick(ci, "Sidr", "Ink", "Paper", "Accent", "Neon", "Glass", "Candy", "Gilded", "Marble", "Nebula", "Stitched", "Dot", "Sharp", "Glitch", "Terrazzo", "Hologram"); active: cur_tab == 0 and py - cur.off > sby and py - cur.off < sby + set.h * pu }
+                    let lit = if(cur_pre == ci, 1, 0)
+                    box { at: px, py; size: 96 * pw, 25 * pu; corner: cur.r10; color: if(lit > 0, mint, ink); opacity: if(lit > 0, 24%, 8% + 12% * cur_cp.$ci.hover) }
+                    box { at: px, py; size: 96 * pw, 25 * pu; corner: cur.r10; stroke: if(lit > 0, 1.4 * pu, 1 * pu); color: mix(ink, mint, max(lit, cur_cp.$ci.hover * 0.7)); opacity: if(lit > 0, 82%, hair * (0.75 + 0.8 * cur_cp.$ci.hover)) }
+                    group { scale: rs; pivot: floor(px + 0.5), floor(py + 0.5); text pick(ci, "Sidr", "Ink", "Paper", "Accent", "Neon", "Glass", "Candy", "Gilded", "Marble", "Nebula", "Stitched", "Dot", "Sharp", "Glitch", "Terrazzo", "Holo") { at: floor(px + 0.5), floor(py + 0.5); anchor: center; align: center; size: 13; weight: if(lit > 0, 700, 600); color: if(lit > 0, mint, ink); family: "Space Grotesk" } }
+                    zone box cur_cp.$ci { at: px, py; size: 96 * pw, 25 * pu; corner: cur.r10; cursor: pointer; label: pick(ci, "Sidr", "Ink", "Paper", "Accent", "Neon", "Glass", "Candy", "Gilded", "Marble", "Nebula", "Stitched", "Dot", "Sharp", "Glitch", "Terrazzo", "Hologram"); active: cur_tab == 0 and py - cur.off > sby and py - cur.off < sby + set.h * pu }
                     on press cur_cp.$ci { emit cur_preset_cursor(ci) }
                     on scroll cur_cp.$ci { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
                 }
@@ -115,10 +117,13 @@ part CursorPage {
                 repeat si in 0..12 {
                     let sx = spx + (29 + si * 34.4) * pw
                     let sy = sby + 514 * pu
-                    box { at: sx, sy; size: 28 * pw, 22 * pu; corner: cur.r8; color: ink; opacity: 9% + 14% * cur_sl.$si.hover }
-                    box { at: sx, sy; size: 28 * pw, 22 * pu; corner: cur.r8; stroke: 1 * pu; color: mix(ink, mint, cur_sl.$si.hover * 0.7); opacity: hair * (0.75 + 0.8 * cur_sl.$si.hover) }
-                    group { scale: rs; pivot: floor(sx + 0.5), floor(sy + 0.5); text number(si + 1, 0, "") { at: floor(sx + 0.5), floor(sy + 0.5); anchor: center; align: center; size: 12; weight: 700; color: ink; family: "Space Grotesk" } }
-                    zone box cur_sl.$si { at: sx, sy; size: 28 * pw, 22 * pu; corner: 7 * pu; cursor: pointer; label: "Cursor slot"; active: cur_tab == 0 and sy - cur.off > sby and sy - cur.off < sby + set.h * pu }
+                    let filled = if(cur_sf.$si, 1, 0)
+                    let lit = if(cur_slot_i == si, 1, 0)
+                    box { at: sx, sy; size: 28 * pw, 22 * pu; corner: cur.r8; color: if(lit > 0 or filled > 0, mint, ink); opacity: if(lit > 0, 26%, if(filled > 0, 13%, 9%) + 14% * cur_sl.$si.hover) }
+                    box { at: sx, sy; size: 28 * pw, 22 * pu; corner: cur.r8; stroke: if(lit > 0, 1.4 * pu, 1 * pu); color: mix(ink, mint, max(lit, max(filled * 0.65, cur_sl.$si.hover * 0.7))); opacity: if(lit > 0, 84%, if(filled > 0, 48%, hair * (0.75 + 0.8 * cur_sl.$si.hover))) }
+                    group { scale: rs; pivot: floor(sx + 0.5), floor(sy + 0.5); text number(si + 1, 0, "") { at: floor(sx + 0.5), floor(sy + 0.5); anchor: center; align: center; size: 12; weight: 700; color: if(lit > 0 or filled > 0, mint, ink); family: "Space Grotesk" } }
+                    ellipse { at: sx + 9 * pw, sy - 6 * pu; radius: 2 * pu; color: mint; show: filled > 0 }
+                    zone box cur_sl.$si { at: sx, sy; size: 28 * pw, 22 * pu; corner: cur.r8; cursor: pointer; label: "Cursor slot"; active: cur_tab == 0 and sy - cur.off > sby and sy - cur.off < sby + set.h * pu }
                     on press cur_sl.$si { emit cur_slot_act(si) }
                     on press right cur_sl.$si { emit cur_slot_save(si) }
                     on scroll cur_sl.$si { cur_scroll_to = clamp(cur_scroll_to - wheel * 44, 0, max(0, cur.h - set.h)) }
@@ -483,9 +488,9 @@ part CursorPage {
                     let hx = spx + (64 + mod(hl, 4) * 103.3) * pw
                     let hy = sby + (446 + floor(hl / 4) * 30) * pu
                     let lit = if(cur_fx_halo_i == hl, 1, 0)
-                    box { at: hx, hy; size: 96 * pw, 24 * pu; corner: cur.r10; color: if(lit > 0, mint, ink); opacity: if(lit > 0, 22%, 8% + 12% * cur_hl.$hl.hover) }
-                    box { at: hx, hy; size: 96 * pw, 24 * pu; corner: cur.r10; stroke: 1 * pu; color: if(lit > 0, mint, ink); opacity: if(lit > 0, 58%, hair * (0.75 + 0.8 * cur_hl.$hl.hover)) }
-                    group { scale: rs; pivot: floor(hx + 0.5), floor(hy + 0.5); text pick(hl, "None", "Glow", "Ring", "Pulse", "Spotlight", "Crosshair", "Target") { at: floor(hx + 0.5), floor(hy + 0.5); anchor: center; size: 13; weight: 600; color: if(lit > 0, mint, ink); family: "Space Grotesk" } }
+                    box { at: hx, hy; size: 96 * pw, 24 * pu; corner: cur.r10; color: if(lit > 0, mint, ink); opacity: if(lit > 0, 26%, 8% + 12% * cur_hl.$hl.hover) }
+                    box { at: hx, hy; size: 96 * pw, 24 * pu; corner: cur.r10; stroke: if(lit > 0, 1.4 * pu, 1 * pu); color: if(lit > 0, mint, ink); opacity: if(lit > 0, 84%, hair * (0.75 + 0.8 * cur_hl.$hl.hover)) }
+                    group { scale: rs; pivot: floor(hx + 0.5), floor(hy + 0.5); text pick(hl, "None", "Glow", "Ring", "Pulse", "Spotlight", "Crosshair", "Target") { at: floor(hx + 0.5), floor(hy + 0.5); anchor: center; size: 13; weight: if(lit > 0, 700, 600); color: if(lit > 0, mint, ink); family: "Space Grotesk" } }
                     zone box cur_hl.$hl { at: hx, hy; size: 96 * pw, 24 * pu; corner: 10 * pu; cursor: pointer; label: pick(hl, "No halo", "Glow", "Ring", "Pulse", "Spotlight", "Crosshair", "Target"); active: cur_tab == 2 and hy - cur.off > sby and hy - cur.off < sby + set.h * pu }
                     on press cur_hl.$hl { emit cur_fx_halo_set(hl) }
                 }

@@ -2883,6 +2883,10 @@ scene Vitreus {
     fact cur_fx_fsz = 60
     fact cur_fx_fs = true
     fact cur_fx_fps30 = false
+    fact cur_fx_pre = -1
+    fact cur_pre = -1
+    fact cur_slot_i = -1
+    repeat si in 0..12 { fact cur_sf.$si = false }
     text cur_prev_path = ""
     image cur_prev = from cur_prev_path, 640, 72
     text cur_theme_name = "As system sets it"
