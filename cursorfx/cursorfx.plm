@@ -1,0 +1,164 @@
+language 0.1
+import "../palette.plm"
+
+//  Sidr CursorFX: lightweight click-through overlay drawing pointer trails, halos, and
+//  shake-to-find rings above all windows (no zones = 100% click-through & key-through).
+//  Controlled via `~/.local/share/pleamar/vitreus/cursor.json` and `pleamar --say cursorfx "emit reload_cfg|find_pulse"`.
+scene CursorFX {
+    surface { size: full, full; anchor: top_left; margin: 0; level: overlay; keyboard: none; rate: 60, 30 while fx_fps == 30 }
+    permissions { services: "say:*"; run: "hyprctl", "sidr-cursor" }
+
+    fact fx_on = false
+    fact fx_hide_fs = false
+    fact fx_fps = 60
+    fact fx_trail = 1       // 0 none, 1 comet, 2 beads, 3 ribbon, 4 sparks, 5 echoes, 6 bubbles
+    fact fx_halo = 1        // 0 none, 1 glow, 2 ring, 3 pulse, 4 spotlight, 5 crosshair, 6 target
+    fact fx_halo_sz = 64
+    fact fx_halo_op = 0.7
+    fact fx_halo_vis = 1.0  // fades with moving/still rule
+    fact fx_trail_sz = 8
+    fact fx_trail_op = 0.85
+    fact fx_px = -1000
+    fact fx_py = -1000
+    fact fx_hr = 116
+    fact fx_hg = 199
+    fact fx_hb = 236
+    fact fx_find_on = false
+    fact fx_find_p = 0      // 0..1 animation progress
+    fact fx_find_sz = 60
+    fact fx_find_x = -1000
+    fact fx_find_y = -1000
+    event reload_cfg ->
+    event find_pulse ->
+
+    model pts max 36 { x: number; y: number; t: number; s: number; r: number; g: number; b: number; dx: number; dy: number }
+
+    let alive = fx_on and not fx_hide_fs
+    let hcol = rgb(fx_hr, fx_hg, fx_hb)
+
+    //  ── Trails (6 styles: comet, beads, ribbon, sparks, echoes, bubbles) ────────────────────────
+    group {
+        show: alive and fx_trail > 0
+        repeat i in 0..36 {
+            let valid = i < pts.count
+            let fade = clamp(1 - pts.$i.t, 0, 1)
+            let pcol = rgb(pts.$i.r, pts.$i.g, pts.$i.b)
+            //  1: Comet (smooth tapering luminous dots)
+            ellipse {
+                at: pts.$i.x, pts.$i.y
+                radius: max(1, fx_trail_sz * 0.55 * fade)
+                color: pcol
+                opacity: fade * fade * fx_trail_op
+                show: valid and fx_trail == 1
+            }
+            //  2: Beads (crisp evenly-spaced pearls with thin white highlight)
+            ellipse {
+                at: pts.$i.x, pts.$i.y
+                radius: max(1.2, fx_trail_sz * 0.45 * (0.4 + 0.6 * fade))
+                color: pcol
+                opacity: fade * fx_trail_op
+                show: valid and fx_trail == 2 and mod(i, 2) == 0
+            }
+            //  3: Ribbon (soft overlapping wide glowing strip)
+            ellipse {
+                at: pts.$i.x, pts.$i.y
+                radius: max(1.5, fx_trail_sz * 0.72 * (0.35 + 0.65 * fade))
+                color: pcol
+                opacity: fade * 0.55 * fx_trail_op
+                show: valid and fx_trail == 3
+            }
+            //  4: Sparks (scattered flickering diamond embers drifting off the path)
+            box {
+                at: pts.$i.x + pts.$i.dx * pts.$i.t * 28, pts.$i.y + pts.$i.dy * pts.$i.t * 28
+                size: max(1.5, fx_trail_sz * 0.52 * fade), max(1.5, fx_trail_sz * 0.52 * fade)
+                corner: 1
+                rotate: 45deg + pts.$i.t * 90deg
+                color: pcol
+                opacity: fade * fx_trail_op
+                show: valid and fx_trail == 4
+            }
+            //  5: Echoes (hollow fading rings stamped along the pointer path)
+            ellipse {
+                at: pts.$i.x, pts.$i.y
+                radius: max(2, fx_trail_sz * (0.6 + pts.$i.t * 1.4))
+                stroke: max(1, 2.2 * fade)
+                color: pcol
+                opacity: fade * 0.8 * fx_trail_op
+                show: valid and fx_trail == 5 and mod(i, 3) == 0
+            }
+            //  6: Bubbles (outlined floating circles rising slowly)
+            ellipse {
+                at: pts.$i.x + pts.$i.dx * 10 * pts.$i.t, pts.$i.y - pts.$i.t * 36
+                radius: max(2, fx_trail_sz * (0.45 + pts.$i.t * 0.75))
+                stroke: 1.4
+                color: pcol
+                opacity: fade * 0.85 * fx_trail_op
+                show: valid and fx_trail == 6 and mod(i, 3) == 0
+            }
+        }
+    }
+
+    //  ── Halos (6 styles: glow, ring, pulse, spotlight, crosshair, target) ───────────────────────
+    group {
+        show: alive and fx_halo > 0 and fx_halo_vis > 0.01
+        opacity: fx_halo_vis * fx_halo_op
+        //  1: Glow (layered soft radial halo)
+        group {
+            show: fx_halo == 1
+            ellipse { at: fx_px, fx_py; radius: fx_halo_sz * 0.62; color: hcol; opacity: 14% }
+            ellipse { at: fx_px, fx_py; radius: fx_halo_sz * 0.40; color: hcol; opacity: 24% }
+            ellipse { at: fx_px, fx_py; radius: fx_halo_sz * 0.22; color: hcol; opacity: 34% }
+        }
+        //  2: Ring
+        ellipse {
+            at: fx_px, fx_py
+            radius: fx_halo_sz * 0.48
+            stroke: 2.2
+            color: hcol
+            opacity: 88%
+            show: fx_halo == 2
+        }
+        //  3: Pulse (breathing concentric ring)
+        group {
+            show: fx_halo == 3
+            let pr = 0.5 + 0.5 * sin(time * 240)
+            ellipse { at: fx_px, fx_py; radius: fx_halo_sz * (0.34 + 0.22 * pr); stroke: 2.0; color: hcol; opacity: 82% - 38% * pr }
+            ellipse { at: fx_px, fx_py; radius: fx_halo_sz * (0.20 + 0.14 * pr); stroke: 1.3; color: hcol; opacity: 52% }
+        }
+        //  4: Spotlight (4 dim panels framing a crisp bright cutout around the pointer)
+        group {
+            show: fx_halo == 4
+            let sr = fx_halo_sz * 0.9
+            box { from: 0, 0; size: screen.width, max(0, fx_py - sr); color: #000000; opacity: 62% }
+            box { from: 0, fx_py + sr; size: screen.width, max(0, screen.height - (fx_py + sr)); color: #000000; opacity: 62% }
+            box { from: 0, max(0, fx_py - sr); size: max(0, fx_px - sr), sr * 2; color: #000000; opacity: 62% }
+            box { from: fx_px + sr, max(0, fx_py - sr); size: max(0, screen.width - (fx_px + sr)), sr * 2; color: #000000; opacity: 62% }
+            ellipse { at: fx_px, fx_py; radius: sr; stroke: 2; color: hcol; opacity: 70% }
+        }
+        //  5: Crosshair (full-screen hairline axes meeting at the pointer)
+        group {
+            show: fx_halo == 5
+            line { from: 0, fx_py; to: screen.width, fx_py; width: 1.2; color: hcol; opacity: 62% }
+            line { from: fx_px, 0; to: fx_px, screen.height; width: 1.2; color: hcol; opacity: 62% }
+            ellipse { at: fx_px, fx_py; radius: max(6, fx_halo_sz * 0.22); stroke: 1.5; color: hcol; opacity: 85% }
+        }
+        //  6: Target (reticle circle + four short ticks)
+        group {
+            show: fx_halo == 6
+            let tr = fx_halo_sz * 0.42
+            ellipse { at: fx_px, fx_py; radius: tr; stroke: 1.8; color: hcol; opacity: 88% }
+            line { from: fx_px - tr - 10, fx_py; to: fx_px - tr + 6, fx_py; width: 1.8; color: hcol; opacity: 90% }
+            line { from: fx_px + tr - 6, fx_py; to: fx_px + tr + 10, fx_py; width: 1.8; color: hcol; opacity: 90% }
+            line { from: fx_px, fx_py - tr - 10; to: fx_px, fx_py - tr + 6; width: 1.8; color: hcol; opacity: 90% }
+            line { from: fx_px, fx_py + tr - 6; to: fx_px, fx_py + tr + 10; width: 1.8; color: hcol; opacity: 90% }
+        }
+    }
+
+    //  ── Shake-to-find rings ─────────────────────────────────────────────────────────────────────
+    group {
+        show: fx_find_on
+        let fo = clamp(1 - fx_find_p, 0, 1)
+        ellipse { at: fx_find_x, fx_find_y; radius: fx_find_sz * (0.3 + fx_find_p * 2.8); stroke: 3.5 * fo + 0.8; color: hcol; opacity: fo }
+        ellipse { at: fx_find_x, fx_find_y; radius: fx_find_sz * (0.15 + fx_find_p * 1.9); stroke: 2.2 * fo + 0.5; color: #ffffff; opacity: fo * 0.85 }
+    }
+}

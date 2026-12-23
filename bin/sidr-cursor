@@ -1,0 +1,1385 @@
+#!/usr/bin/env python3
+"""sidr-cursor — clean-room cursor designer, Hyprcursor + XCursor generator,
+theme switcher, pointer-hiding manager, and cursorfx control helper for Sidr.
+
+All shapes, surfaces, lines, ornaments, shadows, animations, and binary packing
+are original Sidr code using only the Python standard library (+ rsvg-convert
+for XCursor rasterization and hyprctl/gsettings for live application).
+"""
+import io
+import json
+import math
+import os
+import random
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zipfile
+import zlib
+from pathlib import Path
+
+DATA_DIR = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local/share")) / "pleamar/vitreus"
+ICONS_DIR = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local/share")) / "icons"
+STATE_FILE = DATA_DIR / "cursor.json"
+BACKUP_FILE = DATA_DIR / "cursor-backup.json"
+IRIS_FILE = DATA_DIR / "iris.json"
+PREVIEW_DIR = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "sidr-cursor"
+OWN_SLOTS = ("sidr-cursor-a", "sidr-cursor-b")
+MINE_TOKEN = "*sidr"
+CANVAS = 32
+XCUR_IMAGE = 0xFFFD0002
+THEME_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+ -]{0,63}$")
+HEX_RE = re.compile(r"^#?([0-9a-fA-F]{6})$")
+OWN_RE = re.compile(r"^sidr-cursor-[ab]$")
+
+# ── Option catalogs (shared with logic/cursor.luau & pages/cursor.plm) ────────────────────────
+ARROWS = [
+    "classic", "slim", "chunky", "wedge", "dart", "kite", "needle",
+    "teardrop", "leaf", "bullet", "crest", "chevron", "feather", "dot",
+]
+SURFACES = [
+    "filled", "faint", "twotone", "split", "frost", "bevel", "keycap", "metal",
+    "carbon", "crt", "candy", "halftone", "holo", "comet", "damask", "velvet",
+    "marble", "ledge", "band", "underglow", "spiderweb", "wood", "terrazzo",
+    "crackle", "topo", "nebula", "leather", "stained", "shadow", "clear",
+]
+LINES = [
+    "none", "solid", "double", "triple", "glow", "neon", "dashed", "dotted",
+    "dashdot", "stitched", "inset", "mat", "rail", "wavy", "sawtooth", "rope",
+    "chain", "beads", "ladder", "sketch", "gilded", "glitch",
+]
+ORNAMENTS = [
+    "none", "studs", "rivets", "pearls", "crosses", "stars", "brackets",
+    "rosettes", "diamonds", "fleurons", "filigree", "flourish", "scrolls",
+    "chevrons", "fans", "deco", "crown", "laurels",
+]
+SHADOWS = ["none", "soft", "strong", "hard", "long"]
+DETAILS = ["none", "tip", "spine", "spark"]
+HANDS = ["hand", "arrow", "ring"]
+BEAMS = ["beam", "slim", "caret"]
+SPINNERS = ["ring", "dots", "orbit"]
+SPEED_MS = {"slow": 110, "normal": 70, "fast": 45}
+LINE_WIDTHS = [0.6, 1.0, 1.45, 1.95]
+
+DEFAULTS = {
+    "pointerTheme": "",
+    "pointerSize": 24,
+    "hideAfter": "keep",
+    "hideTyping": "keep",
+    "cursorShape": "classic",
+    "cursorTilt": 0,
+    "cursorRound": 30,
+    "cursorSurface": "filled",
+    "cursorFill": "solid",
+    "cursorGradientTo": "second",
+    "cursorGradientDir": "along",
+    "cursorPattern": "none",
+    "cursorDepth": "flat",
+    "cursorOpacity": 100,
+    "cursorTint": 0,
+    "cursorColor": "foreground",
+    "cursorColorCustom": "#7aa2f7",
+    "cursorColor2": "accent",
+    "cursorColor2Custom": "#f7768e",
+    "cursorLine": "solid",
+    "cursorLineColor": "auto",
+    "cursorLineCustom": "#101010",
+    "cursorLineWidth": 2,
+    "cursorLineGradient": False,
+    "cursorLineFadeTo": "lighter",
+    "cursorLineFadeDir": "along",
+    "cursorOrnament": "none",
+    "cursorOrnamentSize": 7,
+    "cursorOrnamentsOn": "arrow",
+    "cursorCap": "none",
+    "cursorDetail": "none",
+    "cursorShadow": "soft",
+    "cursorShadowColor": "dark",
+    "cursorShadowDir": "below",
+    "cursorShadowStrength": 60,
+    "cursorHand": "hand",
+    "cursorBeam": "beam",
+    "cursorBusy": "ring",
+    "cursorBusySpeed": "normal",
+    # Live overlay effects (read by cursorfx/cursorfx.luau)
+    "fxEnabled": False,
+    "fxTrail": "comet",
+    "fxTrailLife": 45,
+    "fxTrailSize": 8,
+    "fxTrailStrength": 85,
+    "fxTrailSmooth": 10,
+    "fxHalo": "glow",
+    "fxHaloSize": 64,
+    "fxHaloStrength": 70,
+    "fxHaloShow": "always",
+    "fxColorMode": "theme",
+    "fxColor1": "#7aa2f7",
+    "fxColor2": "#f7768e",
+    "fxShake": True,
+    "fxShakeSens": 5,
+    "fxFindSize": 60,
+    "fxFullscreen": "hide",
+    "fxFps": 60,
+    "fxStartLook": "keep",
+}
+
+CURSOR_PRESETS = {
+    "sidr": {},
+    "ink": {"cursorColor": "black", "cursorLineWidth": 1, "cursorLineColor": "white"},
+    "paper": {"cursorColor": "white", "cursorLineWidth": 1, "cursorLineColor": "black", "cursorShadow": "hard", "cursorShadowStrength": 45, "cursorRound": 10},
+    "accent": {"cursorShape": "slim", "cursorFill": "gradient", "cursorColor": "accent", "cursorGradientTo": "lighter", "cursorLineWidth": 1, "cursorLineColor": "background", "cursorShadowColor": "accent", "cursorShadowStrength": 50},
+    "neon": {"cursorShape": "needle", "cursorSurface": "clear", "cursorColor": "accent", "cursorLine": "neon", "cursorLineColor": "accent", "cursorShadowColor": "accent", "cursorShadowStrength": 70, "cursorHand": "ring", "cursorBeam": "caret", "cursorBusy": "orbit"},
+    "glass": {"cursorShape": "teardrop", "cursorFill": "glass", "cursorColor": "accent", "cursorLineWidth": 1, "cursorRound": 40},
+    "candy": {"cursorShape": "chunky", "cursorSurface": "candy", "cursorColor": "border", "cursorColor2": "border2", "cursorLineWidth": 3, "cursorLineColor": "background", "cursorShadow": "long", "cursorShadowStrength": 50, "cursorRound": 60},
+    "gilded": {"cursorShape": "crest", "cursorSurface": "velvet", "cursorColor": "background", "cursorColor2": "accent", "cursorLine": "gilded", "cursorLineColor": "accent", "cursorLineWidth": 2, "cursorOrnament": "studs", "cursorOrnamentSize": 6, "cursorRound": 20},
+    "marble": {"cursorShape": "wedge", "cursorSurface": "marble", "cursorColor": "foreground", "cursorColor2": "accent", "cursorLineColor": "background", "cursorDepth": "raised", "cursorRound": 45},
+    "nebula": {"cursorShape": "leaf", "cursorSurface": "nebula", "cursorColor": "border", "cursorColor2": "border2", "cursorLine": "glow", "cursorLineColor": "foreground", "cursorLineWidth": 1, "cursorShadowColor": "accent"},
+    "stitched": {"cursorShape": "feather", "cursorSurface": "leather", "cursorColor": "accent", "cursorLine": "stitched", "cursorLineColor": "background", "cursorShadow": "hard", "cursorShadowStrength": 50},
+    "dot": {"cursorShape": "dot", "cursorColor": "accent", "cursorLineColor": "background", "cursorShadowColor": "accent", "cursorHand": "ring", "cursorBusy": "dots"},
+    "sharp": {"cursorRound": 0, "cursorColor": "white", "cursorLineWidth": 3, "cursorLineColor": "black", "cursorShadow": "none", "cursorDetail": "tip"},
+    "glitch": {"cursorShape": "chevron", "cursorSurface": "crt", "cursorColor": "background", "cursorLine": "glitch", "cursorLineColor": "foreground", "cursorLineWidth": 2, "cursorRound": 10},
+    "terrazzo": {"cursorShape": "bullet", "cursorSurface": "terrazzo", "cursorColor": "foreground", "cursorColor2": "accent", "cursorLine": "beads", "cursorLineColor": "accent", "cursorLineWidth": 1, "cursorRound": 50},
+    "hologram": {"cursorShape": "kite", "cursorSurface": "holo", "cursorColor": "foreground", "cursorLine": "double", "cursorLineColor": "accent", "cursorOrnament": "stars", "cursorOrnamentSize": 5},
+}
+
+FX_LOOKS = {
+    "classic": {},
+    "neon": {"fxTrail": "ribbon", "fxTrailSize": 6, "fxHalo": "ring", "fxHaloSize": 44, "fxColorMode": "rainbow"},
+    "ember": {"fxTrail": "sparks", "fxTrailLife": 70, "fxTrailSize": 10, "fxHalo": "glow", "fxHaloSize": 56, "fxColorMode": "speed"},
+    "bubbles": {"fxTrail": "bubbles", "fxTrailLife": 110, "fxTrailSize": 12, "fxHalo": "none", "fxColorMode": "palette"},
+    "echo": {"fxTrail": "echoes", "fxTrailLife": 60, "fxTrailSize": 10, "fxHalo": "pulse", "fxHaloSize": 48, "fxColorMode": "border"},
+    "beads": {"fxTrail": "beads", "fxTrailLife": 60, "fxTrailSize": 7, "fxHalo": "ring", "fxHaloSize": 36, "fxColorMode": "gradient", "fxColor1": "#7dcfff", "fxColor2": "#bb9af7"},
+    "aurora": {"fxTrail": "ribbon", "fxTrailLife": 80, "fxTrailSize": 12, "fxTrailStrength": 70, "fxHalo": "glow", "fxHaloSize": 90, "fxColorMode": "border"},
+    "drift": {"fxTrail": "comet", "fxTrailLife": 70, "fxTrailSize": 10, "fxHalo": "glow", "fxColorMode": "fade"},
+    "presenter": {"fxTrail": "none", "fxHalo": "spotlight", "fxHaloSize": 120, "fxHaloStrength": 75, "fxHaloShow": "still"},
+    "crosshair": {"fxTrail": "none", "fxHalo": "crosshair", "fxHaloSize": 40, "fxColorMode": "custom", "fxColor1": "#f7768e"},
+    "target": {"fxTrail": "comet", "fxTrailLife": 25, "fxTrailSize": 4, "fxHalo": "target", "fxHaloSize": 54},
+    "minimal": {"fxTrail": "none", "fxHalo": "ring", "fxHaloSize": 30, "fxHaloStrength": 60},
+}
+
+# ── Color helpers ─────────────────────────────────────────────────────────────────────────────
+def parse_hex(s, fallback=(122, 162, 247)):
+    if not isinstance(s, str):
+        return fallback
+    m = HEX_RE.match(s.strip())
+    if not m:
+        return fallback
+    h = m.group(1)
+    return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+
+
+def to_hex(rgb):
+    return "#%02x%02x%02x" % tuple(max(0, min(255, int(round(c)))) for c in rgb)
+
+
+def mix_rgb(a, b, t):
+    t = max(0.0, min(1.0, float(t)))
+    return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
+
+
+def lum(rgb):
+    return (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255.0
+
+
+def contrast_rgb(rgb):
+    return (24, 22, 20) if lum(rgb) > 0.56 else (248, 246, 242)
+
+
+def lighten(hex_c, t):
+    return to_hex(mix_rgb(parse_hex(hex_c), (255, 255, 255), t))
+
+
+def darken(hex_c, t):
+    return to_hex(mix_rgb(parse_hex(hex_c), (0, 0, 0), t))
+
+
+def mix_hex(a, b, t):
+    return to_hex(mix_rgb(parse_hex(a), parse_hex(b), t))
+
+
+def load_theme():
+    """Read live Sidr Iris colors + Hyprland active border colors & angle."""
+    theme = {
+        "accent": (122, 162, 247),
+        "foreground": (235, 238, 245),
+        "background": (20, 22, 28),
+        "border": [(122, 162, 247), (187, 154, 247)],
+        "borderAngle": 45.0,
+        "palette": [
+            (122, 162, 247), (187, 154, 247), (125, 207, 255),
+            (158, 206, 106), (224, 175, 104), (247, 118, 142),
+        ],
+    }
+    pal_plm = Path.home() / ".config/pleamar/shells/vitreus/palette.plm"
+    try:
+        txt = pal_plm.read_text()
+        found = dict(re.findall(r"^\s*let\s+(\w+)\s*=\s*(#[0-9a-fA-F]{6})\b", txt, re.M))
+        if found.get("mint"):
+            theme["accent"] = parse_hex(found["mint"])
+        if found.get("ink"):
+            theme["foreground"] = parse_hex(found["ink"])
+        if found.get("deep") or found.get("tint"):
+            theme["background"] = parse_hex(found.get("deep") or found["tint"])
+        extra = []
+        for k in ("mint", "minthi", "mintlo", "alert", "ink", "panel"):
+            if found.get(k):
+                c = parse_hex(found[k])
+                if c not in extra:
+                    extra.append(c)
+        if extra:
+            theme["palette"] = extra
+    except Exception:
+        pass
+    try:
+        out = subprocess.run(["hyprctl", "-j", "getoption", "general:col.active_border"], capture_output=True, text=True, timeout=2)
+        if out.returncode == 0:
+            obj = json.loads(out.stdout)
+            raw = str(obj.get("gradient") or obj.get("custom") or "")
+            cols = []
+            for m in re.finditer(r"(?:rgba|rgb)\(([0-9a-fA-F]{6,8})\)", raw):
+                cols.append(parse_hex(m.group(1)[:6]))
+            if not cols:
+                for tok in raw.split():
+                    if re.fullmatch(r"[0-9a-fA-F]{8}", tok):
+                        cols.append(parse_hex(tok[2:]))
+                    elif re.fullmatch(r"[0-9a-fA-F]{6}", tok):
+                        cols.append(parse_hex(tok))
+            if cols:
+                theme["border"] = cols
+            am = re.search(r"(-?\d+(?:\.\d+)?)deg", raw)
+            if am:
+                theme["borderAngle"] = float(am.group(1))
+    except Exception:
+        pass
+    return theme
+
+
+def pick_color(key, custom_hex, theme):
+    if key == "accent":
+        return theme["accent"]
+    if key == "foreground":
+        return theme["foreground"]
+    if key == "background":
+        return theme["background"]
+    if key == "border":
+        return theme["border"][0] if theme["border"] else theme["accent"]
+    if key == "border2":
+        return theme["border"][1] if len(theme["border"]) > 1 else (theme["border"][0] if theme["border"] else theme["foreground"])
+    if key == "white":
+        return (250, 250, 250)
+    if key == "black":
+        return (16, 16, 16)
+    return parse_hex(custom_hex)
+
+
+def next_palette_color(rgb, theme):
+    for p in theme["palette"]:
+        if sum(abs(p[i] - rgb[i]) for i in range(3)) > 48:
+            return p
+    return theme["accent"]
+
+
+def resolve_design(cfg, theme):
+    acc = theme["accent"]
+    c1 = mix_rgb(pick_color(cfg.get("cursorColor", "foreground"), cfg.get("cursorColorCustom"), theme), acc, float(cfg.get("cursorTint", 0)) / 100.0)
+    c2 = pick_color(cfg.get("cursorColor2", "accent"), cfg.get("cursorColor2Custom"), theme)
+    surf = cfg.get("cursorSurface", "filled")
+    if surf not in SURFACES:
+        surf = "filled"
+    fill = cfg.get("cursorFill", "solid")
+    open_surf = surf in ("clear", "shadow", "faint", "frost") or fill == "glass"
+    line = cfg.get("cursorLine", "solid")
+    if line not in LINES:
+        line = "solid"
+    lc_key = cfg.get("cursorLineColor", "auto")
+    if lc_key == "auto":
+        lc = c1 if open_surf else contrast_rgb(c1)
+    elif lc_key == "subtle":
+        lc = mix_rgb(contrast_rgb(c1), c1, 0.55)
+    else:
+        lc = pick_color(lc_key, cfg.get("cursorLineCustom"), theme)
+    if surf in ("clear", "shadow") and line == "none":
+        line, lc = "solid", c1
+
+    def toward(k, base):
+        if k == "second":
+            return c2
+        if k == "lighter":
+            return mix_rgb(base, (255, 255, 255), 0.45)
+        if k == "darker":
+            return mix_rgb(base, (0, 0, 0), 0.45)
+        if k == "accent":
+            return acc
+        if k == "palette":
+            return next_palette_color(base, theme)
+        if k == "border":
+            return pick_color("border", "", theme)
+        return c2
+
+    lw = LINE_WIDTHS[max(1, min(4, int(cfg.get("cursorLineWidth", 2)))) - 1]
+    return {
+        "arrow": cfg.get("cursorShape", "classic") if cfg.get("cursorShape") in ARROWS else "classic",
+        "tilt": max(-30.0, min(30.0, float(cfg.get("cursorTilt", 0)))),
+        "round": max(0.0, min(100.0, float(cfg.get("cursorRound", 30)))) / 100.0 * 1.9,
+        "surface": surf,
+        "fill": fill if fill in ("solid", "gradient", "glass") else "solid",
+        "gradTo": to_hex(toward(cfg.get("cursorGradientTo", "second"), c1)),
+        "gradDir": cfg.get("cursorGradientDir", "along"),
+        "texture": cfg.get("cursorPattern", "none"),
+        "depth": cfg.get("cursorDepth", "flat"),
+        "opacity": max(0.3, min(1.0, float(cfg.get("cursorOpacity", 100)) / 100.0)),
+        "c1": to_hex(c1),
+        "c2": to_hex(c2),
+        "acc": to_hex(acc),
+        "ink": to_hex(lc if open_surf else contrast_rgb(c1)),
+        "badgeInk": to_hex(contrast_rgb(c2)),
+        "line": line,
+        "lineColor": to_hex(lc),
+        "lineWidth": lw,
+        "lineFade": bool(cfg.get("cursorLineGradient", False)),
+        "lineFadeTo": to_hex(toward(cfg.get("cursorLineFadeTo", "lighter"), lc)),
+        "lineFadeDir": cfg.get("cursorLineFadeDir", "along"),
+        "ornament": cfg.get("cursorOrnament", "none") if cfg.get("cursorOrnament") in ORNAMENTS else "none",
+        "ornSize": max(3.0, min(16.0, float(cfg.get("cursorOrnamentSize", 7)))) / 6.0,
+        "ornAll": cfg.get("cursorOrnamentsOn", "arrow") == "all",
+        "cap": cfg.get("cursorCap", "none"),
+        "detail": cfg.get("cursorDetail", "none"),
+        "shadow": "none" if surf in ("shadow", "clear") else (cfg.get("cursorShadow", "soft") if cfg.get("cursorShadow") in SHADOWS else "soft"),
+        "shadowColor": cfg.get("cursorShadowColor", "dark"),
+        "shadowDir": cfg.get("cursorShadowDir", "below"),
+        "shadowStrength": max(0.1, min(1.0, float(cfg.get("cursorShadowStrength", 60)) / 100.0)),
+        "hand": cfg.get("cursorHand", "hand"),
+        "beam": cfg.get("cursorBeam", "beam"),
+        "busy": cfg.get("cursorBusy", "ring"),
+        "delay": SPEED_MS.get(cfg.get("cursorBusySpeed", "normal"), 70),
+        "borderAngle": theme.get("borderAngle", 45.0),
+    }
+
+
+# ── Original arrow & glyph polygon definitions (32x32 coordinate plane) ──────────────────────
+def arrow_poly(shape):
+    polys = {
+        "classic": [(5, 3), (5, 25), (10.6, 19.6), (14.4, 27.6), (17.7, 26.0), (14.0, 18.2), (21.5, 18.0)],
+        "slim": [(5, 3), (5.4, 25.5), (9.8, 19.8), (12.8, 27.5), (15.4, 26.4), (12.4, 18.6), (18.6, 17.6)],
+        "chunky": [(5, 3.5), (5, 25), (11.5, 20.4), (15.5, 27.5), (20.0, 25.2), (16.2, 18.3), (23.4, 17.2)],
+        "wedge": [(5, 3), (8.2, 24.8), (14.0, 18.2), (22.6, 15.6)],
+        "dart": [(5, 3), (10.5, 24.8), (13.6, 16.8), (22.5, 13.4)],
+        "kite": [(5, 3), (8.8, 19.2), (15.2, 24.5), (19.6, 11.4)],
+        "needle": [(4.5, 2.5), (10.8, 26.0), (13.0, 17.0), (17.8, 26.6), (20.2, 25.5), (15.6, 16.0), (22.4, 12.2)],
+        "teardrop": [(5, 3), (6.5, 14.5), (10.0, 21.8), (15.4, 25.2), (20.4, 22.8), (22.2, 17.6), (18.8, 11.6), (12.2, 6.2)],
+        "leaf": [(5, 3), (5.6, 13.2), (9.5, 20.8), (16.8, 24.8), (21.6, 20.5), (20.0, 12.8), (13.8, 6.8)],
+        "bullet": [(5, 3), (5.8, 16.8), (9.6, 22.6), (15.4, 23.6), (20.6, 20.4), (21.6, 14.6), (16.8, 8.2)],
+        "crest": [(5, 3), (5.2, 20.5), (10.5, 25.4), (15.8, 27.0), (20.2, 21.6), (21.6, 14.4), (14.4, 13.6)],
+        "chevron": [(5, 3), (10.2, 24.4), (13.8, 15.8), (22.4, 12.0), (12.6, 8.2)],
+        "feather": [(5, 3), (6.6, 17.4), (10.6, 23.4), (16.0, 26.8), (18.4, 24.2), (16.8, 19.6), (21.2, 17.2), (17.6, 11.4)],
+    }
+    return polys.get(shape, polys["classic"])
+
+
+def fmt(v):
+    return str(round(float(v), 3)).rstrip("0").rstrip(".") or "0"
+
+
+def poly_d(pts):
+    return "M" + " L".join(f"{fmt(x)} {fmt(y)}" for x, y in pts) + " Z"
+
+
+def bbox(pts):
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def perimeter_samples(pts, step=2.8):
+    out = []
+    n = len(pts)
+    for i in range(n):
+        x0, y0 = pts[i]
+        x1, y1 = pts[(i + 1) % n]
+        dx, dy = x1 - x0, y1 - y0
+        dist = math.hypot(dx, dy)
+        if dist < 0.001:
+            continue
+        nx, ny = -dy / dist, dx / dist
+        count = max(1, int(dist // step))
+        for k in range(count):
+            t = k / count
+            out.append((x0 + dx * t, y0 + dy * t, nx, ny, dx / dist, dy / dist))
+    return out
+
+
+class SvgKit:
+    def __init__(self):
+        self.defs = []
+        self.n = 0
+
+    def uid(self, prefix):
+        self.n += 1
+        return f"{prefix}{self.n}"
+
+    def lin(self, x1, y1, x2, y2, stops):
+        i = self.uid("g")
+        body = "".join(
+            f'<stop offset="{fmt(o)}" stop-color="{c}"' + (f' stop-opacity="{fmt(a)}"' if a < 1 else "") + "/>"
+            for o, c, a in stops
+        )
+        self.defs.append(f'<linearGradient id="{i}" gradientUnits="userSpaceOnUse" x1="{fmt(x1)}" y1="{fmt(y1)}" x2="{fmt(x2)}" y2="{fmt(y2)}">{body}</linearGradient>')
+        return i
+
+    def rad(self, cx, cy, r, stops):
+        i = self.uid("r")
+        body = "".join(
+            f'<stop offset="{fmt(o)}" stop-color="{c}"' + (f' stop-opacity="{fmt(a)}"' if a < 1 else "") + "/>"
+            for o, c, a in stops
+        )
+        self.defs.append(f'<radialGradient id="{i}" gradientUnits="userSpaceOnUse" cx="{fmt(cx)}" cy="{fmt(cy)}" r="{fmt(max(0.2, r))}">{body}</radialGradient>')
+        return i
+
+    def pat(self, w, h, body, deg=0):
+        i = self.uid("p")
+        tf = f' patternTransform="rotate({fmt(deg)})"' if deg else ""
+        self.defs.append(f'<pattern id="{i}" patternUnits="userSpaceOnUse" width="{fmt(w)}" height="{fmt(h)}"{tf}>{body}</pattern>')
+        return i
+
+    def blur(self, sd):
+        i = self.uid("b")
+        self.defs.append(f'<filter id="{i}" filterUnits="userSpaceOnUse" x="-6" y="-6" width="44" height="44"><feGaussianBlur stdDeviation="{fmt(sd)}"/></filter>')
+        return i
+
+    def mask(self, shape_svg, inner_svg):
+        i = self.uid("m")
+        self.defs.append(f'<mask id="{i}" maskUnits="userSpaceOnUse" x="-6" y="-6" width="44" height="44">{shape_svg}</mask>')
+        return f'<g mask="url(#{i})">{inner_svg}</g>'
+
+
+def grad_ends(box, direction, angle_deg):
+    x0, y0, x1, y1 = box
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    if direction == "across":
+        return (x0, cy, x1, cy)
+    if direction == "diagonal":
+        return (x0, y0, x1, y1)
+    if direction == "theme":
+        a = math.radians(angle_deg)
+        dx, dy = math.cos(a), math.sin(a)
+        half = (abs(dx) * (x1 - x0) + abs(dy) * (y1 - y0)) / 2.0
+        return (cx - dx * half, cy - dy * half, cx + dx * half, cy + dy * half)
+    return (x0, y0, x1, y1)
+
+
+def render_surface(kit, sil, shape_d, d, box, rnd):
+    surf = d["surface"]
+    c1, c2, acc, ink = d["c1"], d["c2"], d["acc"], d["ink"]
+    x0, y0, x1, y1 = box
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    full = lambda paint, op=1.0: f'<rect x="-4" y="-4" width="40" height="40" fill="{paint}"' + (f' opacity="{fmt(op)}"' if op < 1 else "") + "/>"
+
+    base = c1
+    if d["fill"] == "gradient":
+        gx0, gy0, gx1, gy1 = grad_ends(box, d["gradDir"], d["borderAngle"])
+        base = f'url(#{kit.lin(gx0, gy0, gx1, gy1, [(0, c1, 1), (1, d["gradTo"], 1)])})'
+
+    def base_fill():
+        if d["fill"] == "glass":
+            g = kit.lin(x0, y0, x1, y1, [(0, "#ffffff", 0.72), (0.38, "#ffffff", 0.14), (1, "#ffffff", 0.02)])
+            return f'<g opacity="0.46">{sil(base, 0)}</g>' + kit.mask(sil("#fff", 0), full(f"url(#{g})"))
+        return sil(base, 0)
+
+    if surf == "clear" or surf == "shadow":
+        return ""
+    if surf == "faint":
+        return f'<g opacity="0.24">{base_fill()}</g>'
+    if surf == "frost":
+        g = kit.lin(x0, y0, x1, y1, [(0, "#ffffff", 0.6), (0.5, c1, 0.35), (1, "#ffffff", 0.12)])
+        return f'<g opacity="0.52">{sil(base, 0)}</g>' + kit.mask(sil("#fff", 0), full(f"url(#{g})"))
+    if surf == "twotone":
+        return base_fill() + kit.mask(sil("#fff", 0), f'<polygon points="{fmt(cx)},0 36,0 36,36 {fmt(cx)},36" fill="{c2}" opacity="0.88"/>')
+    if surf == "split":
+        return base_fill() + kit.mask(sil("#fff", 0), f'<polygon points="0,36 36,0 36,36" fill="{c2}" opacity="0.9"/>')
+    if surf == "bevel":
+        g = kit.lin(x0, y0, x1, y1, [(0, lighten(c1, 0.48), 1), (0.5, c1, 1), (1, darken(c1, 0.42), 1)])
+        return sil(f"url(#{g})", 0)
+    if surf == "keycap":
+        g = kit.lin(x0, y0, x0, y1, [(0, lighten(c1, 0.32), 1), (1, darken(c1, 0.22), 1)])
+        return sil(f"url(#{g})", 0) + kit.mask(sil("#fff", 0), f'<circle cx="{fmt(cx - 1)}" cy="{fmt(cy - 1.5)}" r="{fmt(max(x1 - x0, y1 - y0) * 0.42)}" fill="{lighten(c1, 0.5)}" opacity="0.45"/>')
+    if surf == "metal":
+        g = kit.lin(x0, y0, x1, y1, [(0, lighten(c1, 0.55), 1), (0.28, darken(c1, 0.2), 1), (0.54, lighten(c1, 0.7), 1), (0.78, darken(c1, 0.3), 1), (1, c1, 1)])
+        return sil(f"url(#{g})", 0)
+    if surf == "carbon":
+        pat = kit.pat(3.2, 3.2, f'<rect width="1.6" height="1.6" fill="{lighten(c1, 0.16)}"/><rect x="1.6" y="1.6" width="1.6" height="1.6" fill="{darken(c1, 0.22)}"/>')
+        return base_fill() + kit.mask(sil("#fff", 0), full(f"url(#{pat})", 0.75))
+    if surf == "crt":
+        pat = kit.pat(4, 2.2, f'<rect width="4" height="0.9" fill="#000000" opacity="0.38"/>')
+        return base_fill() + kit.mask(sil("#fff", 0), full(f"url(#{pat})") + full(c2, 0.18))
+    if surf == "candy":
+        pat = kit.pat(5, 5, f'<rect width="2.4" height="5" fill="{c2}"/>', 35)
+        return base_fill() + kit.mask(sil("#fff", 0), full(f"url(#{pat})", 0.9))
+    if surf == "halftone":
+        pat = kit.pat(3.0, 3.0, f'<circle cx="1.5" cy="1.5" r="0.72" fill="{c2}"/>', 20)
+        return base_fill() + kit.mask(sil("#fff", 0), full(f"url(#{pat})", 0.72))
+    if surf == "holo":
+        g = kit.lin(x0, y0, x1, y1, [(0, "#7df9ff", 1), (0.3, "#f7a8ff", 1), (0.6, "#ffe57f", 1), (1, "#8affb7", 1)])
+        return sil(f"url(#{g})", 0) + kit.mask(sil("#fff", 0), full(c1, 0.24))
+    if surf == "comet":
+        g = kit.lin(x0, y0, x1, y1, [(0, lighten(c2, 0.4), 1), (0.35, c1, 1), (1, darken(c1, 0.35), 0.75)])
+        return sil(f"url(#{g})", 0)
+    if surf == "damask":
+        pat = kit.pat(5.2, 5.2, f'<path d="M2.6 0.4 L4.6 2.6 L2.6 4.8 L0.6 2.6 Z" fill="none" stroke="{c2}" stroke-width="0.65"/>')
+        return base_fill() + kit.mask(sil("#fff", 0), full(f"url(#{pat})", 0.6))
+    if surf == "velvet":
+        g = kit.rad(cx - 2, cy - 3, 14, [(0, lighten(c1, 0.28), 1), (0.65, c1, 1), (1, darken(c1, 0.48), 1)])
+        return sil(f"url(#{g})", 0)
+    if surf == "marble":
+        veins = f'<path d="M{x0:.1f} {y0+4:.1f} C {cx:.1f} {y0+7:.1f}, {cx-2:.1f} {cy+4:.1f}, {x1:.1f} {y1-3:.1f}" fill="none" stroke="{c2}" stroke-width="1.3" opacity="0.62"/>'
+        veins += f'<path d="M{x0+2:.1f} {cy:.1f} Q {cx+1:.1f} {cy+5:.1f} {x1-1:.1f} {cy+9:.1f}" fill="none" stroke="{lighten(c2, 0.5)}" stroke-width="0.65" opacity="0.55"/>'
+        return base_fill() + kit.mask(sil("#fff", 0), veins)
+    if surf == "ledge":
+        return base_fill() + kit.mask(sil("#fff", 0), f'<rect x="-2" y="{fmt(cy + 1)}" width="36" height="20" fill="{darken(c1, 0.35)}" opacity="0.6"/>')
+    if surf == "band":
+        return base_fill() + kit.mask(sil("#fff", 0), f'<rect x="-2" y="{fmt(cy - 2.4)}" width="36" height="4.8" fill="{c2}" opacity="0.92" transform="rotate(-22 16 16)"/>')
+    if surf == "underglow":
+        g = kit.lin(x0, y0, x1, y1, [(0, darken(c1, 0.2), 1), (0.55, c1, 1), (1, acc, 1)])
+        return sil(f"url(#{g})", 0)
+    if surf == "spiderweb":
+        webs = "".join(f'<line x1="{x0:.1f}" y1="{y0:.1f}" x2="{x0+math.cos(a)*28:.1f}" y2="{y0+math.sin(a)*28:.1f}" stroke="{ink}" stroke-width="0.45" opacity="0.42"/>' for a in (0.2, 0.55, 0.9, 1.25, 1.55))
+        webs += "".join(f'<circle cx="{x0:.1f}" cy="{y0:.1f}" r="{r}" fill="none" stroke="{ink}" stroke-width="0.4" opacity="0.38"/>' for r in (6, 11, 16, 21))
+        return base_fill() + kit.mask(sil("#fff", 0), webs)
+    if surf == "wood":
+        pat = kit.pat(4, 3.4, f'<path d="M0 1.7 Q 2 0.8 4 1.7" fill="none" stroke="{darken(c1, 0.28)}" stroke-width="0.65" opacity="0.6"/>', 18)
+        return base_fill() + kit.mask(sil("#fff", 0), full(f"url(#{pat})"))
+    if surf == "terrazzo":
+        chips = "".join(
+            f'<circle cx="{x0 + rnd()*max(1,x1-x0):.1f}" cy="{y0 + rnd()*max(1,y1-y0):.1f}" r="{0.9 + rnd()*1.4:.1f}" fill="{c2 if i%2==0 else acc}" opacity="0.88"/>'
+            for i in range(11)
+        )
+        return base_fill() + kit.mask(sil("#fff", 0), chips)
+    if surf == "crackle":
+        cr = f'<path d="M{cx:.1f} {y0:.1f} L{cx-2:.1f} {cy:.1f} L{x1:.1f} {cy+4:.1f} M{cx-2:.1f} {cy:.1f} L{x0+1:.1f} {cy+6:.1f} M{cx-1:.1f} {cy+3:.1f} L{cx+2:.1f} {y1:.1f}" fill="none" stroke="{ink}" stroke-width="0.7" opacity="0.58"/>'
+        return base_fill() + kit.mask(sil("#fff", 0), cr)
+    if surf == "topo":
+        rings = "".join(f'<ellipse cx="{cx+1:.1f}" cy="{cy+2:.1f}" rx="{r}" ry="{r*0.72:.1f}" fill="none" stroke="{c2}" stroke-width="0.55" opacity="0.6"/>' for r in (3, 6.2, 9.6, 13))
+        return base_fill() + kit.mask(sil("#fff", 0), rings)
+    if surf == "nebula":
+        g1 = kit.rad(cx - 2, cy - 1, 10, [(0, c2, 0.9), (0.6, c1, 0.65), (1, darken(c1, 0.55), 1)])
+        stars = "".join(f'<circle cx="{x0+rnd()*max(1,x1-x0):.1f}" cy="{y0+rnd()*max(1,y1-y0):.1f}" r="{0.45+rnd()*0.55:.2f}" fill="#ffffff" opacity="0.9"/>' for _ in range(7))
+        return sil(f"url(#{g1})", 0) + kit.mask(sil("#fff", 0), stars)
+    if surf == "leather":
+        dots = "".join(f'<circle cx="{x0+rnd()*max(1,x1-x0):.1f}" cy="{y0+rnd()*max(1,y1-y0):.1f}" r="0.55" fill="{darken(c1, 0.35)}" opacity="0.34"/>' for _ in range(18))
+        return base_fill() + kit.mask(sil("#fff", 0), dots)
+    if surf == "stained":
+        panes = (
+            f'<polygon points="{x0:.1f},{y0:.1f} {cx+2:.1f},{y0:.1f} {cx:.1f},{cy:.1f}" fill="{lighten(c1, 0.25)}" opacity="0.88"/>'
+            f'<polygon points="{cx+2:.1f},{y0:.1f} {x1:.1f},{cy+3:.1f} {cx:.1f},{cy:.1f}" fill="{c2}" opacity="0.85"/>'
+            f'<polygon points="{x0:.1f},{y0:.1f} {cx:.1f},{cy:.1f} {x0:.1f},{y1:.1f}" fill="{acc}" opacity="0.72"/>'
+            f'<path d="M{x0:.1f} {y0:.1f} L{cx:.1f} {cy:.1f} L{x1:.1f} {cy+3:.1f} M{cx:.1f} {cy:.1f} L{cx+2:.1f} {y0:.1f} M{cx:.1f} {cy:.1f} L{x0:.1f} {y1:.1f}" fill="none" stroke="{ink}" stroke-width="0.9"/>'
+        )
+        return base_fill() + kit.mask(sil("#fff", 0), panes)
+    return base_fill()
+
+
+def render_line(kit, sil, poly, d, box):
+    line = d["line"]
+    if line == "none":
+        return "", ""
+    c, w = d["lineColor"], d["lineWidth"]
+    paint = c
+    if d["lineFade"]:
+        gx0, gy0, gx1, gy1 = grad_ends(box, d["lineFadeDir"], d["borderAngle"])
+        paint = f'url(#{kit.lin(gx0, gy0, gx1, gy1, [(0, c, 1), (1, d["lineFadeTo"], 1)])})'
+
+    under, over = "", ""
+    if line == "solid":
+        under = sil(paint, w)
+    elif line == "double":
+        under = sil(paint, w * 1.45) + sil(d["c1"], w * 0.55)
+    elif line == "triple":
+        under = sil(paint, w * 2.0) + sil(d["c1"], w * 1.2) + sil(paint, w * 0.55)
+    elif line == "glow":
+        bl = kit.blur(1.25)
+        under = f'<g filter="url(#{bl})" opacity="0.85">{sil(paint, w * 1.35)}</g>' + sil(paint, w * 0.7)
+    elif line == "neon":
+        bl = kit.blur(1.6)
+        under = f'<g filter="url(#{bl})">{sil(paint, w * 1.6)}</g>' + sil(lighten(c, 0.72), w * 0.55)
+    elif line == "dashed":
+        over = f'<path d="{poly_d(poly)}" fill="none" stroke="{paint}" stroke-width="{fmt(w * 1.3)}" stroke-dasharray="3 2.2" stroke-linejoin="round"/>'
+    elif line == "dotted":
+        over = f'<path d="{poly_d(poly)}" fill="none" stroke="{paint}" stroke-width="{fmt(w * 1.35)}" stroke-linecap="round" stroke-dasharray="0.1 2.4"/>'
+    elif line == "dashdot":
+        over = f'<path d="{poly_d(poly)}" fill="none" stroke="{paint}" stroke-width="{fmt(w * 1.25)}" stroke-linecap="round" stroke-dasharray="4 1.8 0.2 1.8"/>'
+    elif line == "stitched":
+        over = f'<path d="{poly_d(poly)}" fill="none" stroke="{paint}" stroke-width="{fmt(max(0.7, w * 0.85))}" stroke-dasharray="2.1 1.7" stroke-linecap="round"/>'
+    elif line == "inset":
+        over = kit.mask(sil("#fff", -0.8), f'<path d="{poly_d(poly)}" fill="none" stroke="{paint}" stroke-width="{fmt(w * 1.6)}" stroke-linejoin="round"/>')
+    elif line == "mat":
+        under = sil(darken(c, 0.35), w * 1.85) + sil(paint, w * 0.8)
+    elif line == "rail":
+        under = sil(paint, w * 1.2)
+        over = f'<path d="{poly_d(poly)}" fill="none" stroke="{lighten(c, 0.6)}" stroke-width="{fmt(max(0.45, w * 0.4))}" stroke-linejoin="round"/>'
+    elif line == "wavy":
+        pts = [(x + nx * math.sin(i * 1.4) * 0.65, y + ny * math.sin(i * 1.4) * 0.65) for i, (x, y, nx, ny, _, _) in enumerate(perimeter_samples(poly, 1.8))]
+        if len(pts) > 2:
+            over = f'<path d="{poly_d(pts)}" fill="none" stroke="{paint}" stroke-width="{fmt(w)}" stroke-linejoin="round"/>'
+    elif line == "sawtooth":
+        pts = [(x + nx * (0.9 if i % 2 == 0 else -0.3), y + ny * (0.9 if i % 2 == 0 else -0.3)) for i, (x, y, nx, ny, _, _) in enumerate(perimeter_samples(poly, 2.0))]
+        if len(pts) > 2:
+            over = f'<path d="{poly_d(pts)}" fill="none" stroke="{paint}" stroke-width="{fmt(w)}" stroke-linejoin="miter"/>'
+    elif line == "rope":
+        under = sil(paint, w * 1.0)
+        over = "".join(f'<line x1="{x-nx*w*0.8:.2f}" y1="{y-ny*w*0.8:.2f}" x2="{x+nx*w*0.8:.2f}" y2="{y+ny*w*0.8:.2f}" stroke="{lighten(c, 0.55)}" stroke-width="0.55"/>' for x, y, nx, ny, _, _ in perimeter_samples(poly, 2.4))
+    elif line == "chain":
+        over = "".join(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{fmt(w * 0.72)}" fill="none" stroke="{paint}" stroke-width="0.65"/>' for x, y, _, _, _, _ in perimeter_samples(poly, 2.6))
+    elif line == "beads":
+        over = "".join(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{fmt(w * 0.72)}" fill="{paint}"/>' for x, y, _, _, _, _ in perimeter_samples(poly, 2.8))
+    elif line == "ladder":
+        under = sil(paint, w * 1.35)
+        over = "".join(f'<line x1="{x-nx*w*0.9:.2f}" y1="{y-ny*w*0.9:.2f}" x2="{x+nx*w*0.9:.2f}" y2="{y+ny*w*0.9:.2f}" stroke="{d["c1"]}" stroke-width="0.6"/>' for x, y, nx, ny, _, _ in perimeter_samples(poly, 3.2))
+    elif line == "sketch":
+        over = f'<path d="{poly_d(poly)}" fill="none" stroke="{paint}" stroke-width="{fmt(w)}" stroke-linejoin="round"/>'
+        over += f'<g transform="translate(0.55 -0.45)" opacity="0.55"><path d="{poly_d(poly)}" fill="none" stroke="{paint}" stroke-width="{fmt(max(0.5, w*0.7))}" stroke-linejoin="round"/></g>'
+    elif line == "gilded":
+        g = kit.lin(box[0], box[1], box[2], box[3], [(0, "#fff2b2", 1), (0.35, "#d8a43b", 1), (0.68, "#fff0a8", 1), (1, "#8d6319", 1)])
+        under = sil(f"url(#{g})", w * 1.5)
+    elif line == "glitch":
+        under = f'<g transform="translate(-0.9 0)" opacity="0.72">{sil("#ff3b6b", w * 0.9)}</g><g transform="translate(0.9 0)" opacity="0.72">{sil("#3be8ff", w * 0.9)}</g>' + sil(paint, w * 0.55)
+    return under, over
+
+
+def render_ornaments(poly, d):
+    orn = d["ornament"]
+    if orn == "none" or not poly:
+        return ""
+    sz = d["ornSize"]
+    col = d["c2"]
+    samps = perimeter_samples(poly, 5.2)
+    out = []
+    for i, (x, y, nx, ny, _, _) in enumerate(samps):
+        r = 0.85 * sz
+        if orn in ("studs", "pearls"):
+            fill = "#ffffff" if orn == "pearls" else col
+            out.append(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{r:.2f}" fill="{fill}" stroke="{d["ink"]}" stroke-width="0.35"/>')
+        elif orn == "rivets":
+            out.append(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{r*0.85:.2f}" fill="{col}"/>')
+        elif orn == "crosses":
+            out.append(f'<path d="M{x-r:.2f} {y:.2f} H{x+r:.2f} M{x:.2f} {y-r:.2f} V{y+r:.2f}" stroke="{col}" stroke-width="0.65"/>')
+        elif orn in ("stars", "rosettes", "fleurons", "deco"):
+            out.append(f'<path d="M{x:.2f} {y-r*1.2:.2f} L{x+r*0.4:.2f} {y-r*0.4:.2f} L{x+r*1.2:.2f} {y:.2f} L{x+r*0.4:.2f} {y+r*0.4:.2f} L{x:.2f} {y+r*1.2:.2f} L{x-r*0.4:.2f} {y+r*0.4:.2f} L{x-r*1.2:.2f} {y:.2f} L{x-r*0.4:.2f} {y-r*0.4:.2f} Z" fill="{col}"/>')
+        elif orn == "diamonds":
+            out.append(f'<polygon points="{x:.2f},{y-r:.2f} {x+r:.2f},{y:.2f} {x:.2f},{y+r:.2f} {x-r:.2f},{y:.2f}" fill="{col}"/>')
+        elif orn == "brackets":
+            out.append(f'<path d="M{x-nx*r:.2f} {y-ny*r:.2f} L{x+nx*r:.2f} {y+ny*r:.2f}" stroke="{col}" stroke-width="0.7"/>')
+        elif orn in ("chevrons", "fans"):
+            out.append(f'<path d="M{x-r:.2f} {y+r*0.5:.2f} L{x:.2f} {y-r*0.7:.2f} L{x+r:.2f} {y+r*0.5:.2f}" fill="none" stroke="{col}" stroke-width="0.6"/>')
+        elif orn in ("filigree", "flourish", "scrolls"):
+            out.append(f'<circle cx="{x+nx*r*0.6:.2f}" cy="{y+ny*r*0.6:.2f}" r="{r*0.75:.2f}" fill="none" stroke="{col}" stroke-width="0.55"/>')
+        elif orn == "crown" and i == 0:
+            out.append(f'<path d="M{x-2*sz:.2f} {y-1.2*sz:.2f} L{x-1*sz:.2f} {y-3*sz:.2f} L{x:.2f} {y-1.8*sz:.2f} L{x+1*sz:.2f} {y-3*sz:.2f} L{x+2*sz:.2f} {y-1.2*sz:.2f} Z" fill="{col}"/>')
+        elif orn == "laurels":
+            out.append(f'<ellipse cx="{x+nx*r:.2f}" cy="{y+ny*r:.2f}" rx="{r*1.1:.2f}" ry="{r*0.45:.2f}" fill="{col}"/>')
+    return "".join(out)
+
+
+def render_svg(shape_svg_fn, d, seed=42, poly_for_fx=None, is_arrow=False, hotspot=(5, 3)):
+    kit = SvgKit()
+    rnd = random.Random(seed).random
+    box = bbox(poly_for_fx) if poly_for_fx else (5, 3, 27, 27)
+    sil = lambda paint, grow=0.0: shape_svg_fn(paint, d["round"] + grow)
+
+    surf_svg = render_surface(kit, sil, poly_d(poly_for_fx) if poly_for_fx else "", d, box, rnd)
+    line_under, line_over = render_line(kit, sil, poly_for_fx or [], d, box) if poly_for_fx else (sil(d["lineColor"], d["lineWidth"]) if d["line"] != "none" else "", "")
+
+    shadow_svg = ""
+    sh = d["shadow"]
+    if sh != "none":
+        scol = d["acc"] if d["shadowColor"] == "accent" else "#000000"
+        sa = d["shadowStrength"]
+        if sh == "long":
+            parts = [f'<g transform="translate({k*0.65:.2f} {k*0.65:.2f})" opacity="{0.11*sa:.3f}">{sil(scol, 0.3)}</g>' for k in range(1, 7)]
+            shadow_svg = "".join(parts)
+        else:
+            sd = 0 if sh == "hard" else (1.1 if sh == "soft" else 1.7)
+            ox, oy = (0, 0) if d["shadowDir"] == "around" else (0.7, 1.3)
+            g = f'<g transform="translate({ox} {oy})" opacity="{(0.55 if sh=="soft" else 0.78)*sa:.3f}">{sil(scol, 0.45)}</g>'
+            shadow_svg = f'<g filter="url(#{kit.blur(sd)})">{g}</g>' if sd > 0 else g
+
+    extra = ""
+    if is_arrow:
+        if d["detail"] == "tip":
+            extra += f'<circle cx="{hotspot[0]+2.2:.1f}" cy="{hotspot[1]+3.2:.1f}" r="1.45" fill="{d["c2"]}"/>'
+        elif d["detail"] == "spine":
+            extra += f'<line x1="{hotspot[0]+1.8:.1f}" y1="{hotspot[1]+3.5:.1f}" x2="{hotspot[0]+9.5:.1f}" y2="{hotspot[1]+16.5:.1f}" stroke="{d["ink"]}" stroke-width="0.75" opacity="0.65"/>'
+        elif d["detail"] == "spark":
+            sx, sy = hotspot[0] + 6.5, hotspot[1] + 10.0
+            extra += f'<path d="M{sx:.1f} {sy-2.8:.1f} L{sx+0.8:.1f} {sy-0.8:.1f} L{sx+2.8:.1f} {sy:.1f} L{sx+0.8:.1f} {sy+0.8:.1f} L{sx:.1f} {sy+2.8:.1f} L{sx-0.8:.1f} {sy+0.8:.1f} L{sx-2.8:.1f} {sy:.1f} L{sx-0.8:.1f} {sy-0.8:.1f} Z" fill="{d["c2"]}"/>'
+        if d["cap"] in ("tip", "both"):
+            extra += f'<circle cx="{hotspot[0]:.1f}" cy="{hotspot[1]:.1f}" r="1.7" fill="{d["acc"]}"/>'
+        if d["cap"] in ("tail", "both"):
+            extra += f'<circle cx="15.8" cy="25.6" r="1.7" fill="{d["acc"]}"/>'
+
+    if (is_arrow or d["ornAll"]) and poly_for_fx:
+        extra += render_ornaments(poly_for_fx, d)
+
+    body = f'<g opacity="{fmt(d["opacity"])}">{line_under}{surf_svg}{line_over}</g>'
+    tilt_g = f' transform="rotate({fmt(d["tilt"])} {hotspot[0]} {hotspot[1]})"' if (is_arrow and d["tilt"] and d["arrow"] != "dot") else ""
+    defs = f"<defs>{''.join(kit.defs)}</defs>" if kit.defs else ""
+    return f'<svg xmlns="http://www.w3.org/2000/svg" width="{CANVAS}" height="{CANVAS}" viewBox="0 0 {CANVAS} {CANVAS}">{defs}<g{tilt_g}>{shadow_svg}{body}{extra}</g></svg>'
+
+
+def make_poly_fn(poly):
+    def fn(paint, grow=0.0):
+        st = f' stroke="{paint}" stroke-width="{fmt(2*grow)}" stroke-linejoin="round"' if grow > 0.01 else ""
+        return f'<path d="{poly_d(poly)}" fill="{paint}"{st}/>'
+    return fn
+
+
+def make_circle_fn(cx, cy, r):
+    def fn(paint, grow=0.0):
+        return f'<circle cx="{fmt(cx)}" cy="{fmt(cy)}" r="{fmt(max(0.2, r + grow))}" fill="{paint}"/>'
+    return fn
+
+
+def make_stroke_svg(path_d, width, d, extra_svg=""):
+    kit = SvgKit()
+    c = d["c1"]
+    lc = d["lineColor"]
+    w = d["lineWidth"]
+    shadow = ""
+    if d["shadow"] != "none":
+        bl = kit.blur(1.0)
+        shadow = f'<g transform="translate(0.7 1.2)" filter="url(#{bl})" opacity="{0.5*d["shadowStrength"]:.2f}"><path d="{path_d}" fill="none" stroke="#000" stroke-width="{fmt(width + w*2)}" stroke-linecap="round" stroke-linejoin="round"/></g>'
+    defs = f"<defs>{''.join(kit.defs)}</defs>" if kit.defs else ""
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{CANVAS}" height="{CANVAS}" viewBox="0 0 {CANVAS} {CANVAS}">{defs}'
+        f'{shadow}<path d="{path_d}" fill="none" stroke="{lc}" stroke-width="{fmt(width + w*2)}" stroke-linecap="round" stroke-linejoin="round"/>'
+        f'<path d="{path_d}" fill="none" stroke="{c}" stroke-width="{fmt(width)}" stroke-linecap="round" stroke-linejoin="round"/>{extra_svg}</svg>'
+    )
+
+
+def make_spinner_frames(d):
+    frames = []
+    n = 12
+    for i in range(n):
+        ang = i * (360.0 / n)
+        c1, c2, lc = d["c1"], d["c2"], d["lineColor"]
+        if d["busy"] == "dots":
+            dots = []
+            for k in range(8):
+                a = math.radians(k * 45 + ang)
+                x, y = 16 + math.cos(a) * 8.2, 16 + math.sin(a) * 8.2
+                op = 0.2 + 0.8 * ((k + 1) / 8.0)
+                dots.append(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="2.1" fill="{c2 if k >= 6 else c1}" opacity="{op:.2f}"/>')
+            inner = "".join(dots)
+        elif d["busy"] == "orbit":
+            a = math.radians(ang)
+            inner = (
+                f'<circle cx="16" cy="16" r="8.2" fill="none" stroke="{lc}" stroke-width="2.0" opacity="0.45"/>'
+                f'<circle cx="{16+math.cos(a)*8.2:.2f}" cy="{16+math.sin(a)*8.2:.2f}" r="3.2" fill="{c2}"/>'
+                f'<circle cx="{16-math.cos(a)*8.2:.2f}" cy="{16-math.sin(a)*8.2:.2f}" r="2.0" fill="{c1}"/>'
+            )
+        else:
+            inner = (
+                f'<circle cx="16" cy="16" r="8.2" fill="none" stroke="{lc}" stroke-width="3.6" opacity="0.35"/>'
+                f'<g transform="rotate({ang:.1f} 16 16)"><path d="M16 7.8 A8.2 8.2 0 0 1 24.2 16" fill="none" stroke="{c2}" stroke-width="3.4" stroke-linecap="round"/></g>'
+            )
+        frames.append((f'<svg xmlns="http://www.w3.org/2000/svg" width="{CANVAS}" height="{CANVAS}" viewBox="0 0 {CANVAS} {CANVAS}">{inner}</svg>', d["delay"]))
+    return frames
+
+
+def generate_cursor_set(d):
+    """Return list of (name, hotspot_x, hotspot_y, [(svg_bytes, delay_ms), ...], overrides)."""
+    ap = arrow_poly(d["arrow"])
+    if d["arrow"] == "dot":
+        arrow_svg = render_svg(make_circle_fn(16, 16, 5.2), d, seed=1, is_arrow=True, hotspot=(16, 16))
+        ahx, ahy = 16 / CANVAS, 16 / CANVAS
+    else:
+        arrow_svg = render_svg(make_poly_fn(ap), d, seed=1, poly_for_fx=ap, is_arrow=True, hotspot=(5, 3))
+        ahx, ahy = 5 / CANVAS, 3 / CANVAS
+
+    def badge_svg(symbol_svg):
+        return arrow_svg.replace(
+            "</svg>",
+            f'<circle cx="23.5" cy="23.5" r="6.2" fill="{d["c2"]}" stroke="{d["lineColor"]}" stroke-width="1.2"/>{symbol_svg}</svg>',
+        )
+
+    # Hand / pointer
+    if d["hand"] == "arrow":
+        hand_svg = badge_svg(f'<circle cx="23.5" cy="23.5" r="2.2" fill="{d["badgeInk"]}"/>')
+        hhx, hhy = ahx, ahy
+    elif d["hand"] == "ring":
+        hand_svg = make_stroke_svg("M16 8 A8 8 0 1 0 15.99 8 Z", 2.2, d, f'<circle cx="16" cy="16" r="2.2" fill="{d["c2"]}"/>')
+        hhx, hhy = 0.5, 0.5
+    else:
+        hp = [
+            (11.8, 5.2), (12.8, 4.4), (14.2, 4.4), (15.0, 5.4), (15.0, 12.2),
+            (16.6, 11.4), (18.2, 12.2), (19.6, 12.0), (21.2, 13.0), (22.8, 13.6),
+            (23.9, 15.2), (24.0, 19.2), (22.9, 23.6), (20.4, 26.8), (15.4, 27.0),
+            (11.8, 25.0), (9.2, 20.6), (7.6, 17.6), (8.2, 15.6), (10.0, 15.6), (11.6, 17.2),
+        ]
+        hand_svg = render_svg(make_poly_fn(hp), d, seed=2, poly_for_fx=hp, is_arrow=False, hotspot=(13.5, 4.5))
+        hhx, hhy = 13.5 / CANVAS, 4.5 / CANVAS
+
+    # Text / I-beam
+    if d["beam"] == "slim":
+        beam_svg = make_stroke_svg("M13 6 H19 M16 6 V26 M13 26 H19", 1.5, d)
+    elif d["beam"] == "caret":
+        beam_svg = make_stroke_svg("M16 5 V27", 2.2, d, f'<circle cx="16" cy="5.5" r="1.8" fill="{d["c2"]}"/><circle cx="16" cy="26.5" r="1.8" fill="{d["c2"]}"/>')
+    else:
+        beam_svg = make_stroke_svg("M11.5 6.5 Q16 8.5 20.5 6.5 M16 7.5 V24.5 M11.5 25.5 Q16 23.5 20.5 25.5", 2.1, d)
+
+    vbeam_svg = make_stroke_svg("M6.5 11.5 Q8.5 16 6.5 20.5 M7.5 16 H24.5 M25.5 11.5 Q23.5 16 25.5 20.5", 2.1, d)
+    cross_svg = make_stroke_svg("M16 5 V27 M5 16 H27", 1.8, d, f'<circle cx="16" cy="16" r="1.8" fill="{d["c2"]}"/>')
+    cell_svg = make_stroke_svg("M16 7 V25 M7 16 H25", 3.2, d)
+    move_svg = make_stroke_svg("M16 4 V28 M4 16 H28 M12 8 L16 4 L20 8 M12 24 L16 28 L20 24 M8 12 L4 16 L8 20 M24 12 L28 16 L24 20", 1.8, d)
+    ew_svg = make_stroke_svg("M5 16 H27 M9.5 11.5 L5 16 L9.5 20.5 M22.5 11.5 L27 16 L22.5 20.5", 2.0, d)
+    ns_svg = make_stroke_svg("M16 5 V27 M11.5 9.5 L16 5 L20.5 9.5 M11.5 22.5 L16 27 L20.5 22.5", 2.0, d)
+    nwse_svg = make_stroke_svg("M7 7 L25 25 M7 13.5 V7 H13.5 M25 18.5 V25 H18.5", 2.0, d)
+    nesw_svg = make_stroke_svg("M25 7 L7 25 M18.5 7 H25 V13.5 M13.5 25 H7 V18.5", 2.0, d)
+    not_allowed_svg = make_stroke_svg("M16 6.5 A9.5 9.5 0 1 0 15.99 6.5 Z M9.5 22.5 L22.5 9.5", 2.2, d)
+    grab_svg = render_svg(make_poly_fn([(10, 12), (13, 8), (16, 7), (19, 8), (22, 12), (22, 22), (18.5, 26), (12.5, 26), (9, 21)]), d, seed=4)
+    grabbing_svg = render_svg(make_poly_fn([(10, 15), (13, 12), (19, 12), (22, 15), (22, 22), (18.5, 25.5), (12.5, 25.5), (9.5, 21)]), d, seed=5)
+    zoom_in_svg = make_stroke_svg("M14 6.5 A7.5 7.5 0 1 0 13.99 6.5 Z M19.5 19.5 L26 26 M14 10.5 V17.5 M10.5 14 H17.5", 1.9, d)
+    zoom_out_svg = make_stroke_svg("M14 6.5 A7.5 7.5 0 1 0 13.99 6.5 Z M19.5 19.5 L26 26 M10.5 14 H17.5", 1.9, d)
+
+    spin_frames = make_spinner_frames(d)
+    b = lambda s: s.encode("utf-8")
+    progress_frames = [
+        (b(arrow_svg.replace("</svg>", f'<g transform="translate(13.5 13.5) scale(0.55)">{svg[svg.index(">")+1:-6]}</g></svg>')), delay)
+        for svg, delay in spin_frames
+    ]
+
+    return [
+        ("left_ptr", ahx, ahy, [(b(arrow_svg), 0)], ["default", "arrow", "top_left_arrow"]),
+        ("hand2", hhx, hhy, [(b(hand_svg), 0)], ["pointer", "hand", "hand1", "pointing_hand"]),
+        ("text", 0.5, 0.5, [(b(beam_svg), 0)], ["xterm", "ibeam"]),
+        ("vertical-text", 0.5, 0.5, [(b(vbeam_svg), 0)], []),
+        ("wait", 0.5, 0.5, [(b(s), dl) for s, dl in spin_frames], ["watch"]),
+        ("left_ptr_watch", ahx, ahy, progress_frames, ["progress", "half-busy"]),
+        ("help", ahx, ahy, [(b(badge_svg(f'<text x="23.5" y="26.2" text-anchor="middle" font-size="8.2" font-weight="700" fill="{d["badgeInk"]}">?</text>')), 0)], ["question_arrow", "whats_this"]),
+        ("copy", ahx, ahy, [(b(badge_svg(f'<path d="M20.5 23.5 H26.5 M23.5 20.5 V26.5" stroke="{d["badgeInk"]}" stroke-width="1.6" stroke-linecap="round"/>')), 0)], ["dnd-copy"]),
+        ("alias", ahx, ahy, [(b(badge_svg(f'<path d="M20.8 25.5 Q22.2 21.8 26 22 M24.2 20.5 L26.2 22 L24.5 23.8" fill="none" stroke="{d["badgeInk"]}" stroke-width="1.35" stroke-linecap="round"/>')), 0)], ["link", "dnd-link"]),
+        ("context-menu", ahx, ahy, [(b(badge_svg(f'<path d="M20.5 21.5 H26.5 M20.5 23.5 H26.5 M20.5 25.5 H26.5" stroke="{d["badgeInk"]}" stroke-width="1.25" stroke-linecap="round"/>')), 0)], []),
+        ("not-allowed", 0.5, 0.5, [(b(not_allowed_svg), 0)], ["no-drop", "crossed_circle", "forbidden", "circle"]),
+        ("move", 0.5, 0.5, [(b(move_svg), 0)], ["fleur", "all-scroll", "dnd-move"]),
+        ("grab", 0.5, 0.5, [(b(grab_svg), 0)], ["openhand"]),
+        ("grabbing", 0.5, 0.5, [(b(grabbing_svg), 0)], ["closedhand", "dnd-none"]),
+        ("crosshair", 0.5, 0.5, [(b(cross_svg), 0)], ["tcross", "cross"]),
+        ("cell", 0.5, 0.5, [(b(cell_svg), 0)], ["plus"]),
+        ("zoom-in", 0.44, 0.44, [(b(zoom_in_svg), 0)], []),
+        ("zoom-out", 0.44, 0.44, [(b(zoom_out_svg), 0)], []),
+        ("ew-resize", 0.5, 0.5, [(b(ew_svg), 0)], ["sb_h_double_arrow", "h_double_arrow", "e-resize", "w-resize", "col-resize", "left_side", "right_side"]),
+        ("ns-resize", 0.5, 0.5, [(b(ns_svg), 0)], ["sb_v_double_arrow", "v_double_arrow", "n-resize", "s-resize", "row-resize", "top_side", "bottom_side"]),
+        ("nwse-resize", 0.5, 0.5, [(b(nwse_svg), 0)], ["nw-resize", "se-resize", "top_left_corner", "bottom_right_corner", "bd_double_arrow", "size_fdiag"]),
+        ("nesw-resize", 0.5, 0.5, [(b(nesw_svg), 0)], ["ne-resize", "sw-resize", "top_right_corner", "bottom_left_corner", "fd_double_arrow", "size_bdiag"]),
+    ]
+
+
+# ── PNG / XCursor binary writer (stdlib only) ────────────────────────────────────────────────
+def png_rgba(data):
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("not PNG")
+    pos, idat, w, h = 8, b"", 0, 0
+    while pos < len(data):
+        n, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + n]
+        if kind == b"IHDR":
+            w, h, depth, ctype, _, _, ilace = struct.unpack(">IIBBBBB", body)
+            if (depth, ctype, ilace) != (8, 6, 0):
+                raise ValueError("expected 8-bit RGBA PNG")
+        elif kind == b"IDAT":
+            idat += body
+        pos += 12 + n
+    raw, stride, out, prev = zlib.decompress(idat), w * 4, bytearray(), bytearray(w * 4)
+    for y in range(h):
+        row = y * (stride + 1)
+        flt, line = raw[row], bytearray(raw[row + 1:row + 1 + stride])
+        for i in range(stride):
+            a = line[i - 4] if i >= 4 else 0
+            b = prev[i]
+            c = prev[i - 4] if i >= 4 else 0
+            if flt == 1:
+                line[i] = (line[i] + a) & 255
+            elif flt == 2:
+                line[i] = (line[i] + b) & 255
+            elif flt == 3:
+                line[i] = (line[i] + (a + b) // 2) & 255
+            elif flt == 4:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        out += line
+        prev = line
+    return w, h, bytes(out)
+
+
+def rgba_to_xcur_argb(rgba):
+    out = bytearray(len(rgba))
+    for i in range(0, len(rgba), 4):
+        r, g, b, a = rgba[i:i + 4]
+        out[i:i + 4] = bytes((b * a // 255, g * a // 255, r * a // 255, a))
+    return bytes(out)
+
+
+def pack_xcursor(images):
+    pos = 16 + 12 * len(images)
+    head = struct.pack("<4sIII", b"Xcur", 16, 0x10000, len(images))
+    toc, body = b"", b""
+    for size, w, h, xh, yh, delay, px in images:
+        toc += struct.pack("<III", XCUR_IMAGE, size, pos)
+        chunk = struct.pack("<9I", 36, XCUR_IMAGE, size, 1, w, h, xh, yh, delay) + px
+        body += chunk
+        pos += len(chunk)
+    return head + toc + body
+
+
+def render_svg_png(svg_bytes, px):
+    r = subprocess.run(["rsvg-convert", "-w", str(px), "-h", str(px), "-f", "png"], input=svg_bytes, capture_output=True, timeout=15, check=True)
+    return r.stdout
+
+
+def write_hyprcursor_and_xcursor(cset, target_dir, size, slot_name):
+    hc_dir = target_dir / "hyprcursors"
+    xc_dir = target_dir / "cursors"
+    hc_dir.mkdir(parents=True, exist_ok=True)
+    xc_dir.mkdir(parents=True, exist_ok=True)
+
+    # Clear stale files safely inside our own slot dir
+    for sub in (hc_dir, xc_dir):
+        for item in sub.iterdir():
+            if item.is_symlink() or item.is_file():
+                item.unlink(missing_ok=True)
+
+    has_rsvg = shutil.which("rsvg-convert") is not None
+    for name, hx, hy, frames, overrides in cset:
+        # 1. Hyprcursor .hlc archive (SVG vector frames)
+        meta = [
+            "resize_algorithm = none",
+            f"hotspot_x = {hx:.4f}",
+            f"hotspot_y = {hy:.4f}",
+        ]
+        for ov in overrides:
+            meta.append(f"define_override = {ov}")
+        hlc_path = hc_dir / f"{name}.hlc"
+        with zipfile.ZipFile(hlc_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for idx, (svg_bytes, delay) in enumerate(frames):
+                fname = f"frame-{idx}.svg"
+                zf.writestr(fname, svg_bytes)
+                if delay > 0:
+                    meta.append(f"define_size = 0, {fname}, {delay}")
+                else:
+                    meta.append(f"define_size = 0, {fname}")
+            zf.writestr("meta.hl", "\n".join(meta) + "\n")
+
+        # 2. XCursor copy (for GTK3 / XWayland apps)
+        if has_rsvg:
+            imgs = []
+            for px in (size, min(256, size * 2)):
+                for svg_bytes, delay in frames:
+                    w, h, rgba = png_rgba(render_svg_png(svg_bytes, px))
+                    imgs.append((px, w, h, min(w - 1, round(hx * w)), min(h - 1, round(hy * h)), delay, rgba_to_xcur_argb(rgba)))
+            if imgs:
+                tmp = xc_dir / f".tmp.{name}"
+                tmp.write_bytes(pack_xcursor(imgs))
+                tmp.chmod(0o644)
+                tmp.replace(xc_dir / name)
+                for ov in overrides:
+                    if ov != name and THEME_NAME_RE.match(ov):
+                        lnk = xc_dir / ov
+                        lnk.unlink(missing_ok=True)
+                        lnk.symlink_to(name)
+
+    manifest = f"name = {slot_name}\ndescription = Sidr custom cursor\nversion = 1.0\ncursors_directory = hyprcursors\n"
+    (target_dir / "manifest.hl").write_text(manifest)
+    (target_dir / "manifest.hl.off").unlink(missing_ok=True)
+    # index.theme so GTK/X11 tools recognize it cleanly
+    (target_dir / "index.theme").write_text(f"[Icon Theme]\nName={slot_name}\nComment=Sidr custom cursor\n")
+
+
+def disable_own_slots():
+    for slot in OWN_SLOTS:
+        m = ICONS_DIR / slot / "manifest.hl"
+        if m.exists():
+            m.replace(ICONS_DIR / slot / "manifest.hl.off")
+
+
+def load_state():
+    cfg = dict(DEFAULTS)
+    try:
+        raw = json.loads(STATE_FILE.read_text())
+        if isinstance(raw, dict):
+            for k in DEFAULTS:
+                if k in raw:
+                    cfg[k] = raw[k]
+    except Exception:
+        pass
+    return cfg
+
+
+def load_backup():
+    try:
+        return json.loads(BACKUP_FILE.read_text())
+    except Exception:
+        return {}
+
+
+def save_backup(bk):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    BACKUP_FILE.write_text(json.dumps(bk, indent=2))
+
+
+def hypr_getoption(name):
+    try:
+        r = subprocess.run(["hyprctl", "-j", "getoption", name], capture_output=True, text=True, timeout=2)
+        if r.returncode == 0:
+            o = json.loads(r.stdout)
+            for k in ("bool", "int", "float", "str"):
+                if k in o:
+                    return o[k]
+    except Exception:
+        pass
+    return None
+
+
+def gtk_get(key):
+    try:
+        r = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", key], capture_output=True, text=True, timeout=2)
+        if r.returncode == 0:
+            t = r.stdout.strip()
+            if key == "cursor-theme":
+                m = re.match(r"^'([^']*)'$", t)
+                return m.group(1) if m else None
+            m = re.search(r"(\d+)$", t)
+            return int(m.group(1)) if m else None
+    except Exception:
+        pass
+    return None
+
+
+def ensure_backup():
+    bk = load_backup()
+    changed = False
+    if "xcursor_theme" not in bk:
+        env = os.environ.get("XCURSOR_THEME", "")
+        gtk_t = gtk_get("cursor-theme") or ""
+        base = env if (THEME_NAME_RE.match(env) and not OWN_RE.match(env)) else (gtk_t if (THEME_NAME_RE.match(gtk_t) and not OWN_RE.match(gtk_t)) else "default")
+        bk["xcursor_theme"] = base
+        changed = True
+    if "gtk_theme" not in bk:
+        gt = gtk_get("cursor-theme") or "default"
+        bk["gtk_theme"] = "default" if OWN_RE.match(gt) else gt
+        changed = True
+    if "gtk_size" not in bk:
+        bk["gtk_size"] = gtk_get("cursor-size") or 24
+        changed = True
+    for opt, key in (("cursor:inactive_timeout", "inactive_timeout"), ("cursor:hide_on_key_press", "hide_on_key_press"), ("cursor:enable_hyprcursor", "enable_hyprcursor")):
+        if key not in bk:
+            v = hypr_getoption(opt)
+            if v is not None:
+                bk[key] = v
+                changed = True
+    if changed:
+        save_backup(bk)
+    return bk
+
+
+def hypr_cursor_opts(opts):
+    parts = []
+    if "inactive_timeout" in opts:
+        parts.append(f"inactive_timeout = {max(0, min(20, int(opts['inactive_timeout'])))}")
+    if "hide_on_key_press" in opts:
+        parts.append(f"hide_on_key_press = {'true' if opts['hide_on_key_press'] else 'false'}")
+    if "enable_hyprcursor" in opts:
+        parts.append(f"enable_hyprcursor = {'true' if opts['enable_hyprcursor'] else 'false'}")
+    if parts:
+        subprocess.run(["hyprctl", "eval", "hl.config({ cursor = { " + ", ".join(parts) + " } })"], capture_output=True, timeout=2)
+
+
+def scan_themes():
+    dirs = [ICONS_DIR, Path.home() / ".icons", Path("/usr/local/share/icons"), Path("/usr/share/icons")]
+    found = set()
+    for d in dirs:
+        if not d.is_dir():
+            continue
+        try:
+            for sub in d.iterdir():
+                if not sub.is_dir():
+                    continue
+                nm = sub.name
+                if not THEME_NAME_RE.match(nm) or nm == "default" or OWN_RE.match(nm):
+                    continue
+                if (sub / "cursors").is_dir() or (sub / "manifest.hl").is_file() or (sub / "manifest.toml").is_file():
+                    found.add(nm)
+        except Exception:
+            pass
+    return sorted(found, key=lambda s: s.lower())
+
+
+def write_preview(cfg, out_path):
+    """Render a crisp dual-strip preview PNG (dark left, light right) showing left_ptr, hand2, text, wait."""
+    theme = load_theme()
+    d = resolve_design(cfg, theme)
+    cset = {name: frames[0][0] for name, _, _, frames, _ in generate_cursor_set(d)}
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    if shutil.which("rsvg-convert") is None:
+        return False
+    from PIL import Image, ImageDraw
+    W, H = 640, 72
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    # Left dark strip, right light strip (rounded capsule look, matched 1:1 to 410*pw x 58*pu card slot)
+    draw.rounded_rectangle((0, 0, W // 2 - 6, H - 1), radius=14, fill=(18, 20, 26, 240), outline=(255, 255, 255, 28), width=1)
+    draw.rounded_rectangle((W // 2 + 6, 0, W - 1, H - 1), radius=14, fill=(238, 240, 244, 248), outline=(0, 0, 0, 24), width=1)
+    show = ("left_ptr", "hand2", "text", "wait")
+    for half, ox in enumerate((0, W // 2 + 6)):
+        for i, name in enumerate(show):
+            svg = cset.get(name)
+            if not svg:
+                continue
+            png = render_svg_png(svg, 46)
+            tile = Image.open(io.BytesIO(png)).convert("RGBA")
+            x = ox + 30 + i * 69
+            y = (H - 46) // 2
+            img.alpha_composite(tile, (x, y))
+    img.save(out_path, "PNG", compress_level=1)
+    return True
+
+
+def apply_all(cfg):
+    bk = ensure_backup()
+    pt = str(cfg.get("pointerTheme") or "")
+    size = max(16, min(96, int(cfg.get("pointerSize", 24))))
+    opts = {}
+    ha = str(cfg.get("hideAfter", "keep"))
+    if ha == "keep":
+        if "inactive_timeout" in bk:
+            opts["inactive_timeout"] = int(bk["inactive_timeout"])
+    else:
+        opts["inactive_timeout"] = max(0, min(20, int(ha)))
+    ht = str(cfg.get("hideTyping", "keep"))
+    if ht == "keep":
+        if "hide_on_key_press" in bk:
+            opts["hide_on_key_press"] = bool(bk["hide_on_key_press"])
+    else:
+        opts["hide_on_key_press"] = (ht == "on")
+
+    if pt == MINE_TOKEN:
+        theme = load_theme()
+        d = resolve_design(cfg, theme)
+        cset = generate_cursor_set(d)
+        # Alternate between sidr-cursor-a and sidr-cursor-b so Hyprland always reloads fresh
+        last_slot = bk.get("active_slot", OWN_SLOTS[1])
+        slot = OWN_SLOTS[0] if last_slot == OWN_SLOTS[1] else OWN_SLOTS[1]
+        other = OWN_SLOTS[1] if slot == OWN_SLOTS[0] else OWN_SLOTS[0]
+        target = ICONS_DIR / slot
+        write_hyprcursor_and_xcursor(cset, target, size, slot)
+        other_m = ICONS_DIR / other / "manifest.hl"
+        if other_m.exists():
+            other_m.replace(ICONS_DIR / other / "manifest.hl.off")
+        bk["active_slot"] = slot
+        save_backup(bk)
+        opts["enable_hyprcursor"] = True
+        hypr_cursor_opts(opts)
+        subprocess.run(["hyprctl", "setcursor", slot, str(size)], capture_output=True, timeout=3)
+        if shutil.which("gsettings"):
+            subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", slot], capture_output=True, timeout=2)
+            subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", str(size)], capture_output=True, timeout=2)
+        return slot
+    elif pt and THEME_NAME_RE.match(pt):
+        disable_own_slots()
+        if "enable_hyprcursor" in bk:
+            opts["enable_hyprcursor"] = bool(bk["enable_hyprcursor"])
+        hypr_cursor_opts(opts)
+        subprocess.run(["hyprctl", "setcursor", pt, str(size)], capture_output=True, timeout=3)
+        if shutil.which("gsettings"):
+            subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", pt], capture_output=True, timeout=2)
+            subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", str(size)], capture_output=True, timeout=2)
+        return pt
+    else:
+        disable_own_slots()
+        if "enable_hyprcursor" in bk:
+            opts["enable_hyprcursor"] = bool(bk["enable_hyprcursor"])
+        hypr_cursor_opts(opts)
+        base = bk.get("xcursor_theme", "default")
+        gtk_t = bk.get("gtk_theme", "default")
+        gtk_s = int(bk.get("gtk_size", 24))
+        subprocess.run(["hyprctl", "setcursor", base, str(gtk_s)], capture_output=True, timeout=3)
+        if shutil.which("gsettings"):
+            subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", gtk_t], capture_output=True, timeout=2)
+            subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", str(gtk_s)], capture_output=True, timeout=2)
+        return base
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else ""
+    if cmd == "themes":
+        for t in scan_themes():
+            print(t)
+        return
+    if cmd == "apply":
+        cfg = load_state()
+        slot = apply_all(cfg)
+        print(slot)
+        return
+    if cmd == "restore":
+        cfg = dict(DEFAULTS)
+        cfg["pointerTheme"] = ""
+        cfg["hideAfter"] = "keep"
+        cfg["hideTyping"] = "keep"
+        print(apply_all(cfg))
+        return
+    if cmd == "preview":
+        cfg = load_state()
+        seq = argv[2] if len(argv) > 2 else "1"
+        PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
+        for old in PREVIEW_DIR.glob("preview-*.png"):
+            old.unlink(missing_ok=True)
+        out = PREVIEW_DIR / f"preview-{seq}.png"
+        if write_preview(cfg, out):
+            print(str(out))
+        return
+    if cmd == "find":
+        subprocess.run(["pleamar", "--say", "cursorfx", "emit find_pulse"], capture_output=True, timeout=2)
+        return
+    if cmd == "state-json" or cmd == "get":
+        print(json.dumps(load_state()))
+        return
+    if cmd == "save-set":
+        # usage: sidr-cursor save-set <key> <value>
+        if len(argv) < 4:
+            sys.exit(2)
+        k, raw = argv[2], argv[3]
+        if k not in DEFAULTS:
+            sys.exit(2)
+        cfg = load_state()
+        dv = DEFAULTS[k]
+        if isinstance(dv, bool):
+            cfg[k] = raw.lower() in ("1", "true", "yes", "on")
+        elif isinstance(dv, int):
+            try:
+                cfg[k] = int(round(float(raw)))
+            except Exception:
+                sys.exit(2)
+        else:
+            cfg[k] = raw
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        STATE_FILE.write_text(json.dumps(cfg, indent=2))
+        print(json.dumps(cfg))
+        return
+    if cmd == "save-preset":
+        # usage: sidr-cursor save-preset cursor|fx <name>
+        if len(argv) < 4:
+            sys.exit(2)
+        kind, name = argv[2], argv[3].lower()
+        cfg = load_state()
+        if kind == "cursor" and name in CURSOR_PRESETS:
+            # Backup previous for undo
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            (DATA_DIR / "cursor-undo.json").write_text(json.dumps(cfg, indent=2))
+            for k in list(DEFAULTS):
+                if k.startswith("cursor"):
+                    cfg[k] = CURSOR_PRESETS[name].get(k, DEFAULTS[k])
+            cfg["pointerTheme"] = MINE_TOKEN
+        elif kind == "fx" and name in FX_LOOKS:
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            (DATA_DIR / "cursor-undo.json").write_text(json.dumps(cfg, indent=2))
+            for k in list(DEFAULTS):
+                if k.startswith("fx") and k not in ("fxEnabled", "fxFullscreen", "fxFps", "fxStartLook", "fxShake", "fxShakeSens", "fxFindSize"):
+                    cfg[k] = FX_LOOKS[name].get(k, DEFAULTS[k])
+            cfg["fxEnabled"] = True
+        else:
+            sys.exit(2)
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        STATE_FILE.write_text(json.dumps(cfg, indent=2))
+        print(json.dumps(cfg))
+        return
+    if cmd == "undo":
+        undo_f = DATA_DIR / "cursor-undo.json"
+        if undo_f.exists():
+            STATE_FILE.write_text(undo_f.read_text())
+            undo_f.unlink(missing_ok=True)
+            print(STATE_FILE.read_text())
+        return
+    if cmd == "slot":
+        # usage: sidr-cursor slot save|load|clear <1..12>
+        if len(argv) < 4:
+            sys.exit(2)
+        action, idx = argv[2], argv[3]
+        if not idx.isdigit() or not (1 <= int(idx) <= 12):
+            sys.exit(2)
+        slots_f = DATA_DIR / "cursor-slots.json"
+        try:
+            slots = json.loads(slots_f.read_text()) if slots_f.exists() else {}
+        except Exception:
+            slots = {}
+        if action == "save":
+            slots[idx] = load_state()
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            slots_f.write_text(json.dumps(slots, indent=2))
+            print("saved")
+        elif action == "load" and idx in slots:
+            cfg = load_state()
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            (DATA_DIR / "cursor-undo.json").write_text(json.dumps(cfg, indent=2))
+            for k, v in slots[idx].items():
+                if k in DEFAULTS and k != "fxStartLook":
+                    cfg[k] = v
+            STATE_FILE.write_text(json.dumps(cfg, indent=2))
+            print("loaded")
+        elif action == "clear":
+            slots.pop(idx, None)
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            slots_f.write_text(json.dumps(slots, indent=2))
+            print("cleared")
+        elif action == "list":
+            print(",".join(sorted(slots.keys(), key=int)))
+        return
+    if cmd == "slots-mask":
+        slots_f = DATA_DIR / "cursor-slots.json"
+        try:
+            slots = json.loads(slots_f.read_text()) if slots_f.exists() else {}
+        except Exception:
+            slots = {}
+        print("".join("1" if str(i) in slots else "0" for i in range(1, 13)))
+        return
+    if cmd == "export":
+        import base64
+        payload = json.dumps(load_state(), separators=(",", ":")).encode("utf-8")
+        print("SIDR-CURSOR:" + base64.urlsafe_b64encode(payload).decode("ascii"))
+        return
+    if cmd == "import":
+        import base64
+        txt = (argv[2] if len(argv) > 2 else "").strip()
+        if not txt.startswith("SIDR-CURSOR:"):
+            sys.exit(2)
+        try:
+            raw = json.loads(base64.urlsafe_b64decode(txt[len("SIDR-CURSOR:"):]).decode("utf-8"))
+        except Exception:
+            sys.exit(2)
+        if not isinstance(raw, dict):
+            sys.exit(2)
+        cfg = load_state()
+        for k, v in raw.items():
+            if k in DEFAULTS and k != "fxStartLook":
+                cfg[k] = v
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        STATE_FILE.write_text(json.dumps(cfg, indent=2))
+        print("ok")
+        return
+    if cmd == "palette":
+        t = load_theme()
+        print(json.dumps({
+            "accent": to_hex(t["accent"]),
+            "foreground": to_hex(t["foreground"]),
+            "background": to_hex(t["background"]),
+            "border": to_hex(t["border"][0]) if t["border"] else to_hex(t["accent"]),
+            "border2": to_hex(t["border"][1]) if len(t["border"]) > 1 else to_hex(t["accent"]),
+            "palette": [to_hex(c) for c in t["palette"]],
+        }))
+        return
+    print("usage: sidr-cursor {themes|apply|restore|preview [seq]|find|palette}", file=sys.stderr)
+    sys.exit(2)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

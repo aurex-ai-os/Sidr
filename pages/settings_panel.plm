@@ -75,7 +75,8 @@ part SettingsPanel {
         group { scale: rs; pivot: bc_t2, floor(hy + 0.5); text "SCREEN" { at: bc_t2, floor(hy + 0.5); anchor: left center; measure: m_bc_3; size: 17; weight: 700; color: faint; opacity: bc_o3; family: "Space Grotesk" } }
         group { scale: rs; pivot: bc_t2, floor(hy + 0.5); text "SYSTEM" { at: bc_t2, floor(hy + 0.5); anchor: left center; measure: m_bc_4; size: 17; weight: 700; color: faint; opacity: bc_o4; family: "Space Grotesk" } }
         path { at: bc_x2, hy; stroke: 1.3 * pu; color: faint; move -2 * pu, -3.5 * pu; line 2 * pu, 0; line -2 * pu, 3.5 * pu }
-        group { scale: rs; pivot: bc_t3, floor(hy + 0.5); text "Wallpaper" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: 1 - set_pg - set_pgd - set_pgb - set_pgws - set_pgn - set_pgh - set_pga - set_pgu - set_pgs - set_pgt - set_pgl - set_pgw - set_pgv - set_pgk - set_pgp - set_pgy - set_pgo - set_pgi - set_pgg - set_pgx; family: "Space Grotesk" } }
+        group { scale: rs; pivot: bc_t3, floor(hy + 0.5); text "Wallpaper" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: 1 - set_pg - set_pgd - set_pgb - set_pgws - set_pgn - set_pgh - set_pga - set_pgu - set_pgs - set_pgt - set_pgl - set_pgw - set_pgv - set_pgk - set_pgp - set_pgy - set_pgo - set_pgi - set_pgg - set_pgx - set_pgcur; family: "Space Grotesk" } }
+        group { scale: rs; pivot: bc_t3, floor(hy + 0.5); text "Cursor" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: set_pgcur; family: "Space Grotesk" } }
         group { scale: rs; pivot: bc_t3, floor(hy + 0.5); text "Display" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: set_pgd; family: "Space Grotesk" } }
         group { scale: rs; pivot: bc_t3, floor(hy + 0.5); text "Glass" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: set_pg; family: "Space Grotesk" } }
         group { scale: rs; pivot: bc_t3, floor(hy + 0.5); text "Style" { at: bc_t3, floor(hy + 0.5); anchor: left center; size: 14.5; weight: 700; color: mint; opacity: set_pgx; family: "Space Grotesk" } }
@@ -164,15 +165,15 @@ part SettingsPanel {
                 shader fillstyle { at: sl + 75 * pu - sbt.w / 2, sbt.cy - sbt.h; size: sbt.w, 2 * sbt.h; values: 0.1 * sbt.h, sbt.w - 0.1 * sbt.h, 0.8 * sbt.h, min(sbt.h / 2, 11 * pu) - 0.1 * sbt.h, pn_fill_i, if(side_wheel.hover > 0.02, floor(time * 5 * pn_rate), 0), (0.18 + 0.25 * side_wheel.hover) * pn_wob * pu, pu; colors: mint; opacity: pn_hatch * 0.32 * (1 - dd_k); show: pn_fill_i > 0 and dd_k < 0.998 }
                 PPillOutline(sl + 75 * pu, sbt.cy, sbt.w, sbt.h, min(sbt.h / 2, 11 * pu), side_wheel.hover, 1, pu)
                 group {
-                    opacity: 65% + 35% * (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1))
+                    opacity: 65% + 35% * (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx + set_pgcur, 0, 1))
                     pivot: sl + 30 * pu, sby + side.wp * pu
-                    scale: 1 + 0.28 * (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) + 0.03 * (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) * sin(floor(time * 5 * pn_rate) * 47)
-                    move: (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) * 0.6 * pu * sin(floor(time * 5 * pn_rate) * 53 + 40), (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) * 0.6 * pu * sin(floor(time * 5 * pn_rate) * 61)
-                    box { at: sl + 30 * pu, sby + side.wp * pu; size: 13 * pu, 10 * pu; corner: 2 * pu; stroke: 1.3 * pu; color: mix(mint, ink, clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) }
-                    path { at: sl + 30 * pu, sby + side.wp * pu; color: mix(mint, ink, clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)); move -5 * pu, 3 * pu; line -1.5 * pu, -1 * pu; line 1 * pu, 1.5 * pu; line 2.5 * pu, -1.5 * pu; line 5 * pu, 3 * pu; close }
-                    ellipse { at: sl + 33 * pu, sby + (side.wp - 3) * pu; radius: 1.2 * pu; color: mix(mint, ink, clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)) }
+                    scale: 1 + 0.28 * (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx + set_pgcur, 0, 1)) + 0.03 * (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx + set_pgcur, 0, 1)) * sin(floor(time * 5 * pn_rate) * 47)
+                    move: (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx + set_pgcur, 0, 1)) * 0.6 * pu * sin(floor(time * 5 * pn_rate) * 53 + 40), (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx + set_pgcur, 0, 1)) * 0.6 * pu * sin(floor(time * 5 * pn_rate) * 61)
+                    box { at: sl + 30 * pu, sby + side.wp * pu; size: 13 * pu, 10 * pu; corner: 2 * pu; stroke: 1.3 * pu; color: mix(mint, ink, clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx + set_pgcur, 0, 1)) }
+                    path { at: sl + 30 * pu, sby + side.wp * pu; color: mix(mint, ink, clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx + set_pgcur, 0, 1)); move -5 * pu, 3 * pu; line -1.5 * pu, -1 * pu; line 1 * pu, 1.5 * pu; line 2.5 * pu, -1.5 * pu; line 5 * pu, 3 * pu; close }
+                    ellipse { at: sl + 33 * pu, sby + (side.wp - 3) * pu; radius: 1.2 * pu; color: mix(mint, ink, clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx + set_pgcur, 0, 1)) }
                 }
-                group { scale: rs * (1 + side.gr * (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1))); pivot: floor(sl + side.tx * pu + 0.5), floor(sby + side.wp * pu + 0.5); text "Wallpaper" { at: floor(sl + side.tx * pu + 0.5), floor(sby + side.wp * pu + 0.5); anchor: left center; size: side.fs; weight: 600; color: mix(mint, ink, clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1)); opacity: 100% - 15% * clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx, 0, 1); family: "Space Grotesk" } }
+                group { scale: rs * (1 + side.gr * (1 - clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx + set_pgcur, 0, 1))); pivot: floor(sl + side.tx * pu + 0.5), floor(sby + side.wp * pu + 0.5); text "Wallpaper" { at: floor(sl + side.tx * pu + 0.5), floor(sby + side.wp * pu + 0.5); anchor: left center; size: side.fs; weight: 600; color: mix(mint, ink, clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx + set_pgcur, 0, 1)); opacity: 100% - 15% * clamp(set_pg + set_pgd + set_pgb + set_pgws + set_pgn + set_pgh + set_pga + set_pgu + set_pgs + set_pgt + set_pgl + set_pgw + set_pgv + set_pgk + set_pgp + set_pgy + set_pgo + set_pgi + set_pgg + set_pgx + set_pgcur, 0, 1); family: "Space Grotesk" } }
                 //  Glass: a pane with a highlight across its corner.
                 group {
                     opacity: 65% + 35% * set_pg
@@ -194,6 +195,15 @@ part SettingsPanel {
                     path { at: sl + 30 * pu, sby + side.st * pu; stroke: 1.1 * pu; color: mix(ink, mint, set_pgx); opacity: 70%; move -7 * pu, 7 * pu; curve -2 * pu, 7 * pu via -4.5 * pu, 5.2 * pu; curve 3 * pu, 7 * pu via 0.5 * pu, 8.8 * pu }
                 }
                 group { scale: rs * (1 + side.gr * set_pgx); pivot: floor(sl + side.tx * pu + 0.5), floor(sby + side.st * pu + 0.5); text "Style" { at: floor(sl + side.tx * pu + 0.5), floor(sby + side.st * pu + 0.5); anchor: left center; size: side.fs; weight: 600; color: mix(ink, mint, set_pgx); opacity: 85% + 15% * set_pgx; family: "Space Grotesk" } }
+                //  Cursor: custom pointer studio & live effects.
+                group {
+                    opacity: 65% + 35% * set_pgcur
+                    pivot: sl + 30 * pu, sby + side.cur * pu
+                    scale: 1 + 0.28 * set_pgcur + 0.03 * set_pgcur * sin(floor(time * 5 * pn_rate) * 47)
+                    move: set_pgcur * 0.6 * pu * sin(floor(time * 5 * pn_rate) * 53 + 40), set_pgcur * 0.6 * pu * sin(floor(time * 5 * pn_rate) * 61)
+                    path { at: sl + 30 * pu, sby + side.cur * pu; stroke: 1.3 * pu; color: mix(ink, mint, set_pgcur); move -4.2 * pu, -6.2 * pu; line -4.2 * pu, 5.2 * pu; line -1.2 * pu, 2.5 * pu; line 1.0 * pu, 6.4 * pu; line 2.9 * pu, 5.5 * pu; line 0.8 * pu, 1.7 * pu; line 4.6 * pu, 1.6 * pu; close }
+                }
+                group { scale: rs * (1 + side.gr * set_pgcur); pivot: floor(sl + side.tx * pu + 0.5), floor(sby + side.cur * pu + 0.5); text "Cursor" { at: floor(sl + side.tx * pu + 0.5), floor(sby + side.cur * pu + 0.5); anchor: left center; size: side.fs; weight: 600; color: mix(ink, mint, set_pgcur); opacity: 85% + 15% * set_pgcur; family: "Space Grotesk" } }
                 //  Display: a screen on its stand.
                 group {
                     opacity: 65% + 35% * set_pgd
@@ -434,6 +444,8 @@ part SettingsPanel {
                 on press side_gl { set_page = pg_glass }
                 zone box side_st { at: sl + 75 * pu, sby + side.st * pu; size: 134 * pu, 28 * pu; corner: 10 * pu; cursor: pointer; label: "Style"; active: sby + side.st * pu - side.off > sby and sby + side.st * pu - side.off < sby + set.h * pu }
                 on press side_st { set_page = pg_style }
+                zone box side_cur { at: sl + 75 * pu, sby + side.cur * pu; size: 134 * pu, 28 * pu; corner: 10 * pu; cursor: pointer; label: "Cursor"; active: sby + side.cur * pu - side.off > sby and sby + side.cur * pu - side.off < sby + set.h * pu }
+                on press side_cur { set_page = pg_cursor }
             }
         }
 
@@ -543,6 +555,9 @@ part SettingsPanel {
 
         //  The Style page (Look): how the shell's pencil is drawn: presets, then how often it boils, how crooked, the echo line and the shading.
         include "style.plm"
+
+        //  The Cursor page (Look): clean-room cursor designer, live trails/halos, shake-to-find, theme switcher & presets.
+        include "cursor.plm"
 
         include "vpn.plm"
 

@@ -3208,7 +3208,7 @@ end
 do
     local PAGES = { pg_wall = true, pg_glass = true, pg_disp = true, pg_bar = true, pg_ws = true, pg_night = true, pg_hypr = true,
                     pg_about = true, pg_updates = true, pg_sys = true, pg_nt = true, pg_lock = true, pg_wm = true, pg_vpn = true, pg_clock = true,
-                    pg_theme = true, pg_keys = true, pg_addons = true, pg_idle = true, pg_greeter = true, pg_style = true }
+                    pg_theme = true, pg_keys = true, pg_addons = true, pg_idle = true, pg_greeter = true, pg_style = true, pg_cursor = true }
     local HOLD = 900                                    -- seconds the Umbriel page keeps its place (15 minutes)
     local left, umb, at = nil, 0, 0
     local ok, saved = pcall(sys.ask, "files.read", "settings.json", "json")
@@ -9811,6 +9811,7 @@ end
         { "Tour", "action", function() tour_fx.open() end, "welcome help keys shortcuts guide tutorial intro first start how" },
         { "Lock session", "action", function() spawn('pleamar --say lockscreen "fact locked true"') end, "lockscreen lock screen secure away password" },
         { "Settings: Style", "open", open_settings("pg_style"), "style pencil sketch boil wobble hand drawn ink clean shading hatching lines look" },
+        { "Settings: Cursor", "open", open_settings("pg_cursor"), "cursor pointer mouse trail halo ring spotlight crosshair shake find theme size hyprcursor xcursor look" },
         { "Settings: Theme", "open", open_settings("pg_theme"), "colours colors palette theme glass retro cassette plastic iris accent wallpaper" },
         { "Settings: Keybinds", "open", open_settings("pg_keys"), "keybinds keyboard shortcuts keys hotkeys bindings shortcut super combo remap" },
         { "Settings: Widgets", "open", open_settings("pg_clock"), "widgets clock system monitor sun clock world map sunrise sunset audio visualiser visualizer cava desktop clock glass digits time wallpaper layout inline stacked staggered hero position corner size weight tint 12 24 hour" },
@@ -12938,6 +12939,8 @@ require("logic/dock")(with_dirs)
 require("logic/alttab")(apps_by_class, focus_window)
 -- Capture Bar (`SUPER + SHIFT + S`): Region/Snap, Full Screen, OCR Grab Text, Record, Google Lens
 require("logic/capture_bar")()
+-- Sidr Cursor Studio (`Settings > LOOK > Cursor`): custom Hyprcursor/XCursor + live CursorFX overlay
+require("logic/cursor")()
 
 -- shelf: see logic/shelf.luau
 require("logic/shelf")(with_dirs)
