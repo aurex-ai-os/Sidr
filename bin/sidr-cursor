@@ -780,7 +780,7 @@ def make_spinner_frames(d):
             )
         else:
             inner = (
-                f'<circle cx="16" cy="16" r="8.2" fill="none" stroke="{lc}" stroke-width="3.6" opacity="0.35"/>'
+                f'<circle cx="16" cy="16" r="8.2" fill="none" stroke="{mix_hex(d["lineColor"], "#8892a8", 0.45)}" stroke-width="3.6" opacity="0.52"/>'
                 f'<g transform="rotate({ang:.1f} 16 16)"><path d="M16 7.8 A8.2 8.2 0 0 1 24.2 16" fill="none" stroke="{c2}" stroke-width="3.4" stroke-linecap="round"/></g>'
             )
         frames.append((f'<svg xmlns="http://www.w3.org/2000/svg" width="{CANVAS}" height="{CANVAS}" viewBox="0 0 {CANVAS} {CANVAS}">{inner}</svg>', d["delay"]))
@@ -1126,10 +1126,8 @@ def write_preview(cfg, out_path):
     from PIL import Image, ImageDraw
     W, H = 640, 72
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-    # Left dark strip, right light strip (rounded capsule look, matched 1:1 to 410*pw x 58*pu card slot)
-    draw.rounded_rectangle((0, 0, W // 2 - 6, H - 1), radius=14, fill=(18, 20, 26, 240), outline=(255, 255, 255, 28), width=1)
-    draw.rounded_rectangle((W // 2 + 6, 0, W - 1, H - 1), radius=14, fill=(238, 240, 244, 248), outline=(0, 0, 0, 24), width=1)
+    # Pure transparent strip so pages/cursor.plm draws theme-native dark/light wells
+    # matching Liquid Glass, Obsidian, Cassette, UwU, Milk, Proxy, Paper, Doodle, and Cyber HUD.
     show = ("left_ptr", "hand2", "text", "wait")
     for half, ox in enumerate((0, W // 2 + 6)):
         for i, name in enumerate(show):

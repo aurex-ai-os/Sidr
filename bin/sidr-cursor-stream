@@ -3,17 +3,32 @@
 
 Reads `j/cursorpos` directly over Hyprland's UNIX domain socket (~0.013 ms/call, zero fork/exec)
 at ~120 Hz while the pointer moves, backing off to ~16 Hz when resting so idle CPU stays near 0%.
-Also checks `j/activewindow` fullscreen status every ~0.5 s over the same socket.
+Also checks:
+  - `j/activewindow` fullscreen status
+  - `cursor:inactive_timeout` & `cursor:hide_on_key_press`
+  - non-blocking keyboard activity timestamp ONLY (keycodes are discarded immediately, zero logging)
+    so the halo/ring hides cleanly whenever the mouse pointer hides while typing or idle.
 
 Output lines (flushed immediately):
-  p <x> <y> <ms>      pointer sample (only emitted on move, or every 0.5 s while resting)
-  f <0|1>             fullscreen state change on focused window
+  p <x> <y> <ms>      pointer sample
+  f <0|1>             fullscreen state change
+  h <0|1>             pointer hidden state change (typing or idle timeout)
 """
+import fcntl
+import glob
 import json
 import os
+import select
 import socket
+import struct
 import sys
 import time
+
+# Linux input_event struct (64-bit: timeval 16B + type u16 + code u16 + value i32)
+EV_SIZE = struct.calcsize("llHHi")
+EV_KEY = 0x01
+EVIOCGBIT_EV = 0x80084520  # _IOR('E', 0x20, 8 bytes)
+EVIOCGBIT_KEY = 0x80604521  # _IOR('E', 0x21, 96 bytes)
 
 
 def sock_path():
@@ -39,65 +54,162 @@ def query(path, cmd):
         s.close()
 
 
+def open_keyboards():
+    """Open readable keyboard evdev nodes non-blocking (ONLY detects key-press timestamp; keycode discarded)."""
+    fds = []
+    for p in sorted(glob.glob("/dev/input/event*")):
+        fd = None
+        try:
+            fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK)
+            ev_bits = bytearray(8)
+            fcntl.ioctl(fd, EVIOCGBIT_EV, ev_bits)
+            if not (ev_bits[0] & (1 << EV_KEY)):
+                os.close(fd)
+                continue
+            key_bits = bytearray(96)
+            fcntl.ioctl(fd, EVIOCGBIT_KEY, key_bits)
+            # Check for KEY_SPACE (57) and KEY_ENTER (28) to filter real keyboards (ignore power buttons/mice).
+            has_enter = bool(key_bits[28 // 8] & (1 << (28 % 8)))
+            has_space = bool(key_bits[57 // 8] & (1 << (57 % 8)))
+            if has_enter and has_space:
+                fds.append(fd)
+            else:
+                os.close(fd)
+        except Exception:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except Exception:
+                    pass
+    return fds
+
+
+def read_cursor_opts(path):
+    idle_to = 0.0
+    hide_key = False
+    try:
+        raw = query(path, b"j/getoption cursor:inactive_timeout")
+        obj = json.loads(raw)
+        idle_to = float(obj.get("float", obj.get("int", 0)) or 0)
+    except Exception:
+        pass
+    try:
+        raw = query(path, b"j/getoption cursor:hide_on_key_press")
+        obj = json.loads(raw)
+        hide_key = bool(obj.get("bool", False))
+    except Exception:
+        pass
+    return idle_to, hide_key
+
+
 def main():
     path = sock_path()
     if not path:
         return
+    kbd_fds = open_keyboards()
     last_x = None
     last_y = None
     last_move = time.monotonic()
     last_emit = 0.0
+    last_key = 0.0
     last_fs_check = 0.0
+    last_opt_check = 0.0
     last_fs = -1
+    last_hidden = -1
+    idle_to, hide_key = read_cursor_opts(path)
     t0 = time.monotonic()
     out = sys.stdout.write
     flush = sys.stdout.flush
 
-    while True:
-        now = time.monotonic()
-        try:
-            raw = query(path, b"j/cursorpos")
-            obj = json.loads(raw)
-            x, y = int(obj["x"]), int(obj["y"])
-        except Exception:
-            time.sleep(0.25)
-            continue
+    try:
+        while True:
+            now = time.monotonic()
 
-        moved = (x != last_x or y != last_y)
-        if moved:
-            last_x, last_y = x, y
-            last_move = now
-            ms = int((now - t0) * 1000)
-            out(f"p {x} {y} {ms}\n")
-            flush()
-            last_emit = now
-        elif now - last_emit >= 0.4:
-            ms = int((now - t0) * 1000)
-            out(f"p {x} {y} {ms}\n")
-            flush()
-            last_emit = now
+            # Check if any keyboard received a keypress (never inspects or stores which key!).
+            if kbd_fds:
+                try:
+                    ready, _, _ = select.select(kbd_fds, [], [], 0)
+                    for fd in ready:
+                        while True:
+                            try:
+                                buf = os.read(fd, EV_SIZE * 16)
+                                if not buf:
+                                    break
+                                for off in range(0, len(buf) - EV_SIZE + 1, EV_SIZE):
+                                    _, _, ev_type, _code_ignored, ev_val = struct.unpack_from("llHHi", buf, off)
+                                    if ev_type == EV_KEY and ev_val == 1:
+                                        last_key = now
+                            except BlockingIOError:
+                                break
+                            except Exception:
+                                break
+                except Exception:
+                    pass
 
-        if now - last_fs_check >= 0.45:
-            last_fs_check = now
             try:
-                aw = query(path, b"j/activewindow")
-                aobj = json.loads(aw) if aw else {}
-                fs = 1 if int(aobj.get("fullscreen", 0) or 0) > 0 else 0
+                raw = query(path, b"j/cursorpos")
+                obj = json.loads(raw)
+                x, y = int(obj["x"]), int(obj["y"])
             except Exception:
-                fs = 0
-            if fs != last_fs:
-                last_fs = fs
-                out(f"f {fs}\n")
+                time.sleep(0.25)
+                continue
+
+            moved = (x != last_x or y != last_y)
+            if moved:
+                last_x, last_y = x, y
+                last_move = now
+                ms = int((now - t0) * 1000)
+                out(f"p {x} {y} {ms}\n")
+                flush()
+                last_emit = now
+            elif now - last_emit >= 0.4:
+                ms = int((now - t0) * 1000)
+                out(f"p {x} {y} {ms}\n")
+                flush()
+                last_emit = now
+
+            if now - last_opt_check >= 2.0:
+                last_opt_check = now
+                idle_to, hide_key = read_cursor_opts(path)
+
+            if now - last_fs_check >= 0.45:
+                last_fs_check = now
+                try:
+                    aw = query(path, b"j/activewindow")
+                    aobj = json.loads(aw) if aw else {}
+                    fs = 1 if int(aobj.get("fullscreen", 0) or 0) > 0 else 0
+                except Exception:
+                    fs = 0
+                if fs != last_fs:
+                    last_fs = fs
+                    out(f"f {fs}\n")
+                    flush()
+
+            idle = now - last_move
+            hidden_idle = (idle_to > 0.0 and idle >= idle_to)
+            # Hide whenever typing after last pointer move (immediately if hide_on_key_press is enabled,
+            # or while actively typing with a still pointer so the ring never lingers over text).
+            typed_after_move = (last_key > last_move)
+            hidden_typing = typed_after_move and (hide_key or (now - last_key < 1.8 and idle >= 0.15))
+            hidden = 1 if (hidden_idle or hidden_typing) else 0
+            if hidden != last_hidden:
+                last_hidden = hidden
+                out(f"h {hidden}\n")
                 flush()
 
-        # Adaptive cadence: 120 Hz while moving, 30 Hz just after stopping, ~16 Hz when idle
-        idle = now - last_move
-        if idle < 0.25:
-            time.sleep(0.008)
-        elif idle < 1.5:
-            time.sleep(0.025)
-        else:
-            time.sleep(0.060)
+            # Adaptive cadence: 120 Hz while moving, 30 Hz just after stopping, ~16 Hz when idle
+            if idle < 0.25:
+                time.sleep(0.008)
+            elif idle < 1.5:
+                time.sleep(0.025)
+            else:
+                time.sleep(0.050)
+    finally:
+        for fd in kbd_fds:
+            try:
+                os.close(fd)
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":

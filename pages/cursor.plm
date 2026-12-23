@@ -11,6 +11,10 @@ part CursorPage {
         let cur.sc = clamp(cur_scroll, 0, max(0, cur.h - set.h))
         let cur.off = floor(cur.sc * pu + 0.5)
         let cur.sw = 18 * pu
+        let cur.r8 = (8 * pu) * (1 - 0.85 * dd_k) * (1 - 0.72 * cy_k)
+        let cur.r10 = (10 * pu) * (1 - 0.85 * dd_k) * (1 - 0.72 * cy_k)
+        let cur.r12 = (12 * pu) * (1 - 0.85 * dd_k) * (1 - 0.72 * cy_k)
+        let cur.r14 = (14 * pu) * (1 - 0.85 * dd_k) * (1 - 0.72 * cy_k)
 
         clip box { at: spx + 224 * pw, sby + set.h / 2 * pu; size: 456 * pw, set.h * pu }
         zone box cur_wheel { at: spx + 219 * pw, sby + set.h / 2 * pu; size: 446 * pw, set.h * pu }
@@ -28,6 +32,18 @@ part CursorPage {
             box { at: spx + 219 * pw, sby + 62 * pu; size: 438 * pw, 102 * pu; corner: 14 * pu; color: ink; opacity: (veil) * (1 - obs) }
             box { at: spx + 219 * pw, sby + 62 * pu; size: 438 * pw, 102 * pu; corner: 14 * pu; stroke: 1 * pu; color: ink; opacity: hair * (1 - dd_k) }
 
+            //  Theme-native dark & light preview wells behind the transparent `cur_prev` strip so it blends
+            //  seamlessly across Liquid Glass, Obsidian, Cassette, UwU, Milk, Proxy, Paper, Doodle, and Cyber HUD.
+            let cur.wl = spx + 14 * pw
+            let cur.ww = 201 * pw
+            let cur.wh = 58 * pu
+            let cur.wy = sby + 54 * pu
+            let cur.w1x = cur.wl + cur.ww / 2
+            let cur.w2x = cur.wl + cur.ww + 8 * pw + cur.ww / 2
+            box { at: cur.w1x, cur.wy; size: cur.ww, cur.wh; corner: cur.r12; color: mix(deep, #0b0d12, 0.35); opacity: 78% + 14% * obs }
+            box { at: cur.w1x, cur.wy; size: cur.ww, cur.wh; corner: cur.r12; stroke: 1 * pu; color: mix(ink, mint, cy_k * 0.6); opacity: hair * 1.15 }
+            box { at: cur.w2x, cur.wy; size: cur.ww, cur.wh; corner: cur.r12; color: mix(deep, ink, 0.56); opacity: 80% + 10% * obs }
+            box { at: cur.w2x, cur.wy; size: cur.ww, cur.wh; corner: cur.r12; stroke: 1 * pu; color: mix(ink, mint, cy_k * 0.6); opacity: hair * 1.25 }
             image cur_prev { at: floor(spx + 14 * pw + 0.5), floor(sby + 25 * pu + 0.5); size: floor(410 * pw + 0.5), floor(58 * pu + 0.5) }
             group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 96 * pu + 0.5); text cur_theme_name { at: floor(spx + 14 * pw + 0.5), floor(sby + 96 * pu + 0.5); anchor: left center; size: 13; weight: 600; color: mint; family: "Space Grotesk" } }
             group { scale: rs; pivot: floor(spx + 424 * pw + 0.5), floor(sby + 96 * pu + 0.5); text "Arrow · Hand · Beam · Busy" { at: floor(spx + 424 * pw + 0.5), floor(sby + 96 * pu + 0.5); anchor: right center; size: 12; color: faint; family: "Space Grotesk" } }
@@ -38,7 +54,7 @@ part CursorPage {
             repeat ti in 0..4 {
                 let tx = spx + (54.75 + ti * 109.5) * pw
                 let sel = if(cur_tab == ti, 1, 0)
-                box { at: tx, sby + 136 * pu; size: 102 * pw, 26 * pu; corner: 12 * pu; color: ink; opacity: 7% * cur_tab_z.$ti.hover }
+                box { at: tx, sby + 136 * pu; size: 102 * pw, 26 * pu; corner: cur.r12; color: ink; opacity: 7% * cur_tab_z.$ti.hover }
                 group { scale: rs; pivot: floor(tx + 0.5), floor(sby + 136 * pu + 0.5); text pick(ti, "Looks", "Design", "Effects", "System") { at: floor(tx + 0.5), floor(sby + 136 * pu + 0.5); anchor: center; align: center; size: 14.5; weight: if(sel > 0, 700, 600); color: if(sel > 0, mint, ink); family: "Space Grotesk" } }
                 zone box cur_tab_z.$ti { at: tx, sby + 136 * pu; size: 106 * pw, 28 * pu; corner: 13 * pu; cursor: pointer; label: pick(ti, "Cursor looks", "Design cursor", "Cursor effects", "Cursor system"); active: (sby + 136 * pu) - cur.off > sby and (sby + 136 * pu) - cur.off < sby + set.h * pu }
                 on press cur_tab_z.$ti { cur_tab = ti; cur_scroll_to = 0 }
@@ -62,7 +78,8 @@ part CursorPage {
                     let row = floor(fi / 4)
                     let px = spx + (64 + col * 103.3) * pw
                     let py = sby + (208 + row * 31) * pu
-                    box { at: px, py; size: 96 * pw, 25 * pu; corner: 10 * pu; color: ink; opacity: 8% + 12% * cur_fxp.$fi.hover }
+                    box { at: px, py; size: 96 * pw, 25 * pu; corner: cur.r10; color: ink; opacity: 8% + 12% * cur_fxp.$fi.hover }
+                    box { at: px, py; size: 96 * pw, 25 * pu; corner: cur.r10; stroke: 1 * pu; color: mix(ink, mint, cur_fxp.$fi.hover * 0.7); opacity: hair * (0.75 + 0.8 * cur_fxp.$fi.hover) }
                     group { scale: rs; pivot: floor(px + 0.5), floor(py + 0.5); text pick(fi, "Classic", "Neon", "Ember", "Bubbles", "Echo", "Beads", "Aurora", "Drift", "Presenter", "Crosshair", "Target", "Minimal") { at: floor(px + 0.5), floor(py + 0.5); anchor: center; align: center; size: 13; weight: 600; color: ink; family: "Space Grotesk" } }
                     zone box cur_fxp.$fi { at: px, py; size: 96 * pw, 25 * pu; corner: 10 * pu; cursor: pointer; label: pick(fi, "Classic", "Neon", "Ember", "Bubbles", "Echo", "Beads", "Aurora", "Drift", "Presenter", "Crosshair", "Target", "Minimal"); active: cur_tab == 0 and py - cur.off > sby and py - cur.off < sby + set.h * pu }
                     on press cur_fxp.$fi { emit cur_preset_fx(fi) }
@@ -80,7 +97,8 @@ part CursorPage {
                     let row = floor(ci / 4)
                     let px = spx + (64 + col * 103.3) * pw
                     let py = sby + (348 + row * 31) * pu
-                    box { at: px, py; size: 96 * pw, 25 * pu; corner: 10 * pu; color: ink; opacity: 8% + 12% * cur_cp.$ci.hover }
+                    box { at: px, py; size: 96 * pw, 25 * pu; corner: cur.r10; color: ink; opacity: 8% + 12% * cur_cp.$ci.hover }
+                    box { at: px, py; size: 96 * pw, 25 * pu; corner: cur.r10; stroke: 1 * pu; color: mix(ink, mint, cur_cp.$ci.hover * 0.7); opacity: hair * (0.75 + 0.8 * cur_cp.$ci.hover) }
                     group { scale: rs; pivot: floor(px + 0.5), floor(py + 0.5); text pick(ci, "Sidr", "Ink", "Paper", "Accent", "Neon", "Glass", "Candy", "Gilded", "Marble", "Nebula", "Stitched", "Dot", "Sharp", "Glitch", "Terrazzo", "Holo") { at: floor(px + 0.5), floor(py + 0.5); anchor: center; align: center; size: 13; weight: 600; color: ink; family: "Space Grotesk" } }
                     zone box cur_cp.$ci { at: px, py; size: 96 * pw, 25 * pu; corner: 10 * pu; cursor: pointer; label: pick(ci, "Sidr", "Ink", "Paper", "Accent", "Neon", "Glass", "Candy", "Gilded", "Marble", "Nebula", "Stitched", "Dot", "Sharp", "Glitch", "Terrazzo", "Hologram"); active: cur_tab == 0 and py - cur.off > sby and py - cur.off < sby + set.h * pu }
                     on press cur_cp.$ci { emit cur_preset_cursor(ci) }
@@ -97,7 +115,8 @@ part CursorPage {
                 repeat si in 0..12 {
                     let sx = spx + (29 + si * 34.4) * pw
                     let sy = sby + 514 * pu
-                    box { at: sx, sy; size: 28 * pw, 22 * pu; corner: 7 * pu; color: ink; opacity: 9% + 14% * cur_sl.$si.hover }
+                    box { at: sx, sy; size: 28 * pw, 22 * pu; corner: cur.r8; color: ink; opacity: 9% + 14% * cur_sl.$si.hover }
+                    box { at: sx, sy; size: 28 * pw, 22 * pu; corner: cur.r8; stroke: 1 * pu; color: mix(ink, mint, cur_sl.$si.hover * 0.7); opacity: hair * (0.75 + 0.8 * cur_sl.$si.hover) }
                     group { scale: rs; pivot: floor(sx + 0.5), floor(sy + 0.5); text number(si + 1, 0, "") { at: floor(sx + 0.5), floor(sy + 0.5); anchor: center; align: center; size: 12; weight: 700; color: ink; family: "Space Grotesk" } }
                     zone box cur_sl.$si { at: sx, sy; size: 28 * pw, 22 * pu; corner: 7 * pu; cursor: pointer; label: "Cursor slot"; active: cur_tab == 0 and sy - cur.off > sby and sy - cur.off < sby + set.h * pu }
                     on press cur_sl.$si { emit cur_slot_act(si) }
@@ -464,7 +483,8 @@ part CursorPage {
                     let hx = spx + (64 + mod(hl, 4) * 103.3) * pw
                     let hy = sby + (446 + floor(hl / 4) * 30) * pu
                     let lit = if(cur_fx_halo_i == hl, 1, 0)
-                    box { at: hx, hy; size: 96 * pw, 24 * pu; corner: 10 * pu; color: if(lit > 0, mint, ink); opacity: if(lit > 0, 22%, 8% + 12% * cur_hl.$hl.hover) }
+                    box { at: hx, hy; size: 96 * pw, 24 * pu; corner: cur.r10; color: if(lit > 0, mint, ink); opacity: if(lit > 0, 22%, 8% + 12% * cur_hl.$hl.hover) }
+                    box { at: hx, hy; size: 96 * pw, 24 * pu; corner: cur.r10; stroke: 1 * pu; color: if(lit > 0, mint, ink); opacity: if(lit > 0, 58%, hair * (0.75 + 0.8 * cur_hl.$hl.hover)) }
                     group { scale: rs; pivot: floor(hx + 0.5), floor(hy + 0.5); text pick(hl, "None", "Glow", "Ring", "Pulse", "Spotlight", "Crosshair", "Target") { at: floor(hx + 0.5), floor(hy + 0.5); anchor: center; size: 13; weight: 600; color: if(lit > 0, mint, ink); family: "Space Grotesk" } }
                     zone box cur_hl.$hl { at: hx, hy; size: 96 * pw, 24 * pu; corner: 10 * pu; cursor: pointer; label: pick(hl, "No halo", "Glow", "Ring", "Pulse", "Spotlight", "Crosshair", "Target"); active: cur_tab == 2 and hy - cur.off > sby and hy - cur.off < sby + set.h * pu }
                     on press cur_hl.$hl { emit cur_fx_halo_set(hl) }
@@ -559,16 +579,16 @@ part CursorPage {
                 on press cur_fps_sw { emit cur_fx_fps_tg }
 
                 //  Find now & Restore defaults pills
-                box { at: spx + 114 * pw, sby + 424 * pu; size: 196 * pw, 26 * pu; corner: 13 * pu; color: mint; opacity: 18% + 14% * cur_fnd_btn.hover }
-                PPillOutline(spx + 114 * pw, sby + 424 * pu, 196 * pw, 26 * pu, 13 * pu, cur_fnd_btn.hover, 1, pu)
+                box { at: spx + 114 * pw, sby + 424 * pu; size: 196 * pw, 26 * pu; corner: cur.r12; color: mint; opacity: 18% + 14% * cur_fnd_btn.hover }
+                PPillOutline(spx + 114 * pw, sby + 424 * pu, 196 * pw, 26 * pu, cur.r12, cur_fnd_btn.hover, 1, pu)
                 group { scale: rs; pivot: floor(spx + 114 * pw + 0.5), floor(sby + 424 * pu + 0.5); text "Pulse find rings" { at: floor(spx + 114 * pw + 0.5), floor(sby + 424 * pu + 0.5); anchor: center; size: 13.5; weight: 700; color: mint; family: "Space Grotesk" } }
-                zone box cur_fnd_btn { at: spx + 114 * pw, sby + 424 * pu; size: 196 * pw, 26 * pu; corner: 13 * pu; cursor: pointer; label: "Pulse find rings"; active: cur_tab == 3 }
+                zone box cur_fnd_btn { at: spx + 114 * pw, sby + 424 * pu; size: 196 * pw, 26 * pu; corner: cur.r12; cursor: pointer; label: "Pulse find rings"; active: cur_tab == 3 }
                 on press cur_fnd_btn { emit cur_find_now }
 
-                box { at: spx + 324 * pw, sby + 424 * pu; size: 196 * pw, 26 * pu; corner: 13 * pu; color: ink; opacity: 10% + 12% * cur_rst_btn.hover }
-                PPillOutline(spx + 324 * pw, sby + 424 * pu, 196 * pw, 26 * pu, 13 * pu, cur_rst_btn.hover, 1, pu)
+                box { at: spx + 324 * pw, sby + 424 * pu; size: 196 * pw, 26 * pu; corner: cur.r12; color: ink; opacity: 10% + 12% * cur_rst_btn.hover }
+                PPillOutline(spx + 324 * pw, sby + 424 * pu, 196 * pw, 26 * pu, cur.r12, cur_rst_btn.hover, 1, pu)
                 group { scale: rs; pivot: floor(spx + 324 * pw + 0.5), floor(sby + 424 * pu + 0.5); text "Restore system cursor" { at: floor(spx + 324 * pw + 0.5), floor(sby + 424 * pu + 0.5); anchor: center; size: 13.5; weight: 600; color: ink; family: "Space Grotesk" } }
-                zone box cur_rst_btn { at: spx + 324 * pw, sby + 424 * pu; size: 196 * pw, 26 * pu; corner: 13 * pu; cursor: pointer; label: "Restore system cursor"; active: cur_tab == 3 }
+                zone box cur_rst_btn { at: spx + 324 * pw, sby + 424 * pu; size: 196 * pw, 26 * pu; corner: cur.r12; cursor: pointer; label: "Restore system cursor"; active: cur_tab == 3 }
                 on press cur_rst_btn { emit cur_restore }
             }
         }

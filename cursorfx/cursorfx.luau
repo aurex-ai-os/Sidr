@@ -199,6 +199,12 @@ end
 local function on_stream_line(line)
     if not cfg.fxEnabled or not line or line == "" then return end
     local kind = line:sub(1, 1)
+    if kind == "h" then
+        local hid = (tonumber(line:sub(3)) or 0) > 0
+        fact.fx_hide_ptr = hid
+        if hid then fact.fx_head_a = 0 end
+        return
+    end
     if kind == "f" then
         local fs = tonumber(line:sub(3)) or 0
         fs_busy = fs > 0
