@@ -3075,6 +3075,8 @@ after(4000, function()
     end
     -- (The right press on the wallpaper was a scene of its own, desktopmenu_hypr.plm, until wptrans took it over: one left from before is stopped.)
     scene_stop("desktopmenu/desktopmenu_hypr.plm")
+    -- Ensure wptrans is always running on Hyprland so right-clicking the bare desktop always opens the widget editor (even if autostart lacked it).
+    keep("wptrans", "wptrans")
     -- (the data folder by hand: `with_dirs` is a local made further down)
     run("printenv", { "XDG_DATA_HOME" }, function(xdg)
         run("printenv", { "HOME" }, function(home)

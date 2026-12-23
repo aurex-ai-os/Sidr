@@ -18,7 +18,15 @@ import uuid
 HOME = os.path.expanduser("~")
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share"), "pleamar", "vitreus")
 STORE_FILE = os.path.join(DATA_DIR, "custom-keybinds.json")
+SUPER_TAP_FILE = os.path.join(DATA_DIR, "super-tap")
 OUT_LUA = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "hypr", "sidr_custom_binds.lua")
+
+SUPER_TAP_ACTIONS = {
+    "launcher":  ("Launcher",       'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit launch_toggle"'),
+    "overview":  ("Overview",       'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit ov_toggle"'),
+    "dashboard": ("Dashboard",      'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit dash_toggle"'),
+    "controls":  ("Control Center", 'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit controls_toggle"'),
+}
 
 FIELD_CODES_RE = re.compile(r"\s+%[fFuUdDnNickvm]")
 
@@ -222,6 +230,31 @@ def resolve_entry_lua(item):
     ]
 
 
+def get_super_tap():
+    try:
+        with open(SUPER_TAP_FILE, "r", encoding="utf-8") as f:
+            v = f.read().strip().lower()
+        if v in SUPER_TAP_ACTIONS:
+            return v
+    except OSError:
+        pass
+    return "off"
+
+
+def set_super_tap(val):
+    v = (val or "off").strip().lower()
+    if v != "off" and v not in SUPER_TAP_ACTIONS:
+        v = "off"
+    os.makedirs(DATA_DIR, exist_ok=True)
+    tmp = f"{SUPER_TAP_FILE}.{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(v + "\n")
+    os.replace(tmp, SUPER_TAP_FILE)
+    write_lua(load_store())
+    reload_hypr()
+    return v
+
+
 def write_lua(items):
     os.makedirs(os.path.dirname(OUT_LUA), exist_ok=True)
     lines = [
@@ -229,6 +262,15 @@ def write_lua(items):
         "-- Manage shortcuts in the GUI; manual edits here will be overwritten.",
         "",
     ]
+    stap = get_super_tap()
+    if stap in SUPER_TAP_ACTIONS:
+        lbl, cmd = SUPER_TAP_ACTIONS[stap]
+        lines.append('hl.unbind("SUPER + Super_L")')
+        lines.append(
+            f'hl.bind("SUPER + Super_L", hl.dsp.exec_cmd({lua_str(cmd)}), '
+            f'{{ release = true, desc = {lua_str("Sidr: Tap Super -> " + lbl)} }})'
+        )
+        lines.append("")
     for item in items:
         if not item.get("enabled", True):
             continue
@@ -424,6 +466,14 @@ def main():
         write_lua(load_store())
         reload_hypr()
         print("ok")
+        return 0
+
+    if cmd == "super-tap":
+        sub = args[1] if len(args) > 1 else "get"
+        if sub == "set" and len(args) >= 3:
+            print(set_super_tap(args[2]))
+            return 0
+        print(get_super_tap())
         return 0
 
     sys.stderr.write("usage: sidr-keybinds [list | presets CAT | apps [QUERY] | conflict MASK KEY | add CAT ACT TARGET MASK KEY LABEL | remove ID | toggle ID | sync]\n")

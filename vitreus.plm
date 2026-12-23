@@ -806,6 +806,8 @@ scene Vitreus {
     event kb_cust_tg ->
     event kb_cust_del ->
     event kb_app_search ->
+    fact kb_stap = 0                   // tap Super alone: 0 Off, 1 Launcher, 2 Overview, 3 Dashboard, 4 Controls
+    event kb_stap_set ->
     event kb_cancel ->
     event kb_delete ->
     event kb_defaults ->

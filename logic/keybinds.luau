@@ -700,6 +700,24 @@ return function()
         end
     end
 
+    local STAPS = { "off", "launcher", "overview", "dashboard", "controls" }
+    local function load_super_tap()
+        run("sidr-keybinds", { "super-tap", "get" }, function(out, code)
+            if code ~= 0 or not out then return end
+            local v = out:match("^%s*(%S+)") or "off"
+            fact.kb_stap = 0
+            for idx, name in ipairs(STAPS) do if name == v then fact.kb_stap = idx - 1 end end
+        end)
+    end
+    on("kb_stap_set", function(i)
+        local idx = math.max(0, math.min(4, math.floor((tonumber(i) or 0) + 0.5)))
+        fact.kb_stap = idx
+        local name = STAPS[idx + 1] or "off"
+        run("sidr-keybinds", { "super-tap", "set", name }, function()
+            text.kb_new_msg = (name == "off") and "Super key tap turned off" or ("Tapping Super alone now opens: " .. name:sub(1, 1):upper() .. name:sub(2))
+        end)
+    end)
+
     on("kb_tab_set", function(i)
         local t = (math.floor((tonumber(i) or 0) + 0.5) == 1) and 1 or 0
         fact.kb_tab = t
@@ -710,6 +728,7 @@ return function()
         text.kb_new_msg = ""
         if t == 1 then
             fact.kb_new_mod = N.mask
+            load_super_tap()
             load_picks()
             load_custom()
             studio_show_key()

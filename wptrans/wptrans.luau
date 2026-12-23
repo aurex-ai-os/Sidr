@@ -8,7 +8,11 @@ run("printenv", { "HYPRLAND_INSTANCE_SIGNATURE" }, function(out, code)
     if code == 0 and (out or "") ~= "" then fact.wp_dec = 1 return end
     -- Umbriel: a right press on the bare wallpaper reaches this layer too (pleamar-wm keeps it in its window manager's scene instead, see vitreus.luau)
     run("printenv", { "UMBRIEL_SOCKET" }, function(o, c)
-        fact.wp_dec = (c == 0 and (o or "") ~= "") and 1 or 0
+        if c == 0 and (o or "") ~= "" then fact.wp_dec = 1 return end
+        -- Only disable right-click on niri (where wptrans is not the wallpaper surface); keep enabled if env check hiccuped.
+        run("printenv", { "NIRI_SOCKET" }, function(no, nc)
+            if nc == 0 and (no or "") ~= "" then fact.wp_dec = 0 else fact.wp_dec = 1 end
+        end)
     end)
 end)
 run("printenv", { "HOME" }, function(out) home = (out or ""):gsub("%s+$", "") end)
@@ -266,17 +270,23 @@ end)
 
 -- Hyprland only: a right press on the wallpaper opens the desktop editor (desktopedit/), started if it is not running (it leaves a while after it is closed:
 -- see desktopedit.luau). Once started it is told to open as soon as it answers, not after a fixed wait.
+local function launch_desktopedit()
+    run("setsid", { "-f", "sh", "-c", 'PATH="$HOME/.local/bin:$PATH" exec vitreus-keep "${XDG_CONFIG_HOME:-$HOME/.config}/pleamar/shells/vitreus/desktopedit/desktopedit.plm" >/dev/null 2>&1 </dev/null' }, function() end)
+end
 local function open_when_up(mon, tries)
     run("pleamar", { "--say", "desktopedit", "fact emon " .. mon, "fact open true" }, function(out, code)
         local up = code == 0 and (out or ""):find("?", 1, true) ~= 1
-        if not up and tries < 30 then after(300, function() open_when_up(mon, tries + 1) end) end
+        if up then return end
+        if tries == 8 then launch_desktopedit() end
+        if tries < 30 then after(300, function() open_when_up(mon, tries + 1) end) end
     end)
 end
 on("edit_req", function()
     local mon = math.floor((tonumber(fact.mmon) or 0) + 0.5)
-    run("pleamar", { "--say", "desktopedit", "fact emon " .. mon, "fact open true" }, function(_, code)
-        if code ~= 0 then
-            run("sh", { "-c", 'PATH="$HOME/.local/bin:$PATH" vitreus-keep "$HOME/.config/pleamar/shells/vitreus/desktopedit/desktopedit.plm" >/dev/null 2>&1 &' }, function() end)
+    run("pleamar", { "--say", "desktopedit", "fact emon " .. mon, "fact open true" }, function(out, code)
+        local up = code == 0 and (out or ""):find("?", 1, true) ~= 1
+        if not up then
+            launch_desktopedit()
             open_when_up(mon, 0)
         end
     end)

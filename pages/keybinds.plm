@@ -37,7 +37,8 @@ part Keybinds {
             let kb.h2 = if(kb_sel >= 0, 118, 54) * pu
             let kb.h_short = 12 + kb.n * 26 + 30 + if(kb_sel >= 0, 118, 54) + 34
 
-            //  Tab 1 heights
+            //  Tab 1 heights (includes compact TAP SUPER KEY ALONE card at top)
+            let kb.st_h = 56
             let kb.is_cmd = if(kb_cat == 6, 1, 0)
             let kb.pick_n = kb_picks.count
             let kb.pick_rows = if(kb.is_cmd > 0.5, 0, max(1, floor((kb.pick_n + 2) / 3)))
@@ -45,7 +46,7 @@ part Keybinds {
             let kb.b_h = 18 + 30 + 18 + kb.act_h + 14 + 34 + 22 + 34 + 14
             let kb.cn = max(1, kb_custom.count)
             let kb.c_h = 16 + kb.cn * 32
-            let kb.h_create = kb.b_h + 32 + kb.c_h + 24
+            let kb.h_create = kb.st_h + 12 + kb.b_h + 32 + kb.c_h + 24
 
             let kb.h = if(kb_tab == 0, kb.h_short, kb.h_create)
             let kb.sc = clamp(kb_scroll, 0, max(0, kb.h - kb.vh))
@@ -190,18 +191,37 @@ part Keybinds {
                 show: kb_tab == 1
                 move: 0, -kb.off
 
+                //  Tap Super key alone card (single-press Super -> Launcher / Overview / Dashboard / Controls)
+                body { color: mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k); opacity: (obs) * (1 - dd_k); border: 2.4 * pu * dd_k, ink; shadow: 0, 2 * pu, 7 * pu, 40% * (1 - dd_k), #000000; show: obs > 0.004; box { at: spx + 219 * pw, kb.vy + kb.st_h / 2 * pu; size: 438 * pw, kb.st_h * pu; corner: kb.r14 } }
+                box { at: spx + 219 * pw, kb.vy + kb.st_h / 2 * pu; size: 438 * pw, kb.st_h * pu; corner: kb.r14; color: obsidian; opacity: card_fill * (1 - obs) }
+                box { at: spx + 219 * pw, kb.vy + kb.st_h / 2 * pu; size: 438 * pw, kb.st_h * pu; corner: kb.r14; color: ink; opacity: (veil) * (1 - obs) }
+                box { at: spx + 219 * pw, kb.vy + kb.st_h / 2 * pu; size: 438 * pw, kb.st_h * pu; corner: kb.r14; stroke: 1 * pu; color: ink; opacity: hair * (1 - dd_k) }
+                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.vy + 14 * pu + 0.5); text "TAP SUPER KEY ALONE (NO SECOND KEY NEEDED)" { at: floor(spx + 14 * pw + 0.5), floor(kb.vy + 14 * pu + 0.5); anchor: left center; size: 12.5; weight: 700; color: faint; family: "Space Grotesk" } }
+                repeat st in 0..5 {
+                    let stx = spx + (14 + st * 83) * pw + 39 * pw
+                    let sty = kb.vy + 37 * pu
+                    let ston = if(kb_stap == st, 1, 0)
+                    box { at: stx, sty; size: 78 * pw, 24 * pu; corner: kb.r10; color: mix(ink, mint, ston); opacity: if(ston > 0.5, 24%, 7% + 8% * kb_st_hit.$st.hover) }
+                    box { at: stx, sty; size: 78 * pw, 24 * pu; corner: kb.r10; stroke: 1.2 * pu; color: mix(ink, mint, ston); opacity: if(ston > 0.5, 75%, 14%) }
+                    group { scale: rs; pivot: floor(stx + 0.5), floor(sty + 0.5); text pick(st, "Off", "Launcher", "Overview", "Dashboard", "Controls") { at: floor(stx + 0.5), floor(sty + 0.5); anchor: center; size: 13; weight: 700; color: if(ston > 0.5, mint, ink); family: "Space Grotesk" } }
+                    zone box kb_st_hit.$st { at: stx, sty; size: 80 * pw, 26 * pu; corner: 10 * pu; cursor: pointer; active: kb_tab == 1 and set_pgy > 0.5 }
+                    on scroll kb_st_hit.$st { kb_scroll_to = clamp(kb_scroll_to - wheel * 44, 0, max(0, kb.h - kb.vh)) }
+                    on press kb_st_hit.$st { emit kb_stap_set(st) }
+                }
+
                 //  Builder card
-                body { color: mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k); opacity: (obs) * (1 - dd_k); border: 2.4 * pu * dd_k, ink; shadow: 0, 2 * pu, 7 * pu, 40% * (1 - dd_k), #000000; show: obs > 0.004; box { at: spx + 219 * pw, kb.vy + kb.b_h / 2 * pu; size: 438 * pw, kb.b_h * pu; corner: kb.r14 } }
-                box { at: spx + 219 * pw, kb.vy + kb.b_h / 2 * pu; size: 438 * pw, kb.b_h * pu; corner: kb.r14; color: obsidian; opacity: card_fill * (1 - obs) }
-                box { at: spx + 219 * pw, kb.vy + kb.b_h / 2 * pu; size: 438 * pw, kb.b_h * pu; corner: kb.r14; color: ink; opacity: (veil) * (1 - obs) }
-                box { at: spx + 219 * pw, kb.vy + kb.b_h / 2 * pu; size: 438 * pw, kb.b_h * pu; corner: kb.r14; stroke: 1 * pu; color: ink; opacity: hair * (1 - dd_k) }
+                let kb.by = kb.vy + (kb.st_h + 12) * pu
+                body { color: mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k); opacity: (obs) * (1 - dd_k); border: 2.4 * pu * dd_k, ink; shadow: 0, 2 * pu, 7 * pu, 40% * (1 - dd_k), #000000; show: obs > 0.004; box { at: spx + 219 * pw, kb.by + kb.b_h / 2 * pu; size: 438 * pw, kb.b_h * pu; corner: kb.r14 } }
+                box { at: spx + 219 * pw, kb.by + kb.b_h / 2 * pu; size: 438 * pw, kb.b_h * pu; corner: kb.r14; color: obsidian; opacity: card_fill * (1 - obs) }
+                box { at: spx + 219 * pw, kb.by + kb.b_h / 2 * pu; size: 438 * pw, kb.b_h * pu; corner: kb.r14; color: ink; opacity: (veil) * (1 - obs) }
+                box { at: spx + 219 * pw, kb.by + kb.b_h / 2 * pu; size: 438 * pw, kb.b_h * pu; corner: kb.r14; stroke: 1 * pu; color: ink; opacity: hair * (1 - dd_k) }
 
                 //  Step 1: Category pills (App, Audio, Screen, Media, Window, Shell, Cmd)
-                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.vy + 13 * pu + 0.5); text "1 · WHAT SHOULD IT DO?" { at: floor(spx + 14 * pw + 0.5), floor(kb.vy + 13 * pu + 0.5); anchor: left center; size: 13.5; weight: 700; color: faint; family: "Space Grotesk" } }
+                group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.by + 13 * pu + 0.5); text "1 · WHAT SHOULD IT DO?" { at: floor(spx + 14 * pw + 0.5), floor(kb.by + 13 * pu + 0.5); anchor: left center; size: 13.5; weight: 700; color: faint; family: "Space Grotesk" } }
                 let kb.cw = 58.5 * pw
                 repeat c in 0..7 {
                     let cx = spx + (14 + c * 59.5) * pw + kb.cw / 2
-                    let cy = kb.vy + 35 * pu
+                    let cy = kb.by + 35 * pu
                     let con = if(kb_cat == c, 1, 0)
                     box { at: cx, cy; size: kb.cw - 3 * pw, 24 * pu; corner: kb.r10; color: mix(ink, mint, con); opacity: if(con > 0.5, 24%, 7% + 8% * kb_cat_hit.$c.hover) }
                     box { at: cx, cy; size: kb.cw - 3 * pw, 24 * pu; corner: kb.r10; stroke: 1.2 * pu; color: mix(ink, mint, con); opacity: if(con > 0.5, 70%, 14%) }
@@ -212,7 +232,7 @@ part Keybinds {
                 }
 
                 //  Step 2: Action / App picker
-                let kb.s2y = kb.vy + 61 * pu
+                let kb.s2y = kb.by + 61 * pu
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.s2y + 0.5); text pick(kb_cat, "2 · PICK AN APP (NO SCRIPTS NEEDED)", "2 · PICK AUDIO ACTION", "2 · PICK BRIGHTNESS ACTION", "2 · PICK MEDIA ACTION", "2 · PICK WINDOW ACTION", "2 · PICK SIDR ACTION", "2 · ENTER CUSTOM COMMAND") { at: floor(spx + 14 * pw + 0.5), floor(kb.s2y + 0.5); anchor: left center; size: 13.5; weight: 700; color: faint; family: "Space Grotesk" } }
 
                 //  Optional search box for Apps
@@ -287,7 +307,7 @@ part Keybinds {
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.ay + 22 * pu + 0.5); text kb_new_msg { at: floor(spx + 14 * pw + 0.5), floor(kb.ay + 22 * pu + 0.5); anchor: left center; size: 13.5; width: (408 * pw) / rs; lines: 1; color: mint; family: "Space Grotesk" } }
 
                 //  Saved Custom Shortcuts Card
-                let kb.ct = kb.vy + (kb.b_h + 32) * pu
+                let kb.ct = kb.by + (kb.b_h + 32) * pu
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(kb.ct - 13 * pu + 0.5); text "YOUR CUSTOM SHORTCUTS" { at: floor(spx + 14 * pw + 0.5), floor(kb.ct - 13 * pu + 0.5); anchor: left center; size: 14; weight: 700; color: faint; family: "Space Grotesk" } }
                 body { color: mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k); opacity: (obs) * (1 - dd_k); border: 2.4 * pu * dd_k, ink; shadow: 0, 2 * pu, 7 * pu, 40% * (1 - dd_k), #000000; show: obs > 0.004; box { at: spx + 219 * pw, kb.ct + kb.c_h / 2 * pu; size: 438 * pw, kb.c_h * pu; corner: kb.r14 } }
                 box { at: spx + 219 * pw, kb.ct + kb.c_h / 2 * pu; size: 438 * pw, kb.c_h * pu; corner: kb.r14; color: obsidian; opacity: card_fill * (1 - obs) }
