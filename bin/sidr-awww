@@ -57,7 +57,7 @@ if is_animated "$FILE"; then
         fi
         pkill -9 -x mpvpaper 2>/dev/null || true
         rm -f "$IPC_SOCK"
-        MPV_OPTS="input-terminal=no loop-file=inf panscan=1.0 video-unscaled=no hwdec=auto-safe no-audio scale=spline36 dscale=mitchell cscale=spline36 deband=yes input-ipc-server=$IPC_SOCK"
+        MPV_OPTS="no-config load-scripts=no osc=no osd-bar=no osd-level=0 save-position-on-quit=no input-terminal=no loop-file=inf panscan=1.0 video-unscaled=no hwdec=auto-safe no-audio scale=spline36 dscale=mitchell cscale=spline36 deband=yes input-ipc-server=$IPC_SOCK"
         setsid -f mpvpaper -vs -p -a full -o "$MPV_OPTS" '*' "$FILE" </dev/null >/dev/null 2>&1
         exit 0
     fi

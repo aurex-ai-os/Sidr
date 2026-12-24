@@ -4511,7 +4511,7 @@ function wpv.target(f)
     return f, nil
 end
 function wpv.opts(f)
-    local o = "input-terminal=no loop-file=inf panscan=1.0 video-unscaled=no hwdec=auto-safe scale=spline36 dscale=mitchell cscale=spline36 deband=yes"
+    local o = "no-config load-scripts=no osc=no osd-bar=no osd-level=0 save-position-on-quit=no input-terminal=no loop-file=inf panscan=1.0 video-unscaled=no hwdec=auto-safe scale=spline36 dscale=mitchell cscale=spline36 deband=yes"
     if wpv.sock then o = o .. " input-ipc-server=" .. wpv.sock end
     if not wpv.url(f) then return o .. " no-audio" end
     local v = wpv.target(f)
