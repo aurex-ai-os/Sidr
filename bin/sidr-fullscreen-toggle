@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# sidr-fullscreen-toggle <up|down>:
-#   up:   in Tiling mode -> true fullscreen (zero gaps/bars/borders around app)
-#         in Floating mode -> maximize active window cleanly
-#   down: if fullscreen -> restore back to normal tiled/floating
-#         else -> minimize active window
+# sidr-fullscreen-toggle <up|down|super-m>:
+#   up:      in Tiling mode -> true fullscreen (zero gaps/bars/borders around app)
+#            in Floating mode -> maximize active window cleanly
+#   down:    if fullscreen -> restore back to normal tiled/floating
+#            else -> minimize active window
+#   super-m: in Tiling mode -> toggle maximize on active window (keeps bar)
+#            in Floating mode -> minimize active window
 set -euo pipefail
 DIR="$(dirname "$(readlink -f "$0")")"
 ACTION="${1:-up}"
@@ -24,6 +26,16 @@ if [ "$ACTION" = "up" ]; then
         else
             hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle" })' >/dev/null 2>&1 || true
         fi
+    fi
+elif [ "$ACTION" = "super-m" ]; then
+    if [ "$MODE" = "tiling" ]; then
+        hyprctl eval 'hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" }))' >/dev/null 2>&1 \
+            || hyprctl dispatch fullscreen 1 >/dev/null 2>&1 \
+            || true
+    elif [ -x "$HOME/.config/hypr/scripts/minimize-active.sh" ]; then
+        exec "$HOME/.config/hypr/scripts/minimize-active.sh"
+    elif [ -x "$DIR/minimize-active.sh" ]; then
+        exec "$DIR/minimize-active.sh"
     fi
 elif [ "$ACTION" = "down" ]; then
     if [ "$FS" -ge 2 ]; then

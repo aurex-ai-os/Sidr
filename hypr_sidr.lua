@@ -203,6 +203,10 @@ if hl.gesture then
     hl.gesture({ fingers = 4, direction = "down",       action = function() hl.dispatch(hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" sidr-fullscreen-toggle down")) end })
 end
 
+-- SUPER + M: in Tiling mode toggle maximize on focused app; in Floating mode minimize active window.
+pcall(hl.unbind, "SUPER + M")
+hl.bind("SUPER + M", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" sidr-fullscreen-toggle super-m"), { desc = "Maximize (tiling) / Minimize (floating)" })
+
 -- Optional window mode override (Floating vs Tiling) managed by Sidr Settings > Hyprland (`bin/sidr-window-mode`).
 pcall(require, "sidr_window_mode")
 
