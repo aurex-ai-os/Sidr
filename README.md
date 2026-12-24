@@ -1,29 +1,29 @@
 <div align="center">
 
-  <img src="assets/banner.jpeg" alt="Sidr: a glass-themed desktop shell" width="100%" />
+  <img src="assets/sidr-banner.png" alt="Sidr Design: a liquid-glass desktop shell" width="100%" />
 
-  <p><strong>A liquid-glass desktop shell: a bar, and panels that flow out of it.</strong></p>
+  <h1>Sidr Design</h1>
+
+  <p><strong>A liquid-glass Wayland desktop shell: a bar, panels, widgets, and tools designed to move as one.</strong></p>
 
   <p>
     <a href="https://github.com/k4ditano/pleamar"><img src="https://img.shields.io/badge/pleamar-required-9ed6bd?style=for-the-badge" alt="pleamar" /></a>
     <a href="https://hyprland.org"><img src="https://img.shields.io/badge/Hyprland-33CCFF?style=for-the-badge&logo=hyprland&logoColor=white" alt="Hyprland" /></a>
     <a href="https://github.com/niri-wm/niri"><img src="https://img.shields.io/badge/niri-5A6BFF?style=for-the-badge" alt="niri" /></a>
     <img src="https://img.shields.io/badge/Umbriel-6E5A8C?style=for-the-badge" alt="Umbriel" />
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge" alt="MIT License" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-All_Rights_Reserved-e05d44?style=for-the-badge" alt="All Rights Reserved" /></a>
   </p>
 
 </div>
 
-https://github.com/user-attachments/assets/dd7cda7a-2225-4b31-ad20-5b7cb26bac26
-
 ---
 
-**Sidr** is a liquid-glass desktop shell for Wayland, built on [pleamar](https://github.com/k4ditano/pleamar) and forked from MIT-licensed [natepayn3/Vitreus](https://github.com/natepayn3/Vitreus). Panels grow out of the bar and fold back into it.
+**Sidr Design** is a liquid-glass desktop shell for Wayland, built on [pleamar](https://github.com/k4ditano/pleamar). Panels grow smoothly out of the bar and fold back into it, with consistent themes, animations, and desktop controls.
 
-It runs on **Hyprland**, **niri**, **Umbriel** and **pleamar-wm**.
+It runs on **Hyprland**, **niri**, **Umbriel**, and **pleamar-wm**.
 
 > [!WARNING]
-> Sidr is in active development, so things can change or break between updates. Built on [pleamar](https://github.com/k4ditano/pleamar) and forked from [natepayn3/Vitreus](https://github.com/natepayn3/Vitreus) (MIT). It was built with AI tools.
+> Sidr Design is in active development, so features and layouts may evolve between updates. Underlying upstream foundation components from [natepayn3/Vitreus](https://github.com/natepayn3/Vitreus) retain their original MIT license (see [LICENSE](LICENSE)).
 
 ## 🚀 Install
 
@@ -31,40 +31,44 @@ It runs on **Hyprland**, **niri**, **Umbriel** and **pleamar-wm**.
 ./install.sh
 ```
 
-**Install on other devices:**
+**Install on another device:**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/aurex-ai-os/Sidr/main/install.sh | sh
 ```
 
-Run it again to update. To try Sidr without changing your setup, add `--test` (`./install.sh --test`). More in **[docs/INSTALL.md](docs/INSTALL.md)**.
+Run it again to update. To try Sidr Design without changing your existing setup, add `--test` (`./install.sh --test`). More details in **[docs/INSTALL.md](docs/INSTALL.md)**.
 
-> **Upstream telemetry disabled:** this Sidr fork disables the upstream `natepayn3/Vitreus` GitHub release download counter ping by default. Nothing is sent to upstream release counters unless explicitly re-enabled.
+> **Upstream telemetry disabled:** Sidr Design disables the upstream release download counter ping by default. Nothing is sent externally unless explicitly re-enabled.
 
 ## ⌨️ Keys
 
 | Keys | Opens |
 | --- | --- |
-| `SUPER + Space` | Launcher |
-| `SUPER + SHIFT + Space` | Settings |
+| `SUPER + Space` (or bare `SUPER` tap, configurable) | Launcher |
+| `SUPER + I` | Settings |
 | `SUPER + SHIFT + D` | Dashboard |
 | `SUPER + D` | myPad |
-| `SUPER + B` | Wallpaper picker |
+| `SUPER + B` | Wallpaper picker (static & 4K live) |
 | `SUPER + C` | Control Center |
 | `SUPER + E` | Files |
-| `SUPER + A` | Snap (screenshot) |
-| `SUPER + L` | Lock |
+| `SUPER + SHIFT + S` | Capture Bar (Shot / Record / Text / Lens) |
+| `SUPER + L` | Lock screen |
+| `Alt + Tab` | Window switcher |
 
 ## ✨ What's inside
 
-* **Bar** in three layouts: Island, Frame or Notches
-* **Launcher** for apps, files, emoji, clipboard, sums and web searches
-* **Control Center**, **Dashboard**, **notifications** and a **player** with lyrics
-* **myPad**: notes, drawing, a terminal, an AI chat and more
-* **Wallpaper picker**, an **audio visualiser** and desktop widgets
-* Its own apps: **Snap**, **Files** and **View**
-* **Lock screen**, login screen and password dialog
-* **Themes** (Settings > Theme, [make your own](themes/README.md)) and **add-ons** ([guide](addons/README.md))
+* **Bar** in multiple layouts: Island, Frame, Notches, plus app **Dock** with open/pinned separator
+* **Launcher** for apps, files, emoji, clipboard, math, and web searches
+* **Control Center**, **Dashboard**, **notifications**, and **media player** with lyrics
+* **Capture Bar** for screenshots, recording, OCR text extraction, and Lens lookup
+* **Window Modes**: live toggle between **Tiling** and **Floating** (with title bars & traffic lights)
+* **Keybind Studio**: beginner-friendly GUI shortcut creator + bare `Super` tap actions
+* **Trackpad Gestures**: 3-finger overview/workspace/show-desktop and 4-finger fullscreen/minimize
+* **myPad**: notes, drawing, terminal, AI chat, and desktop widgets
+* **Wallpapers**: static & hardware-decoded 4K live wallpapers (`mpvpaper`) with smooth transitions
+* **Security & Lock**: custom lock screen, SDDM theme, in-shell GUI **Change password** & **Add fingerprint** panels, and safe multi-backend `fprintd` / `open-fprintd` support
+* **Themes** (Glass, Obsidian, Doodle, Cassette, UwU, Cyber, [make your own](themes/README.md)) and **add-ons** ([guide](addons/README.md))
 
 ## 🆘 Something not working?
 
@@ -76,10 +80,11 @@ It writes a plain-text report with personal details blanked out. Open an issue a
 
 ## 📄 License
 
-[MIT](LICENSE) (original shell `Copyright (c) 2026 natepayn3`, upstream [natepayn3/Vitreus](https://github.com/natepayn3/Vitreus)). pleamar is BSD-3-Clause and not part of this repository.
+**Sidr Design** additions, modifications, UI designs, scripts, branding, documentation, and visual assets are **Copyright (c) 2026 Sidr Design (aurex-ai-os) — All Rights Reserved**. Forking, mirroring, redistribution, sublicensing, or derivative works of Sidr Design additions or the combined package are prohibited without prior written permission. See **[LICENSE](LICENSE)** for full terms.
+
+Portions of the underlying shell foundation originate from [natepayn3/Vitreus](https://github.com/natepayn3/Vitreus) and remain under their original MIT License (`Copyright (c) 2026 natepayn3`), preserved in [LICENSE](LICENSE). `pleamar` is BSD-3-Clause and is not part of this repository.
 
 ## ⭐ Star History
-
 
 <a href="https://www.star-history.com/?repos=aurex-ai-os%2FSidr&type=date&legend=top-left">
  <picture>

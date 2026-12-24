@@ -1,3 +1,43 @@
+SIDR DESIGN PROPRIETARY LICENSE & THIRD-PARTY NOTICES
+=====================================================
+
+1. SIDR DESIGN — ALL RIGHTS RESERVED
+------------------------------------
+Copyright (c) 2026 Sidr Design (aurex-ai-os)
+
+All original source code, modifications, features, user interface designs,
+layouts, scripts, tooling, configurations, documentation, branding, trademarks,
+and visual assets (including banners and graphics) authored for Sidr Design
+("Sidr Design Additions") are proprietary and protected by copyright law.
+
+Unless explicitly granted in writing by Sidr Design (aurex-ai-os), you may NOT:
+  - Fork, copy, mirror, or publish this repository or the Sidr Design Additions
+    for redistribution.
+  - Redistribute, sublicense, sell, or bundle the Sidr Design Additions or the
+    combined Sidr Design desktop shell package (in source or binary form).
+  - Create or distribute derivative works based on the Sidr Design Additions
+    or use the "Sidr Design" name, logo, or banner in any other project.
+
+Personal, non-commercial installation and use on your own machine directly from
+the official repository (https://github.com/aurex-ai-os/Sidr) is permitted.
+
+THE SIDR DESIGN ADDITIONS ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO
+EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES
+OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+-------------------------------------------------------------------------------
+
+2. UPSTREAM THIRD-PARTY NOTICE — VITREUS (MIT LICENSE)
+------------------------------------------------------
+Portions of the underlying shell foundation are derived from Vitreus
+(https://github.com/natepayn3/Vitreus). Per the terms of its MIT License, the
+original copyright and permission notice is preserved verbatim below and
+continues to apply solely to the unmodified upstream Vitreus portions:
+
 MIT License
 
 Copyright (c) 2026 natepayn3
@@ -19,3 +59,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+-------------------------------------------------------------------------------
+
+3. EXTERNAL RUNTIME
+-------------------
+pleamar (https://github.com/k4ditano/pleamar) is licensed under BSD-3-Clause
+and is not distributed as part of this repository.

@@ -1,0 +1,231 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="960" viewBox="0 0 2400 960">
+  <defs>
+    <!-- Base obsidian-midnight canvas -->
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#06090f"/>
+      <stop offset="50%" stop-color="#0c111e"/>
+      <stop offset="100%" stop-color="#070b14"/>
+    </linearGradient>
+
+    <!-- Soft liquid aurora glows -->
+    <radialGradient id="glow-mint" cx="24%" cy="22%" r="46%">
+      <stop offset="0%" stop-color="#7fe3be" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#48b8a0" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0c111e" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-sky" cx="78%" cy="32%" r="44%">
+      <stop offset="0%" stop-color="#7ca4ff" stop-opacity="0.30"/>
+      <stop offset="55%" stop-color="#5a76d8" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0c111e" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-violet" cx="56%" cy="86%" r="42%">
+      <stop offset="0%" stop-color="#a67eff" stop-opacity="0.26"/>
+      <stop offset="55%" stop-color="#6948c4" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#0c111e" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-rose" cx="15%" cy="84%" r="30%">
+      <stop offset="0%" stop-color="#e984c5" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0c111e" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Subtle grid pattern -->
+    <pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.1" fill="#cdd9ff" fill-opacity="0.09"/>
+    </pattern>
+    <radialGradient id="grid-fade" cx="50%" cy="50%" r="54%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="72%" stop-color="#ffffff" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="grid-mask">
+      <rect width="2400" height="960" fill="url(#grid-fade)"/>
+    </mask>
+
+    <!-- Glass card fills & rims -->
+    <linearGradient id="glass-fill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.11"/>
+      <stop offset="45%" stop-color="#c9d9ff" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#8de6c6" stop-opacity="0.07"/>
+    </linearGradient>
+    <linearGradient id="glass-rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.46"/>
+      <stop offset="32%" stop-color="#b8f5df" stop-opacity="0.22"/>
+      <stop offset="68%" stop-color="#9cb7ff" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.34"/>
+    </linearGradient>
+    <linearGradient id="bar-fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#a8c0e8" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="40%" stop-color="#ffffff" stop-opacity="0.02"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Text metallic gradient -->
+    <linearGradient id="title-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="68%" stop-color="#e4ecff"/>
+      <stop offset="100%" stop-color="#b8d9d2"/>
+    </linearGradient>
+
+    <!-- Emblem gradients -->
+    <linearGradient id="emblem-a" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#98f0cf"/>
+      <stop offset="100%" stop-color="#4fb8c9"/>
+    </linearGradient>
+    <linearGradient id="emblem-b" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#96b4ff"/>
+      <stop offset="100%" stop-color="#a882ff"/>
+    </linearGradient>
+
+    <!-- Soft drop shadow filter -->
+    <filter id="card-shadow" x="-15%" y="-20%" width="130%" height="150%">
+      <feDropShadow dx="0" dy="30" stdDeviation="42" flood-color="#000000" flood-opacity="0.58"/>
+    </filter>
+    <filter id="pill-shadow" x="-20%" y="-40%" width="140%" height="200%">
+      <feDropShadow dx="0" dy="14" stdDeviation="22" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+    <filter id="soft-blur" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="52"/>
+    </filter>
+    <filter id="badge-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
+
+    <!-- Clip inside main glass card -->
+    <clipPath id="card-clip">
+      <rect x="440" y="218" width="1520" height="524" rx="46"/>
+    </clipPath>
+  </defs>
+
+  <!-- Background & aurora -->
+  <rect width="2400" height="960" fill="url(#bg)"/>
+  <rect width="2400" height="960" fill="url(#glow-mint)"/>
+  <rect width="2400" height="960" fill="url(#glow-sky)"/>
+  <rect width="2400" height="960" fill="url(#glow-violet)"/>
+  <rect width="2400" height="960" fill="url(#glow-rose)"/>
+
+  <!-- Soft orbital glass ribbons in background -->
+  <g filter="url(#soft-blur)" opacity="0.55">
+    <ellipse cx="640" cy="240" rx="280" ry="120" transform="rotate(-14 640 240)" fill="#7de2be" fill-opacity="0.22"/>
+    <ellipse cx="1770" cy="690" rx="320" ry="140" transform="rotate(-18 1770 690)" fill="#859eff" fill-opacity="0.24"/>
+    <ellipse cx="1220" cy="760" rx="360" ry="95" fill="#ab82ff" fill-opacity="0.18"/>
+  </g>
+
+  <!-- Subtle dot grid -->
+  <rect width="2400" height="960" fill="url(#grid)" mask="url(#grid-mask)"/>
+
+  <!-- Ambient floating side glass window cards (depth) -->
+  <g opacity="0.48" filter="url(#pill-shadow)">
+    <rect x="92" y="270" width="268" height="390" rx="28" fill="url(#bar-fill)" stroke="url(#glass-rim)" stroke-width="1.3"/>
+    <circle cx="132" cy="306" r="6" fill="#ff6b6b" fill-opacity="0.8"/>
+    <circle cx="154" cy="306" r="6" fill="#f7c948" fill-opacity="0.8"/>
+    <circle cx="176" cy="306" r="6" fill="#7fe3be" fill-opacity="0.8"/>
+    <rect x="122" y="346" width="208" height="14" rx="7" fill="#ffffff" fill-opacity="0.14"/>
+    <rect x="122" y="376" width="144" height="10" rx="5" fill="#ffffff" fill-opacity="0.09"/>
+    <rect x="122" y="422" width="208" height="92" rx="16" fill="#7fe3be" fill-opacity="0.08" stroke="#7fe3be" stroke-opacity="0.20" stroke-width="1"/>
+    <rect x="122" y="534" width="96" height="84" rx="16" fill="#ffffff" fill-opacity="0.06"/>
+    <rect x="234" y="534" width="96" height="84" rx="16" fill="#7ca4ff" fill-opacity="0.08"/>
+  </g>
+
+  <g opacity="0.48" filter="url(#pill-shadow)">
+    <rect x="2040" y="294" width="268" height="360" rx="28" fill="url(#bar-fill)" stroke="url(#glass-rim)" stroke-width="1.3"/>
+    <circle cx="2116" cy="382" r="40" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="8"/>
+    <path d="M 2116 342 A 40 40 0 1 1 2080 398" fill="none" stroke="#7fe3be" stroke-opacity="0.72" stroke-width="8" stroke-linecap="round"/>
+    <circle cx="2232" cy="382" r="40" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="8"/>
+    <path d="M 2232 342 A 40 40 0 0 1 2270 396" fill="none" stroke="#85a6ff" stroke-opacity="0.72" stroke-width="8" stroke-linecap="round"/>
+    <rect x="2074" y="458" width="200" height="12" rx="6" fill="#ffffff" fill-opacity="0.14"/>
+    <rect x="2074" y="486" width="148" height="10" rx="5" fill="#7fe3be" fill-opacity="0.22"/>
+    <rect x="2074" y="528" width="200" height="88" rx="16" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1"/>
+  </g>
+
+  <!-- Top floating Island Bar -->
+  <g filter="url(#pill-shadow)">
+    <rect x="860" y="76" width="680" height="62" rx="31" fill="url(#bar-fill)" stroke="url(#glass-rim)" stroke-width="1.5"/>
+    <!-- Left workspace pills -->
+    <rect x="886" y="96" width="38" height="22" rx="11" fill="#7fe3be" fill-opacity="0.82"/>
+    <circle cx="942" cy="107" r="6" fill="#ffffff" fill-opacity="0.26"/>
+    <circle cx="964" cy="107" r="6" fill="#ffffff" fill-opacity="0.26"/>
+    <circle cx="986" cy="107" r="6" fill="#ffffff" fill-opacity="0.26"/>
+    <!-- Center subtle time text -->
+    <text x="1200" y="114" text-anchor="middle" font-family="Inter, sans-serif" font-size="22" font-weight="600" letter-spacing="1.5" fill="#eaf2ff" fill-opacity="0.88">10:24</text>
+    <!-- Right audio wave & status dots -->
+    <rect x="1420" y="101" width="4" height="12" rx="2" fill="#7fe3be" fill-opacity="0.75"/>
+    <rect x="1430" y="95" width="4" height="24" rx="2" fill="#7fe3be" fill-opacity="0.90"/>
+    <rect x="1440" y="99" width="4" height="16" rx="2" fill="#89a8ff" fill-opacity="0.80"/>
+    <circle cx="1474" cy="107" r="6" fill="#ffffff" fill-opacity="0.45"/>
+    <rect x="1492" y="99" width="24" height="16" rx="5" fill="none" stroke="#eaf2ff" stroke-opacity="0.58" stroke-width="1.8"/>
+    <rect x="1496" y="103" width="13" height="8" rx="2" fill="#7fe3be" fill-opacity="0.85"/>
+  </g>
+
+  <!-- Main centered Liquid-Glass Hero Card -->
+  <g filter="url(#card-shadow)">
+    <rect x="440" y="218" width="1520" height="524" rx="46" fill="url(#glass-fill)" stroke="url(#glass-rim)" stroke-width="2"/>
+  </g>
+
+  <!-- Diagonal sheen & internal rim inside glass card -->
+  <g clip-path="url(#card-clip)">
+    <path d="M 440 218 L 1360 218 L 960 742 L 440 742 Z" fill="url(#sheen)"/>
+    <ellipse cx="660" cy="240" rx="340" ry="120" fill="#84ecc8" fill-opacity="0.09" filter="url(#soft-blur)"/>
+    <ellipse cx="1740" cy="700" rx="320" ry="140" fill="#88a6ff" fill-opacity="0.11" filter="url(#soft-blur)"/>
+    <rect x="442" y="220" width="1516" height="520" rx="44" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1.2"/>
+  </g>
+
+  <!-- Minimalist geometric Sidr Design emblem -->
+  <g transform="translate(1200, 344)">
+    <circle cx="0" cy="0" r="56" fill="#7fe3be" fill-opacity="0.18" filter="url(#badge-glow)"/>
+    <!-- Back glass plane -->
+    <rect x="-34" y="-22" width="54" height="54" rx="16" transform="rotate(-12)" fill="url(#emblem-b)" fill-opacity="0.72" stroke="#ffffff" stroke-opacity="0.40" stroke-width="1.5"/>
+    <!-- Front glass plane -->
+    <rect x="-18" y="-34" width="54" height="54" rx="16" transform="rotate(10)" fill="url(#emblem-a)" fill-opacity="0.88" stroke="#ffffff" stroke-opacity="0.62" stroke-width="1.8"/>
+    <!-- Center spark -->
+    <circle cx="6" cy="-4" r="6.5" fill="#ffffff" fill-opacity="0.92"/>
+  </g>
+
+  <!-- Brand title -->
+  <text x="1200" y="512" text-anchor="middle" font-family="Inter Display, Inter, sans-serif" font-size="112" font-weight="800" letter-spacing="10" fill="url(#title-grad)">SIDR DESIGN</text>
+
+  <!-- Subtitle -->
+  <text x="1200" y="568" text-anchor="middle" font-family="Inter, sans-serif" font-size="25" font-weight="500" letter-spacing="6.5" fill="#9fdcc8" fill-opacity="0.92">LIQUID-GLASS WAYLAND DESKTOP SHELL</text>
+
+  <!-- Subtle compositor pills -->
+  <g transform="translate(1200, 646)">
+    <g transform="translate(-316, 0)">
+      <rect x="-88" y="-22" width="176" height="44" rx="22" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.2"/>
+      <circle cx="-62" cy="0" r="4.5" fill="#33ccff"/>
+      <text x="10" y="6" text-anchor="middle" font-family="Inter, sans-serif" font-size="17" font-weight="600" letter-spacing="1.6" fill="#dce7fa">HYPRLAND</text>
+    </g>
+    <g transform="translate(-108, 0)">
+      <rect x="-74" y="-22" width="148" height="44" rx="22" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.2"/>
+      <circle cx="-42" cy="0" r="4.5" fill="#7c8cff"/>
+      <text x="8" y="6" text-anchor="middle" font-family="Inter, sans-serif" font-size="17" font-weight="600" letter-spacing="1.6" fill="#dce7fa">NIRI</text>
+    </g>
+    <g transform="translate(94, 0)">
+      <rect x="-84" y="-22" width="168" height="44" rx="22" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.2"/>
+      <circle cx="-55" cy="0" r="4.5" fill="#a888e0"/>
+      <text x="10" y="6" text-anchor="middle" font-family="Inter, sans-serif" font-size="17" font-weight="600" letter-spacing="1.6" fill="#dce7fa">UMBRIEL</text>
+    </g>
+    <g transform="translate(308, 0)">
+      <rect x="-88" y="-22" width="176" height="44" rx="22" fill="#7fe3be" fill-opacity="0.11" stroke="#7fe3be" stroke-opacity="0.34" stroke-width="1.2"/>
+      <circle cx="-58" cy="0" r="4.5" fill="#7fe3be"/>
+      <text x="10" y="6" text-anchor="middle" font-family="Inter, sans-serif" font-size="17" font-weight="600" letter-spacing="1.6" fill="#c7f5e4">PLEAMAR</text>
+    </g>
+  </g>
+
+  <!-- Bottom floating Dock pill echo -->
+  <g filter="url(#pill-shadow)">
+    <rect x="970" y="818" width="460" height="64" rx="32" fill="url(#bar-fill)" stroke="url(#glass-rim)" stroke-width="1.4"/>
+    <rect x="1008" y="833" width="34" height="34" rx="10" fill="#7fe3be" fill-opacity="0.72"/>
+    <rect x="1058" y="833" width="34" height="34" rx="10" fill="#7ca4ff" fill-opacity="0.62"/>
+    <rect x="1108" y="833" width="34" height="34" rx="10" fill="#a882ff" fill-opacity="0.58"/>
+    <rect x="1158" y="833" width="34" height="34" rx="10" fill="#f09ec7" fill-opacity="0.55"/>
+    <!-- Separator -->
+    <rect x="1212" y="835" width="2" height="30" rx="1" fill="#ffffff" fill-opacity="0.24"/>
+    <rect x="1234" y="833" width="34" height="34" rx="10" fill="#ffffff" fill-opacity="0.24"/>
+    <rect x="1284" y="833" width="34" height="34" rx="10" fill="#88d4e8" fill-opacity="0.52"/>
+    <rect x="1334" y="833" width="34" height="34" rx="10" fill="#ffffff" fill-opacity="0.18"/>
+    <circle cx="1394" cy="850" r="6" fill="#7fe3be" fill-opacity="0.75"/>
+  </g>
+</svg>
