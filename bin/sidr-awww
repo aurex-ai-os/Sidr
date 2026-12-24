@@ -1,32 +1,72 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-FILE="${1:?Usage: sidr-awww <image-or-video> [awww img options...]}"
+# Unified multi-format wallpaper backend (Ambxst-style playback logic for Sidr):
+#   - Static images (.jpg .jpeg .png .webp .tif .tiff .bmp) -> awww img
+#   - Animated GIF & video (.gif .mp4 .webm .mov .mkv .avi) -> high-res poster transition via awww,
+#     then hardware-decoded infinite-loop mpvpaper with native fullscreen auto-pause (-p -a full)
+#     and IPC socket for Game Mode pause/resume & multi-monitor sync.
+#   - Control commands: sidr-awww pause | resume | sync
+
+CMD="${1:-}"
+IPC_SOCK="${SIDR_MPVPAPER_SOCK:-${XDG_RUNTIME_DIR:-/tmp}/sidr-mpvpaper.sock}"
+
+send_ipc() {
+    local payload="$1"
+    command -v socat >/dev/null 2>&1 || return 0
+    for sock in "$IPC_SOCK" "${XDG_RUNTIME_DIR:-/tmp}"/sidr-mpvpaper*.sock; do
+        [[ -S "$sock" ]] || continue
+        printf '%s\n' "$payload" | socat -t 1 - "UNIX-CONNECT:$sock" >/dev/null 2>&1 || true
+    done
+}
+
+case "$CMD" in
+    pause)  send_ipc '{"command":["set_property","pause",true]}'; exit 0 ;;
+    resume) send_ipc '{"command":["set_property","pause",false]}'; exit 0 ;;
+    sync)   send_ipc '{"command":["seek",0,"absolute"]}'; exit 0 ;;
+esac
+
+FILE="${1:?Usage: sidr-awww <image-or-video|pause|resume|sync> [awww img options...]}"
 shift
 
-if [[ "${FILE,,}" == *.mp4 || "${FILE,,}" == *.webm || "${FILE,,}" == *.mov ]]; then
+is_animated() {
+    local low="${1,,}"
+    case "$low" in
+        *.mp4|*.webm|*.mov|*.mkv|*.avi|*.gif) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+if is_animated "$FILE"; then
     CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/awww-webp"
     mkdir -p "$CACHE_DIR"
     HASH=$(sha256sum -- "$FILE" | cut -d' ' -f1)
     POSTER="$CACHE_DIR/$HASH.poster.jpg"
 
+    # Extract a crisp poster frame (fast pre-input seek at 1s, fallback to frame 0 for short clips/GIFs).
     if [[ ! -s "$POSTER" ]]; then
         ffmpeg -y -loglevel error -ss 00:00:01 -i "$FILE" -frames:v 1 -vf "scale='min(2560,iw)':-2:flags=lanczos" -q:v 1 "$POSTER" 2>/dev/null \
             || ffmpeg -y -loglevel error -i "$FILE" -frames:v 1 -vf "scale='min(2560,iw)':-2:flags=lanczos" -q:v 1 "$POSTER" 2>/dev/null || true
     fi
 
-    # Prefer native hardware-accelerated mpvpaper for crystal-clear full-res 60 fps playback.
+    # Prefer native hardware-accelerated mpvpaper for crystal-clear full-res looping playback (video + GIF).
     if command -v mpvpaper >/dev/null 2>&1; then
         # Transition the crisp poster through awww first so static -> live shows a smooth transition.
         if [[ -s "$POSTER" ]]; then
             awww img "$POSTER" "$@" || true
         fi
         pkill -9 -x mpvpaper 2>/dev/null || true
-        setsid -f mpvpaper -vs -p -o "input-terminal=no loop-file=inf panscan=1.0 video-unscaled=no hwdec=auto-safe no-audio scale=spline36 dscale=mitchell cscale=spline36 deband=yes" '*' "$FILE" </dev/null >/dev/null 2>&1
+        rm -f "$IPC_SOCK"
+        MPV_OPTS="input-terminal=no loop-file=inf panscan=1.0 video-unscaled=no hwdec=auto-safe no-audio scale=spline36 dscale=mitchell cscale=spline36 deband=yes input-ipc-server=$IPC_SOCK"
+        setsid -f mpvpaper -vs -p -a full -o "$MPV_OPTS" '*' "$FILE" </dev/null >/dev/null 2>&1
         exit 0
     fi
 
-    # Fallback when mpvpaper is unavailable: high-quality animated WebP.
+    # Fallback when mpvpaper is unavailable: high-quality animated WebP (or pass GIF directly to awww).
+    if [[ "${FILE,,}" == *.gif ]]; then
+        pkill -9 -x mpvpaper 2>/dev/null || true
+        exec awww img "$FILE" "$@"
+    fi
     WEBP="$CACHE_DIR/$HASH.hq.webp"
     if [[ ! -s "$WEBP" ]]; then
         TEMP_WEBP="$CACHE_DIR/.$HASH.$$.webp"
@@ -41,4 +81,5 @@ if [[ "${FILE,,}" == *.mp4 || "${FILE,,}" == *.webm || "${FILE,,}" == *.mov ]]; 
 fi
 
 pkill -9 -x mpvpaper 2>/dev/null || true
+rm -f "$IPC_SOCK"
 exec awww img "$FILE" "$@"

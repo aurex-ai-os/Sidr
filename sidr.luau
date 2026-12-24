@@ -4352,10 +4352,13 @@ local function run_iris(path, card_only)
 end
 
 -- ── Video wallpapers ─────────────────────────────────────────────────────────────────────────────────
--- MP4 wallpapers are converted to animated WebP and played by awww; WebM, MOV and video links use mpvpaper over an awww poster.
+-- Unified multi-format wallpaper engine (Ambxst-style playback logic):
+-- Static images (jpg, jpeg, png, webp, tif, tiff, bmp) go through awww directly.
+-- Animated GIFs, videos (mp4, webm, mov, mkv, avi), and video links play through mpvpaper (hardware-decoded, muted,
+-- looping, native fullscreen auto-pause `-p -a full`, IPC socket for Game Mode pause/resume & sync) over an awww poster.
 -- The poster (taken by ffmpeg and kept in the cache) lets Iris, thumbnails, the colour filter, the hexagon dissolve and the lock screen
--- still read the wallpaper as a picture. What awww says it shows is mapped back to the video (`wpv.from_poster`).
-wpv = { exts = { mp4 = true, webm = true, mov = true }, frames = nil, dir = nil, cur = nil, next = nil, busy = {} }   -- `dir`: the wallpaper folder
+-- still read any animated wallpaper as a crisp picture. What awww says it shows is mapped back to the source (`wpv.from_poster`).
+wpv = { exts = { mp4 = true, webm = true, mov = true, mkv = true, avi = true, gif = true }, frames = nil, dir = nil, cur = nil, next = nil, busy = {} }   -- `dir`: the wallpaper folder
 -- The wallpaper folder's listing: `deep` also walks the folders inside it (Settings > Wallpaper's browser, "Include subfolders"). `pick` is
 -- the browser's switch while it is open: "Use this folder" and "Default" keep it with the folder, closing the browser does not.
 wpr = { deep = false, pick = false }
@@ -4509,17 +4512,17 @@ function wpv.target(f)
 end
 function wpv.opts(f)
     local o = "input-terminal=no loop-file=inf panscan=1.0 video-unscaled=no hwdec=auto-safe scale=spline36 dscale=mitchell cscale=spline36 deband=yes"
+    if wpv.sock then o = o .. " input-ipc-server=" .. wpv.sock end
     if not wpv.url(f) then return o .. " no-audio" end
     local v = wpv.target(f)
     if v == f then o = o .. " ytdl-format=bv*[height<=1080]+ba/b[height<=1080]/b" end
     o = o .. " mute=" .. (wpv.sound and "no" or "yes")
-    if wpv.sock then o = o .. " input-ipc-server=" .. wpv.sock end
     return o
 end
 function wpv.launch(f)
     local v, a = wpv.target(f)
     local q = function(x) return "'" .. x:gsub("'", "'\\''") .. "'" end
-    local cmd = "command -v mpvpaper >/dev/null 2>&1 && exec mpvpaper -vs -p -o '" .. wpv.opts(f) .. "' '*' " .. q(v) .. " < /dev/null > /dev/null 2>&1 || exec sidr-awww " .. q(f)
+    local cmd = "command -v mpvpaper >/dev/null 2>&1 && exec mpvpaper -vs -p -a full -o '" .. wpv.opts(f) .. "' '*' " .. q(v) .. " < /dev/null > /dev/null 2>&1 || exec sidr-awww " .. q(f)
     if not (a and wpv.sock) then return cmd end
     local msg = q('{"command":["audio-add",' .. string.format("%q", a) .. ',"select"]}')
     return "{ (i=0; while [ $i -lt 100 ]; do case $(printf '%s\\n' " .. msg .. " | socat -t 8 - UNIX-CONNECT:" .. q(wpv.sock)
@@ -5744,7 +5747,7 @@ local function wp_load()
                 for _, path in ipairs(list) do
                     local ext = path:match("%.(%w+)$")
                     ext = ext and ext:lower()
-                    if ext == "jpg" or ext == "jpeg" or ext == "png" or ext == "webp" or ext == "gif" or ext == "bmp" or wpv.exts[ext] then
+                    if ext == "jpg" or ext == "jpeg" or ext == "png" or ext == "webp" or ext == "gif" or ext == "bmp" or ext == "tif" or ext == "tiff" or wpv.exts[ext] then
                         wp_files[#wp_files + 1] = path
                     end
                 end

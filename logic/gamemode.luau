@@ -65,6 +65,7 @@ return function()
             game_fx.glass(true)               -- no glass: flat obsidian, nothing bent or captured over the game
             G.dnd = game_fx.dnd_start()       -- notifications off, unless something was silencing them already
             cava_want()                       -- the visualiser stops listening (cava is stopped)
+            run("sidr-awww", { "pause" }, function() end) -- pause live/GIF wallpaper for zero GPU contention
             show()
             save()
             if G.comp == "hypr" then run("hyprctl", { "eval", ON }, function() end)
@@ -87,6 +88,7 @@ return function()
         game_fx.glass(false)
         if G.dnd then game_fx.dnd_stop(); G.dnd = false end
         cava_want()
+        run("sidr-awww", { "resume" }, function() end)
         show()
         if G.comp == "hypr" then run("hyprctl", { "reload" }, function() end)
         elseif G.comp == "niri" then game_fx.niri(false)
