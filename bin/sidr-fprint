@@ -12,10 +12,14 @@ States:
 import glob
 import json
 import os
+import pty
 import re
+import select
 import shutil
+import signal
 import subprocess
 import sys
+import time
 
 # Known USB fingerprint reader vendor IDs -> (Vendor Name, Driver/Setup Hint)
 USB_VENDORS = {
@@ -284,6 +288,186 @@ def cmd_passwd():
     return 0
 
 
+def cmd_passwd_gui():
+    """Change the current user's password via PAM/passwd over a PTY.
+
+    Reads JSON {"current": "...", "new": "..."} from stdin (never argv/env/files/logs).
+    Prints a single JSON line: {"ok": bool, "msg": str}.
+    """
+    try:
+        raw = sys.stdin.read(8192)
+        data = json.loads(raw) if raw.strip() else {}
+    except Exception:
+        print(json.dumps({"ok": False, "msg": "Invalid request payload."}), flush=True)
+        return 1
+    cur_pw = data.get("current") or ""
+    new_pw = data.get("new") or ""
+    if not isinstance(cur_pw, str) or not isinstance(new_pw, str) or not cur_pw or not new_pw:
+        print(json.dumps({"ok": False, "msg": "Both current and new password are required."}), flush=True)
+        return 1
+    if not shutil.which("passwd"):
+        print(json.dumps({"ok": False, "msg": "passwd utility not found on this system."}), flush=True)
+        return 1
+
+    master_fd, slave_fd = pty.openpty()
+    env = dict(os.environ)
+    env["LC_ALL"] = "C"
+    env["LANG"] = "C"
+    proc = subprocess.Popen(
+        ["passwd"],
+        stdin=slave_fd,
+        stdout=slave_fd,
+        stderr=slave_fd,
+        env=env,
+        close_fds=True,
+        start_new_session=True,
+    )
+    os.close(slave_fd)
+
+    buf = ""
+    all_out = ""
+    sent_cur = False
+    sent_new = False
+    sent_cfm = False
+    deadline = time.monotonic() + 15.0
+    try:
+        while time.monotonic() < deadline:
+            r, _, _ = select.select([master_fd], [], [], 0.15)
+            if r:
+                try:
+                    chunk = os.read(master_fd, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                text = chunk.decode("utf-8", errors="ignore")
+                buf += text
+                all_out += text
+                low = buf.lower()
+                if not sent_cur and ("current password" in low or "current) unix password" in low or "old password" in low) and ":" in low:
+                    os.write(master_fd, (cur_pw + "\n").encode("utf-8"))
+                    sent_cur = True
+                    buf = ""
+                elif sent_cur and not sent_new and "new password" in low and "retype" not in low and ":" in low:
+                    os.write(master_fd, (new_pw + "\n").encode("utf-8"))
+                    sent_new = True
+                    buf = ""
+                elif sent_new and not sent_cfm and ("retype new password" in low or "confirm" in low or "repeat" in low) and ":" in low:
+                    os.write(master_fd, (new_pw + "\n").encode("utf-8"))
+                    sent_cfm = True
+                    buf = ""
+            elif proc.poll() is not None:
+                break
+        try:
+            proc.wait(timeout=1.5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=1.0)
+    finally:
+        try:
+            os.close(master_fd)
+        except OSError:
+            pass
+        # Best-effort drop local references immediately
+        cur_pw = ""
+        new_pw = ""
+
+    low_all = all_out.lower()
+    if proc.returncode == 0 or "updated successfully" in low_all:
+        print(json.dumps({"ok": True, "msg": "Password updated successfully."}), flush=True)
+        return 0
+    if "authentication token manipulation error" in low_all or "authentication failure" in low_all or "incorrect password" in low_all or "wrong password" in low_all:
+        msg = "Current password is incorrect."
+    elif "too short" in low_all or "shorter than" in low_all:
+        msg = "New password is too short."
+    elif "unchanged" in low_all or "same" in low_all:
+        msg = "New password must be different from the current password."
+    elif "dictionary" in low_all or "systematic" in low_all or "palindrome" in low_all or "too simple" in low_all or "bad password" in low_all:
+        msg = "Password is too weak — try a longer or less common one."
+    elif "do not match" in low_all:
+        msg = "New passwords did not match."
+    elif "permission denied" in low_all:
+        msg = "Permission denied while updating password."
+    else:
+        msg = "Could not update password. Check your current password and password rules."
+    print(json.dumps({"ok": False, "msg": msg}), flush=True)
+    return 1
+
+
+def cmd_enroll_gui(finger="right-index-finger"):
+    """Stream JSON progress lines for the in-shell GUI fingerprint enrollment panel."""
+    valid_fingers = {
+        "right-index-finger", "right-thumb", "left-index-finger", "left-thumb",
+        "right-middle-finger", "right-ring-finger", "right-little-finger",
+        "left-middle-finger", "left-ring-finger", "left-little-finger",
+    }
+    if finger not in valid_fingers:
+        finger = "right-index-finger"
+
+    st = get_status()
+    if st["state"] != "ready":
+        print(json.dumps({"stage": "error", "progress": 0, "step": 0, "msg": st["hint"]}), flush=True)
+        return 0
+    if not shutil.which("fprintd-enroll"):
+        print(json.dumps({"stage": "error", "progress": 0, "step": 0, "msg": "fprintd-enroll is not installed."}), flush=True)
+        return 0
+
+    user = os.environ.get("USER") or ""
+    args = ["fprintd-enroll", "-f", finger] + ([user] if user else [])
+    env = dict(os.environ)
+    env["LC_ALL"] = "C"
+    env["LANG"] = "C"
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=env)
+
+    def _stop(_sig, _frame):
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, _stop)
+    print(json.dumps({"stage": "scanning", "progress": 12, "step": 0, "msg": "Place your finger gently on the sensor…"}), flush=True)
+    step = 0
+    done = False
+    for raw in proc.stdout:
+        line = raw.strip().lower()
+        if not line:
+            continue
+        if "enroll-completed" in line:
+            done = True
+            print(json.dumps({"stage": "done", "progress": 100, "step": 5, "msg": "Fingerprint enrolled successfully!"}), flush=True)
+            break
+        if "enroll-stage-passed" in line:
+            step += 1
+            pct = min(92, 12 + step * 16)
+            print(json.dumps({"stage": "scanning", "progress": pct, "step": step, "msg": f"Good! Lift and touch again ({step}/5)"}), flush=True)
+        elif "enroll-swipe-too-short" in line:
+            print(json.dumps({"stage": "retry", "progress": min(92, 12 + step * 16), "step": step, "msg": "Swipe was too short — move a little slower."}), flush=True)
+        elif "enroll-finger-not-centered" in line:
+            print(json.dumps({"stage": "retry", "progress": min(92, 12 + step * 16), "step": step, "msg": "Center your finger on the sensor and try again."}), flush=True)
+        elif "enroll-remove-and-retry" in line:
+            print(json.dumps({"stage": "retry", "progress": min(92, 12 + step * 16), "step": step, "msg": "Lift your finger completely and place it again."}), flush=True)
+        elif "enroll-retry-scan" in line:
+            print(json.dumps({"stage": "retry", "progress": min(92, 12 + step * 16), "step": step, "msg": "Couldn't read clearly — try touching again."}), flush=True)
+        elif "enroll-data-full" in line:
+            print(json.dumps({"stage": "error", "progress": 0, "step": step, "msg": "Sensor memory is full. Delete an old print first."}), flush=True)
+            done = True
+            break
+        elif "enroll-disconnected" in line or "enroll-failed" in line or "error" in line or "no devices" in line:
+            print(json.dumps({"stage": "error", "progress": 0, "step": step, "msg": "Enrollment failed or sensor disconnected. Try again."}), flush=True)
+            done = True
+            break
+
+    rc = proc.wait()
+    if not done:
+        if rc == 0:
+            print(json.dumps({"stage": "done", "progress": 100, "step": 5, "msg": "Fingerprint enrolled successfully!"}), flush=True)
+        else:
+            print(json.dumps({"stage": "error", "progress": 0, "step": step, "msg": "Enrollment stopped before completion."}), flush=True)
+    return 0
+
+
 def cmd_enroll(finger="right-index-finger"):
     if not shutil.which("fprintd-enroll"):
         sys.stderr.write("fprintd-enroll is not installed.\n")
@@ -305,8 +489,12 @@ def main():
         return 0
     if cmd == "enroll":
         return cmd_enroll(args[1] if len(args) > 1 else "right-index-finger")
+    if cmd == "enroll-gui":
+        return cmd_enroll_gui(args[1] if len(args) > 1 else "right-index-finger")
     if cmd == "passwd":
         return cmd_passwd()
+    if cmd == "passwd-gui":
+        return cmd_passwd_gui()
     if cmd == "pam-snippet":
         print(cmd_pam_snippet())
         return 0
@@ -317,7 +505,7 @@ def main():
         query_dbus_devices()
         print(json.dumps(get_status()))
         return 0
-    sys.stderr.write("usage: sidr-fprint [status | activate | passwd | enroll [FINGER] | pam-snippet | pam-apply]\n")
+    sys.stderr.write("usage: sidr-fprint [status | activate | passwd | passwd-gui | enroll [FINGER] | enroll-gui [FINGER] | pam-snippet | pam-apply]\n")
     return 2
 
 

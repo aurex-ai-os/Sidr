@@ -1,0 +1,242 @@
+part SecurityModal {
+    //  ── Sidr GUI Security Modal (Change password & Add fingerprint) ──────────────────────────────────────────────────────────
+    //  Opens from Settings → SHELL → Lock screen with smooth spring scale/fade over a dimmed backdrop — zero terminal windows.
+    //  Matches every Sidr theme (Liquid Glass, Obsidian, Doodle `DdCard`, Cassette, UwU).
+    group {
+        show: lk_sec_t > 0.01
+        opacity: lk_sec_t
+        let sm_w = 440 * u
+        let sm_h = if(lk_sec_mode == 2, 368, 392) * u
+        let sm_cx = cx + lk_sec_sk * 12 * u
+        let sm_cy = yo + vh * 0.48 - 18 * u * (1 - lk_sec_t)
+        let sm_l = sm_cx - sm_w / 2
+        let sm_t = sm_cy - sm_h / 2
+        let sm_rc = clamp(rc, 14 * u, 24 * u)
+        let sm_sc = 0.92 + 0.08 * lk_sec_t
+
+        //  Full-screen dim backdrop (clicking outside closes cleanly)
+        box { at: cx, screen.height / 2; size: screen.width, screen.height; color: #000000; opacity: 42% * lk_sec_t }
+        zone box lk_sec_block { at: cx, screen.height / 2; size: screen.width, screen.height; cursor: default }
+        on press lk_sec_block { emit lk_sec_close }
+
+        group {
+            scale: sm_sc
+            pivot: sm_cx, sm_cy
+
+            //  Theme-native card surfaces (Liquid Glass, Glass Auto, Obsidian, Doodle, Cassette, UwU)
+            body {
+                color: mix(mix(tint, #000000, cy_dark * cy_k), #000000, 0.7 * glass_smoke)
+                glass: 100%
+                opacity: glass_op * (1 - obs)
+                lens: glass_bend and gbm > 0.5
+                frost: glass_clear
+                refraction: glass_refr
+                dispersion: glass_disp
+                dome: glass_dome
+                milk: glass_milk
+                smoke: glass_smoke
+                tint: 22% + 45% * glass_smoke
+                rim: (14% * glass_rim) * (1 - gsk)
+                shadow: 0, 22 * u, 56 * u, 48%, #000000
+                show: obs < 0.996 and not glass_auto
+                highlight: 100% * (1 - gsk)
+                mirror: 100% * (1 - gsk)
+                box { at: sm_cx, sm_cy; size: sm_w, sm_h; corner: sm_rc }
+            }
+            body {
+                color: mix(mix(tint, #000000, cy_dark * cy_k), #000000, 0.7 * glass_smoke)
+                glass: 100%
+                opacity: glass_op * (1 - obs)
+                lens: glass_bend and gbm > 0.5
+                frost: auto
+                refraction: glass_refr
+                dispersion: glass_disp
+                dome: glass_dome
+                milk: glass_milk
+                smoke: glass_smoke
+                tint: 22% + 45% * glass_smoke
+                rim: (14% * glass_rim) * (1 - gsk)
+                shadow: 0, 22 * u, 56 * u, 48%, #000000
+                show: obs < 0.996 and glass_auto
+                highlight: 100% * (1 - gsk)
+                mirror: 100% * (1 - gsk)
+                box { at: sm_cx, sm_cy; size: sm_w, sm_h; corner: sm_rc }
+            }
+            body {
+                color: obsidian
+                glass: 100%
+                lens: false
+                rim: 0%
+                refraction: 0%
+                dispersion: 0%
+                shine: 9000, 9000
+                opacity: obs * 0.34
+                show: obs > 0.97 and dd_k < 0.996
+                box { at: sm_cx, sm_cy; size: sm_w, sm_h; corner: sm_rc }
+            }
+            body {
+                color: mix(obsidian, dd_cream, dd_k)
+                rim: 0%
+                border: 2.6 * u * dd_k, ink
+                opacity: obs * (1 - 0.36 * clamp(hy_blur, 0, 1) * (1 - dd_k))
+                shadow: 0, 20 * u, 56 * u, 52% * (1 - dd_k), #000000
+                show: obs > 0.004
+                box { at: sm_cx, sm_cy; size: sm_w, sm_h; corner: sm_rc }
+            }
+            DdCard(sm_cx, sm_cy, sm_w, sm_h, 412.5, mix(obsidian, dd_cream, dd_k), obs * dd_k, u) { show: dd_k > 0.004 and obs > 0.004 }
+            body {
+                color: obsidian
+                rim: 40% * cas_k
+                border: 1.7 * u * cas_k, deep
+                shadow: 4.5 * u * cas_k, 5.5 * u * cas_k, 0, 55% * cas_k, deep
+                opacity: cas_k
+                show: cas_k > 0.004
+                box { at: sm_cx, sm_cy; size: sm_w, sm_h; corner: sm_rc }
+            }
+            body {
+                gradient: 0, 0 to screen.width, screen.height, #ffb3dc, #cfc4ff 38%, #aab4ff 68%, #ffd0ea
+                rim: 55% * uwu_k
+                border: 3 * u * uwu_k, deep
+                shadow: 4 * u * uwu_k, 5 * u * uwu_k, 0, 90% * uwu_k, mix(deep, #ff6ec7, 0.75)
+                opacity: uwu_k
+                show: uwu_k > 0.004
+                box { at: sm_cx, sm_cy; size: sm_w, sm_h; corner: sm_rc }
+            }
+            box { at: sm_cx, sm_cy; size: sm_w, sm_h; corner: sm_rc; stroke: 1 * u; color: ink; opacity: 14% * (1 - dd_k) }
+            //  Swallow clicks inside the card so they don't close the backdrop
+            zone box lk_sec_card { at: sm_cx, sm_cy; size: sm_w, sm_h; corner: sm_rc }
+
+            //  Close (×) button
+            box { at: sm_l + sm_w - 28 * u, sm_t + 28 * u; size: 28 * u, 28 * u; corner: 14 * u; color: ink; opacity: 7% + 12% * lk_sec_x.hover }
+            path { at: sm_l + sm_w - 28 * u, sm_t + 28 * u; stroke: 1.8 * u; color: ink; opacity: 72% + 28% * lk_sec_x.hover; move -5 * u, -5 * u; line 5 * u, 5 * u }
+            path { at: sm_l + sm_w - 28 * u, sm_t + 28 * u; stroke: 1.8 * u; color: ink; opacity: 72% + 28% * lk_sec_x.hover; move 5 * u, -5 * u; line -5 * u, 5 * u }
+            zone box lk_sec_x { at: sm_l + sm_w - 28 * u, sm_t + 28 * u; size: 32 * u, 32 * u; corner: 16 * u; cursor: pointer; label: "Close security panel" }
+            on press lk_sec_x { emit lk_sec_close }
+
+            //  ── Mode 1: Change password GUI ──────────────────────────────────────────────────────────────────────────────────
+            group {
+                show: lk_sec_mode == 1
+
+                //  Padlock icon badge
+                ellipse { at: sm_l + 36 * u, sm_t + 36 * u; radius: 16 * u; color: mint; opacity: 16% }
+                path { at: sm_l + 36 * u, sm_t + 35 * u; stroke: 1.7 * u; color: mint; move -4.2 * u, -1 * u; line -4.2 * u, -4.5 * u; curve 4.2 * u, -4.5 * u via 0, -10.5 * u; line 4.2 * u, -1 * u }
+                box { at: sm_l + 36 * u, sm_t + 39 * u; size: 13 * u, 9.5 * u; corner: 2.5 * u; stroke: 1.7 * u; color: mint }
+                text "Change password" { at: floor(sm_l + 62 * u + 0.5), floor(sm_t + 28 * u + 0.5); anchor: left center; size: 18; weight: 700; color: ink; family: "Space Grotesk" }
+                text "Updates your account password safely via PAM" { at: floor(sm_l + 62 * u + 0.5), floor(sm_t + 47 * u + 0.5); anchor: left center; size: 12.5; color: faint; family: "Space Grotesk" }
+
+                //  Field 1: Current password
+                text "CURRENT PASSWORD" { at: floor(sm_l + 26 * u + 0.5), floor(sm_t + 80 * u + 0.5); anchor: left center; size: 10.5; weight: 700; color: faint; family: "Space Grotesk" }
+                box { at: sm_cx, sm_t + 110 * u; size: sm_w - 52 * u, 40 * u; corner: 12 * u; color: ink; opacity: 7% }
+                box { at: sm_cx, sm_t + 110 * u; size: sm_w - 52 * u, 40 * u; corner: 12 * u; stroke: 1.3 * u; color: if(lk_sec_err, #f87171, mint); opacity: if(lk_pw_cur_box.hover > 0.1, 60%, 32%) }
+                zone box lk_pw_cur_box { at: sm_cx, sm_t + 110 * u; size: sm_w - 52 * u, 40 * u; corner: 12 * u; cursor: text }
+                on press lk_pw_cur_box { focus lk_pw_cur }
+                input lk_pw_cur { at: floor(sm_l + 40 * u + 0.5), floor(sm_t + 110 * u - 8 * u + 0.5); width: sm_w - 80 * u; size: 14 * u; color: ink; family: "Space Grotesk"; placeholder: "Enter current password"; secret: true; label: "Current password"; agent: hidden }
+
+                //  Field 2: New password
+                text "NEW PASSWORD" { at: floor(sm_l + 26 * u + 0.5), floor(sm_t + 150 * u + 0.5); anchor: left center; size: 10.5; weight: 700; color: faint; family: "Space Grotesk" }
+                box { at: sm_cx, sm_t + 180 * u; size: sm_w - 52 * u, 40 * u; corner: 12 * u; color: ink; opacity: 7% }
+                box { at: sm_cx, sm_t + 180 * u; size: sm_w - 52 * u, 40 * u; corner: 12 * u; stroke: 1.3 * u; color: mint; opacity: if(lk_pw_new_box.hover > 0.1, 60%, 32%) }
+                zone box lk_pw_new_box { at: sm_cx, sm_t + 180 * u; size: sm_w - 52 * u, 40 * u; corner: 12 * u; cursor: text }
+                on press lk_pw_new_box { focus lk_pw_new }
+                input lk_pw_new { at: floor(sm_l + 40 * u + 0.5), floor(sm_t + 180 * u - 8 * u + 0.5); width: sm_w - 80 * u; size: 14 * u; color: ink; family: "Space Grotesk"; placeholder: "Enter new password"; secret: true; label: "New password"; agent: hidden }
+
+                //  Field 3: Confirm new password
+                text "CONFIRM NEW PASSWORD" { at: floor(sm_l + 26 * u + 0.5), floor(sm_t + 220 * u + 0.5); anchor: left center; size: 10.5; weight: 700; color: faint; family: "Space Grotesk" }
+                box { at: sm_cx, sm_t + 250 * u; size: sm_w - 52 * u, 40 * u; corner: 12 * u; color: ink; opacity: 7% }
+                box { at: sm_cx, sm_t + 250 * u; size: sm_w - 52 * u, 40 * u; corner: 12 * u; stroke: 1.3 * u; color: mint; opacity: if(lk_pw_cfm_box.hover > 0.1, 60%, 32%) }
+                zone box lk_pw_cfm_box { at: sm_cx, sm_t + 250 * u; size: sm_w - 52 * u, 40 * u; corner: 12 * u; cursor: text }
+                on press lk_pw_cfm_box { focus lk_pw_cfm }
+                input lk_pw_cfm { at: floor(sm_l + 40 * u + 0.5), floor(sm_t + 250 * u - 8 * u + 0.5); width: sm_w - 80 * u; size: 14 * u; color: ink; family: "Space Grotesk"; placeholder: "Retype new password"; secret: true; label: "Confirm new password"; agent: hidden }
+
+                //  Status / validation / error line
+                text lk_sec_msg { at: floor(sm_l + 26 * u + 0.5), floor(sm_t + 294 * u + 0.5); anchor: left center; size: 12; width: sm_w - 52 * u; lines: 2; color: if(lk_sec_err, #f87171, if(lk_sec_ok, mint, faint)); family: "Space Grotesk" }
+
+                //  Action buttons: Cancel + Update password
+                box { at: sm_cx - 98 * u, sm_t + 344 * u; size: 184 * u, 36 * u; corner: 18 * u; color: ink; opacity: 9% + 10% * lk_pw_cancel.hover }
+                text "Cancel" { at: floor(sm_cx - 98 * u + 0.5), floor(sm_t + 344 * u + 0.5); anchor: center; size: 13.5; weight: 600; color: ink; family: "Space Grotesk" }
+                zone box lk_pw_cancel { at: sm_cx - 98 * u, sm_t + 344 * u; size: 184 * u, 36 * u; corner: 18 * u; cursor: pointer; label: "Cancel password change"; active: lk_sec_mode == 1 }
+                on press lk_pw_cancel { emit lk_sec_close }
+
+                box { at: sm_cx + 98 * u, sm_t + 344 * u; size: 184 * u, 36 * u; corner: 18 * u; color: mint; opacity: if(lk_sec_busy, 34%, 84% + 16% * lk_pw_save.hover) }
+                text "Update password" { at: floor(sm_cx + 98 * u + 0.5), floor(sm_t + 344 * u + 0.5); anchor: center; size: 13.5; weight: 700; color: onmint; family: "Space Grotesk"; show: not lk_sec_busy }
+                text "Updating…" { at: floor(sm_cx + 98 * u + 0.5), floor(sm_t + 344 * u + 0.5); anchor: center; size: 13.5; weight: 700; color: onmint; family: "Space Grotesk"; show: lk_sec_busy }
+                zone box lk_pw_save { at: sm_cx + 98 * u, sm_t + 344 * u; size: 184 * u, 36 * u; corner: 18 * u; cursor: pointer; label: "Update account password"; active: lk_sec_mode == 1 and not lk_sec_busy }
+                on press lk_pw_save { emit lk_pw_submit }
+            }
+
+            //  ── Mode 2: Add fingerprint GUI ──────────────────────────────────────────────────────────────────────────────────
+            group {
+                show: lk_sec_mode == 2
+
+                text "Add fingerprint" { at: floor(sm_l + 26 * u + 0.5), floor(sm_t + 30 * u + 0.5); anchor: left center; size: 18; weight: 700; color: ink; family: "Space Grotesk" }
+                text lk_sec_sub { at: floor(sm_l + 26 * u + 0.5), floor(sm_t + 50 * u + 0.5); anchor: left center; size: 12.5; width: sm_w - 86 * u; lines: 1; color: faint; family: "Space Grotesk" }
+
+                //  Animated concentric fingerprint scanner badge
+                let fp_c = if(lk_sec_ok, mint, if(lk_sec_err or fp_state == 1, #f59e0b, if(fp_state == 2, mint, faint)))
+                let fp_pulse = if(lk_fp_scanning, 0.5 + 0.5 * sin(time * 320), 0)
+                ellipse { at: sm_cx, sm_t + 126 * u; radius: (44 + 10 * fp_pulse) * u; color: fp_c; opacity: (8% + 14% * fp_pulse) }
+                ellipse { at: sm_cx, sm_t + 126 * u; radius: 38 * u; stroke: 2 * u; color: fp_c; opacity: 30% + 40% * fp_pulse + 30% * lk_sec_ok }
+                ellipse { at: sm_cx, sm_t + 126 * u; radius: 28 * u; color: fp_c; opacity: 10% + 10% * lk_sec_ok }
+                //  Drawn fingerprint ridges (hidden once done to show crisp checkmark)
+                group {
+                    show: not lk_sec_ok
+                    path { at: sm_cx, sm_t + 126 * u; stroke: 1.9 * u; color: fp_c; opacity: 88%; move -14 * u, 4 * u; curve 14 * u, 4 * u via 0, -24 * u }
+                    path { at: sm_cx, sm_t + 128 * u; stroke: 1.9 * u; color: fp_c; opacity: 88%; move -9 * u, 6 * u; curve 9 * u, 6 * u via 0, -14 * u }
+                    path { at: sm_cx, sm_t + 130 * u; stroke: 1.9 * u; color: fp_c; opacity: 88%; move -4 * u, 7 * u; curve 4 * u, 7 * u via 0, -5 * u }
+                    path { at: sm_cx, sm_t + 132 * u; stroke: 1.9 * u; color: fp_c; opacity: 68%; move -10 * u, 11 * u; curve 2 * u, 13 * u via -5 * u, 16 * u }
+                }
+                //  Crisp checkmark on completion
+                path { at: sm_cx, sm_t + 126 * u; stroke: 3 * u; color: mint; show: lk_sec_ok; move -11 * u, 1 * u; line -3 * u, 9 * u; line 12 * u, -8 * u }
+
+                //  Live progress bar (always visible when sensor is ready)
+                box { at: sm_cx, sm_t + 190 * u; size: 280 * u, 8 * u; corner: 4 * u; color: ink; opacity: 10%; show: fp_state == 2 }
+                box { from: sm_cx - 140 * u, sm_t + 186 * u; size: max(8 * u, 280 * u * lk_fp_prog), 8 * u; corner: 4 * u; color: mint; show: fp_state == 2 and lk_fp_prog > 0.01 }
+
+                //  Status message
+                text lk_sec_msg { at: floor(sm_cx + 0.5), floor(sm_t + 218 * u + 0.5); anchor: center; align: center; size: 13; width: sm_w - 60 * u; lines: 2; color: if(lk_sec_err, #f87171, if(lk_sec_ok, mint, ink)); family: "Space Grotesk" }
+
+                //  Finger selector chips (only when sensor is ready)
+                group {
+                    show: fp_state == 2
+                    let fc_y = sm_t + 266 * u
+                    // Chip 0: R. Index
+                    box { at: sm_cx - 141 * u, fc_y; size: 88 * u, 28 * u; corner: 14 * u; color: if(lk_fp_finger_i == 0, mint, ink); opacity: if(lk_fp_finger_i == 0, 22%, 8% + 8% * lkf0.hover) }
+                    text "R. Index" { at: floor(sm_cx - 141 * u + 0.5), floor(fc_y + 0.5); anchor: center; size: 12; weight: 700; color: if(lk_fp_finger_i == 0, mint, ink); family: "Space Grotesk" }
+                    zone box lkf0 { at: sm_cx - 141 * u, fc_y; size: 88 * u, 28 * u; corner: 14 * u; cursor: pointer; active: lk_sec_mode == 2 and fp_state == 2 and not lk_fp_scanning }
+                    on press lkf0 { emit lk_fp_finger_set(0) }
+                    // Chip 1: R. Thumb
+                    box { at: sm_cx - 47 * u, fc_y; size: 88 * u, 28 * u; corner: 14 * u; color: if(lk_fp_finger_i == 1, mint, ink); opacity: if(lk_fp_finger_i == 1, 22%, 8% + 8% * lkf1.hover) }
+                    text "R. Thumb" { at: floor(sm_cx - 47 * u + 0.5), floor(fc_y + 0.5); anchor: center; size: 12; weight: 700; color: if(lk_fp_finger_i == 1, mint, ink); family: "Space Grotesk" }
+                    zone box lkf1 { at: sm_cx - 47 * u, fc_y; size: 88 * u, 28 * u; corner: 14 * u; cursor: pointer; active: lk_sec_mode == 2 and fp_state == 2 and not lk_fp_scanning }
+                    on press lkf1 { emit lk_fp_finger_set(1) }
+                    // Chip 2: L. Index
+                    box { at: sm_cx + 47 * u, fc_y; size: 88 * u, 28 * u; corner: 14 * u; color: if(lk_fp_finger_i == 2, mint, ink); opacity: if(lk_fp_finger_i == 2, 22%, 8% + 8% * lkf2.hover) }
+                    text "L. Index" { at: floor(sm_cx + 47 * u + 0.5), floor(fc_y + 0.5); anchor: center; size: 12; weight: 700; color: if(lk_fp_finger_i == 2, mint, ink); family: "Space Grotesk" }
+                    zone box lkf2 { at: sm_cx + 47 * u, fc_y; size: 88 * u, 28 * u; corner: 14 * u; cursor: pointer; active: lk_sec_mode == 2 and fp_state == 2 and not lk_fp_scanning }
+                    on press lkf2 { emit lk_fp_finger_set(2) }
+                    // Chip 3: L. Thumb
+                    box { at: sm_cx + 141 * u, fc_y; size: 88 * u, 28 * u; corner: 14 * u; color: if(lk_fp_finger_i == 3, mint, ink); opacity: if(lk_fp_finger_i == 3, 22%, 8% + 8% * lkf3.hover) }
+                    text "L. Thumb" { at: floor(sm_cx + 141 * u + 0.5), floor(fc_y + 0.5); anchor: center; size: 12; weight: 700; color: if(lk_fp_finger_i == 3, mint, ink); family: "Space Grotesk" }
+                    zone box lkf3 { at: sm_cx + 141 * u, fc_y; size: 88 * u, 28 * u; corner: 14 * u; cursor: pointer; active: lk_sec_mode == 2 and fp_state == 2 and not lk_fp_scanning }
+                    on press lkf3 { emit lk_fp_finger_set(3) }
+                }
+
+                //  Action buttons
+                box { at: sm_cx - 98 * u, sm_t + 322 * u; size: 184 * u, 36 * u; corner: 18 * u; color: ink; opacity: 9% + 10% * lk_fp_cls.hover }
+                text "Close" { at: floor(sm_cx - 98 * u + 0.5), floor(sm_t + 322 * u + 0.5); anchor: center; size: 13.5; weight: 600; color: ink; family: "Space Grotesk"; show: not lk_fp_scanning }
+                text "Cancel scan" { at: floor(sm_cx - 98 * u + 0.5), floor(sm_t + 322 * u + 0.5); anchor: center; size: 13.5; weight: 600; color: ink; family: "Space Grotesk"; show: lk_fp_scanning }
+                zone box lk_fp_cls { at: sm_cx - 98 * u, sm_t + 322 * u; size: 184 * u, 36 * u; corner: 18 * u; cursor: pointer; active: lk_sec_mode == 2 }
+                on press lk_fp_cls { emit lk_sec_close }
+
+                //  Right button: Start scan (ready) OR Check sensor (not ready)
+                box { at: sm_cx + 98 * u, sm_t + 322 * u; size: 184 * u, 36 * u; corner: 18 * u; color: mint; opacity: if(fp_state == 2 and lk_fp_scanning, 34%, 84% + 16% * lk_fp_go.hover) }
+                text "Start scan" { at: floor(sm_cx + 98 * u + 0.5), floor(sm_t + 322 * u + 0.5); anchor: center; size: 13.5; weight: 700; color: onmint; family: "Space Grotesk"; show: fp_state == 2 and not lk_fp_scanning and not lk_sec_ok }
+                text "Scanning…" { at: floor(sm_cx + 98 * u + 0.5), floor(sm_t + 322 * u + 0.5); anchor: center; size: 13.5; weight: 700; color: onmint; family: "Space Grotesk"; show: fp_state == 2 and lk_fp_scanning }
+                text "Done" { at: floor(sm_cx + 98 * u + 0.5), floor(sm_t + 322 * u + 0.5); anchor: center; size: 13.5; weight: 700; color: onmint; family: "Space Grotesk"; show: fp_state == 2 and lk_sec_ok }
+                text "Check sensor" { at: floor(sm_cx + 98 * u + 0.5), floor(sm_t + 322 * u + 0.5); anchor: center; size: 13.5; weight: 700; color: onmint; family: "Space Grotesk"; show: fp_state != 2 }
+                zone box lk_fp_go { at: sm_cx + 98 * u, sm_t + 322 * u; size: 184 * u, 36 * u; corner: 18 * u; cursor: pointer; active: lk_sec_mode == 2 and not lk_fp_scanning }
+                on press lk_fp_go { emit lk_fp_start }
+            }
+        }
+    }
+}

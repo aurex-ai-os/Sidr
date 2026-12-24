@@ -119,25 +119,185 @@ return function(key, with_dirs)
     on("fp_refresh", fp_refresh)
     text.fp_title = "Password & Fingerprint"
     text.fp_hint = "Change your account password or add a fingerprint for unlock."
-    on("lk_passwd", function()
-        text.fp_msg = "Opening password terminal…"
-        run("sidr-fprint", { "passwd" }, function(_, code)
-            if code ~= 0 then text.fp_msg = "Could not open a terminal for passwd" return end
-            after(2500, function() text.fp_msg = "" end)
-        end)
-    end)
-    on("fp_enroll", function()
+    local FINGERS = { "right-index-finger", "right-thumb", "left-index-finger", "left-thumb" }
+    local fp_proc = nil
+    local function json_esc(s)
+        return (tostring(s or ""):gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n"):gsub("\r", "\\r"):gsub("\t", "\\t"))
+    end
+    local function stop_fp()
+        if fp_proc then kill(fp_proc, "term"); fp_proc = nil end
+        fact.lk_fp_scanning = false
+    end
+    local function clear_pw()
+        text.lk_pw_cur = ""
+        text.lk_pw_new = ""
+        text.lk_pw_cfm = ""
+    end
+    local function open_fp_modal()
+        stop_fp()
+        fact.lk_sec_ok = false
+        fact.lk_sec_err = false
+        fact.lk_sec_busy = false
+        fact.lk_fp_step = 0
+        fact.lk_fp_prog_t = 0
+        fact.lk_sec_mode = 2
         if fact.fp_state == 2 then
-            text.fp_msg = "Opening fingerprint enrollment terminal…"
-            run("sidr-fprint", { "enroll" }, function(_, code)
-                if code ~= 0 then text.fp_msg = "Could not start fprintd-enroll" return end
-                after(4000, function() text.fp_msg = ""; fp_refresh() end)
-            end)
+            text.lk_sec_sub = "Choose a finger and press Start scan"
+            text.lk_sec_msg = "Ready to enroll on your fingerprint sensor."
         elseif fact.fp_state == 1 then
-            text.fp_msg = "Sensor found — install driver or start fprintd first (see hint above)"
+            text.lk_sec_sub = "Driver or service setup needed"
+            text.lk_sec_msg = text.fp_hint ~= "" and text.fp_hint or "Sensor found, but fprintd driver is missing."
         else
-            text.fp_msg = "No fingerprint sensor detected on USB or SPI buses"
+            text.lk_sec_sub = "Hardware check"
+            text.lk_sec_msg = "No fingerprint sensor detected on USB or SPI buses."
         end
+        fp_refresh()
+    end
+    on("lk_sec_close", function()
+        stop_fp()
+        clear_pw()
+        fact.lk_sec_busy = false
+        fact.lk_sec_ok = false
+        fact.lk_sec_err = false
+        text.lk_sec_msg = ""
+        fact.lk_sec_mode = 0
+    end)
+    on("lk_passwd", function()
+        stop_fp()
+        clear_pw()
+        fact.lk_sec_busy = false
+        fact.lk_sec_ok = false
+        fact.lk_sec_err = false
+        text.lk_sec_msg = ""
+        fact.lk_sec_mode = 1
+    end)
+    on("lk_pw_submit", function()
+        if fact.lk_sec_busy then return end
+        local cur = text.lk_pw_cur or ""
+        local nw = text.lk_pw_new or ""
+        local cf = text.lk_pw_cfm or ""
+        fact.lk_sec_ok = false
+        fact.lk_sec_err = false
+        if cur == "" then
+            fact.lk_sec_err = true
+            text.lk_sec_msg = "Please enter your current password."
+            return
+        end
+        if #nw < 4 then
+            fact.lk_sec_err = true
+            text.lk_sec_msg = "New password must be at least 4 characters."
+            return
+        end
+        if nw ~= cf then
+            fact.lk_sec_err = true
+            text.lk_sec_msg = "New passwords do not match."
+            return
+        end
+        fact.lk_sec_busy = true
+        text.lk_sec_msg = "Updating password…"
+        local payload = '{"current":"' .. json_esc(cur) .. '","new":"' .. json_esc(nw) .. '"}'
+        local last = nil
+        spawn("sidr-fprint", { "passwd-gui" },
+            function(line)
+                if line and line:match("{") then last = line end
+            end,
+            function(code)
+                fact.lk_sec_busy = false
+                local ok = (last and last:match('"ok"%s*:%s*true') ~= nil) or (code == 0 and not last)
+                local msg = last and (last:match('"msg"%s*:%s*"([^"]*)"') or ""):gsub('\\"', '"') or ""
+                if ok then
+                    clear_pw()
+                    fact.lk_sec_ok = true
+                    fact.lk_sec_err = false
+                    text.lk_sec_msg = msg ~= "" and msg or "Password updated successfully."
+                    text.fp_msg = "Password updated"
+                    after(1600, function()
+                        if fact.lk_sec_mode == 1 and fact.lk_sec_ok then
+                            fact.lk_sec_mode = 0
+                            fact.lk_sec_ok = false
+                            text.lk_sec_msg = ""
+                        end
+                    end)
+                else
+                    text.lk_pw_cur = ""
+                    fact.lk_sec_err = true
+                    text.lk_sec_msg = msg ~= "" and msg or "Could not update password."
+                end
+            end,
+            { input = payload })
+    end)
+    on("fp_enroll", open_fp_modal)
+    on("lk_fp_finger_set", function(i)
+        local idx = tonumber(i) or 0
+        if idx >= 0 and idx <= 3 then fact.lk_fp_finger_i = idx end
+    end)
+    on("lk_fp_start", function()
+        if fact.lk_fp_scanning then return end
+        if fact.fp_state ~= 2 then
+            text.lk_sec_msg = "Checking USB, SPI, and fprintd…"
+            fact.lk_sec_err = false
+            fp_refresh()
+            after(900, function()
+                if fact.lk_sec_mode == 2 then
+                    if fact.fp_state == 2 then
+                        text.lk_sec_sub = "Choose a finger and press Start scan"
+                        text.lk_sec_msg = "Sensor ready! Press Start scan."
+                    elseif fact.fp_state == 1 then
+                        text.lk_sec_sub = "Driver or service setup needed"
+                        text.lk_sec_msg = text.fp_hint ~= "" and text.fp_hint or "Sensor found, but fprintd driver is missing."
+                    else
+                        text.lk_sec_sub = "Hardware check"
+                        text.lk_sec_msg = "No fingerprint sensor detected on USB or SPI buses."
+                    end
+                end
+            end)
+            return
+        end
+        if fact.lk_sec_ok then
+            fact.lk_sec_mode = 0
+            fact.lk_sec_ok = false
+            return
+        end
+        stop_fp()
+        fact.lk_sec_ok = false
+        fact.lk_sec_err = false
+        fact.lk_fp_step = 0
+        fact.lk_fp_prog_t = 0.08
+        fact.lk_fp_scanning = true
+        local fi = (tonumber(fact.lk_fp_finger_i) or 0) + 1
+        local finger = FINGERS[fi] or "right-index-finger"
+        text.lk_sec_sub = "Enrolling " .. finger:gsub("%-", " ")
+        text.lk_sec_msg = "Place your finger gently on the sensor…"
+        local mine
+        mine = spawn("sidr-fprint", { "enroll-gui", finger },
+            function(line)
+                if fp_proc ~= mine or not line then return end
+                local st = line:match('"stage"%s*:%s*"([^"]*)"')
+                local pct = tonumber(line:match('"progress"%s*:%s*(%d+)'))
+                local step = tonumber(line:match('"step"%s*:%s*(%d+)'))
+                local msg = (line:match('"msg"%s*:%s*"([^"]*)"') or ""):gsub('\\"', '"')
+                if pct then fact.lk_fp_prog_t = math.min(1, math.max(0, pct / 100)) end
+                if step then fact.lk_fp_step = step end
+                if msg ~= "" then text.lk_sec_msg = msg end
+                if st == "done" then
+                    fact.lk_sec_ok = true
+                    fact.lk_sec_err = false
+                    fact.lk_fp_prog_t = 1
+                    fact.lk_fp_scanning = false
+                    text.fp_msg = "Fingerprint enrolled"
+                    fp_refresh()
+                elseif st == "error" then
+                    fact.lk_sec_err = true
+                    fact.lk_fp_scanning = false
+                end
+            end,
+            function()
+                if fp_proc == mine then
+                    fp_proc = nil
+                    fact.lk_fp_scanning = false
+                end
+            end)
+        fp_proc = mine
     end)
     on("fp_pam_apply", function()
         text.fp_msg = "Waiting for authentication…"
