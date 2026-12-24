@@ -376,7 +376,11 @@ scene Snap {
     let iy1 = iy0 + fo_h * H * vs
     //  The whole screen: the picture shrinks to leave room under it for the bar (the margin above, and 130 below its edge), centred, and is the selection
     //  already. Only the picture itself can be cropped then: the drag and the handles stay inside it (vx, vy, vs).
-    on change full while full == 1 { vs = (H - 166) / H; vx = (W - W * (H - 166) / H) / 2; vy = 36; sx = vx + fo_x * W * vs; sy = 36 + fo_y * H * vs; sw = fo_w * W * vs; sh = fo_h * H * vs; scrw = W; phase = 2 }
+    //  Guard against W == 0 / H == 0 on the first frame (when SNAP_FULL=1 fires before screen.width/height arrive):
+    //  dividing by 0 produced vs=-inf, vx=inf, sx/sy/sh=NaN and froze the compositor overlay with corrupted bars.
+    on change full while full == 1 and W > 0 and H > 0 { vs = clamp((H - 166) / max(1, H), 0.1, 1); vx = (W - W * clamp((H - 166) / max(1, H), 0.1, 1)) / 2; vy = 36; sx = vx + fo_x * W * vs; sy = 36 + fo_y * H * vs; sw = fo_w * W * vs; sh = fo_h * H * vs; scrw = W; phase = 2 }
+    on change screen.width while full == 1 and W > 0 and H > 0 and phase < 2 { vs = clamp((H - 166) / max(1, H), 0.1, 1); vx = (W - W * clamp((H - 166) / max(1, H), 0.1, 1)) / 2; vy = 36; sx = vx + fo_x * W * vs; sy = 36 + fo_y * H * vs; sw = fo_w * W * vs; sh = fo_h * H * vs; scrw = W; phase = 2 }
+    on change screen.height while full == 1 and W > 0 and H > 0 and phase < 2 { vs = clamp((H - 166) / max(1, H), 0.1, 1); vx = (W - W * clamp((H - 166) / max(1, H), 0.1, 1)) / 2; vy = 36; sx = vx + fo_x * W * vs; sy = 36 + fo_y * H * vs; sw = fo_w * W * vs; sh = fo_h * H * vs; scrw = W; phase = 2 }
 
     //  ── Windows ─────────────────────────────────────────────────────────────────────────────────────────────────
     //  Over the bare screen, under the selection and its handles: a press here begins a selection as on the bare screen (the drag then goes to
