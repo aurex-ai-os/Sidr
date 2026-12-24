@@ -1,0 +1,26 @@
+#!/bin/sh
+# Opens Vetris, Sidr's falling-block game (vetris/vetris.plm): what its entry among the desktop's programs runs (vetris/integrate.sh writes it, so the
+# launcher lists it). One game at a time: with one already open, nothing more is started.
+#
+# The look and the glass are asked of Sidr by the scene itself; VETRIS_LOOK=0..6 names a look instead (0 Glass, 1 Retro, 2 UwU, 3 Cyber, 4 Milk,
+# 5 Paper, 6 Doodle).
+here=$(dirname "$(readlink -f "$0")")
+shell=$(cd "$here/.." && pwd)
+scene="$shell/vetris/vetris.plm"
+export PATH="$HOME/.local/bin:$PATH"
+[ -f "$scene" ] && command -v pleamar > /dev/null 2>&1 || exit 1
+pleamar --say vetris hello > /dev/null 2>&1 && exit 0
+
+# The language: the session's, unless the shell's data folder names another (bin/sidr-lang), as for every scene of the shell.
+lang=$("$here/sidr-lang" 2> /dev/null) && [ -n "$lang" ] && export LC_MESSAGES="$lang"
+
+# The typeface: the one the shell is drawn in now (its FONTCONFIG_FILE, as bin/sidr-view does); without the shell running, what bin/sidr-fonts makes of the settings.
+unset FONTCONFIG_FILE
+sp=$(pgrep -f "pleamar --scene $shell/sidr.plm" | head -n 1)
+if [ -n "$sp" ] && [ -r "/proc/$sp/environ" ]; then
+    fc=$(tr '\0' '\n' < "/proc/$sp/environ" | sed -n 's/^FONTCONFIG_FILE=//p' | head -n 1)
+    [ -n "$fc" ] && [ -f "$fc" ] && export FONTCONFIG_FILE="$fc"
+else
+    fc=$("$shell/bin/sidr-fonts" "${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/sidr" 2> /dev/null) && [ -n "$fc" ] && export FONTCONFIG_FILE="$fc"
+fi
+setsid pleamar --scene "$scene" --no-hud > /dev/null 2>&1 &

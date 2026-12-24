@@ -11,7 +11,7 @@ part Wallpaper {
             //  The same keys, for while the walk holds the keyboard: a page down and a page up.
             on scroll_down while panel == settings and set_page == pg_wall and scroll_pick != 0 { wp_scroll_to = clamp(wp_scroll_to + 320, 0, max(0, wp.h - set.h)) }
             on scroll_up while panel == settings and set_page == pg_wall and scroll_pick != 0 { wp_scroll_to = clamp(wp_scroll_to - 320, 0, max(0, wp.h - set.h)) }
-            //  The strength number is also a field: leaving Settings, changing page or Escape closes it (vitreus.luau).
+            //  The strength number is also a field: leaving Settings, changing page or Escape closes it (sidr.luau).
             on change panel while panel != settings { wp_num_edit = 0; emit wp_num_close }
             on change set_page while set_page != pg_wall { wp_num_edit = 0; emit wp_num_close }
             on key Escape while wp_num_edit > 0.5 { wp_num_edit = 0; emit wp_num_close }
@@ -313,7 +313,7 @@ part Wallpaper {
                 on press wp_undo_hit { emit wp_undo_do }
             }
             //  Card eight: the Wallhaven account (logic/wallhaven.luau). Which ratings searches ask for (NSFW needs the key), the username and API key, and Sync, which
-            //  downloads every picture in the account's collections that the wallpaper folder lacks (bin/vitreus-wallhaven --sync). The key is never shown once saved.
+            //  downloads every picture in the account's collections that the wallpaper folder lacks (bin/sidr-wallhaven --sync). The key is never shown once saved.
             let wa.t = sby + 1005.75 * pu
             body { color: mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k); opacity: (obs) * (1 - dd_k); border: 2.4 * pu * dd_k, ink; shadow: 0, 2 * pu, 7 * pu, 40% * (1 - dd_k), #000000; show: obs > 0.004; box { at: spx + 219 * pw, sby + 1106.25 * pu; size: 438 * pw, 201 * pu; corner: 14 * pu } }
             DdCard(spx + 219 * pw, sby + 1106.25 * pu, 438 * pw, 201 * pu, 1187.5, mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k), (obs) * dd_k, pu) { show: dd_k > 0.004 and (obs > 0.004) }      // Doodle: the hand-drawn card
@@ -408,7 +408,7 @@ part Wallpaper {
                 on press wh_dd_r5 { emit wh_sort_set(5); wh_dd = false }
             }
             //  One field for the strength row: a hidden copy of the same words is measured and the field is placed so its text ends
-            //  at the column's right edge (vitreus.luau keeps it). It sits outside the dimmed group above, so the field is never
+            //  at the column's right edge (sidr.luau keeps it). It sits outside the dimmed group above, so the field is never
             //  dimmed, whatever the parallax switch reads.
             measure wp_num_mw
             group {

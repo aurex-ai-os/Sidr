@@ -21,7 +21,7 @@ import zipfile
 import zlib
 from pathlib import Path
 
-DATA_DIR = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local/share")) / "pleamar/vitreus"
+DATA_DIR = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local/share")) / "pleamar/sidr"
 ICONS_DIR = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local/share")) / "icons"
 STATE_FILE = DATA_DIR / "cursor.json"
 BACKUP_FILE = DATA_DIR / "cursor-backup.json"
@@ -213,7 +213,7 @@ def load_theme():
             (158, 206, 106), (224, 175, 104), (247, 118, 142),
         ],
     }
-    pal_plm = Path.home() / ".config/pleamar/shells/vitreus/palette.plm"
+    pal_plm = Path.home() / ".config/pleamar/shells/sidr/palette.plm"
     try:
         txt = pal_plm.read_text()
         found = dict(re.findall(r"^\s*let\s+(\w+)\s*=\s*(#[0-9a-fA-F]{6})\b", txt, re.M))

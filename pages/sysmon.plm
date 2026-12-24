@@ -1,5 +1,5 @@
 part Sysmon {
-        //  ── System monitor page: BEGIN (generated; see bin/vitreus-sysmon) ──
+        //  ── System monitor page: BEGIN (generated; see bin/sidr-sysmon) ──
         //  The page scrolls like Display's: a clipped viewport as tall as the Wallpaper page, the content moved up by `sm.off`, and the wheel
         //  caught by the zone under it. Nothing on it is pressed, so nothing has to be kept from a click when it is out of sight.
         group {

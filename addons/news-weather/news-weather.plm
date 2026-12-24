@@ -1,16 +1,16 @@
 language 0.1
-// vitreus-fonts: lean   (draws only in "Space Grotesk" + fallback icons)
+// sidr-fonts: lean   (draws only in "Space Grotesk" + fallback icons)
 import "addon-palette.plm"
 import "addon-theme.plm"                          // the theme's own pieces (PThumb: see STYLE.md, "Themes")
 import "addon-pencil.plm"                         // the shell's pencil: PRound and the rest (STYLE.md)
-import "pencil-glyphs.plm"                        // the shell's icons in pencil (GWeather, GRetry, GClose…): a copy of Vitreus's own
+import "pencil-glyphs.plm"                        // the shell's icons in pencil (GWeather, GRetry, GClose…): a copy of Sidr's own
 
 //  The News & Weather drawer, as an add-on: a panel out of the add-on pill with two tabs. News is an RSS/Atom reader (source chips, thumbnails, read and
 //  unread, a feed manager); Weather is an Open-Meteo forecast with 48 hours of graphs, 16 days as range bars and saved places. The design and most of the
-//  drawing are jaslrobinson's (Vitreus issue #22), moved from the shell onto the add-on system: this scene draws below the shell's title bar, in the
-//  rectangle Vitreus gives it (`slot_*`), and news-weather.luau does the fetching with `vitreus-feedfetch` and `curl`.
+//  drawing are jaslrobinson's (Sidr issue #22), moved from the shell onto the add-on system: this scene draws below the shell's title bar, in the
+//  rectangle Sidr gives it (`slot_*`), and news-weather.luau does the fetching with `sidr-feedfetch` and `curl`.
 //
-//  Feeds and places are typed, in fields the shell takes the keys for (this scene never asks for the keyboard: see `axf_on` in Vitreus): the feed manager's
+//  Feeds and places are typed, in fields the shell takes the keys for (this scene never asks for the keyboard: see `axf_on` in Sidr): the feed manager's
 //  field narrows the popular feeds as it is written and finds the feed of an address or `r/subreddit`, the place field looks places up (Ctrl+V pastes into
 //  either, as in every field the shell types). Drawn in the shell's pencil (addon-pencil.plm, pencil-glyphs.plm): a piece rests unless it is in use or under
 //  the pointer, and holds still on Proxy. One monitor; no notch to carry an unread dot.
@@ -45,7 +45,7 @@ scene NewsWeather {
 
     permissions {
         services: "files", "files.write"
-        run: "vitreus-feedfetch", "curl", "cat", "xdg-open", "pleamar"
+        run: "sidr-feedfetch", "curl", "cat", "xdg-open", "pleamar"
     }
 
     fact pal_ink_r = 0.9608
@@ -125,7 +125,7 @@ scene NewsWeather {
     on change here while here > 0.5 { tail: 1 ~0ms }
     on change here while here < 0.5 { tail: 0 ~340ms }
     every 250ms while here < 0.5 and en1 < 0.004 and tail > 0.004 { tail: 0 ~340ms }
-    //  Where the content is: it glides to `slot_x`, `slot_y` on the glass's own spring (Vitreus's `ax_sp`), so it moves with the panel as it is pulled, and is put
+    //  Where the content is: it glides to `slot_x`, `slot_y` on the glass's own spring (Sidr's `ax_sp`), so it moves with the panel as it is pulled, and is put
     //  there at once while it is not drawn yet (the panel opening, or a resize).
     spring ax_sp = 415, 24
     prop slx = 0 ~ax_sp

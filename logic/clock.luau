@@ -83,7 +83,7 @@ return function()
     end
     local function refresh_cv() read_cv_mons() end
     read_cv_mons()
-    -- (`ui_gen`, vitreus.plm: the panel or the page changed, whoever changed it; `fact:set_page` is not told of a page the logic opened, nor of Settings opened again on the same page)
+    -- (`ui_gen`, sidr.plm: the panel or the page changed, whoever changed it; `fact:set_page` is not told of a page the logic opened, nor of Settings opened again on the same page)
     on("fact:ui_gen", function() if fact.panel == "settings" and fact.set_page == "pg_clock" then refresh(); refresh_sy(); refresh_su(); refresh_cv() end end)
     -- The settings open again on the page they were left on, and the desktop editor can switch the widgets while it is showing: the page
     -- asks again when the panel opens, and while it is in view it asks (only whether they are on) every couple of seconds.
@@ -101,7 +101,7 @@ return function()
         -- clock on top of the first whenever the page had not read the first yet (a reload, a page left open).
         say("fact shown " .. tostring(b), function(_, code)
             if code ~= 0 and b then
-                exec_on_desktop('vitreus-keep "${XDG_CONFIG_HOME:-$HOME/.config}/pleamar/shells/vitreus/desktopclock/desktopclock.plm"')
+                exec_on_desktop('sidr-keep "${XDG_CONFIG_HOME:-$HOME/.config}/pleamar/shells/sidr/desktopclock/desktopclock.plm"')
                 -- (told to show, as the system monitor is: a clock saved as hidden started hidden, and the switch flipped back off)
                 after(2500, function() say("fact shown true"); refresh() end)
             else
@@ -132,7 +132,7 @@ return function()
         fact.sy_on = b
         say_sy("fact shown " .. tostring(b), function(_, code)
             if code ~= 0 and b then
-                exec_on_desktop('vitreus-keep "${XDG_CONFIG_HOME:-$HOME/.config}/pleamar/shells/vitreus/desktopsysmon/desktopsysmon.plm"')
+                exec_on_desktop('sidr-keep "${XDG_CONFIG_HOME:-$HOME/.config}/pleamar/shells/sidr/desktopsysmon/desktopsysmon.plm"')
                 after(2500, function() say_sy("fact shown true"); refresh_sy() end)
             else
                 refresh_sy()
@@ -156,7 +156,7 @@ return function()
         fact.su_on = b
         say_su("fact shown " .. tostring(b), function(_, code)
             if code ~= 0 and b then
-                exec_on_desktop('vitreus-keep "${XDG_CONFIG_HOME:-$HOME/.config}/pleamar/shells/vitreus/desktopsun/desktopsun.plm"')
+                exec_on_desktop('sidr-keep "${XDG_CONFIG_HOME:-$HOME/.config}/pleamar/shells/sidr/desktopsun/desktopsun.plm"')
                 scene_say_when_up("desktopsun", { "fact shown true" })       -- (asked until it answers, not after a fixed wait)
                 after(3000, refresh_su)
             else

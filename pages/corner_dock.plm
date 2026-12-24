@@ -1,8 +1,8 @@
 part CornerDock {
-    //  The corner dock's icons (the glass is in bar_shapes.plm, `cdk.*` in vitreus.plm): one row along the screen's horizontal edge (down a side strip, one column along the vertical one), drawn upright where the mirror
+    //  The corner dock's icons (the glass is in bar_shapes.plm, `cdk.*` in sidr.plm): one row along the screen's horizontal edge (down a side strip, one column along the vertical one), drawn upright where the mirror
     //  image of the glass falls on the right and the bottom (`rt`, `bt`). The zone under them is the pill itself, so it can be taken hold of by what is between the icons.
     follow dk_lv = if(cdk_bg.hover > 0.01 or adk_bg.hover > 0.01 or cdk_down > 0.5 or adk_down > 0.5 or cdk_drag > 0.5 or adk_drag > 0.5 or (cdk_ga > 0.002 and cdk_ga < 0.998) or (adk_ga > 0.002 and adk_ga < 0.998), 1, 0)
-    //  The dock's bulge (`cdb_*`, vitreus.plm; the glass is in bar_shapes.plm): slivers along the pill, under its own zone and its icons, that say where along it the pointer is.
+    //  The dock's bulge (`cdb_*`, sidr.plm; the glass is in bar_shapes.plm): slivers along the pill, under its own zone and its icons, that say where along it the pointer is.
     //  Every one's leaving is before any one's entering: going from one to the next is both in the same frame, and the rule declared last is the one that counts.
     repeat i in 0..10 {
         zone box cdk_bz.$i { at: cdk.rcx + (1 - lm) * ((i + 0.5) * mix(cdk.W, cdk.H, lm) / 10 - mix(cdk.W, cdk.H, lm) / 2), cdk.rcy + lm * ((i + 0.5) * mix(cdk.W, cdk.H, lm) / 10 - mix(cdk.W, cdk.H, lm) / 2); size: mix(mix(cdk.W, cdk.H, lm) / 10, cdk.W, lm), mix(cdk.H, mix(cdk.W, cdk.H, lm) / 10, lm); active: cdk.g > 0.6 and bar_bulge }

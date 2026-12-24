@@ -50,7 +50,7 @@ return function()
             if capacity <= l[1] then
                 if l[1] < alerted then
                     alerted = l[1]
-                    run("notify-send", { "-u", l[3], "-a", "Vitreus", l[2], capacity .. "% left. Plug in the charger." }, function() end)
+                    run("notify-send", { "-u", l[3], "-a", "Sidr", l[2], capacity .. "% left. Plug in the charger." }, function() end)
                 end
                 return
             end

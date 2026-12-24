@@ -1,6 +1,6 @@
 -- Settings > Network > Skip the VPN (pages/vpn.plm): sites and apps whose traffic goes out the ordinary connection while a VPN is up.
 --
--- The routing is root's and lives in bin/vitreus-vpn-split and bin/vitreus-vpn-split-daemon: a one-time setup (Set up, which asks the password)
+-- The routing is root's and lives in bin/sidr-vpn-split and bin/sidr-vpn-split-daemon: a one-time setup (Set up, which asks the password)
 -- installs root-owned copies that load the list each time it is saved and whenever a VPN or the network comes or goes. The daemon moves a listed
 -- app's programs out of the VPN the moment they start, however they were started, and follows a listed site's addresses (and the names under it)
 -- as name servers give them. This only writes the list, the data file vpn-split.conf, one entry a line:
@@ -38,7 +38,7 @@ return function()
         end
     end
     local function save()
-        local out = { "# Vitreus: sites and apps that skip the VPN (Settings > Network). Written by the shell.", "on " .. (S.on and "1" or "0") }
+        local out = { "# Sidr: sites and apps that skip the VPN (Settings > Network). Written by the shell.", "on " .. (S.on and "1" or "0") }
         for _, it in ipairs(S.items) do
             if it.app then out[#out + 1] = "app " .. word(it.key) .. " " .. (it.names or "")
             else out[#out + 1] = "site " .. it.key end
@@ -94,7 +94,7 @@ return function()
     end
 
     local function status()
-        run("vitreus-vpn-split", { "status" }, function(out, code)
+        run("sidr-vpn-split", { "status" }, function(out, code)
             if code ~= 0 and (out or "") == "" then S.ready = 0; render(); return end
             local f = {}
             for k, v in (out or ""):gmatch("(%w+)=([^\n]*)") do f[k] = v end
@@ -223,7 +223,7 @@ return function()
         busy(true)
         local was = S.ready
         say(tr("Setting up: type your password in the box that opens"))
-        run("vitreus-vpn-split", { "setup" }, function(out, code)
+        run("sidr-vpn-split", { "setup" }, function(out, code)
             busy(false)
             if code == 126 then say(tr("Not set up: the password was cancelled"), 5000)
             elseif code == 127 then say(tr("Not set up: the password was not accepted, or no password box could open"), 6000)
@@ -245,7 +245,7 @@ return function()
         render()
     end)
 
-    -- (`ui_gen`, vitreus.plm: the panel or the page changed, whoever changed it; `fact:set_page` is not told of a page the logic opened, nor of Settings opened again on the same page)
+    -- (`ui_gen`, sidr.plm: the panel or the page changed, whoever changed it; `fact:set_page` is not told of a page the logic opened, nor of Settings opened again on the same page)
     on("fact:ui_gen", function() if fact.panel == "settings" and fact.set_page == "pg_vpn" then load(); status() end end)
     -- The settings open again on the page they were left on, which is no change of page: the line is asked again when the panel opens too,
     -- and when the network says something changed while the page shows (a VPN connected: the rules follow it a moment later).

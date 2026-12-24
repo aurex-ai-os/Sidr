@@ -1,6 +1,6 @@
-# Working on Vitreus
+# Working on Sidr
 
-Vitreus is a pleamar shell: `vitreus.plm` (the scene) and `vitreus.luau` (its logic), with `pages/*.plm` and `logic/*.luau` beside them. Run `pleamar --check vitreus.plm` after every edit
+Sidr is a pleamar shell: `sidr.plm` (the scene) and `sidr.luau` (its logic), with `pages/*.plm` and `logic/*.luau` beside them. Run `pleamar --check sidr.plm` after every edit
 to a scene (`pleamar --docs reference` has the language; never guess a keyword).
 
 ## Test in the rig, not on the desktop in use
@@ -13,7 +13,7 @@ It has no Hyprland: gaps, borders, the Hyprland page and glass blur cannot be se
 ## Every commit passes dev/verify
 
 Nothing lands on main (a commit of ours, or a pull request merged) until `dev/verify` passes for it: `dev/verify` for this checkout's HEAD (`--dirty` with uncommitted edits),
-`dev/verify 71 72` for pull requests, merged onto origin/main in that order. It tests against **origin/main** and **pleamar's own `main`** (built into ~/.cache/vitreus-verify),
+`dev/verify 71 72` for pull requests, merged onto origin/main in that order. It tests against **origin/main** and **pleamar's own `main`** (built into ~/.cache/sidr-verify),
 never the experimental pleamar that may be installed in ~/.local/bin, and the shell must survive a **full restart** (compositor, shell and every scene stopped and started
 again on the data the first run left). It runs in its own process namespace, so the shell's `pkill -f` patterns cannot reach the desktop in use. Read its header for the stages.
 
@@ -24,15 +24,15 @@ type scale. Read it before adding a page or a setting. A pill is only ever a ver
 
 ## Gotchas
 
-- **A handler reads shared globals as they were when it was made.** A `logic/*.luau` module's `on(...)` handler reading a global table made in `vitreus.luau` (e.g. `dock_fx.enabled`) gets
+- **A handler reads shared globals as they were when it was made.** A `logic/*.luau` module's `on(...)` handler reading a global table made in `sidr.luau` (e.g. `dock_fx.enabled`) gets
   the old value, while writes reach the real table. Keep state in a local of the module and only write to the shared table. (This made the dock-room switch stick, and left a stale flag.)
 - **A fact the logic sets does not fire `on("fact:...")`.** Only the scene (a rule) or an outside `--say` does: call the function directly.
 - **Saving a scene and its logic one after the other can leave the old logic running** (`the previous one stays as it was`) while the scene has reloaded and cleared its models (the add-on
   pill goes empty). After editing both, `touch` a logic file, or save the logic file last, and check the log.
 - **A layer surface that reserves room (`reserve:`) shrinks the shell's own full-screen surface** (surfaces with no zone of their own are placed in what is left). Room for the docks is kept
   through Hyprland's `gaps_out` (`dock_fx`, `iris_fx.gaps_code`) and pleamar-wm's `fr.*`, not by a second surface.
-- `vitreus.luau` is at Luau's limit of 200 locals: new top-level state is a global table (`bar_fx`, `dock_fx`, `wph`), not a `local`.
-- The gaps Vitreus sends to Hyprland are kept in `vitreus_colors.lua`; the room for the docks is deliberately not written there (it would be read back as the original gaps).
+- `sidr.luau` is at Luau's limit of 200 locals: new top-level state is a global table (`bar_fx`, `dock_fx`, `wph`), not a `local`.
+- The gaps Sidr sends to Hyprland are kept in `sidr_colors.lua`; the room for the docks is deliberately not written there (it would be read back as the original gaps).
 - `hyprctl` is the real one only on Hyprland; under pleamar-wm it is `pleamar-wm/hyprctl` and answers `monitors` and `activewindow` only.
 - **An add-on scene is laid out below what the bar reserves** (62 at the top of the Island): the shell sends `slot_y` minus `ax.yoff`. Its rectangle is also inset by `axs.m` on every side.
 - **A scene that draws nothing while shut gets a long first frame when it wakes**, and a spring started in it is over at once: start the content's springs 200 ms later and keep a prop moving meanwhile

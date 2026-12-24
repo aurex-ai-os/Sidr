@@ -1,5 +1,5 @@
 language 0.1
-// vitreus-fonts: lean
+// sidr-fonts: lean
 import "../palette-live.plm"
 
 //  Sidr desktop media widget (native pleamar port of BrushMediaWidget + MondMediaWidget).
@@ -19,7 +19,7 @@ scene DesktopMedia {
 
     permissions {
         services: "media", "files", "files.write"
-        run: "cava", "pleamar", "hyprctl", "socat", "printenv", "vitreus-btnwait", "vitreus-watch"
+        run: "cava", "pleamar", "hyprctl", "socat", "printenv", "sidr-btnwait", "sidr-watch"
     }
 
     fact pal_ink_r = 0.9608

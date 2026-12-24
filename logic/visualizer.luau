@@ -1,6 +1,6 @@
 -- The audio visualiser: the bottom edge of the screen rising into the music (pages/bar_shapes.plm draws it, from the sprung cava bars `spec.s.*`; cava itself is
--- started and stopped by `cava_want` in vitreus.luau). This keeps its switch and its four sliders (Settings > Widgets; the switch also in the desktop editor and in the
--- launcher's "Audio visualiser: toggle") in framewave.json, in Vitreus's data folder, and puts them back when it starts:
+-- started and stopped by `cava_want` in sidr.luau). This keeps its switch and its four sliders (Settings > Widgets; the switch also in the desktop editor and in the
+-- launcher's "Audio visualiser: toggle") in framewave.json, in Sidr's data folder, and puts them back when it starts:
 --   on    the switch (`fw_on`)
 --   cols  how many columns, 6 to 47 (`fw_cols`)
 --   sens  how far the music pushes them, 0.3 to 3, a log scale on the slider (`fw_sens`)
@@ -8,7 +8,7 @@
 --   bl    how much each melts into the next, 0 to 1 (`fw_bl`)
 --   lay   where it stands (`fw_lay`): 0 along the bottom, 1 fanned out of the four corners, 2 along the top, 3 down the left, 4 down the right
 --   mon   which monitor shows it, by name ("": all of them); the page's chip is `fw_mon`, and the scene gets that monitor's size (`fw_sw`, `fw_sh`)
--- The slider events (`fw_cols_set` …) carry where on the track it was pressed, 0 to 1. The facts can be set from outside too (`pleamar --say vitreus "fact fw_sens 2"`) and are kept.
+-- The slider events (`fw_cols_set` …) carry where on the track it was pressed, 0 to 1. The facts can be set from outside too (`pleamar --say sidr "fact fw_sens 2"`) and are kept.
 return function()
     local cfg = { v = 2, on = true, cols = 24, sens = 1, hgt = 50, bl = 1, lay = 0, mon = "" }
     local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end

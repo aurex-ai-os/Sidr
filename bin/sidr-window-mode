@@ -22,8 +22,8 @@ OVERRIDE_LUA = os.path.join(HOME, ".config", "hypr", "sidr_window_mode.lua")
 SKIP_CLASS_RE = re.compile(
     r"^(|.*\.exe|wine.*|explorer\.exe|xdg-desktop-portal.*|org\.kde\.kdialog|hyprpolkitagent|"
     r"pinentry.*|gcr-prompter|lxqt-openssh-askpass|org\.pulseaudio\.pavucontrol|pavucontrol|"
-    r"nm-connection-editor|qt6ct|nwg-look|org\.kde\.ark|kvantummanager|vitreus\.files|"
-    r"vitreus\.vetris|org\.quickshell)$"
+    r"nm-connection-editor|qt6ct|nwg-look|org\.kde\.ark|kvantummanager|sidr\.files|"
+    r"sidr\.vetris|org\.quickshell)$"
 )
 SKIP_TITLE_RE = re.compile(
     r"^(Picture-in-Picture|Picture in picture|Copying|Moving|Deleting|Progress Dialog.*|"

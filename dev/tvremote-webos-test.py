@@ -8,7 +8,7 @@ pointer-input socket for buttons. Everything the helper sends is kept in LOG for
 import base64, hashlib, json, os, queue, socket, ssl, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-HELPER = os.path.join(HERE, "..", "bin", "vitreus-tvremote")
+HELPER = os.path.join(HERE, "..", "bin", "sidr-tvremote")
 WSS, WS = 13001, 13000
 KEY = "k-123"
 LOG = []
@@ -123,7 +123,7 @@ def listen(port, tls_ctx=None):
 
 class Helper:
     def __init__(self, data, ports, idle="20"):
-        env = dict(os.environ, VITREUS_TVREMOTE_WEBOS_PORTS=ports, VITREUS_TVREMOTE_WEBOS_IDLE=idle)
+        env = dict(os.environ, SIDR_TVREMOTE_WEBOS_PORTS=ports, SIDR_TVREMOTE_WEBOS_IDLE=idle)
         self.p = subprocess.Popen([sys.executable, HELPER, data], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
         self.q = queue.Queue()
         threading.Thread(target=lambda: [self.q.put(json.loads(l)) for l in self.p.stdout], daemon=True).start()

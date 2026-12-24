@@ -3,7 +3,7 @@
 #
 #   dev/rig start [SECONDS]       copy the working tree (committed or not) and the shell's data, and start it (SECONDS: how long it lives, 900)
 #   dev/rig sync                  copy the files edited since into the running copy: the shell reloads them as it does on the desktop (~2 s)
-#   dev/rig say CMD...            `pleamar --say vitreus CMD...` to the copy: «get fact», «fact name v», «emit event [n]», «describe»
+#   dev/rig say CMD...            `pleamar --say sidr CMD...` to the copy: «get fact», «fact name v», «emit event [n]», «describe»
 #   dev/rig log [N]               the last N lines (40) of the copy's log
 #   dev/rig stop                  end it and remove the copy
 #
@@ -21,9 +21,9 @@ set -eu
 RIG=${RIG:-/tmp/vrig}
 REAL_HOME=$HOME
 SRC=$(cd "$(dirname "$0")/.." && pwd)
-COPY=$RIG/conf/pleamar/shells/vitreus
-DATA=$RIG/data/pleamar/vitreus
-CACHE=$RIG/cache/pleamar/vitreus
+COPY=$RIG/conf/pleamar/shells/sidr
+DATA=$RIG/data/pleamar/sidr
+CACHE=$RIG/cache/pleamar/sidr
 PIDF=$RIG/pid
 LOG=$RIG/log
 
@@ -49,12 +49,12 @@ start)
     if alive; then echo "the rig is already running (dev/rig stop first)"; exit 1; fi
     rm -rf "$RIG"; mkdir -p "$COPY" "$DATA" "$CACHE" "$RIG/run"; chmod 700 "$RIG/run"
     copy_tree
-    mkdir -p "$RIG/conf/niri" "$RIG/home/.config/niri"; : > "$RIG/conf/niri/vitreus.kdl"; cp "$COPY/niri_vitreus.kdl" "$RIG/home/.config/niri/niri_vitreus.kdl"        # (what a niri config in the copy may include: the shell writes the room round the windows there)
-    [ -d "$HOME/.local/share/pleamar/vitreus" ] && cp -a "$HOME/.local/share/pleamar/vitreus/." "$DATA/"
-    [ -d "$HOME/.cache/pleamar/vitreus" ] && cp -a "$HOME/.cache/pleamar/vitreus/." "$CACHE/"
+    mkdir -p "$RIG/conf/niri" "$RIG/home/.config/niri"; : > "$RIG/conf/niri/sidr.kdl"; cp "$COPY/niri_sidr.kdl" "$RIG/home/.config/niri/niri_sidr.kdl"        # (what a niri config in the copy may include: the shell writes the room round the windows there)
+    [ -d "$HOME/.local/share/pleamar/sidr" ] && cp -a "$HOME/.local/share/pleamar/sidr/." "$DATA/"
+    [ -d "$HOME/.cache/pleamar/sidr" ] && cp -a "$HOME/.cache/pleamar/sidr/." "$CACHE/"
     rm -f "$DATA/addons-state.json"
     # RIG_CMD: another command to start in place of the shell, `@COPY@` being the copy's folder (the Niri spike starts niri with the shell inside it)
-    echo "$(echo "${RIG_CMD:-pleamar --scene @COPY@/vitreus.plm --no-hud}" | sed "s|@COPY@|$COPY|g")" > "$RIG/autostart"
+    echo "$(echo "${RIG_CMD:-pleamar --scene @COPY@/sidr.plm --no-hud}" | sed "s|@COPY@|$COPY|g")" > "$RIG/autostart"
     rig_env
     : > "$LOG"
     secs=${2:-900}
@@ -67,7 +67,7 @@ start)
     export PLEAMAR_SOCKETS=$RIG/run/pleamar-pleamar-1       # where the copy's scenes listen (the headless compositor's display is pleamar-1)
     for _ in $(seq 1 45); do
         sleep 1
-        if "$(command -v pleamar)" --say vitreus "get bar_anchor" > /dev/null 2>&1; then echo "the rig is up (log: dev/rig log; stop: dev/rig stop)"; exit 0; fi
+        if "$(command -v pleamar)" --say sidr "get bar_anchor" > /dev/null 2>&1; then echo "the rig is up (log: dev/rig log; stop: dev/rig stop)"; exit 0; fi
     done
     echo "the rig did not answer in 45 s; see dev/rig log"; exit 1 ;;
 sync)
@@ -75,7 +75,7 @@ sync)
     copy_tree; echo "copied; it reloads in about 2 s" ;;
 say)
     shift; alive || { echo "the rig is not running"; exit 1; }
-    rig_env; PLEAMAR_SOCKETS=$RIG/run/pleamar-pleamar-1 exec pleamar --say vitreus "$@" ;;
+    rig_env; PLEAMAR_SOCKETS=$RIG/run/pleamar-pleamar-1 exec pleamar --say sidr "$@" ;;
 log)
     n=${2:-40}; tail -n "$n" "$LOG" ;;
 stop)

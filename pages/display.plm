@@ -2,7 +2,7 @@ part Display {
         //  The Display page: the monitors on a canvas you can drag them on, an inspector for the
         //  one that is selected (mode, refresh rate, scale, rotation, SDR levels), and saved profiles. What it
         //  edits is a draft; Apply sends it to Hyprland, or tries it with wlr-randr under pleamar-wm and Umbriel,
-        //  and the change is on trial until it is kept (see the Display section of vitreus.luau).
+        //  and the change is on trial until it is kept (see the Display section of sidr.luau).
         group {
             show: set_pgd > 0.01
             opacity: set_pgd
@@ -25,7 +25,7 @@ part Display {
             //  The same keys as the other pages, for the chosen scroll target.
             on scroll_down while panel == settings and set_page == pg_disp and scroll_pick != 0 { disp_scroll_to = clamp(disp_scroll_to + 320, 0, max(0, disp.h - set.h)) }
             on scroll_up while panel == settings and set_page == pg_disp and scroll_pick != 0 { disp_scroll_to = clamp(disp_scroll_to - 320, 0, max(0, disp.h - set.h)) }
-            //  The SDR values are also fields: leaving Settings, changing page or Escape closes them (the Display section of vitreus.luau).
+            //  The SDR values are also fields: leaving Settings, changing page or Escape closes them (the Display section of sidr.luau).
             on change panel while panel != settings { disp_num_edit = 0; emit disp_num_close }
             on change set_page while set_page != pg_disp { disp_num_edit = 0; emit disp_num_close }
             on key Escape while disp_num_edit > 0.5 { disp_num_edit = 0; emit disp_num_close }
@@ -177,7 +177,7 @@ part Display {
             on drag disp_sdrb_hit { emit disp_sdrb_set(clamp(((pointer.x - tx.pnl) - dsl.x0) / dsl.w, 0, 1)) }
             //  The number is also a field: pressing it turns the value into one, so the decimal can be typed as it is.
             //  It opens empty, with what the row reads now as its placeholder, and Enter keeps what was typed (the Display
-            //  section of vitreus.luau). The field and its hidden measured copy sit at the row's own y (`disp_num_y`).
+            //  section of sidr.luau). The field and its hidden measured copy sit at the row's own y (`disp_num_y`).
             box { at: spx + 403.5 * pw, dtop + 230 * pu; size: 51 * pw, 26 * pu; corner: 12 * pu; color: ink; opacity: 7% * disp_sdrb_val.hover * if(disp_num_edit > 0.5, 0, 1) }
             zone box disp_sdrb_val { at: spx + 403.5 * pw, dtop + 230 * pu; size: 51 * pw, 28 * pu; cursor: text; active: not wm_umb and disp_num_edit < 0.5 and (dtop + 230 * pu) - disp.off > sby and (dtop + 230 * pu) - disp.off < sby + set.h * pu; label: "SDR brightness: type the value" }
             on press disp_sdrb_val { disp_num_row = 0; disp_num_y = dtop + 230 * pu; emit disp_num_open }
@@ -275,7 +275,7 @@ part Display {
             on press disp_save_hit { emit disp_profile_save }
 
             //  ── Card four: the graphics card (only on a machine with more than one; logic/gpu.luau) ──
-            //  Which card draws the shell. The choice restarts the shell, and bin/vitreus-keep starts it with PLEAMAR_GPU set.
+            //  Which card draws the shell. The choice restarts the shell, and bin/sidr-keep starts it with PLEAMAR_GPU set.
             let gtop = ptop + (disp.prows + 138) * pu
             let gon = if(gpu_has, 1, 0)
             body { color: mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k); opacity: (obs * gon) * (1 - dd_k); border: 2.4 * pu * dd_k, ink; shadow: 0, 2 * pu, 7 * pu, 40% * (1 - dd_k), #000000; show: obs * gon > 0.004; box { at: spx + 219 * pw, gtop + 31 * pu; size: 438 * pw, 62 * pu; corner: 14 * pu } }

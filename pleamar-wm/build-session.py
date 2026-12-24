@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds wm/session.plm: pleamar-wm's own scene, with what Vitreus changes in it.
+"""Builds wm/session.plm: pleamar-wm's own scene, with what Sidr changes in it.
 
     ./build-session.py [OUT_DIR]        (default: ./wm)
 
@@ -8,13 +8,13 @@ made to it, each one asserting that the text it replaces is there exactly as oft
 stands on, this stops and says which one, so a new version is rebased by fixing that patch and running it again.
 
 What it adds to pleamar-wm's scene:
-  * the facts Vitreus's Settings > Pleamar-WM sets: gap, tb, bw, ba, rad, shd, tbo, wo_a, wo_i, wfr, wst, tbt, vit;
+  * the facts Sidr's Settings > Pleamar-WM sets: gap, tb, bw, ba, rad, shd, tbo, wo_a, wo_i, wfr, wst, tbt, vit;
   * the room the shell's frame keeps round each monitor (fr.MONITOR.EDGE), added wherever the scene reads `win.reserved`;
-  * the window styles (wst): 0 Vitreus glass, 1 Water, 2 Borderless, 3 Glow; and their corners, border, shadow, opacity and frost;
+  * the window styles (wst): 0 Sidr glass, 1 Water, 2 Borderless, 3 Glow; and their corners, border, shadow, opacity and frost;
   * title bars on tiled windows (tbt), which pleamar-wm only gives to free ones;
   * focus_slot and close_slot, which the shell's task list emits to bring up or close a window by its slot; to_monitor, which sends one to a monitor;
-  * a right press on the bare desktop, counted for Vitreus (desk_n, desk_x, desk_y, desk_mon), which opens the desktop menu;
-  * the theme: its fixed chrome colours become Vitreus's palette (wm_* in wm-palette.plm).
+  * a right press on the bare desktop, counted for Sidr (desk_n, desk_x, desk_y, desk_mon), which opens the desktop menu;
+  * the theme: its fixed chrome colours become Sidr's palette (wm_* in wm-palette.plm).
 """
 import os, re, subprocess, shutil, sys, tempfile
 
@@ -43,7 +43,7 @@ def between(start, end, fn):
 
 # ── header, facts ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 once("language 0.1\nscene Session {\n", 'language 0.1\nimport "../../wm-palette.plm"\nscene Session {\n')
-once("    let gap = 12\n    let tb = 30                          // each window's title bar\n", """    // What Vitreus's Settings > Pleamar-WM sets, live (vitreus.luau puts them back when the scene is read in again):
+once("    let gap = 12\n    let tb = 30                          // each window's title bar\n", """    // What Sidr's Settings > Pleamar-WM sets, live (sidr.luau puts them back when the scene is read in again):
     fact gap = 12                        // the space between windows
     fact tb = 22                         // each window's title bar
     fact bw = 1.5                        // the border: its width,
@@ -54,9 +54,9 @@ once("    let gap = 12\n    let tb = 30                          // each window'
     fact wo_a = 100                      // how opaque a window is (%), with the keyboard
     fact wo_i = 100                      // and without it,
     fact wfr = 80                        // how frosted the backing of a translucent window is (%),
-    fact wst = 0                         // and the style: 0 Vitreus glass, 1 Water, 2 Borderless, 3 Glow
+    fact wst = 0                         // and the style: 0 Sidr glass, 1 Water, 2 Borderless, 3 Glow
     fact tbt = 1                         // title bars on tiled windows too (pleamar-wm gives one only to free windows)
-    fact vit = 0                         // Vitreus sets it to 1 once it has told the scene all of this: 0 means the scene was read in again
+    fact vit = 0                         // Sidr sets it to 1 once it has told the scene all of this: 0 means the scene was read in again
 """)
 
 # the room the shell's frame keeps round a monitor, beyond what other programs' bars reserve
@@ -68,21 +68,21 @@ once("    windows win max 16 placement manual\n", """    windows win max 16 plac
     event close_slot
     on focus_slot(v) { focus win(v) }
     on close_slot(v) { close win(v) }
-    // A window sent to a monitor: slot * 16 + monitor (Files' dialogs for other programs, bin/vitreus-portal: on the monitor of the window that asked, not where the compositor last saw the pointer).
+    // A window sent to a monitor: slot * 16 + monitor (Files' dialogs for other programs, bin/sidr-portal: on the monitor of the window that asked, not where the compositor last saw the pointer).
     event to_monitor
     on to_monitor(v) { send win(floor(v / 16)) to mod(v, 16) }
 
-    // The room Vitreus's glass frame keeps round each monitor, beyond what programs' bars reserve (Vitreus sets it).
+    // The room Sidr's glass frame keeps round each monitor, beyond what programs' bars reserve (Sidr sets it).
 """ + frame + """
-    // A right press on the bare desktop asks for Vitreus's desktop menu (desktopmenu/): where, on which monitor, and a count that goes up each
-    // time. Vitreus reads these and opens the menu there (a surface under the windows never hears the mouse here). The zone comes before
+    // A right press on the bare desktop asks for Sidr's desktop menu (desktopmenu/): where, on which monitor, and a count that goes up each
+    // time. Sidr reads these and opens the menu there (a surface under the windows never hears the mouse here). The zone comes before
     // anything that is drawn over the desktop, so a window, its title bar or a dock takes the press first.
     fact desk_n = 0
     fact desk_x = 0
     fact desk_y = 0
     fact desk_mon = 0
-    // The desktop is not one zone but a set of rectangles round the desktop widgets (Vitreus tells them: `dz.K.*`, logic/desk_holes.luau): a zone of this scene over
-    // a widget on the bottom layer takes every click meant for it. Slot 0 starts as the whole desktop of every monitor (m = -1) until Vitreus says better.
+    // The desktop is not one zone but a set of rectangles round the desktop widgets (Sidr tells them: `dz.K.*`, logic/desk_holes.luau): a zone of this scene over
+    // a widget on the bottom layer takes every click meant for it. Slot 0 starts as the whole desktop of every monitor (m = -1) until Sidr says better.
     fact dz.0.m = -1
     fact dz.0.x = 0
     fact dz.0.y = 0
@@ -165,7 +165,7 @@ BUTTONS_OLD = """            group {
                 show: hb.$i > 0.01
                 opacity: (45% + 55% * max(lit.$i, b.any)) * hb.$i * smooth(0.75, 1, water)
 """
-PILL = """            // Vitreus's: a small pill of glass with thin line icons in the ink; the mouse over one, a soft light comes up behind it (the cross, coral).
+PILL = """            // Sidr's: a small pill of glass with thin line icons in the ink; the mouse over one, a soft light comes up behind it (the cross, coral).
             group {
                 show: hb.$i > 0.01 and wst != 1
                 opacity: (55% + 45% * max(lit.$i, b.any)) * hb.$i * smooth(0.75, 1, water)
@@ -187,7 +187,7 @@ PILL = """            // Vitreus's: a small pill of glass with thin line icons i
             }
 """
 BORDER_OLD = "            box { from: x, y; size: w, h; corner: 12; stroke: 1.5; color: mint; opacity: lit.$i * 70% * (1 - ov) * smooth(0.75, 1, water) }\n"
-BORDER_NEW = """            // The border, by style: Vitreus's thin line in the palette's colour, the Water style's mint one, none at all, or a soft glow for the focused one.
+BORDER_NEW = """            // The border, by style: Sidr's thin line in the palette's colour, the Water style's mint one, none at all, or a soft glow for the focused one.
             box { from: x, y; size: w, h; corner: rad; stroke: bw; color: wm_border; opacity: lit.$i * ba / 100 * (1 - ov) * smooth(0.75, 1, water); show: wst == 0 and bw > 0.01 }
             box { from: x, y; size: w, h; corner: rad; stroke: 1.5; color: mint; opacity: lit.$i * 70% * (1 - ov) * smooth(0.75, 1, water); show: wst == 1 }
             group {
@@ -254,9 +254,9 @@ once("let ag.lvl = pick(max(ag.$i - 1, 0), 6 + 1.5 * sin(fxclock * 300), 3.5, 9.
 
 # (Upstream now keeps its own clock, `fxclock`, spinning only while an agent works: the patch that took `time` out of the scene is gone, 0.6.3.)
 
-# ── the theme: pleamar-wm's own drawing in Vitreus's palette ───────────────────────────────────────────────────────────────────────────
+# ── the theme: pleamar-wm's own drawing in Sidr's palette ───────────────────────────────────────────────────────────────────────────
 # Upstream draws its chrome in fixed colours (its stock mint, coral and near-black). Here they become the palette's (wm_* from wm-palette.plm,
-# which Vitreus writes from the theme or the wallpaper): the title bars wear `tint` like the bar's glass, the menus, the dock, the overview's
+# which Sidr writes from the theme or the wallpaper): the title bars wear `tint` like the bar's glass, the menus, the dock, the overview's
 # cards and the hints are `panel` cards, a window's own backing is `deep`, its buttons the accent and `alert`. The phone, the privacy curtain,
 # Marea, the weather, the agents' second colour and amber are left as they are (drawings of their own, on backgrounds of their own).
 # Each line says how many it expects at least; a pattern that upstream took away stops the build and says which.

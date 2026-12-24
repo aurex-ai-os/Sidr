@@ -1,8 +1,8 @@
 part Umbriel {
     //  The shader rows are lists of two hundred presets and the arrows walked them one at a time; now each row's own pill
-    //  is the list (`Drop`, in vitreus.plm). `fx_row` says which one is open (0 none), `fx_t<row>` is what that pill asks
+    //  is the list (`Drop`, in sidr.plm). `fx_row` says which one is open (0 none), `fx_t<row>` is what that pill asks
     //  the page for, and there is a catalogue per kind —`fxnames` for the five of animation, `fxbord`, `fxwin`, `fxscr`
-    //  and `fxcur` for the effects— filled by the logic from `vitreus-umbriel presets`. Record 0 is "None": the row with
+    //  and `fxcur` for the effects— filled by the logic from `sidr-umbriel presets`. Record 0 is "None": the row with
     //  nothing drawn, which the compositor writes as "".
     fact fx_row = 0
     fact fx_hot = 0           // the row under the pointer: its dotted line boils
@@ -28,10 +28,10 @@ part Umbriel {
         //  The Umbriel page (System, the window-manager row): the compositor, whole. What it is made of, what moves, the
         //  shaders it draws and how it lays windows out are Umbriel's own (`appearance.*`, `animation.*`, `effects.*`,
         //  `layout.*`, `overview.*`, `hot_corners.*` in its config): the page asks for every row at once with
-        //  `vitreus-umbriel get` as it opens, and sets each one the moment it is touched with `umbriel config set`.
-        //  What is touched is then kept by `vitreus-umbriel set` in a file of its own, so it holds past the session
-        //  (see `bin/vitreus-umbriel`). It is the same panel row as Settings > Pleamar-WM, and only one of the two
-        //  pages is there (see `wm_umb` in vitreus.plm). The page is taller than the panel, so it scrolls.
+        //  `sidr-umbriel get` as it opens, and sets each one the moment it is touched with `umbriel config set`.
+        //  What is touched is then kept by `sidr-umbriel set` in a file of its own, so it holds past the session
+        //  (see `bin/sidr-umbriel`). It is the same panel row as Settings > Pleamar-WM, and only one of the two
+        //  pages is there (see `wm_umb` in sidr.plm). The page is taller than the panel, so it scrolls.
         group {
             show: set_pgw > 0.01 and wm_umb
             opacity: set_pgw

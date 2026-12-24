@@ -2,7 +2,7 @@ part Style {
         //  The Style page (Look, under Glass): how the shell's hand-drawn pencil is drawn, everywhere it is: the sliders, pickers, switches, pills, the bar's and the
         //  drawers' icons, the workspace marks. Five presets for the line (a picture tile each, its sample drawn the preset's way and boiling under the pointer as that
         //  preset would), five fills for what is coloured in (fillstyle.wgsl; Pencil is pencilhatch.wgsl), then the four steps. What is chosen: `pn_*_i` in
-        //  vitreus.plm, kept by logic/pencil_style.luau in style.json. The page scrolls inside the panel, as Workspaces does.
+        //  sidr.plm, kept by logic/pencil_style.luau in style.json. The page scrolls inside the panel, as Workspaces does.
         group {
             show: set_pgx > 0.01
             opacity: set_pgx

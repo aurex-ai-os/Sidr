@@ -10,22 +10,22 @@ import "../lang/files.plm"            // its words in every language there is (l
 //  at a file, Ctrl+L types a path, Ctrl+T / Ctrl+W / Ctrl+Tab are the tabs, Ctrl+D pins this folder, Ctrl++ and Ctrl+- zoom, typing a name searches. Backspace or Alt+Up goes up, Alt+Left and Alt+Right back
 //  and forward, Alt+Home goes home, the arrows move the choice (with Shift they extend it, with Ctrl they only move), Escape lets go of it. See `files.luau` for the whole list.
 //
-//  Open it with SUPER + E, or "Files" in the launcher (bin/vitreus-files).
+//  Open it with SUPER + E, or "Files" in the launcher (bin/sidr-files).
 
 scene Files {
     //  Motion: pleamar's house springs, made about 18% quicker (stiffness x1.38, damping x1.18: the same overshoot, sooner).
     spring calm = 208, 27
     spring quick = 581, 47
-    surface { size: 1000, 650; kind: window; title: "Files"; app_id: "vitreus.files"; keyboard: on_demand; decorations: none; min_size: 520, 380 }       // its own frame: it is carried by its top (`movez`), and closed by its own cross. `min_size`: without it
+    surface { size: 1000, 650; kind: window; title: "Files"; app_id: "sidr.files"; keyboard: on_demand; decorations: none; min_size: 520, 380 }       // its own frame: it is carried by its top (`movez`), and closed by its own cross. `min_size`: without it
     //  the window could not leave the size it opens at, and pleamar-wm takes a window of one fixed size for a dialog: no carrying it, not even with Super
     //  The glass bends a copy of the wallpaper (as the shell does) unless the Glass page's Live bend is on (`glive`): then it bends the windows behind it,
     //  a capture at the page's refresh pace (`gcap`). The copy is the default because a capture needs a moment to start and the window is only blurred until it does.
-    lens = image "~/.cache/pleamar/vitreus/lens.png" while not glive
+    lens = image "~/.cache/pleamar/sidr/lens.png" while not glive
     lens every max(gcap, 16) * 1ms
 
     permissions {
         services: "files", "files.write"
-        run: "locale", "find", "magick", "vitreus-thumb", "ffmpeg", "ffprobe", "identify", "pdftoppm", "stat", "du", "file", "rm", "rmdir", "hyprctl", "xdg-open", "gio", "cp", "mv", "mkdir", "df", "xdg-user-dir", "printenv", "pleamar", "wl-copy", "wl-paste", "fc-match", "vitreus-files", "cat", "head", "chmod", "ln", "touch", "bsdtar", "grep", "sha256sum", "lsblk", "findmnt", "udisksctl", "awww", "which", "readlink", "kitty", "alacritty", "foot", "wezterm", "konsole", "gnome-terminal", "xterm", "date", "sync", "sh", "python3", "secret-tool", "kwallet-query"
+        run: "locale", "find", "magick", "sidr-thumb", "ffmpeg", "ffprobe", "identify", "pdftoppm", "stat", "du", "file", "rm", "rmdir", "hyprctl", "xdg-open", "gio", "cp", "mv", "mkdir", "df", "xdg-user-dir", "printenv", "pleamar", "wl-copy", "wl-paste", "fc-match", "sidr-files", "cat", "head", "chmod", "ln", "touch", "bsdtar", "grep", "sha256sum", "lsblk", "findmnt", "udisksctl", "awww", "which", "readlink", "kitty", "alacritty", "foot", "wezterm", "konsole", "gnome-terminal", "xterm", "date", "sync", "sh", "python3", "secret-tool", "kwallet-query"
     }
 
     // ── what the logic says ──
@@ -87,8 +87,8 @@ scene Files {
     fact pen = 0                     // the pointer is on something that boils: the pencil's clock runs only then
     //  Every zone that boils says `leave` before `enter`, and `hover` again a moment after: when the pointer goes straight from one to the next, both fire in one frame and the one declared last stays (so `enter` has to be),
     //  and when it is another zone's `leave` that stays, the `hover` sets it right again in 80 ms. Without them the clock stopped under the pointer and the pencil froze.
-    fact obs = false                 // Vitreus has its glass off: flat obsidian (Vitreus says so with `fact obs true`)
-    fact gop = 1                     // the shell's glass settings (Vitreus says so, as with obs): opacity, X-Bend on, edge thickness, rainbow fringe, frost, dome, milk, rim
+    fact obs = false                 // Sidr has its glass off: flat obsidian (Sidr says so with `fact obs true`)
+    fact gop = 1                     // the shell's glass settings (Sidr says so, as with obs): opacity, X-Bend on, edge thickness, rainbow fringe, frost, dome, milk, rim
     fact gbend = false
     fact gflat = true                // on trial: Files does not bend what is behind it at all, the compositor blurs it (always in its place, also while the window is dragged)
     let gb = gbend and not gflat     // whether its glass bends
@@ -101,7 +101,7 @@ scene Files {
     fact gmilk = 0
     fact gsmoke = 0
     fact grim = 1
-    fact look = 0                    // the shell's theme (Vitreus says so): 0 Glass, 1 Retro, 2 UwU, 3 Cyber; the plastic ones get an outline and a hard shadow
+    fact look = 0                    // the shell's theme (Sidr says so): 0 Glass, 1 Retro, 2 UwU, 3 Cyber; the plastic ones get an outline and a hard shadow
     text status = ""
     text empty = "This folder is empty"
     text free = ""
@@ -147,7 +147,7 @@ scene Files {
     text pv.path = ""
     fact pv.n = 0                    // which of how many (so that the arrows say there is more)
     fact pv.of = 0
-    //  Choosing for another program: a browser's «Open» or «Save as» (bin/vitreus-portal starts Files so, with $FILES_CHOOSE). A strip at the bottom says what is asked, and holds the name to save as,
+    //  Choosing for another program: a browser's «Open» or «Save as» (bin/sidr-portal starts Files so, with $FILES_CHOOSE). A strip at the bottom says what is asked, and holds the name to save as,
     //  the kinds of file shown, Cancel and the button that answers.
     fact ch.on = false               // this window was opened to choose
     fact ch.save = false             // ... a place to save to: there is a name to give
@@ -240,19 +240,19 @@ scene Files {
     prop uk = 0 ~calm
     follow uk = if(look == 2, 1, 0)
     prop sq = 0 ~calm
-    follow sq = if(look == 1 or look == 3 or look == 7, 1, 0)       // Retro, Cyber and Doodle cut their corners squarer, as the bar's drawers do (`rc` in vitreus.plm)
+    follow sq = if(look == 1 or look == 3 or look == 7, 1, 0)       // Retro, Cyber and Doodle cut their corners squarer, as the bar's drawers do (`rc` in sidr.plm)
     prop ddk = 0 ~calm
     follow ddk = if(look == 7, 1, 0)                   // Doodle: no hatching, and all but sharp corners, as in the Settings
     shader pencilhatch = file "../pencilhatch.wgsl"    // the pencil shading inside the places' thumb (the Settings' own)
     shader fillstyle = file "../fillstyle.wgsl"        // ... and the other fills, when Settings > Style > Fill is not Pencil
-    //  Settings > Style, as Vitreus has it (it says so itself when it changes; asked when this starts): the fill (0 Pencil, 1 Marker, 2 Gradient, 3 Plain, 4 Dots)
+    //  Settings > Style, as Sidr has it (it says so itself when it changes; asked when this starts): the fill (0 Pencil, 1 Marker, 2 Gradient, 3 Plain, 4 Dots)
     //  and how strong it is (Shade: 0 Off, 1 Light, 2 Normal, 3 Heavy).
     fact pn_fill_i = 0
     fact pn_shade_i = 2
     prop pn_hatch = 1 ~calm
     follow pn_hatch = pick(pn_shade_i, 0, 0.5, 1, 1.5)
     let rr = 1 - 0.73 * sq                             // what every corner is multiplied by
-    //  The window's own corners: the compositor's (Hyprland's `decoration:rounding`, which Vitreus sets from the theme), so the glass fills the rounded window
+    //  The window's own corners: the compositor's (Hyprland's `decoration:rounding`, which Sidr sets from the theme), so the glass fills the rounded window
     //  to its edge and meets its border; -1 (no Hyprland to ask) keeps the theme's own.
     fact wr = -1
     let wcr = if(wr >= 0, wr, 22 * rr)
@@ -1243,7 +1243,7 @@ scene Files {
         zone box kz { from: tx, ty; size: 26, 22; corner: 7 * rr; cursor: pointer; label: tl; role: toggle; checked: sel > 0.5 }
         on press kz { emit perm(k) }
     }
-    //  The shell's switch, as Settings draws it (SettingsSwitch in vitreus.plm; the same copy as vetris/vetris.plm's): `rx` the track's right edge, `cy` its
+    //  The shell's switch, as Settings draws it (SettingsSwitch in sidr.plm; the same copy as vetris/vetris.plm's): `rx` the track's right edge, `cy` its
     //  middle, `k` how on it is (a spring), `press` and `hot` its zone's, `acc` the colour on, `u` the scale.
     component Switch(rx: number, cy: number, k: number, press: number, hot: number, acc: color, u: number = 1) {
         let sm = clamp(4 * k * (1 - k), 0, 1)

@@ -1,0 +1,20 @@
+// Key binds for the Sidr shell on niri: the ones hypr_sidr.lua has on Hyprland. The installer adds `include "niri_sidr.kdl"` to config.kdl, after what
+// is there, so where a key is bound twice this one wins. Take a line out to go without that bind.
+binds {
+    Mod+Space { spawn-sh "pleamar --say sidr 'emit launch_toggle'"; }
+    Mod+Shift+Space { spawn-sh "pleamar --say sidr 'emit settings_toggle'"; }
+    Mod+L { spawn-sh "pleamar --say lockscreen 'fact locked true'"; }
+    Mod+B { spawn-sh "pleamar --say sidr 'emit wp_picker_toggle'"; }
+    Mod+D { spawn-sh "pleamar --say sidr 'emit desk_toggle'"; }
+    Mod+Shift+D { spawn-sh "pleamar --say sidr 'emit dash_toggle'"; }
+    Mod+Tab { spawn-sh "pleamar --say sidr 'emit ov_toggle'"; }
+    // Key hints (Settings > Bar): while they are off the shell answers this key with niri's own maximize-column.
+    Mod+F { spawn-sh "pleamar --say sidr 'emit hints_toggle'"; }
+    Mod+C { spawn-sh "pleamar --say sidr 'emit controls_toggle'"; }
+    Mod+A { spawn-sh "pleamar --say sidr 'emit shot 0'"; }
+    Mod+Ctrl+A { spawn-sh "pleamar --say sidr 'emit shot 1'"; }
+    Mod+Shift+A { spawn-sh "pleamar --say sidr 'emit rec_toggle'"; }
+    XF86MonBrightnessUp allow-when-locked=true repeat=true { spawn-sh "f=$(brightnessctl -e4 -n2 -m set 5%+ | awk -F, '{printf \"%.4f\", $3/$5}'); pleamar --say sidr \"emit bright_key $f\""; }
+    XF86MonBrightnessDown allow-when-locked=true repeat=true { spawn-sh "f=$(brightnessctl -e4 -n2 -m set 5%- | awk -F, '{printf \"%.4f\", $3/$5}'); pleamar --say sidr \"emit bright_key $f\""; }
+    Mod+E { spawn "sidr-files"; }
+}

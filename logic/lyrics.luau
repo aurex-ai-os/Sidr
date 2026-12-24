@@ -1,7 +1,7 @@
 -- Lyrics, on the cassette's side B (pages/media_float.plm). Pressing the label flips the tape; side B's label carries the words, the line being
 -- sung in the middle, the one before above and the next below, rolling up as the song goes.
 --
--- The words come from LRCLIB (bin/vitreus-lyrics, kept in ~/.cache/pleamar/vitreus/lyrics). Nothing is looked up until it has been allowed
+-- The words come from LRCLIB (bin/sidr-lyrics, kept in ~/.cache/pleamar/sidr/lyrics). Nothing is looked up until it has been allowed
 -- once on side B itself (lyrics.json, `on`), and then only while side B is showing: flipping back to A sends nothing more.
 --
 -- The scene's `lyr_mode`: 0 nothing yet · 1 looking · 2 timed · 3 words with no times (they scroll with how far the song has gone) · 4 none found ·
@@ -94,7 +94,7 @@ return function()
         set_mode(1)
         local function go()
             local asked = S.key
-            run("vitreus-lyrics", { "--cache", S.cache, S.artist, S.title, string.format("%.0f", S.len) }, function(out, code)
+            run("sidr-lyrics", { "--cache", S.cache, S.artist, S.title, string.format("%.0f", S.len) }, function(out, code)
                 if asked ~= S.key then return end                -- another song by now
                 local ok, d = pcall(json.decode, out or "")
                 if code ~= 0 or not ok or type(d) ~= "table" then set_mode(8) return end
@@ -113,11 +113,11 @@ return function()
         run("printenv", { "XDG_CACHE_HOME" }, function(h, code)
             h = (code == 0) and (h or "") or ""
             h = h:gsub("%s+$", "")
-            if h ~= "" then S.cache = h .. "/pleamar/vitreus/lyrics"; go(); return end
+            if h ~= "" then S.cache = h .. "/pleamar/sidr/lyrics"; go(); return end
             run("printenv", { "HOME" }, function(home)
                 home = (home or ""):gsub("%s+$", "")
                 if home == "" then set_mode(8) return end
-                S.cache = home .. "/.cache/pleamar/vitreus/lyrics"
+                S.cache = home .. "/.cache/pleamar/sidr/lyrics"
                 go()
             end)
         end)

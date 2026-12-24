@@ -1,4 +1,4 @@
-//  pleamar-wm's stock colours. This is the tracked copy: the live one is `wm-palette.plm`, which Vitreus's own logic
+//  pleamar-wm's stock colours. This is the tracked copy: the live one is `wm-palette.plm`, which Sidr's own logic
 //  rewrites from the wallpaper (through Iris) or the theme, and which git ignores. On a fresh checkout, copy this to
 //  `wm-palette.plm` (`cp wm-palette.default.plm wm-palette.plm`): pleamar-wm's scene imports it.
 //  What pleamar-wm's scene takes from it: the colour of the focused window's border, and the palette its own drawing wears

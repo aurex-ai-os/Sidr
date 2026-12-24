@@ -67,7 +67,7 @@ local ICONS = {
 }
 
 local EXAMPLE = [[{
-  "_help": "Home Assistant add-on for Vitreus. Save this file and the panel reloads by itself.",
+  "_help": "Home Assistant add-on for Sidr. Save this file and the panel reloads by itself.",
   "_language": "The panel's language: the name of a language file in this folder (English, Spanish, or one you add, such as French for French.json). English if left out.",
   "language": "English",
   "_url": "Your Home Assistant's address, with http:// or https:// and the port (usually 8123).",
@@ -77,7 +77,7 @@ local EXAMPLE = [[{
   "_insecure": "true only for https with a certificate of your own (self-signed).",
   "insecure": false,
   "_rooms": "The rooms, in order. name: its title. temperature and humidity (optional): a sensor whose reading is shown beside the name. items: its tiles.",
-  "_items": "type: \"light\" (a click toggles it, a right click opens its brightness) or \"toggle\" (input_boolean, switch, plug, media player...). icon: drawn in Vitreus's pencil, by name: lightbulb, floor_lamp, power, bedtime, mode_fan, tv, power_outlet, door_front, home (anything else is a bulb for a light, a power sign for a switch), or one of the add-on's own (led-strip.svg and the rest, see its README), or an .svg of yours. color: true on a light whose colour can change (an RGB bulb or LED strip): its right click card shows the colours too. tint: true draws that light's tile and card in its own colour instead of the accent. apple_tv: on an Apple TV's tile, { \"remote\": \"remote.living_room\" } gives it a card (right click) with what plays, its buttons and a remote. \"type\": \"speaker\" on a DLNA renderer's media_player (a Mi Smart Clock, a network speaker): a click plays or pauses it, a right click opens its card with the artwork, play/pause, next and a volume slider; its icon is speaker.svg. on_text and off_text are optional. A tile's size is changed on the panel, with the pencil.",
+  "_items": "type: \"light\" (a click toggles it, a right click opens its brightness) or \"toggle\" (input_boolean, switch, plug, media player...). icon: drawn in Sidr's pencil, by name: lightbulb, floor_lamp, power, bedtime, mode_fan, tv, power_outlet, door_front, home (anything else is a bulb for a light, a power sign for a switch), or one of the add-on's own (led-strip.svg and the rest, see its README), or an .svg of yours. color: true on a light whose colour can change (an RGB bulb or LED strip): its right click card shows the colours too. tint: true draws that light's tile and card in its own colour instead of the accent. apple_tv: on an Apple TV's tile, { \"remote\": \"remote.living_room\" } gives it a card (right click) with what plays, its buttons and a remote. \"type\": \"speaker\" on a DLNA renderer's media_player (a Mi Smart Clock, a network speaker): a click plays or pauses it, a right click opens its card with the artwork, play/pause, next and a volume slider; its icon is speaker.svg. on_text and off_text are optional. A tile's size is changed on the panel, with the pencil.",
   "rooms": [
     {
       "name": "Living room",
@@ -455,7 +455,7 @@ local ALIAS = {
 }
 
 
--- The icons. A tile is drawn with the pencil's icons (addon-pencil.plm's PIcon, as Vitreus's own add-ons are), chosen by the Material Symbols name its "icon"
+-- The icons. A tile is drawn with the pencil's icons (addon-pencil.plm's PIcon, as Sidr's own add-ons are), chosen by the Material Symbols name its "icon"
 -- gives: these names, and anything else as a bulb (a light) or a power sign (a switch). An .svg or .png of its own is drawn as it is (the add-on's own, in pencil).
 local PENCIL = {
     lightbulb = 0, light = 0, bulb = 0, emoji_objects = 0, wb_incandescent = 0, light_group = 0, highlight = 0,
@@ -1796,16 +1796,16 @@ end)
 
 -- Esc with nothing else open in the panel: the drawer is shut, as its X does (only if it is this add-on's: `slot_open`)
 on("hl_esc", function()
-    if fact.slot_open == true then run("pleamar", { "--say", "vitreus", "fact ax_open false" }, function() end) end
+    if fact.slot_open == true then run("pleamar", { "--say", "sidr", "fact ax_open false" }, function() end) end
 end)
 
 on("hl_refresh", function()
     load()
 end)
 
--- The gear: config.json in the user's editor. Vitreus's `vitreus-edit` finds it the same way for every add-on ($VISUAL / $EDITOR, the desktop's
+-- The gear: config.json in the user's editor. Sidr's `sidr-edit` finds it the same way for every add-on ($VISUAL / $EDITOR, the desktop's
 -- text editor, the usual ones, a terminal one in a terminal) and exits with 3 when there is none: then the head says so for a few seconds, and the
--- file's path goes to the clipboard, so the gear never seems to do nothing. A Vitreus too old to have it (the command is not found) gets the
+-- file's path goes to the clipboard, so the gear never seems to do nothing. A Sidr too old to have it (the command is not found) gets the
 -- add-on's own way below.
 local noed_gen = 0
 local function own_editor(path)
@@ -1823,7 +1823,7 @@ local function own_editor(path)
 end
 local function edit_json()
     local path = folder .. "/" .. CONFIG
-    run("vitreus-edit", { path }, function(_, code)
+    run("sidr-edit", { path }, function(_, code)
         if code == 3 then
             noed_gen = noed_gen + 1
             local mine = noed_gen
@@ -1850,8 +1850,8 @@ on("fact:slot_w", function(v)
     if st then st.width_changed() end
 end)
 
--- Which monitor the panel is on: Vitreus sends its name (`slot_mon`) before `slot_open`, and the panel's one surface goes there (`hl_screen`). An older
--- Vitreus sends none: then it is on every monitor the scene's hidden surface's copies know (`screen.K.name`), as it used to be.
+-- Which monitor the panel is on: Sidr sends its name (`slot_mon`) before `slot_open`, and the panel's one surface goes there (`hl_screen`). An older
+-- Sidr sends none: then it is on every monitor the scene's hidden surface's copies know (`screen.K.name`), as it used to be.
 local function find_monitor()
     local name = text.slot_mon or ""
     if name == "" then
@@ -1867,7 +1867,7 @@ end
 on("text:slot_mon", find_monitor)
 find_monitor()
 
--- Vitreus tells the panel it is out again every two seconds while it is: only a real opening (shut before) asks Home Assistant at once and ends
+-- Sidr tells the panel it is out again every two seconds while it is: only a real opening (shut before) asks Home Assistant at once and ends
 -- edit mode on the way out.
 on("fact:slot_open", function(v)
     local was = open
@@ -1884,7 +1884,7 @@ on("fact:slot_open", function(v)
 end)
 
 -- config.json saved: read it again
--- The desktop widgets (a card for each entity chosen in Vitreus's desktop editor): widget.luau
+-- The desktop widgets (a card for each entity chosen in Sidr's desktop editor): widget.luau
 wg = require("widget")({
     T = T, cfg = function() return cfg end, tap = tap, bri = bri_to,
 })

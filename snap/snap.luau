@@ -1,6 +1,6 @@
 -- Snap's logic: it takes the picture of the screen before the scene draws anything, keeps the marks drawn on it (and their history, for undo), and when the
 -- picture is copied or saved, cuts the picked part out and draws the marks into it with ImageMagick.
--- Nothing here is drawn. The pictures are kept in the runtime folder (vitreus-snap/shot.png, out.png) and are gone with the session.
+-- Nothing here is drawn. The pictures are kept in the runtime folder (sidr-snap/shot.png, out.png) and are gone with the session.
 
 local shot_w = 0       -- the picture's width in pixels: with a scaled monitor it is more than the scene's width
 local dir = nil        -- the runtime folder the picture is in
@@ -40,12 +40,12 @@ end
 -- lives in the runtime folder, and Copy and Save write their own); its width comes from its header, not from ImageMagick (80 ms). And SNAP_NOT_BEFORE
 -- (milliseconds since the epoch) is when it may be taken: the Controls drawer starts Snap as it closes, so pleamar starts while the drawer goes, and
 -- only the picture waits for it to be gone.
--- And the look Vitreus has (Settings > Theme), from its iris.json, so Snap is drawn like it (`fact look`: 0 Glass, 1 Retro, 2 UwU, 3 Cyber, 4 Doodle). The colours
--- come with ../palette.plm, which Vitreus rewrites; the typeface with the font setup the Controls drawer starts Snap with. SNAP_LOOK (8, 9, 10, 14, or
+-- And the look Sidr has (Settings > Theme), from its iris.json, so Snap is drawn like it (`fact look`: 0 Glass, 1 Retro, 2 UwU, 3 Cyber, 4 Doodle). The colours
+-- come with ../palette.plm, which Sidr rewrites; the typeface with the font setup the Controls drawer starts Snap with. SNAP_LOOK (8, 9, 10, 14, or
 -- anything else for Glass) names one instead, to see them all.
 local LOOKS = { ["8"] = 1, ["9"] = 2, ["10"] = 3, ["14"] = 4 }
 local function capture()
-    local script = 'd="${SNAP_DIR:-${XDG_RUNTIME_DIR:-/tmp}/vitreus-snap}"; mkdir -p "$d"; '
+    local script = 'd="${SNAP_DIR:-${XDG_RUNTIME_DIR:-/tmp}/sidr-snap}"; mkdir -p "$d"; '
         .. 'if [ -n "${SNAP_NOT_BEFORE-}" ]; then w=$((SNAP_NOT_BEFORE - $(date +%s%3N))); [ "$w" -gt 0 ] && [ "$w" -lt 5000 ] && sleep "$(printf "%d.%03d" $((w / 1000)) $((w % 1000)))"; fi; '
         .. 'o="$SNAP_OUTPUT"; [ -n "$o" ] || o=$(hyprctl -j monitors 2>/dev/null | jq -r \'.[] | select(.focused) | .name\' 2>/dev/null | head -n 1); if [ -z "$o" ]; then i=$(pleamar --say wm "get mon" 2>/dev/null); o=$(grep "^monitor " "${PLEAMAR_SOCKETS:-/nonexistent}/desktop" 2>/dev/null | sed -n "$((${i:-0} + 1))p" | cut -d" " -f2); fi; '
         -- SNAP_FILE: an old screenshot to draw on again, instead of the screen. It goes on a transparent canvas of the monitor's shape (the scene lays its picture out
@@ -60,7 +60,7 @@ local function capture()
         .. [[magick "$SNAP_FILE[0]" -auto-orient -background none -gravity center -extent "${cw}x${ch}" -define png:compression-level=0 "$d/shot.png" || exit 1; ]]
         .. [[elif [ -z "$SNAP_NO_CAPTURE" ]; then grim -l 0 ${o:+-o "$o"} "$d/shot.png" || exit 1; fi; ]]
         .. 'echo "$d"; od -An -tu1 -j16 -N4 "$d/shot.png" | awk "{ print \\$1 * 16777216 + \\$2 * 65536 + \\$3 * 256 + \\$4 }"; '
-        .. [[l="${SNAP_LOOK-}"; [ -n "$l" ] || l=$(sed -n 's/.*"look": *\([0-9]*\).*/\1/p' "${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/vitreus/iris.json" 2> /dev/null | head -n 1); echo "$l"; echo "${SNAP_FULL:-0}"; echo "$rect"; ]]
+        .. [[l="${SNAP_LOOK-}"; [ -n "$l" ] || l=$(sed -n 's/.*"look": *\([0-9]*\).*/\1/p' "${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/sidr/iris.json" 2> /dev/null | head -n 1); echo "$l"; echo "${SNAP_FULL:-0}"; echo "$rect"; ]]
         -- The windows on that monitor's workspace (and its special one, if it is out), as "x y w h" in the monitor's own plane, bottom first (on niri `hyprctl` is
 -- pleamar-wm/hyprctl-niri, which works their places out from niri's columns, so it is the same jq as Hyprland's):
         -- tiled under floating, floating under fullscreen, the special workspace over the rest, and among equals the one used last on top.
@@ -436,7 +436,7 @@ end
 local mint_known = nil
 local function with_mint(fn)
     if mint_known then fn(mint_known) return end
-    run("sh", { "-c", [[sed -n 's/^ *let mint *= *\(#[0-9a-fA-F]\{6\}\).*/\1/p' "$HOME/.config/pleamar/shells/vitreus/palette.plm" | head -n 1]] }, function(out)
+    run("sh", { "-c", [[sed -n 's/^ *let mint *= *\(#[0-9a-fA-F]\{6\}\).*/\1/p' "$HOME/.config/pleamar/shells/sidr/palette.plm" | head -n 1]] }, function(out)
         local m = trim(out)
         mint_known = m:match("^#%x%x%x%x%x%x$") and m or "#9ed6bd"
         fn(mint_known)
@@ -448,7 +448,7 @@ local function finish(script, message)
     with_mint(function(mint)
         export(mint, dir .. "/out.png", function()
             run("sh", { "-c", 'd="' .. dir .. '"; ' .. script }, function(_, code)
-                if code == 3 then say_quit() return end      -- Vitreus has it, and says so itself (do_save)
+                if code == 3 then say_quit() return end      -- Sidr has it, and says so itself (do_save)
                 if code ~= 0 then fail("The picture could not be kept.") return end
                 run("notify-send", { "-a", "Sidr Snap", message }, function() say_quit() end)
             end, { output = false })
@@ -460,12 +460,12 @@ on("do_copy", function()
     finish('wl-copy --type image/png < "$d/out.png"', "Screenshot copied")
 end)
 
--- Saved in ~/Pictures/Screenshots, as the Controls drawer's capture does, and copied as well. Vitreus is told (`shot_done`), and shows it as the card its
--- other captures get: then there is no notification as well (the scene quits either way). Without Vitreus, the notification.
+-- Saved in ~/Pictures/Screenshots, as the Controls drawer's capture does, and copied as well. Sidr is told (`shot_done`), and shows it as the card its
+-- other captures get: then there is no notification as well (the scene quits either way). Without Sidr, the notification.
 on("do_save", function()
     finish('f="$HOME/Pictures/Screenshots/screenshot_$(date +%F_%H-%M-%S).png"; mkdir -p "${f%/*}"; '
         .. 'cp "$d/out.png" "$f" && { wl-copy --type image/png < "$f"; true; } && '
-        .. '{ pleamar --say vitreus "text shot_path $f" "emit shot_done" > /dev/null 2>&1 && exit 3; true; }',
+        .. '{ pleamar --say sidr "text shot_path $f" "emit shot_done" > /dev/null 2>&1 && exit 3; true; }',
         "Screenshot saved and copied")
 end)
 

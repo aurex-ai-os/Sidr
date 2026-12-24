@@ -1,0 +1,11 @@
+[Unit]
+Description=Sidr Mail: new mail as notifications (IMAP IDLE)
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/sidr-mail watch
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

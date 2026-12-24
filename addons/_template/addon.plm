@@ -1,17 +1,17 @@
 language 0.1
 import "addon-palette.plm"
 
-//  A Vitreus add-on: a scene of its own, started while its switch is on (Settings > Add-ons) and started again if it stops.
+//  A Sidr add-on: a scene of its own, started while its switch is on (Settings > Add-ons) and started again if it stops.
 //  Change this one into yours; give this file a name no other add-on uses (its id is a good one) and name it in addon.toml (`scene`).
 //
-//  Vitreus tells a running add-on, as the facts and texts below (a scene that does not declare one ignores it):
+//  Sidr tells a running add-on, as the facts and texts below (a scene that does not declare one ignores it):
 //    - its colours, `pal_*` (palette.plm turns them into `ink`, `faint`, `mint`, `tint`... so a theme restyles the add-on at once);
 //    - the room the bar takes round the screen, `room_t/r/b/l` (keep clear of it), and the theme's shape, `look` (0 Glass, 1 Retro, 2 UwU, 3 Cyber, 4 Milk);
 //    - the forecast the shell already has, `wx_*` (the days: `wx_d0_label`, `wx_d0_hi`, `wx_d0_lo`, `wx_d0_kind` .. `wx_d6_*`).
 //  A scene says what else it needs in `permissions` (every program it runs, every service it reads); this one needs nothing.
 //
 //  Style: see ../_template_drawer/STYLE.md (the rules) and addon-pencil.plm (the drawing). The boiled pencil is preferred for an add-on's icons and graphics (hand-drawn lines, each drawn twice, the second fainter and a hair off, an accent wash inside, strokes
-//  redrawn about eight times a second with `floor(ax_clk * 8)` on a clock of the scene's own, never `time`: STYLE.md: see PCup, PBell and PEnvelope in vitreus.plm). SVGs or images of your own are allowed in its place.
+//  redrawn about eight times a second with `floor(ax_clk * 8)` on a clock of the scene's own, never `time`: STYLE.md: see PCup, PBell and PEnvelope in sidr.plm). SVGs or images of your own are allowed in its place.
 
 scene MyAddon {
     //  Spanish: the English text is the key and is never edited. These are examples: copy their shape, not their words.

@@ -1,10 +1,10 @@
 -- Wallhaven in the wallpaper gallery (Settings > Wallpaper): the pill beside the gallery's title switches its source from the folder to wallhaven.cc. With Wallhaven on, the grid
 -- shows sixteen results of the search (thumbnails fetched into the cache), the arrows page through them sixteen at a time, and a pick downloads the full picture into the wallpaper
--- folder and sets it. bin/vitreus-wallhaven does the network (`--list` for a window of the results, `--one` for a picture). Which purities to ask for (SFW, sketchy, NSFW) and the API key
+-- folder and sets it. bin/sidr-wallhaven does the network (`--list` for a window of the results, `--one` for a picture). Which purities to ask for (SFW, sketchy, NSFW) and the API key
 -- are kept in wallhaven.json in the data folder (mode 600); the key reaches the script by that file's path, never on a command line. NSFW needs a key (Wallhaven's rule).
 -- The Wallhaven card under the gallery draws the three rating switches, the username and key fields (the key auto-saves once a whole one is pasted; Enter saves
 -- either), and Sync: `--sync` downloads every picture of the account's collections that the wallpaper folder lacks, its lines streamed as progress.
--- vitreus.luau's gallery handlers ask `wh_hook` first: while this is on, the pager, the arrows and the picks are this file's.
+-- sidr.luau's gallery handlers ask `wh_hook` first: while this is on, the pager, the arrows and the picks are this file's.
 -- The pill's third option is Bing: its picture of the day, the last sixteen (`--bing`), in the same grid; a pick downloads the largest (`--bing-one`) into the
 -- wallpaper folder and sets it. No account, no search, one page; asked for again after an hour.
 return function(with_dirs, reload, apply, refresh_local)
@@ -69,7 +69,7 @@ return function(with_dirs, reload, apply, refresh_local)
             after(350, tick)
         end
         tick()
-        run("vitreus-wallhaven", { "--list", "--offset", tostring(p * 16), "--count", "16", "--thumbs", CACHE, "--sort", s, "--range", "1y",
+        run("sidr-wallhaven", { "--list", "--offset", tostring(p * 16), "--count", "16", "--thumbs", CACHE, "--sort", s, "--range", "1y",
             "--purity", purity(), "--config", DIR .. "/wallhaven.json", "--", q }, function(out, code)
             if mine ~= token then return end
             busy = false
@@ -104,7 +104,7 @@ return function(with_dirs, reload, apply, refresh_local)
         model.wps = {}
         fact.wp_sel = -1
         say(tr("Asking Bing…"))
-        run("vitreus-wallhaven", { "--bing", "--thumbs", CACHE }, function(out, code)
+        run("sidr-wallhaven", { "--bing", "--thumbs", CACHE }, function(out, code)
             if mine ~= token then return end
             busy = false
             local rows = {}
@@ -149,7 +149,7 @@ return function(with_dirs, reload, apply, refresh_local)
         if not r or not FOLDER or FOLDER == "" then return end
         text.wp_pager = tr("Downloading…")
         local args = src == 2 and { "--bing-one", r.id, "--dir", FOLDER } or { "--one", r.id, "--dir", FOLDER, "--config", DIR .. "/wallhaven.json" }
-        run("vitreus-wallhaven", args, function(out, code)
+        run("sidr-wallhaven", args, function(out, code)
             local path = (out or ""):match("[^\n]+")
             if code ~= 0 or not path then leave_busy_note(tr("Download failed")); return end
             reload()
@@ -209,7 +209,7 @@ return function(with_dirs, reload, apply, refresh_local)
         text.wh_sync_btn = "0 %"
         text.wh_sync_t = tr("Starting…")
         local got_new, summary = 0, nil
-        spawn("vitreus-wallhaven", { "--sync", W.user, "--dir", FOLDER, "--config", DIR .. "/wallhaven.json" }, function(line)
+        spawn("sidr-wallhaven", { "--sync", W.user, "--dir", FOLDER, "--config", DIR .. "/wallhaven.json" }, function(line)
             local tag, a, b, c = line:match("^(%u)\t([^\t]*)\t?([^\t]*)\t?([^\t]*)$")
             if tag == "S" then text.wh_sync_t = a
             elseif tag == "P" then

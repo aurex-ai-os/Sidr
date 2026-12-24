@@ -13,7 +13,7 @@
 --   show_seconds H:MM:SS on the clock
 --   show_power  the sleep, restart and power off buttons at the bottom (each is held for a second)
 --   monitor     which monitor shows the lock: "all", or the name of one monitor; the others are covered in black. It is the
---               scene's `screens:` line that does it, which Vitreus's Settings page writes (see "Which monitor" below)
+--               scene's `screens:` line that does it, which Sidr's Settings page writes (see "Which monitor" below)
 --   shape_palette the colours of those: "vibrant", "accent" (the theme's), "neon", "pastel" or "monochrome"
 local function valid_mon(m)
     return type(m) == "string" and m:match("^[%w%._%-]+$") ~= nil
@@ -56,7 +56,7 @@ fact.mask_pal = PAL_FACT[cfg.shape_palette]
 local function save_cfg() pcall(sys.call, "files.write", "lockscreen.json", cfg) end
 
 -- ── Which monitor ────────────────────────────────────────────────────────────────────────────────────
--- Only the chosen monitor shows the lock: the scene's `screens:` line names it (Vitreus's Settings page rewrites that line), and the rest
+-- Only the chosen monitor shows the lock: the scene's `screens:` line names it (Sidr's Settings page rewrites that line), and the rest
 -- are covered in black. The keyboard goes to the monitor the pointer is on, so the pointer is brought to the chosen one as the lock closes.
 text.cfg_monitor = cfg.monitor
 local auth_ok = false
@@ -278,7 +278,7 @@ local function publish(s, b, done)
     end)
 end
 
--- `wp_fed`: bin/vitreus-watch (the shell's watcher) says when awww's own files change, which is when the wallpaper did. `wp_dirty`: it
+-- `wp_fed`: bin/sidr-watch (the shell's watcher) says when awww's own files change, which is when the wallpaper did. `wp_dirty`: it
 -- changed, or may have, and has not been looked at yet (it is not looked at while locked).
 local wp_fed, wp_dirty = false, true
 local function prepare_wallpaper()
@@ -350,7 +350,7 @@ on("fact:cfg_blur", function(v)
 end)
 -- Every five seconds `awww query` and an `ls` were started to learn that the wallpaper was the same one. With the watcher they are started
 -- when it changes, and once a minute for what awww's files do not say (the same file written again); without it, every five seconds.
-pcall(spawn, "vitreus-watch", {}, function()
+pcall(spawn, "sidr-watch", {}, function()
     wp_fed, wp_dirty = true, true
     prepare_wallpaper()
 end, function() wp_fed = false end, { input = "tree wp 1000 ~cache/awww\n" })
@@ -481,7 +481,7 @@ local held = { dir = nil }
 run("printenv", { "XDG_RUNTIME_DIR" }, function(out, code)
     local rt = (out or ""):gsub("%s+$", "")
     if code ~= 0 or rt == "" then return end
-    held.dir = rt .. "/vitreus-lock-held"
+    held.dir = rt .. "/sidr-lock-held"
     run("ls", { "-d", held.dir }, function(_, c)
         if c == 0 and not fact.locked then
             fact.locked = true               -- (set by the logic: `fact:locked` does not fire, so what it does is done here)

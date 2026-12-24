@@ -1,6 +1,6 @@
-# Checks the add-on against Vitreus's add-on style on every push and pull request, with the same check Vitreus runs on its bundled add-ons
-# (bin/vitreus-sync-addons lint, from Vitreus's main branch). It does not compile the scene (pleamar is not installed here): run `pleamar --check` locally for that.
-name: Vitreus lint
+# Checks the add-on against Sidr's add-on style on every push and pull request, with the same check Sidr runs on its bundled add-ons
+# (bin/sidr-sync-addons lint, from Sidr's main branch). It does not compile the scene (pleamar is not installed here): run `pleamar --check` locally for that.
+name: Sidr lint
 on:
   push:
   pull_request:
@@ -11,6 +11,6 @@ jobs:
       - uses: actions/checkout@v4
         with: { path: addon }
       - uses: actions/checkout@v4
-        with: { repository: natepayn3/Vitreus, path: vitreus }
+        with: { repository: natepayn3/Sidr, path: sidr }
       - name: Lint against STYLE.md
-        run: python3 vitreus/bin/vitreus-sync-addons lint addon
+        run: python3 sidr/bin/sidr-sync-addons lint addon

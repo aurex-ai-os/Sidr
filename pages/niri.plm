@@ -1,6 +1,6 @@
 part Niri {
         //  The niri page: gaps, corners and borders, where columns go, animations and input. It is the Hyprland page's twin on niri (same facts for what both have).
-        //  Every change is written to ~/.config/niri/vitreus.kdl (see "Settings > niri" in vitreus.luau), which niri reloads by itself. It is a little taller than the page, so it scrolls as the Hyprland page does (the same `hy_scroll`, `hy.h`: the two never show together).
+        //  Every change is written to ~/.config/niri/sidr.kdl (see "Settings > niri" in sidr.luau), which niri reloads by itself. It is a little taller than the page, so it scrolls as the Hyprland page does (the same `hy_scroll`, `hy.h`: the two never show together).
         group {
             show: set_pgh > 0.01 and wm_niri
             opacity: set_pgh
@@ -13,7 +13,7 @@ part Niri {
             //  A scroll goes to the zone declared last under the pointer, and the rows' zones cover most of the page: each one scrolls it too.
             zone box ni_wheel { at: spx + 219 * pw, sby + set.h / 2 * pu; size: 446 * pw, set.h * pu }
             on scroll ni_wheel { hy_scroll_to = clamp(hy_scroll_to - wheel * 44, 0, max(0, hy.h - set.h)) }
-            //  The slider numbers are also fields: leaving Settings, changing page or Escape closes them (vitreus.luau).
+            //  The slider numbers are also fields: leaving Settings, changing page or Escape closes them (sidr.luau).
             on change panel while panel != settings { ni_num_edit = 0; emit ni_num_close }
             on change set_page while set_page != pg_hypr { ni_num_edit = 0; emit ni_num_close }
             on key Escape while ni_num_edit > 0.5 { ni_num_edit = 0; emit ni_num_close }

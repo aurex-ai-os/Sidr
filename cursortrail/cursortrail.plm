@@ -1,12 +1,12 @@
 language 0.1
-// vitreus-fonts: lean   (it draws only in "Space Grotesk": bin/vitreus-keep starts it without the system's other fonts, see bin/vitreus-fonts)
+// sidr-fonts: lean   (it draws only in "Space Grotesk": bin/sidr-keep starts it without the system's other fonts, see bin/sidr-fonts)
 import "../palette.plm"
 
 //  The UwU cursor trail: a chain of soft pink blobs that follow the mouse, each chasing the pointer at its own speed, the head fastest and the tail slowest (with a blob between each
 //  pair so the chain always touches); the slowest one is all but there after a second, blurred together and cut sharp again by goo.wgsl so they melt into one liquid ribbon. While the theme
 //  is not UwU the chain just rides the mouse, so it never flies in from a corner when the theme changes. At rest it gathers into one blob
 //  under the pointer. A full-screen surface that catches nothing (no zones), drawn only while the `look` fact says UwU.
-//  Vitreus tells it the theme:   pleamar --say cursortrail "fact look 2"   (0 Glass, 1 Retro, 2 UwU, 3 Cyber, 4 Milkbox)
+//  Sidr tells it the theme:   pleamar --say cursortrail "fact look 2"   (0 Glass, 1 Retro, 2 UwU, 3 Cyber, 4 Milkbox)
 
 scene CursorTrail {
     surface { size: full, full; anchor: top_left; margin: 0; level: overlay; screens: each; reserve: -1 }

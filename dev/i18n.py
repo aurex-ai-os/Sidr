@@ -13,7 +13,7 @@
                                   language's folder or one of its files is added or taken away.
 
 A language is a folder: lang/<code>/ (the code is the session's: es, fr, pt_br). In it, ui*.plm are the shell's own
-words (vitreus.plm) and every other file is the separate scene of that name (files.plm is files/files.plm). No scene
+words (sidr.plm) and every other file is the separate scene of that name (files.plm is files/files.plm). No scene
 is edited to add one: each scene imports its list, lang/<scene>.plm, and the scene starts in the session's language
 by itself (LC_ALL, LC_MESSAGES, LANG). The add-ons carry their words inside their own file, so they travel alone.
 
@@ -128,12 +128,12 @@ def camel(text):
 
 def cmd_imports():
     """lang/<scene>.plm for each scene: a library with nothing in it but the imports of that scene's file in every
-    language. ui*.plm are the shell's (lang/vitreus.plm); any other name is the scene of that name."""
+    language. ui*.plm are the shell's (lang/sidr.plm); any other name is the scene of that name."""
     lists = {}
     for code in languages():
         for f in sorted(os.listdir(os.path.join(LANG, code))):
             if f.endswith(".plm"):
-                scene = "vitreus" if f.startswith("ui") else f[:-4]
+                scene = "sidr" if f.startswith("ui") else f[:-4]
                 lists.setdefault(scene, []).append(f"{code}/{f}")
     for f in sorted(os.listdir(LANG)):
         if f.endswith(".plm") and f[:-4] not in lists:

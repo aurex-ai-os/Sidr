@@ -1,7 +1,7 @@
 -- Calendars from the web, beside the reminders (Settings > Network, the CALENDARS card under the weather).
 --
 -- A calendar shared as an iCal link (Google: the calendar's settings, "Secret address in iCal format"; Nextcloud, Outlook, Fastmail, Proton,
--- any .ics, webcal:// or webcals:// link) is pasted in, at most four of them. bin/vitreus-calsync fetches them, spreads the repeating events over the year
+-- any .ics, webcal:// or webcals:// link) is pasted in, at most four of them. bin/sidr-calsync fetches them, spreads the repeating events over the year
 -- ahead, and answers JSON; this keeps the answer in `calendar-sync.json` (so the calendar has them at once on the next start, and a calendar
 -- that cannot be reached keeps what it last had) and fetches again every 15 minutes, and at once when a link is added or removed.
 --
@@ -9,7 +9,7 @@
 -- cannot be deleted from here (the cross is not drawn on them). Ticking one off is kept here, per occurrence. Five minutes before a timed
 -- one starts a notification says so, once, the way the reminders do (Do Not Disturb holds it back, and it still counts as told).
 --
---   repaint()   paint the calendar again (the block in vitreus.luau)
+--   repaint()   paint the calendar again (the block in sidr.luau)
 --   quiet()     Do Not Disturb is on
 --   time12(s)   "15:30" -> "3:30pm"
 return function(repaint, quiet, time12)
@@ -98,7 +98,7 @@ return function(repaint, quiet, time12)
             for _, f in ipairs(S.feeds) do urls[#urls + 1] = f.url end
             S.busy = true
             paint_feeds()
-            run("vitreus-calsync", { "--cache", cache, "-" }, function(out, code)
+            run("sidr-calsync", { "--cache", cache, "-" }, function(out, code)
                 S.busy = false
                 local ok, d = pcall(json.decode, out or "")
                 if code == 0 and ok and type(d) == "table" and type(d.events) == "table" and type(d.feeds) == "table" then
@@ -153,11 +153,11 @@ return function(repaint, quiet, time12)
         run("printenv", { "XDG_CACHE_HOME" }, function(h, code)
             h = (code == 0) and (h or "") or ""
             h = h:gsub("%s+$", "")
-            if h ~= "" then S.cache = h .. "/pleamar/vitreus/calsync"; go(S.cache); return end
+            if h ~= "" then S.cache = h .. "/pleamar/sidr/calsync"; go(S.cache); return end
             run("printenv", { "HOME" }, function(home)
                 home = (home or ""):gsub("%s+$", "")
                 if home == "" then return end
-                S.cache = home .. "/.cache/pleamar/vitreus/calsync"
+                S.cache = home .. "/.cache/pleamar/sidr/calsync"
                 go(S.cache)
             end)
         end)

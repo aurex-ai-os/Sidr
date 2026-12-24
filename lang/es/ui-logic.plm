@@ -83,14 +83,14 @@ library EsLogic {
         "Off: an older copy is in use; turn it on to update" = "Desactivado: copia anterior en uso; actívalo para actualizar"
         "Video" = "Vídeo"
         "Picture" = "Imagen"
-        "Vitreus's own picture" = "Imagen propia de Vitreus"
+        "Sidr's own picture" = "Imagen propia de Sidr"
         "The video installed earlier" = "El vídeo instalado antes"
         "The picture installed earlier" = "La imagen instalada antes"
         "Installed with the login screen" = "Instalado con el inicio de sesión"
         "Open another to change it" = "Abre otro para cambiarlo"
         "To play on the login screen, a video needs qt6-multimedia and qt6-multimedia-ffmpeg (pacman -S qt6-multimedia qt6-multimedia-ffmpeg): until then it shows its first frame" = "Para reproducirse en la pantalla de inicio de sesión, un vídeo necesita qt6-multimedia y qt6-multimedia-ffmpeg (pacman -S qt6-multimedia qt6-multimedia-ffmpeg): hasta entonces muestra su primer fotograma"
-        "Turning the Vitreus login screen on…" = "Activando el inicio de sesión de Vitreus…"
-        "Turning the Vitreus login screen off…" = "Desactivando el inicio de sesión de Vitreus…"
+        "Turning the Sidr login screen on…" = "Activando el inicio de sesión de Sidr…"
+        "Turning the Sidr login screen off…" = "Desactivando el inicio de sesión de Sidr…"
         "Not changed: the password was not accepted, or no password box could open" = "Sin cambios: no se aceptó la contraseña o no se pudo abrir el cuadro de contraseña"
         //  logic/calsync.luau (Settings > Network, the CALENDARS card).
         "Calendar" = "Calendario"
@@ -142,7 +142,7 @@ library EsLogic {
         "not a git checkout" = "no es un repositorio git"
         "unknown" = "desconocida"
         "Update it in Settings › About." = "Actualízalo en Ajustes › Acerca de."
-        "Vitreus update available" = "Nueva actualización de Vitreus"
+        "Sidr update available" = "Nueva actualización de Sidr"
         //  logic/notes.luau — the Desk's Notes: the title of a note with no text, and the line when it is copied to the desktop.
         "Untitled" = "Sin título"
         "Copied to the desktop" = "Copiada al escritorio"
@@ -167,20 +167,20 @@ library EsLogic {
         "Couldn't change where the bar shows." = "No se pudo cambiar dónde se muestra la barra."
         "The bar needs a monitor." = "La barra necesita un monitor."
         //  logic/addons.luau — Settings > Add-ons: a card's line and the note under the cards.
-        "Yours go in ~/.config/pleamar/vitreus-addons" = "Los tuyos van en ~/.config/pleamar/vitreus-addons"
+        "Yours go in ~/.config/pleamar/sidr-addons" = "Los tuyos van en ~/.config/pleamar/sidr-addons"
         "No description" = "Sin descripción"
         "Delete it? Press the bin again · it goes to the trash" = "¿Eliminarlo? Pulsa la papelera otra vez · va a la papelera"
         "Remove it? Press the bin again · you can bring it back below" = "¿Quitarlo? Pulsa la papelera otra vez · puedes recuperarlo abajo"
         //  logic/mail.luau — Settings > Notifications > Mail: what it says while it builds, adds and removes an account.
         "Built. Add an account above" = "Compilado. Añade una cuenta arriba"
-        "It did not build: install.sh's log says why (~/.local/state/vitreus/install.log)" = "No se compiló: el registro de install.sh dice por qué (~/.local/state/vitreus/install.log)"
-        "Mail needs vitreus-mail, which is not built yet: press Build it" = "Correo necesita vitreus-mail, que aún no está compilado: pulsa Compilarlo"
-        "Mail needs Rust to build vitreus-mail: sudo pacman -S rust (or sudo apt install cargo), then Build it" = "Correo necesita Rust para compilar vitreus-mail: sudo pacman -S rust (o sudo apt install cargo), luego pulsa Compilarlo"
-        "Building vitreus-mail: a minute or two the first time…" = "Compilando vitreus-mail: un minuto o dos la primera vez…"
+        "It did not build: install.sh's log says why (~/.local/state/sidr/install.log)" = "No se compiló: el registro de install.sh dice por qué (~/.local/state/sidr/install.log)"
+        "Mail needs sidr-mail, which is not built yet: press Build it" = "Correo necesita sidr-mail, que aún no está compilado: pulsa Compilarlo"
+        "Mail needs Rust to build sidr-mail: sudo pacman -S rust (or sudo apt install cargo), then Build it" = "Correo necesita Rust para compilar sidr-mail: sudo pacman -S rust (o sudo apt install cargo), luego pulsa Compilarlo"
+        "Building sidr-mail: a minute or two the first time…" = "Compilando sidr-mail: un minuto o dos la primera vez…"
         "Type the email address first" = "Escribe primero la dirección de correo"
         "Type its password first (an app password for Gmail, iCloud and Yahoo)" = "Escribe antes su contraseña (una contraseña de aplicación para Gmail, iCloud y Yahoo)"
         "The mail server did not answer: try again" = "El servidor de correo no respondió: inténtalo de nuevo"
-        "It did not work (vitreus-mail add from a terminal says more)" = "No funcionó (vitreus-mail add desde un terminal dice más)"
+        "It did not work (sidr-mail add from a terminal says more)" = "No funcionó (sidr-mail add desde un terminal dice más)"
         //  logic/desk_llm.luau — the Desk's local AI, when Ollama does not answer.
         "Ollama did not answer" = "Ollama no respondió"
         //  logic/aur.luau — the update check on Home's card and the system monitor widget.
@@ -299,10 +299,10 @@ library EsLogic {
         "Could not open it: {why}" = "No se pudo abrir: {why}"
         //  logic/desk_llm.luau — the Desk's local AI while it writes. (The model's name is data: kept.)
         "{model} is writing…" = "{model} está escribiendo…"
-        //  vitreus.luau — the shell's own logic (the Theme page's note and the palette card's title).
+        //  sidr.luau — the shell's own logic (the Theme page's note and the palette card's title).
         "Your themes:" = "Tus temas:"
         "COLOUR" = "COLOR"
-        //  vitreus.luau (T7) — the shell's own words. Each block follows the code that writes it.
+        //  sidr.luau (T7) — the shell's own words. Each block follows the code that writes it.
         //  do not disturb and the inbox's times
         "{time} left" = "Quedan {time}"
         "Silenced · {time}" = "Silenciado · {time}"
@@ -431,7 +431,7 @@ library EsLogic {
         "panel" = "panel"
         "palette" = "paleta"
         "No results" = "Sin resultados"
-        "a look round Vitreus" = "un paseo por Vitreus"
+        "a look round Sidr" = "un paseo por Sidr"
         "Type a sum, a conversion (5 km to mi, 20 c to f) or a percentage (15% of 80)" = "Escribe una suma, una conversión (5 km to mi, 20 c to f) o un porcentaje (15% of 80)"
         "No open window matches" = "Ninguna ventana abierta coincide"
         "Clear clipboard history" = "Borrar el historial"
@@ -626,7 +626,7 @@ library EsLogic {
         //  the screenshot card and the demo battery
         "Screenshot text" = "Texto de la captura"
         "On battery · 5 h 12 min left" = "Con batería · quedan 5 h 12 min"
-        //  vitreus.luau — the clock's dates (the bar, the dashboard's card and the calendar). The English name is the key and the
+        //  sidr.luau — the clock's dates (the bar, the dashboard's card and the calendar). The English name is the key and the
         //  places around it are rows with slots, so the language puts them in its own order («miércoles, 10 de diciembre de 2026» is
         //  «{day}, {d} de {month} de {year}»). Months and weekdays in lower case, as Spanish writes them in a date; the three-capital
         //  rows are the bar's day and the card's month, which the scene draws short.
@@ -696,7 +696,7 @@ library EsLogic {
         "3pm Call mom" = "15:30 Llamar a mamá"
         "Searching…" = "Buscando…"
         "all day" = "todo el día"
-        //  The Umbriel page's logic (vitreus.luau): what a change lasts, what could not be read or kept, and the frames' cap.
+        //  The Umbriel page's logic (sidr.luau): what a change lasts, what could not be read or kept, and the frames' cap.
         "Changes apply at once, and are kept for the next sessions" = "Los cambios se aplican al momento y se guardan para las próximas sesiones"
         "A change could not be kept; it holds until you log out" = "Un cambio no se pudo guardar; se mantiene hasta que cierres sesión"
         "No cap" = "Sin tope"

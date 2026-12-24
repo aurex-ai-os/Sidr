@@ -1,7 +1,7 @@
 part BusyCard {
     //  The status panel: it grows out of the Island's bottom edge under the title while something is going on, and folds back when nothing is. Its glass is a shape
     //  of the bar's own (pages/bar_shapes.plm, `bz.*`), so the words are drawn as the bar's are; it stays in while a panel hangs from the Island, and in the strips.
-    //  What is on its way (`xfer`, logic/xfer.luau, bin/vitreus-xfer): a download or the system's update a row, its name, a word for where it is (how far,
+    //  What is on its way (`xfer`, logic/xfer.luau, bin/sidr-xfer): a download or the system's update a row, its name, a word for where it is (how far,
     //  Paused, Done…), a bar, and a line of detail. A press: a finished download is shown in Files, one under way shows its folder, an update brings its terminal forward.
     //  Rows going down from (`bz.cx`, `bz.top`). Along the bottom it is moved to where the glass's mirror image is (the rows keep their order).
     group {

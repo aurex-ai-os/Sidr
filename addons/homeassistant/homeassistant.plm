@@ -2,16 +2,16 @@ language 0.1
 import "addon-palette.plm"
 import "addon-theme.plm"                          // the theme's own pieces (PThumb: the lit tab under the Apple TV card's chosen tab)
 import "ha-icons.plm"                             // the add-on's own icons in the same pencil (HUi: the buttons; HDev: its device icons), made by tools/icons.py
-import "addon-pencil.plm"                         // Vitreus's pencil (its add-on template): the sliders are drawn with it, as the Control Center's
+import "addon-pencil.plm"                         // Sidr's pencil (its add-on template): the sliders are drawn with it, as the Control Center's
 
-//  Home Assistant, as a Vitreus add-on with a panel: the rooms listed in config.json (the scene's data folder, ~/.local/share/pleamar/homeassistant/),
+//  Home Assistant, as a Sidr add-on with a panel: the rooms listed in config.json (the scene's data folder, ~/.local/share/pleamar/homeassistant/),
 //  each with its name, its temperature and humidity if it has sensors for them, and a tile for each of its lights and switches, drawn in the shell's own
 //  manner (the control centre's tiles: a veil, a lit disc, Space Grotesk). A click toggles a tile; a right click on a light opens its brightness slider
 //  over the panel (and its colour, for a light with "color": true in config.json); on a printer, its card; on an Apple TV, its card with what plays and
 //  a remote. The pencil puts the tiles in edit mode: each gets a handle in its corner that pulls it wider or taller, cell by cell.
 //  homeassistant.luau talks to Home Assistant's REST API with curl (the token goes in a file curl reads, never in its arguments), lays the tiles out
 //  (`col`, `cs`, `rs`, `yu`: where each goes and how big, in cells and unscaled pixels) and fills `hl_items` and `hl_rooms`.
-//  Every icon is drawn in Vitreus's pencil: a tile's "icon" names one by its Material Symbols name ("lightbulb", "tv", "bedtime"…), which picks the closest of the
+//  Every icon is drawn in Sidr's pencil: a tile's "icon" names one by its Material Symbols name ("lightbulb", "tv", "bedtime"…), which picks the closest of the
 //  pencil's (addon-pencil.plm's PIcon) or of the add-on's own (ha-icons.plm's HDev); the buttons are ha-icons.plm's HUi.
 
 scene HomeAssistant {
@@ -38,7 +38,7 @@ scene HomeAssistant {
 
     permissions {
         services: "files", "files.write", "env"
-        run: "curl", "xdg-terminal-exec", "xdg-open", "vitreus-edit", "wl-copy", "pleamar"
+        run: "curl", "xdg-terminal-exec", "xdg-open", "sidr-edit", "wl-copy", "pleamar"
     }
 
     fact pal_ink_r = 0.9608
@@ -77,9 +77,9 @@ scene HomeAssistant {
     fact look = 0
 
     //  ── The desktop widgets (`[widget]` in addon.toml, widget.luau) ──
-    //  A card on the desktop for each entity it is given, which Vitreus's desktop editor (a right press on the bare wallpaper) shows and places like the shell's own
-    //  widgets. Its tile there opens a list of the entities over the shelf (`widget_menu`): a tick puts a card on the desktop, another takes it off. What Vitreus tells it
-    //  and asks of it (`widget_shown`, `widget_edit`, `widget_place`, `glide`, the menu's place) is in Vitreus's addons/_template_drawer/addon.toml.
+    //  A card on the desktop for each entity it is given, which Sidr's desktop editor (a right press on the bare wallpaper) shows and places like the shell's own
+    //  widgets. Its tile there opens a list of the entities over the shelf (`widget_menu`): a tick puts a card on the desktop, another takes it off. What Sidr tells it
+    //  and asks of it (`widget_shown`, `widget_edit`, `widget_place`, `glide`, the menu's place) is in Sidr's addons/_template_drawer/addon.toml.
     fact widget_shown = false
     fact widget_edit = false
     text widget_place = ""
@@ -88,7 +88,7 @@ scene HomeAssistant {
     fact widget_mx = 0
     fact widget_my = 0
     event widget_menu ->
-    fact room_t = 0                                   // the room the bar takes (Vitreus tells it): the grid starts 16 px inside it
+    fact room_t = 0                                   // the room the bar takes (Sidr tells it): the grid starts 16 px inside it
     fact room_r = 0
     fact room_b = 0
     fact room_l = 0
@@ -119,8 +119,8 @@ scene HomeAssistant {
     fact slot_h = 0
     fact slot_sw = 0                                  // the size of the monitor the panel is on (0: not told yet, every copy draws)
     fact slot_sh = 0
-    text slot_mon = ""                                // the name of that monitor (DP-1...), which Vitreus sends before `slot_open`
-    //  One copy of the panel, not one per monitor: it goes to the monitor Vitreus names (`slot_mon`), which the logic copies into `hl_screen` (with `screens:
+    text slot_mon = ""                                // the name of that monitor (DP-1...), which Sidr sends before `slot_open`
+    //  One copy of the panel, not one per monitor: it goes to the monitor Sidr names (`slot_mon`), which the logic copies into `hl_screen` (with `screens:
     //  each` the whole scene was compiled once per monitor, four times: a gigabyte of memory for a panel that is only ever on one of them).
     text hl_screen = ""
     let shown = if(slot_open, 1, 0)
@@ -382,7 +382,7 @@ scene HomeAssistant {
     prop hl_sp = 0 ~quick
     fact hl_grab = 0
     on change hl_sp { hl_sc = hl_sp }
-    //  Esc: the card over the tiles shuts first (the Apple TV's has its own rule, in it); with none, the panel, as Vitreus's own panels do (the logic asks the
+    //  Esc: the card over the tiles shuts first (the Apple TV's has its own rule, in it); with none, the panel, as Sidr's own panels do (the logic asks the
     //  shell, whose X it is). The panel has the keyboard while the pointer is over it, as theirs do (`keyboard:` above; not on the settings page, whose fields
     //  are typed through the shell).
     on key Escape while sl_open { sl_open = false }
@@ -441,7 +441,7 @@ scene HomeAssistant {
     on change most while hl_sp > most { hl_sp: most }
 
 
-    //  ── The panel: one surface, on the monitor Vitreus names (`hl_screen`). Not a copy per monitor (`screens: each`): every copy is the whole panel compiled
+    //  ── The panel: one surface, on the monitor Sidr names (`hl_screen`). Not a copy per monitor (`screens: each`): every copy is the whole panel compiled
     //  again, four times a gigabyte of memory for something that is only ever on one monitor.
     surface panel {
         size: full, full; anchor: top_left; margin: 0; level: top, overlay while slot_open; screens: hl_screen; open: shown > 0.5; keyboard: on_demand while shown > 0.5 and not st_open
@@ -1003,8 +1003,8 @@ scene HomeAssistant {
                     let lk = if(sl_tint > 0.5 and sl_ck > 0.5, 1, 0)      // the light's own colour, known, and asked for ("tint"): the disc and the track take it
                     let ldark = if(lk > 0.5 and 0.3 * (1 - 0.85 * sl_ss * (1 - clamp(abs(sl_hs * 6 - 3) - 1, 0, 1))) + 0.59 * (1 - 0.85 * sl_ss * (1 - clamp(2 - abs(sl_hs * 6 - 2), 0, 1))) + 0.11 * (1 - 0.85 * sl_ss * (1 - clamp(2 - abs(sl_hs * 6 - 4), 0, 1))) < 0.6, 1, 0)
                     //  first the veil over the tiles, which shuts it (declared before the card, so the card's zones win over it)
-                    //  (over all of Vitreus's glass, not only the content: past it by the glass's margin at the sides and the foot (14) and the title bar on top (38),
-                    //  both in Vitreus's `cu`, 1.5525, with the glass's own corner, `rc`: 26, or 7 with the square themes, Retro and Cyber, times its `u`, 1.35)
+                    //  (over all of Sidr's glass, not only the content: past it by the glass's margin at the sides and the foot (14) and the title bar on top (38),
+                    //  both in Sidr's `cu`, 1.5525, with the glass's own corner, `rc`: 26, or 7 with the square themes, Retro and Cyber, times its `u`, 1.35)
                     let sl_gm = 14 * 1.5525
                     let sl_gt = 38 * 1.5525
                     let sl_gr = (26 - 19 * if(look == 1 or look == 3, 1, 0)) * 1.35
@@ -1119,7 +1119,7 @@ scene HomeAssistant {
                     let pcl = (W - pcw) / 2
                     let pct = (H - pch) / 2 + 10 * u * (1 - pr_k)
                     let plit = if(pr_st == 1, 1, 0)
-                    //  the veil, as the slider's (over all of Vitreus's glass)
+                    //  the veil, as the slider's (over all of Sidr's glass)
                     let pr_gm = 14 * 1.5525
                     let pr_gt = 38 * 1.5525
                     let pr_gr = (26 - 19 * if(look == 1 or look == 3, 1, 0)) * 1.35

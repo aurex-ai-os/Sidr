@@ -4,7 +4,7 @@
 -- any comes again). A full row goes; rows gone at once are worth more, and so is clearing with piece after piece (a run). Every ten rows is a level,
 -- and each level falls faster, with no last one: it ends when a new piece has no room.
 --
--- The look and the glass are asked of Vitreus when it starts and each time its window gets the keyboard (`get look_v`, as Files and View do);
+-- The look and the glass are asked of Sidr when it starts and each time its window gets the keyboard (`get look_v`, as Files and View do);
 -- $VETRIS_LOOK names a look instead (0 Glass, 1 Retro, 2 UwU, 3 Cyber, 4 Milk, 5 Paper, 6 Doodle), to see them all without changing the theme.
 
 local COLS, ROWS = 10, 20
@@ -24,7 +24,7 @@ local SHAPES = {
 local KICKS = { { 0, 0 }, { -1, 0 }, { 1, 0 }, { 0, -1 }, { -2, 0 }, { 2, 0 }, { -1, -1 }, { 1, -1 }, { 0, -2 } }
 local SHOUT = { "", "DOUBLE", "TRIPLE", "FOURFOLD!" }
 local LINE_SCORE = { 100, 300, 500, 800 }
--- Vitreus's look numbers (`look_v`) as this game's
+-- Sidr's look numbers (`look_v`) as this game's
 local LOOKS = { [0] = 0, [1] = 1, [2] = 2, [3] = 3, [4] = 4, [6] = 5, [7] = 6 }
 local WAVES = { [0] = "sine", "square", "triangle", "saw", "sine", "triangle", "triangle" }
 
@@ -509,20 +509,20 @@ on("frame", function(dt)
     fact.vx, fact.vy = st.vx, st.vy
 end)
 
--- ── the theme, asked of Vitreus ──
+-- ── the theme, asked of Sidr ──
 local GLASS = { gop = "glass_op", gclear = "glass_clear", gmilk = "glass_milk", gsmoke = "glass_smoke", grim = "glass_rim" }
 local function ask_theme()
     if not st.look_fixed then
-        run("pleamar", { "--say", "vitreus", "get look_v" }, function(out, code)
+        run("pleamar", { "--say", "sidr", "get look_v" }, function(out, code)
             local v = code == 0 and out and tonumber(out:match("%-?%d+"))
             if v and v >= 0 then st.look = LOOKS[v] or 0; fact.look = st.look end
         end)
     end
-    run("pleamar", { "--say", "vitreus", "get glass_obs" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get glass_obs" }, function(out, code)
         if code == 0 and out then fact.obs = out:match("true") ~= nil end
     end)
     for mine, theirs in pairs(GLASS) do
-        run("pleamar", { "--say", "vitreus", "get " .. theirs }, function(out, code)
+        run("pleamar", { "--say", "sidr", "get " .. theirs }, function(out, code)
             local v = code == 0 and out and tonumber(out:match("%-?[%d%.]+"))
             if v then fact[mine] = v end
         end)

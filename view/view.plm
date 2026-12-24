@@ -8,7 +8,7 @@ import "../lang/view.plm"            // its words in every language there is (la
 //  draw on. The logic (view.luau) finds the folder's pictures, measures each one and makes a copy that pleamar can read when it cannot (HEIC, AVIF,
 //  TIFF..., or a photo whose camera says it is turned).
 //
-//  It is drawn like the shell: the colours are Vitreus's (../palette.plm), and the look (Settings > Theme) is asked of Vitreus, as Files does: 0 Glass,
+//  It is drawn like the shell: the colours are Sidr's (../palette.plm), and the look (Settings > Theme) is asked of Sidr, as Files does: 0 Glass,
 //  1 Retro (moulded plastic: square corners, a dark outline, a hard shadow), 2 UwU (candy plastic: a pastel gradient, a thick grape outline, a hard pink
 //  shadow, cat ears), 3 Cyber (near-black glass, a neon hairline, corner brackets), 4 Doodle (a sketchbook: paper, an ink outline, a solid ink shadow, tape).
 //
@@ -16,22 +16,22 @@ import "../lang/view.plm"            // its words in every language there is (la
 //  the slideshow, Delete puts it in the trash, F (or F11) fills the screen, keypad 0 fits and keypad 1 is the real size, Esc stops, closes the details, then View; Q closes.
 //
 //  Videos are listed with the pictures: one shows its first picture with a play button on it, and playing it (the button, Enter) hands it to View's
-//  video player (bin/vitreus-view, mpv). With nothing to show, a link pasted under Peek's button (a video's page) opens in that player too. Cast (the
+//  video player (bin/sidr-view, mpv). With nothing to show, a link pasted under Peek's button (a video's page) opens in that player too. Cast (the
 //  pill's last button, T) puts the picture or the video on the TV (a Chromecast) with catt, and lit, stops it.
 //
-//  Open it with   bin/vitreus-view FILE   (what the desktop runs for pictures once View is the default: view/integrate.sh --set).
+//  Open it with   bin/sidr-view FILE   (what the desktop runs for pictures once View is the default: view/integrate.sh --set).
 
 scene View {
     //  Motion: pleamar's house springs, made about 18% quicker (stiffness x1.38, damping x1.18: the same overshoot, sooner).
     spring lively = 235, 22
     spring quick = 581, 47
-    surface { size: 1180, 800; min_size: 480, 360; kind: window; title: "View"; app_id: "vitreus.view"; keyboard: on_demand; rate: 60, 30 while not ready and has_msg }
+    surface { size: 1180, 800; min_size: 480, 360; kind: window; title: "View"; app_id: "sidr.view"; keyboard: on_demand; rate: 60, 30 while not ready and has_msg }
     //  (`min_size`: without it the window could not leave the size it opens at, and pleamar-wm takes a window of one fixed size for a dialog, which cannot be carried)
     //  The glass bends a copy of the wallpaper, as Files does (a capture of the screen needs a moment to start, and the window is clear until it does).
-    lens = image "~/.cache/pleamar/vitreus/lens.png"
+    lens = image "~/.cache/pleamar/sidr/lens.png"
 
     permissions {
-        run: "locale", "sh", "pleamar", "printenv", "magick", "gio", "wl-copy", "hyprctl", "vitreus-files", "notify-send", "awww", "ffmpeg", "ffprobe", "nice"
+        run: "locale", "sh", "pleamar", "printenv", "magick", "gio", "wl-copy", "hyprctl", "sidr-files", "notify-send", "awww", "ffmpeg", "ffprobe", "nice"
         services: "video", "video.*"
     }
     //  A video plays here, in the picture's place (pleamar's `video`); `inplay` while one is open. Where pleamar has no `video`, the logic
@@ -41,7 +41,7 @@ scene View {
     //  The window fills the screen (Hyprland says so to the logic): a video playing here then fills it too, on black, and its controls go
     //  after a moment without the mouse moving (`calm`), and come back with it.
     fact vfull = false
-    //  The shell's pencil (Settings > Style), asked of Vitreus by the logic, for its slider: how it boils, wobbles, echoes, shades and fills. And
+    //  The shell's pencil (Settings > Style), asked of Sidr by the logic, for its slider: how it boils, wobbles, echoes, shades and fills. And
     //  what else the slider reads of the shell: Doodle's fill (`dd_k`, `dd_cream`) and its unit (`cu`, 1 here).
     shader pencilhatch = file "../pencilhatch.wgsl"
     shader fillstyle = file "../fillstyle.wgsl"
@@ -88,7 +88,7 @@ scene View {
     text hint = ""
     text browse = "Open image or video"   // the button under it: what it says (the logic keeps where it goes)
     text link = ""                   // a video's link, written under Peek's button (the `input` of that name)
-    text open_req = ""               // a picture handed over by bin/vitreus-view (`pleamar --say`): open this one
+    text open_req = ""               // a picture handed over by bin/sidr-view (`pleamar --say`): open this one
     fact sad = false
     fact has_hint = false
     text toast = ""                  // a word from View: copied, put in the trash...
@@ -110,7 +110,7 @@ scene View {
     fact idx = 0
     fact dpr = 1                     // the monitor's scale: the real size is one pixel of the picture to one of the screen
     fact look = 0                    // the shell's look (above)
-    fact obs = false                 // Vitreus has its glass off: flat obsidian
+    fact obs = false                 // Sidr has its glass off: flat obsidian
     fact gop = 1                     // and its glass settings, as Files wears them: opacity, X-Bend, refraction, fringe, frost, dome, milk, rim
     fact gbend = false
     fact gflat = true                // on trial, as in Files: View does not bend what is behind it at all, the compositor blurs it (always in its place, also while the window is dragged)
@@ -181,7 +181,7 @@ scene View {
     // ── the shape of the window ──
     let W = screen.width
     let H = screen.height
-    //  the window's corners: the compositor's own (Hyprland's rounding, which Vitreus sets from the theme), so the glass meets the window's border;
+    //  the window's corners: the compositor's own (Hyprland's rounding, which Sidr sets from the theme), so the glass meets the window's border;
     //  without Hyprland to ask (`wr` -1), the theme's: squarer on Retro, Cyber and Doodle
     let wc = if(wr >= 0, wr, 22 * pick(look, 1, 0.32, 1, 0.27, 0.15))
     let fs = vfull and inplay                                // a video, full screen: all of it is the video's
@@ -223,7 +223,7 @@ scene View {
     follow ek = if(pk.on, 1, 0)
 
     // ── pieces that come again and again ──
-    //  Doodle's card, drawn by hand (the same as Vitreus's and Snap's): a slightly crooked quad with sharp corners and gently bowed edges, and a solid ink
+    //  Doodle's card, drawn by hand (the same as Sidr's and Snap's): a slightly crooked quad with sharp corners and gently bowed edges, and a solid ink
     //  shadow, the same shape moved down and to the right.
     component DdCard(cx: number, cy: number, w: number, h: number, sd: number, fill: color, k: number = 1, s: number = 1) {
         let x0 = cx - w / 2
@@ -414,7 +414,7 @@ scene View {
         on hover tz for 450ms { tip = n }
     }
 
-    //  The shell's pencil slider and the piece it is made of, copied from vitreus.plm as they are (View draws its sound with the shell's own slider).
+    //  The shell's pencil slider and the piece it is made of, copied from sidr.plm as they are (View draws its sound with the shell's own slider).
     //  The pencil slider (the volume and brightness, in the control center and in the banners, and every slider in Settings): a boiling crooked double outline, the
     //  level coloured in with up-and-down pencil columns, and the track pinched in two round the knob, so the level and what is left read as two shapes, each with
     //  round outer ends and tighter corners at the cut. The knob is a pencil ring squeezed into a rounded upright bar. `x0`, `y` the track's left end and middle, `w`

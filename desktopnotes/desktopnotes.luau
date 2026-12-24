@@ -251,18 +251,18 @@ end
 on("fact:shown", function(v) cfg.shown = v and true or false; save_cfg() end)
 on("fact:cli", function(v) if type(v) == "number" then cfg.clarity = math.max(0, math.min(2, math.floor(v + 0.5))); save_cfg() end end)
 
--- Whether Vitreus has its glass off: asked of it when this starts (it says so itself when it changes), and again a few seconds in.
+-- Whether Sidr has its glass off: asked of it when this starts (it says so itself when it changes), and again a few seconds in.
 local function ask_obs()
-    run("pleamar", { "--say", "vitreus", "get glass_obs" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get glass_obs" }, function(out, code)
         if code == 0 and out then fact.obs = out:match("true") ~= nil end
     end)
 end
 ask_obs()
 after(4000, ask_obs)
--- And which theme it has (0 Glass, 1 Retro, 2 UwU): Retro and UwU draw the stickers as plastic. Vitreus tells it when the theme changes.
+-- And which theme it has (0 Glass, 1 Retro, 2 UwU): Retro and UwU draw the stickers as plastic. Sidr tells it when the theme changes.
 local function ask_look()
-    -- the exact number Vitreus pushes (`look_v`): its theme flags alone left Milk, Proxy, Paper and Doodle as Glass, and the later asks overwrote the push
-    run("pleamar", { "--say", "vitreus", "get look_v" }, function(out, code)
+    -- the exact number Sidr pushes (`look_v`): its theme flags alone left Milk, Proxy, Paper and Doodle as Glass, and the later asks overwrote the push
+    run("pleamar", { "--say", "sidr", "get look_v" }, function(out, code)
         if code ~= 0 or not out then return end
         local v = tonumber(out:match("%-?%d+"))
         if v and v >= 0 then fact.look = v end
@@ -271,10 +271,10 @@ end
 ask_look()
 after(4000, ask_look)
 
--- Whether the session is pleamar-wm (Vitreus knows: `wm_pwm`): there the surface has to be on top to hear the mouse; elsewhere it stays under the windows. Asked when this starts, and
--- again a few seconds in, for when Vitreus starts after this does.
+-- Whether the session is pleamar-wm (Sidr knows: `wm_pwm`): there the surface has to be on top to hear the mouse; elsewhere it stays under the windows. Asked when this starts, and
+-- again a few seconds in, for when Sidr starts after this does.
 local function ask_pwm()
-    run("pleamar", { "--say", "vitreus", "get wm_pwm" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get wm_pwm" }, function(out, code)
         if code == 0 and out then fact.pwm = out:match("true") ~= nil end
     end)
 end
@@ -283,7 +283,7 @@ after(4000, ask_pwm)
 
 -- No stickers, not in Edit mode and nothing being written: there is nothing to draw, and waiting costs this scene a full-screen surface on every monitor
 -- (~133 MB on the card with three) and its memory all the same. After a while like that it leaves, its keeper first or the keeper would start it again.
--- A new sticker starts it again (`new_sticker` in vitreus.luau, from the editor's tile, the launcher or the Desk's Notes), and at login Vitreus starts it
+-- A new sticker starts it again (`new_sticker` in sidr.luau, from the editor's tile, the launcher or the Desk's Notes), and at login Sidr starts it
 -- only when desktopnotes-stickers.json has one. The `[s]` keeps the pattern from matching the `sh` that runs it.
 local IDLE_MS = 20000
 local idle_n = 0
@@ -292,7 +292,7 @@ local function idle_check()
     local mine = idle_n
     after(IDLE_MS, function()
         if mine ~= idle_n or next(slots) ~= nil or fact.edit == true or (tonumber(fact.eix) or -1) >= 0 then return end
-        run("sh", { "-c", "pkill -f 'vitreus-keep .*/desktopnote[s]/desktopnotes[.]plm'; pleamar --say desktopnotes quit" }, function() end)
+        run("sh", { "-c", "pkill -f 'sidr-keep .*/desktopnote[s]/desktopnotes[.]plm'; pleamar --say desktopnotes quit" }, function() end)
     end)
 end
 idle_check()

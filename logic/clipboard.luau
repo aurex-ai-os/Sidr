@@ -1,6 +1,6 @@
 -- The Desk's Clip tab: the clipboard history (cliphist), with pins. A pin keeps the text itself, in desk-clip-pins.json, so it outlives the history; pinned
 -- entries are listed first. Clicking a row copies it again; a row can be pinned, asked about (it goes to the Ask tab as an attachment) or deleted.
--- Images stay in the history and copy back through vitreus-clipimg; they cannot be asked about. A pinned picture is saved as a file (and a thumbnail of it)
+-- Images stay in the history and copy back through sidr-clipimg; they cannot be asked about. A pinned picture is saved as a file (and a thumbnail of it)
 -- in clip-pins, in the data folder, so it outlives the history as a text pin does. A row for one shows a small thumbnail (made once,
 -- in the cache, one at a time) and what cliphist knows of it: its format, size in pixels and weight. cliphist keeps no file name for a picture.
 -- Clear wipes the history (every pin stays, pictures too), after a second press.
@@ -60,7 +60,7 @@ return function(with_dirs)
         making = true
         local c = table.remove(queue, 1)
         local out = tdir .. "/" .. c.key .. ".png"
-        run("vitreus-clipimg", { "thumb", c.id, out, "96x64" }, function(_, code)
+        run("sidr-clipimg", { "thumb", c.id, out, "96x64" }, function(_, code)
             making = false
             if code == 0 then thumbs[c.key] = out; render() end
             make_next()
@@ -155,9 +155,9 @@ return function(with_dirs)
         if not r then return end
         if r.image then
             if r.file then
-                run("vitreus-clipimg", { "copyfile", r.file, r.mime or "image/png" }, function() msg("Copied") end)
+                run("sidr-clipimg", { "copyfile", r.file, r.mime or "image/png" }, function() msg("Copied") end)
             else
-                run("vitreus-clipimg", { "copy", r.id, r.mime or "image/png" }, function() msg("Copied") end)
+                run("sidr-clipimg", { "copy", r.id, r.mime or "image/png" }, function() msg("Copied") end)
             end
         else
             with_text(r, function(t) run("wl-copy", {}, function() msg("Copied") end, { input = t, output = false }) end)
@@ -173,9 +173,9 @@ return function(with_dirs)
             local ext = ((r.mime or "image/png"):match("/(%w+)") or "png"):gsub("^jpeg$", "jpg")
             local name = os.time() .. "-" .. r.id
             local file, thumb = pdir .. "/" .. name .. "." .. ext, pdir .. "/" .. name .. ".thumb.png"
-            run("vitreus-clipimg", { "save", r.id, file }, function(_, code)
+            run("sidr-clipimg", { "save", r.id, file }, function(_, code)
                 if code ~= 0 then return msg("Could not pin it") end
-                run("vitreus-clipimg", { "thumbfile", file, thumb, "96x64" }, function(_, c2)
+                run("sidr-clipimg", { "thumbfile", file, thumb, "96x64" }, function(_, c2)
                     add_pin({ image = true, file = file, thumb = c2 == 0 and thumb or nil, label = r.label, sub = r.sub, mime = r.mime, key = r.key })
                 end)
             end)
@@ -228,7 +228,7 @@ return function(with_dirs)
     end
     -- An empty object and an empty list decode to the same empty table, so "Tidy JSON" printed `{}` as `[]`. Each `{}` outside a string is
     -- given this one key before decoding, and `pretty` prints a table holding only it as `{}`.
-    local EMPTY = "__vitreus_empty_object__"
+    local EMPTY = "__sidr_empty_object__"
     local function mark_empty(t)
         local out, i, n = {}, 1, #t
         while i <= n do
@@ -292,7 +292,7 @@ return function(with_dirs)
             else
                 with_dirs(function(d)
                     local f = (d.cache:gsub("/wp$", "")) .. "/clip-ocr.png"
-                    run("vitreus-clipimg", { "save", r.id, f }, function(_, c) if c == 0 then ocr(f) else msg("It could not be read") end end)
+                    run("sidr-clipimg", { "save", r.id, f }, function(_, c) if c == 0 then ocr(f) else msg("It could not be read") end end)
                 end)
             end
             return

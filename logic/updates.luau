@@ -1,4 +1,4 @@
--- The About page of the settings (System): the build this shell runs from, and how to update it. Vitreus is a git
+-- The About page of the settings (System): the build this shell runs from, and how to update it. Sidr is a git
 -- checkout in its config folder, so its build is that commit plus pleamar's version. Checking is a `git fetch`,
 -- updating is `git reset --hard` to the remote's tip (edits to tracked files are first saved as a patch in .git), and after it the shell is started again
 -- the way the Bar page does it: a command left running on its own (`setsid`) that asks this one to quit and opens the
@@ -12,26 +12,26 @@ return function(key, with_dirs)
     fact.about_behind = -1
     text.about_msg = ""
     -- pleamar's source folders that matter to this shell: pleamar itself, and pleamar-wm when it is installed (a pleamar-alone install has no pleamar-wm, and nothing to tell about it). (The
-    -- installer, `pleamar-update`, also keeps Marea's source, another shell: nothing of Vitreus's to be told about.)
-    -- Upstream Vitreus release counter (https://github.com/natepayn3/Vitreus/releases/latest/download/updated):
-    -- disabled in this Sidr fork so updates never ping upstream Vitreus telemetry.
+    -- installer, `pleamar-update`, also keeps Marea's source, another shell: nothing of Sidr's to be told about.)
+    -- Release counter disabled by default in Sidr Design (see README.md).
+    -- disabled in this Sidr fork so updates never ping upstream Sidr telemetry.
     local COUNT_URL = ""
     local RESTART = [[
 P="$1"; L="$2"
 export PATH="$HOME/.local/bin:$PATH"
-pleamar --say vitreus quit >/dev/null 2>&1
+pleamar --say sidr quit >/dev/null 2>&1
 i=0
 while pgrep -f "^([^ ]*/)?pleamar --scene $P" >/dev/null && [ $i -lt 15 ]; do sleep 0.2; i=$((i+1)); done
 pkill -f "^([^ ]*/)?pleamar --scene $P"
-pkill -f "^([^ ]*/)?pleamar --scene .*/vitreus/desktop"  # restarts all desktop* widgets (clock, sysmon, sun, cards/trash, notes, edit, desktopweather, desktopmedia)
+pkill -f "^([^ ]*/)?pleamar --scene .*/sidr/desktop"  # restarts all desktop* widgets (clock, sysmon, sun, cards/trash, notes, edit, desktopweather, desktopmedia)
 # and the add-ons that are running, the shell's own and the person's: an update has just rewritten their files under them, and a scene read
 # again in place keeps the surfaces it was started with (one that went from a copy per monitor to a single panel kept all its copies, #62)
-pkill -f "^([^ ]*/)?pleamar --scene .*/vitreus/addons/"
-pkill -f "^([^ ]*/)?pleamar --scene .*/pleamar/vitreus-addons/"
+pkill -f "^([^ ]*/)?pleamar --scene .*/sidr/addons/"
+pkill -f "^([^ ]*/)?pleamar --scene .*/pleamar/sidr-addons/"
 sleep 0.3
 [ "$(stat -c %s "$L" 2>/dev/null || echo 0)" -gt 1048576 ] && mv -f "$L" "$L.1"
-# under its keeper when there is one (bin/vitreus-keep): a keeper already looking after it starts it again itself
-command -v vitreus-keep >/dev/null 2>&1 && exec vitreus-keep "$P" "$L"
+# under its keeper when there is one (bin/sidr-keep): a keeper already looking after it starts it again itself
+command -v sidr-keep >/dev/null 2>&1 && exec sidr-keep "$P" "$L"
 exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
 ]]
     local SSH = "core.sshCommand=ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=5 -o ServerAliveCountMax=3"
@@ -42,7 +42,7 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
             fn = function()
                 fact.set_page = "pg_updates"
                 fact.panel = "settings"
-                run("pleamar", { "--say", "vitreus", "fact set_page pg_updates", "fact panel settings" }, function() end)
+                run("pleamar", { "--say", "sidr", "fact set_page pg_updates", "fact panel settings" }, function() end)
             end,
         } or nil
         SHELL_UPD_ROW = row
@@ -229,7 +229,7 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
                                     local waiting = A.pl_behind
                                     if unbuilt and waiting == 0 then waiting = 1 end
                                     -- The bundled add-ons live in their own repositories: a newer release of one counts as an update too.
-                                    run("vitreus-sync-addons", { "newer" }, function(aout)
+                                    run("sidr-sync-addons", { "newer" }, function(aout)
                                     local newer_addons = lines(aout)
                                     A.addons_behind = #newer_addons
                                     fact.about_behind = A.shell_behind + waiting + A.addons_behind
@@ -296,7 +296,7 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
         with_dirs(function(d)
             text.about_msg = tr("Restarting…")
             fact.about_busy = true
-            run("setsid", { "-f", "sh", "-c", RESTART, "sh", d.conf .. "/vitreus.plm", d.data .. "/vitreus.log" }, function() end)
+            run("setsid", { "-f", "sh", "-c", RESTART, "sh", d.conf .. "/sidr.plm", d.data .. "/sidr.log" }, function() end)
         end)
     end
 
@@ -310,20 +310,20 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
         restart()
     end)
     -- `resume`: the second half of an update that pleamar's own restart cut in two. pleamar is built by then, so only the
-    -- Vitreus step is left, and it must not depend on the "pleamar has updates" count (which is 0 by now).
+    -- Sidr step is left, and it must not depend on the "pleamar has updates" count (which is 0 by now).
     local function do_update(resume)
         if resume then A.pl_behind = 0 end
         if A.busy or (not resume and (fact.about_behind or 0) <= 0) then return end
-        -- pleamar first, then Vitreus (`pleamar-update` pulls its source and builds it, which takes minutes): the newest
-        -- Vitreus files may need the newest pleamar, so they are only pulled once it is in place, and the shell is
-        -- only started again after both. If pleamar fails, Vitreus is left as it was.
+        -- pleamar first, then Sidr (`pleamar-update` pulls its source and builds it, which takes minutes): the newest
+        -- Sidr files may need the newest pleamar, so they are only pulled once it is in place, and the shell is
+        -- only started again after both. If pleamar fails, Sidr is left as it was.
         local update_shell
         local function pleamar_first()
             if A.pl_behind <= 0 then return update_shell() end
             busy(true, tr("Updating pleamar: building it, this takes a few minutes…"), 1800000)
             push_xfer({ a = "Updating pleamar", b = "Building engine from source…", c = "20%", src = "Sidr update", p = 0.2, st = 0, k = 1 })
             -- Installing the new pleamar makes the running one start again by itself (it watches its own binary), which ends this
-            -- logic before the Vitreus step below. So the step is left written down, and the shell that starts again carries it out.
+            -- logic before the Sidr step below. So the step is left written down, and the shell that starts again carries it out.
             pcall(sys.call, "files.write", "update-pending.json", { pending = true })
             -- Every build of pleamar-wm rewrites its Cargo.lock (it records pleamar's version, which upstream commits only now
             -- and then). `pleamar-update` takes a repo with changes as "yours" and does not pull it, so the same updates
@@ -333,7 +333,7 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
                 if not r then
                     return run("pleamar-update", {}, function(_, code)
                         -- Not cleared here: pleamar's own restart may land any moment now and cut this chain, and the shell that
-                        -- starts again must still find the Vitreus step written down. It is cleared once that step is past.
+                        -- starts again must still find the Sidr step written down. It is cleared once that step is past.
                         if code ~= 0 then
                             pcall(sys.call, "files.write", "update-pending.json", { pending = false })
                             return busy(false, tr("Couldn't update pleamar. Try `pleamar-update` in a terminal to see why."))
@@ -359,7 +359,7 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
         -- screen pages write it, and the choice itself is in bar.json / the lock screen's settings). A line changed that way
         -- is a change of the working tree, and git will not pull over a file it finds changed. So the stock lines are put
         -- back for the pull and the chosen ones written again after it, which is what install.sh does too.
-        local BAR_FILE, LOCK_FILE = "/vitreus.plm", "/lockscreen/lockscreen.plm"
+        local BAR_FILE, LOCK_FILE = "/sidr.plm", "/lockscreen/lockscreen.plm"
         local function screens_in(src, which)
             for line in (src or ""):gmatch("[^\n]+") do
                 if which == "bar" then
@@ -388,7 +388,7 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
         local function read_file(rel, cb) run("grep", { "-s", "", A.dir .. rel }, function(out) cb(out or "") end) end
         read_file(BAR_FILE, function(bar_now)
             read_file(LOCK_FILE, function(lock_now)
-                git({ "show", "HEAD:vitreus.plm" }, function(bar_head)
+                git({ "show", "HEAD:sidr.plm" }, function(bar_head)
                     git({ "show", "HEAD:lockscreen/lockscreen.plm" }, function(lock_head)
                         local bar_mine, lock_mine = screens_in(bar_now, "bar"), screens_in(lock_now, "lock")
                         local bar_stock, lock_stock = screens_in(bar_head, "bar"), screens_in(lock_head, "lock")
@@ -412,11 +412,11 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
 cd "$1" || exit 1
 g=$(git rev-parse --git-dir) || exit 1
 # The reset below throws away edits to tracked files: keep them as a patch first (git apply it to get them back).
-git diff --quiet HEAD 2> /dev/null || git diff HEAD > "$g/vitreus-local-changes-$(date +%Y%m%d-%H%M%S).patch" 2> /dev/null
-if [ -n "$2" ]; then git show @{u}:vitreus.plm | sed -E "/^    surface \{/s/screens: [^;]*;/screens: $2;/" > "$g/keep-bar" || exit 1; fi
+git diff --quiet HEAD 2> /dev/null || git diff HEAD > "$g/sidr-local-changes-$(date +%Y%m%d-%H%M%S).patch" 2> /dev/null
+if [ -n "$2" ]; then git show @{u}:sidr.plm | sed -E "/^    surface \{/s/screens: [^;]*;/screens: $2;/" > "$g/keep-bar" || exit 1; fi
 if [ -n "$3" ]; then git show @{u}:lockscreen/lockscreen.plm | sed -E "/^        screens: /s/screens: .*/screens: $3/" > "$g/keep-lock" || exit 1; fi
 git reset --hard --quiet @{u} || exit 1
-[ -n "$2" ] && mv "$g/keep-bar" vitreus.plm
+[ -n "$2" ] && mv "$g/keep-bar" sidr.plm
 [ -n "$3" ] && mv "$g/keep-lock" lockscreen/lockscreen.plm
 # The rest is left to a command of its own: the reset has just rewritten this logic, and the scene reads it again at once, which ends
 # whatever it was waiting for. Waiting here for the refresh and then restarting from here left the shell running unrestarted.
@@ -427,7 +427,7 @@ exit 0]]
                             -- back, since only you can install those. Then the restart.
                             local after_pull = [[
 out=$(sh "$1/install.sh" --refresh 2>/dev/null)
-m=$(printf '%s\n' "$out" | sed -n 's/^.*vitreus-missing: *//p' | head -n 1)
+m=$(printf '%s\n' "$out" | sed -n 's/^.*sidr-missing: *//p' | head -n 1)
 case "$m" in
   ""|*[!A-Za-z0-9._+\ -]*) ;;
   *) setsid -f sh -c 'o=$(busctl --user status org.freedesktop.Notifications 2>/dev/null | sed -n "s/^PID=//p"); i=0
@@ -439,7 +439,7 @@ exec sh -c "$2" sh "$3" "$4"]]
                             -- would have every start after it carry out the "rest of the update" again, a restart each time.
                             pcall(sys.call, "files.write", "update-pending.json", { pending = false })
                             run("setsid", { "-w", "sh", "-c", keep, "sh", A.dir, (bar_changed and plausible(bar_mine)) and bar_mine or "", (lock_changed and plausible(lock_mine)) and lock_mine or "",
-                                after_pull, RESTART, A.dir .. "/vitreus.plm", A.data .. "/vitreus.log" }, function(_, rcode)
+                                after_pull, RESTART, A.dir .. "/sidr.plm", A.data .. "/sidr.log" }, function(_, rcode)
                                 if rcode ~= 0 then
                                     push_xfer({ a = "Sidr update failed", b = "Couldn't reach the remote", c = "Failed", src = "Settings › Updates", p = 0, st = 3, k = 1 })
                                     return busy(false, tr("Couldn't update: couldn't reach the remote. Check the network and try again."))
@@ -458,7 +458,7 @@ exec sh -c "$2" sh "$3" "$4"]]
         end
         pleamar_first()
     end
-    -- Count my updates (About): off by default in Sidr (never pings upstream Vitreus); kept in count-updates.json.
+    -- Count my updates (About): off by default in Sidr (never pings upstream Sidr); kept in count-updates.json.
     do
         local ok, saved = pcall(sys.ask, "files.read", "count-updates.json", "json")
         fact.about_count = ok and type(saved) == "table" and saved.on == true
@@ -516,13 +516,13 @@ exec sh -c "$2" sh "$3" "$4"]]
     with_dirs(function(d)
         A.dir = d.conf
         A.data = d.data
-        A.src = (d.data:gsub("/vitreus$", "/src"))
+        A.src = (d.data:gsub("/sidr$", "/src"))
         read_build()
         read_changelog()
         -- The count the dashboard's SHELL chip shows comes from a check: one quietly 20 s after start, then every two hours.
         after(20000, function() if not A.busy then check() end end)
         every(2 * 3600 * 1000, function() if not A.busy then check() end end)
-        -- An update that was cut short by pleamar starting again (see do_update): the Vitreus half is done now, then the restart.
+        -- An update that was cut short by pleamar starting again (see do_update): the Sidr half is done now, then the restart.
         local ok, saved = pcall(sys.ask, "files.read", "update-pending.json", "json")
         if ok and type(saved) == "table" and saved.pending == true then
             pcall(sys.call, "files.write", "update-pending.json", { pending = false })

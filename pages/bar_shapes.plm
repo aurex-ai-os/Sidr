@@ -73,7 +73,7 @@ part BarShapes {
             ellipse { at: screen.width - th.r + dz.rpx, dz.fy + dz.ripx; radius: 9 * u; scale: max(dz.riph, 0.3) / (9 * u), 1; blend: (8 * u * clamp(dz.riph / (3 * u), 0, 1)) * bk }
             ellipse { at: screen.width - th.r - dz.stray * 0.7 + dz.px, dz.fy; radius: max(dz.stray, 0.3); blend: (7 * u * clamp(dz.stray / (3 * u), 0, 1)) * bk }
             box zdrawer { at: dz.fx + if(fm > 0.5, 0, 30000) + if(px_k > 0.5, 30000, 0), dz.fcy; size: dz.fw * (1 + dz.stretch - 0.07 * dz.bell), dz.fh * (1 - dz.stretch * 0.5); corner: mix(min(dz.fw, dz.fh) / 2, 26 * u * desk_s * (1 - 0.73 * sq), clamp(dz0 * 1.6 - 0.1, 0, 1)); blend: ((26 + 20 * dz.bell) * u * min(1, dz0 * 4)) * bk; show: dz0 > 0.004 }
-            //  The myPad strip (`ms.*`, vitreus.plm; its icons in desk_strip.plm): a pill down the right edge, melted into the frame (or reaching off the screen, with no frame), that slides
+            //  The myPad strip (`ms.*`, sidr.plm; its icons in desk_strip.plm): a pill down the right edge, melted into the frame (or reaching off the screen, with no frame), that slides
             //  out of it as it is switched on. Off the screen while it is off: `show:` does not take a shape off the glass.
             box { at: ms.xe + (ms.r - ms.t * ms.g) / 2 + if(ms.g > 0.02 and px_k < 0.5, 0, 30000), ms.cy; size: max(0.3, ms.t * ms.g + ms.r), max(0.3, ms.L); corner: min(ms.t / 2, fr_in_r); blend: (fr_in_r / 0.85 * min(1, ms.g * 4)) * bk }
             //  The top frame in three pieces (see `sg.*`): glass that bulges out of the thin frame, melted into it. Off the screen outside that layout,
@@ -87,12 +87,12 @@ part BarShapes {
             box { at: cdk.bx + if(cdk.g > 0.02, 0, 30000) + if(px_k > 0.5, 30000, 0), cdk.by - pop / 2 * mix(pick(screen.index, cdk_ay.0, cdk_ay.1), 1, dkm); size: max(0.3, cdk.bw + pv * 10 * u), max(0.3, cdk.bh + pop); corner: cdk.cr; blend: (fr_in_r / 0.85 * min(1, cdk.g * 4)) * bk }
             //  The add-on pill (see `adk.*`): the same, in the other corner.
             box { at: adk.bx + if(adk.g > 0.02, 0, 30000) + if(px_k > 0.5, 30000, 0), adk.by - pop / 2 * pick(screen.index, adk_ay.0, adk_ay.1); size: max(0.3, adk.bw + pv * 10 * u * (1 - dkm)), max(0.3, adk.bh + pop); corner: cdk.cr; blend: (fr_in_r / 0.85 * min(1, adk.g * 4)) * bk }
-            //  The docks' bulge (`cdb_*`, `adb_*`, vitreus.plm), one for each dock: a blob of glass under the pointer, as thick as the dock's pill and melted into it, as the bar's is (below): about 4 px out of each side.
+            //  The docks' bulge (`cdb_*`, `adb_*`, sidr.plm), one for each dock: a blob of glass under the pointer, as thick as the dock's pill and melted into it, as the bar's is (below): about 4 px out of each side.
             box { at: cdb_x.$screen + if(cdb_hot.$screen > 0.01 and px_k < 0.5, 0, 30000), cdb_y.$screen; size: mix(cdb_l.$screen, cdk.t, lm) * cdb_hot.$screen, mix(cdk.t, cdb_l.$screen, lm) * cdb_hot.$screen; corner: cdk.t / 2 * (1 - 0.73 * sq); blend: (12 * bu * cdb_hot.$screen) * bk }
             box { at: adb_x.$screen + if(adb_hot.$screen > 0.01 and px_k < 0.5, 0, 30000), adb_y.$screen; size: mix(adb_l.$screen, cdk.t, lm) * adb_hot.$screen, mix(cdk.t, adb_l.$screen, lm) * adb_hot.$screen; corner: cdk.t / 2 * (1 - 0.73 * sq); blend: (12 * bu * adb_hot.$screen) * bk }
             //  The floating media card's side of the frame (`mf.f*`): the same, melted into the frame where it is carried against it.
             box { at: mix(mf.fx, screen.width - mf.fx, rt) + if(fm > 0.5 and mf.mine > 0.5, 0, 30000), mix(mf.fcy, yo + vb - mf.fcy, bt); size: max(0.3, mf.fw * mf.g), max(0.3, mf.fh * mf.g); corner: mix(min(mf.fw, mf.fh) / 2, 26 * u * mf.k * (1 - 0.73 * sq), clamp(mf.g * 1.6 - 0.1, 0, 1)); blend: (26 * u * min(1, mf.g * 4)) * bk; show: mf.g > 0.004 }
-            //  The bar's bulge (`bg_hot`, `bg_hx`, vitreus.plm): a blob of glass under the pointer, as thick as the bar is there and melted into it: the melt alone is what swells the
+            //  The bar's bulge (`bg_hot`, `bg_hx`, sidr.plm): a blob of glass under the pointer, as thick as the bar is there and melted into it: the melt alone is what swells the
             //  bar, by a quarter of the `blend` (two shapes whose edges coincide), so about 4 px out of each side. A taller blob or a wider melt is far more than it looks. It is on
             //  the Island's pill, on a top or bottom strip (in the Notches, on the piece the pointer is nearest, never across the thin frame between two), or down a side strip.
             //  Off the screen while it is in (`show:` does not take a shape off the glass).

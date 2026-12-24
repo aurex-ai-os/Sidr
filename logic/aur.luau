@@ -166,7 +166,7 @@ return function()
     end)
     on("aup_go", function()
         local name = term_name()
-        local typed = desk_aur_cmd() .. " && pleamar --say vitreus \"emit aup_ok\" >/dev/null || pleamar --say vitreus \"emit aup_done\" >/dev/null"
+        local typed = desk_aur_cmd() .. " && pleamar --say sidr \"emit aup_ok\" >/dev/null || pleamar --say sidr \"emit aup_done\" >/dev/null"
         fact.aup_busy = true
         type_into(name, typed)
     end)
@@ -175,7 +175,7 @@ return function()
     on("aup_install", function()
         local name = term_name()
         -- (run by sh: the login shell it is typed into may be fish, which reads `d=$(…)` and `( … )` as mistakes)
-        local typed = [[sh -c 'sudo pacman -S --needed git base-devel && d=$(mktemp -d) && git clone https://aur.archlinux.org/paru-bin.git "$d/paru-bin" && (cd "$d/paru-bin" && makepkg -si); rm -rf "$d"'; pleamar --say vitreus "emit aup_done" >/dev/null]]
+        local typed = [[sh -c 'sudo pacman -S --needed git base-devel && d=$(mktemp -d) && git clone https://aur.archlinux.org/paru-bin.git "$d/paru-bin" && (cd "$d/paru-bin" && makepkg -si); rm -rf "$d"'; pleamar --say sidr "emit aup_done" >/dev/null]]
         fact.aup_busy = true
         type_into(name, typed)
     end)

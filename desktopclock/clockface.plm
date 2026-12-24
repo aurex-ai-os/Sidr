@@ -1,6 +1,6 @@
 language 0.1
 
-//  The clock face of the desktop clock, and of the layout badges in Vitreus Settings: the time as glass digits. Each digit is a single stroke (a
+//  The clock face of the desktop clock, and of the layout badges in Sidr Settings: the time as glass digits. Each digit is a single stroke (a
 //  centre-line, `sw` thick) with one path per digit place whose points are worked out from the digit, so that there are few shapes in the glass: its
 //  cost when it changes (fading in, say) grows with them. The dividers (a bar, an outline, a slash) are a shape each, moved far away when the layout has
 //  none.

@@ -1,6 +1,6 @@
 part Greeter {
         //  The Greeter page (Screen): the login screen's picture or video, and its clock. They are kept in a folder of the user's that the greeter reads
-        //  (bin/vitreus-greeter, logic/greeter.luau), so only the switch at the top asks for a password: turning it on installs the greeter and makes the folder.
+        //  (bin/sidr-greeter, logic/greeter.luau), so only the switch at the top asks for a password: turning it on installs the greeter and makes the folder.
         group {
             show: set_pgg > 0.01
             opacity: set_pgg

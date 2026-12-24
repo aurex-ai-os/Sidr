@@ -432,7 +432,7 @@ part MediaFloat {
                 }
             }
 
-            //  The apps' wheels, in the panel only: right of the master wheel the case goes on (`md_bk` wide, the player made that much smaller to fit: vitreus.plm) and
+            //  The apps' wheels, in the panel only: right of the master wheel the case goes on (`md_bk` wide, the player made that much smaller to fit: sidr.plm) and
             //  has a thinner wheel for each app that is playing sound, the app's icon at its foot. Each turns as the master does (the wheel over it, or a drag up and
             //  down) and sets that app alone; its icon is its mute. They are the Control Center's mixer (`mixer`, `mix_set`, `mix_mute`). Floating, the player has the master only.
             group {

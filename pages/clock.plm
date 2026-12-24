@@ -203,7 +203,7 @@ part Clock {
                 on press wds_mn.$k { emit sy_mon_set(k + 1) }
             }
             //  The audio visualiser (the bottom edge rising into the music): its switch, four sliders (how many columns, how sensitive, how tall, how blended) and its layout (along any of the four sides, or
-            //  fanned out of the four corners). Vitreus keeps the settings (framewave.json, logic/visualizer.luau).
+            //  fanned out of the four corners). Sidr keeps the settings (framewave.json, logic/visualizer.luau).
             body { color: mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k); opacity: (obs) * (1 - dd_k); border: 2.4 * pu * dd_k, ink; shadow: 0, 2 * pu, 7 * pu, 40% * (1 - dd_k), #000000; show: obs > 0.004; box { at: spx + 219 * pw, sby + 722 * pu; size: 438 * pw, 56 * pu; corner: 14 * pu } }
             DdCard(spx + 219 * pw, sby + 722 * pu, 438 * pw, 56 * pu, 38.5, mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k), (obs) * dd_k, pu) { show: dd_k > 0.004 and (obs > 0.004) }      // Doodle: the hand-drawn card
             box { at: spx + 219 * pw, sby + 722 * pu; size: 438 * pw, 56 * pu; corner: 14 * pu; color: obsidian; opacity: card_fill * (1 - obs) }      // the card's deeper backing (see `card_fill`)

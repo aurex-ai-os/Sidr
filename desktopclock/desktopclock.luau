@@ -1,4 +1,4 @@
--- The desktop clock's logic. It reports the digits (the scene draws them) and keeps the settings, which Vitreus's Settings > Clock page changes
+-- The desktop clock's logic. It reports the digits (the scene draws them) and keeps the settings, which Sidr's Settings > Clock page changes
 -- from outside (`pleamar --say desktopclock "fact sty 1"`).
 --
 -- `desktopclock.json`, in this scene's own folder (~/.local/share/pleamar/desktopclock): what is missing from it is the default below, and a
@@ -111,26 +111,26 @@ on("fact:h12", function(v)
     if last then show_time(last) end
 end)
 
--- Whether Vitreus has its glass off (then this is flat obsidian): asked of it when this starts (it says so itself when it changes), and again a
--- few seconds in, for when Vitreus starts after this does.
+-- Whether Sidr has its glass off (then this is flat obsidian): asked of it when this starts (it says so itself when it changes), and again a
+-- few seconds in, for when Sidr starts after this does.
 local function ask_obs()
-    run("pleamar", { "--say", "vitreus", "get glass_obs" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get glass_obs" }, function(out, code)
         if code == 0 and out then fact.obs = out:match("true") ~= nil end
     end)
 end
 ask_obs()
 after(4000, ask_obs)
--- And which theme it has (0 Glass, 1 Retro, 2 UwU, 3 Cyber): Retro, UwU and Cyber draw this as plastic, like the bar. Vitreus tells it when the theme changes.
+-- And which theme it has (0 Glass, 1 Retro, 2 UwU, 3 Cyber): Retro, UwU and Cyber draw this as plastic, like the bar. Sidr tells it when the theme changes.
 local function ask_look()
-    -- the exact number Vitreus pushes (`look_w`): its theme flags alone left Milk, Proxy, Paper and Doodle as Glass, and the later asks overwrote the push
-    run("pleamar", { "--say", "vitreus", "get look_w" }, function(out, code)
+    -- the exact number Sidr pushes (`look_w`): its theme flags alone left Milk, Proxy, Paper and Doodle as Glass, and the later asks overwrote the push
+    run("pleamar", { "--say", "sidr", "get look_w" }, function(out, code)
         if code ~= 0 or not out then return end
         local v = tonumber(out:match("%-?%d+"))
         if v and v >= 0 then fact.look = v end
     end)
 end
--- Its colours come from Vitreus too (as facts): ask for them at start, when this scene has just opened with the stock ones.
-run("pleamar", { "--say", "vitreus", "emit pal_push" }, function() end)
+-- Its colours come from Sidr too (as facts): ask for them at start, when this scene has just opened with the stock ones.
+run("pleamar", { "--say", "sidr", "emit pal_push" }, function() end)
 ask_look()
 after(250, ask_look)             -- a reload (the palette changed with the theme) starts from Glass: ask again at once, not only on the 4 s timer
 after(900, ask_look)
@@ -139,7 +139,7 @@ after(4000, ask_look)
 
 -- The weather, for Day: the shell's own (it fetches it for its calendar), asked of it at start and every five minutes. Nothing to show until it has some.
 local function ask_wx()
-    run("pleamar", { "--say", "vitreus", "get wx_ok", "get wx_kind", "get wx_temp", "get wx_desc" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get wx_ok", "get wx_kind", "get wx_temp", "get wx_desc" }, function(out, code)
         if code ~= 0 or not out then return end
         local l = {}
         for line in (out .. "\n"):gmatch("([^\n]*)\n") do l[#l + 1] = line end
@@ -170,7 +170,7 @@ do
         end
         if sent == line then return end
         sent = line
-        run("pleamar", { "--say", "vitreus", "text hole_clk " .. line }, function() end)
+        run("pleamar", { "--say", "sidr", "text hole_clk " .. line }, function() end)
     end
     local function soon()
         if waiting then return end

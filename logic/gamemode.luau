@@ -34,7 +34,7 @@ return function()
         text.game_status = G.on and tr("On") or tr("Off")
     end
     local function say(title, body)
-        pcall(run, "notify-send", { "-a", "Vitreus", title, body }, function() end)
+        pcall(run, "notify-send", { "-a", "Sidr", title, body }, function() end)
     end
 
     local function start()

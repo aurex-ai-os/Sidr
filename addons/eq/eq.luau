@@ -1,4 +1,4 @@
--- The logic of the Equalizer: it keeps the ten gains, the switch and the lit preset in the add-on's data folder, runs vitreus-eq (JSON lines in and out) and sends it the bands.
+-- The logic of the Equalizer: it keeps the ten gains, the switch and the lit preset in the add-on's data folder, runs sidr-eq (JSON lines in and out) and sends it the bands.
 -- The scene only reports what was touched: `eq_toggle`, `preset(n)`, `bset(band * 1000 + (dB + 12) * 10)` and `boost(dB)`.
 local ok_f, folder = pcall(sys.ask, "files.folder")
 if not ok_f then folder = "" end
@@ -12,7 +12,7 @@ local PRESETS = {
     { name = "Loud",   g = { 5, 4, 1, 0, -1, -1, 0, 2, 4, 5 } },
 }
 
--- cur: the lit preset (0-based), or -1 when the curve is your own. boost: dB past the output's 100 % (0 to 12), into vitreus-eq's limiter.
+-- cur: the lit preset (0-based), or -1 when the curve is your own. boost: dB past the output's 100 % (0 to 12), into sidr-eq's limiter.
 local st = { on = false, cur = 0, gains = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, boost = 0 }
 do
     local ok, saved = pcall(sys.ask, "files.read", "state.json", "json")
@@ -99,7 +99,7 @@ local function on_line(line)
     target = type(ev.target) == "string" and ev.target or ""
     active = ev.active ~= false
     err = type(ev.error) == "string" and ev.error or ""
-    -- the Boost needs two plugin packages (vitreus-eq says which are missing): the panel leaves the row out, and Settings > Add-ons says what to install
+    -- the Boost needs two plugin packages (sidr-eq says which are missing): the panel leaves the row out, and Settings > Add-ons says what to install
     local miss = type(ev.missing) == "table" and ev.missing or {}
     fact.boost_ok = #miss == 0 and 1 or 0
     show()
@@ -120,7 +120,7 @@ local restart_wait, started_at = 3000, 0
 local function start_helper()
     if helper then return end
     started_at = os.time()
-    helper = spawn("vitreus-eq", { folder }, on_line, function(_, code)
+    helper = spawn("sidr-eq", { folder }, on_line, function(_, code)
         helper = nil
         target = ""
         log("eq helper ended", code)
@@ -183,9 +183,9 @@ end)
 show()
 start_helper()
 
--- The shell sends its palette to an add-on when it starts and when the theme changes, not when the add-on alone is restarted (a crash, `vitreus-keep`): until then the scene has its built-in
+-- The shell sends its palette to an add-on when it starts and when the theme changes, not when the add-on alone is restarted (a crash, `sidr-keep`): until then the scene has its built-in
 -- colours. So the add-on asks for it itself once it is up (the shell answers to every add-on, which costs a few facts).
-after(1500, function() run("pleamar", { "--say", "vitreus", "emit pal_push" }, function() end) end)
+after(1500, function() run("pleamar", { "--say", "sidr", "emit pal_push" }, function() end) end)
 
 -- Which copy of this scene is on the panel's monitor: the one whose `screen.K.name` is the name the shell sent (`slot_mon`), as in the template. Without it the
 -- size decided, and on monitors of the same size every copy drew the panel: a ghost of it on the other monitors.

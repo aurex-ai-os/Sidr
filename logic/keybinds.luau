@@ -1,7 +1,7 @@
 -- Settings > Keybinds: the shell's keybinds as the window manager has them, read from its own file and rewritten there when one is changed.
---   Hyprland: hypr_vitreus.lua  (`hl.bind("SUPER + SHIFT + D", hl.dsp.exec_cmd("... pleamar --say vitreus \"emit dash_toggle\""))`)
---   pleamar-wm: keys.conf       (`bind Super+d launch pleamar --say vitreus "emit desk_toggle"`)
--- Only the binds that talk to the shell (`pleamar --say ...`) are listed, the one that opens Files (`vitreus-files`), and Close window under
+--   Hyprland: hypr_sidr.lua  (`hl.bind("SUPER + SHIFT + D", hl.dsp.exec_cmd("... pleamar --say sidr \"emit dash_toggle\""))`)
+--   pleamar-wm: keys.conf       (`bind Super+d launch pleamar --say sidr "emit desk_toggle"`)
+-- Only the binds that talk to the shell (`pleamar --say ...`) are listed, the one that opens Files (`sidr-files`), and Close window under
 -- pleamar-wm and Hyprland (Super+q: one of pleamar-wm's own keys, and on Hyprland a bind in hyprland.lua; see CLOSE below). A bind is changed in place (its `unbind` line too), and Hyprland is
 -- reloaded; pleamar-wm reads its keys when it starts. The scene shows the rows (`kb_rows`), the chips for the modifiers and a box that
 -- records the next key (`kb_press`, the codes of pages/keybinds_keys.plm: modifiers * 100 + the key's place in KEYS).
@@ -25,48 +25,48 @@ return function()
 
     -- What each bind does, by what it says to the shell. Binds that are not here are left out.
     local ACTS = {
-        ["vitreus emit launch_toggle"] = "Launcher",
-        ["vitreus emit settings_toggle"] = "Settings",
-        ["vitreus emit controls_toggle"] = "Control Center",
+        ["sidr emit launch_toggle"] = "Launcher",
+        ["sidr emit settings_toggle"] = "Settings",
+        ["sidr emit controls_toggle"] = "Control Center",
         ["lockscreen fact locked true"] = "Lock screen",
         ["sidr-lock"] = "Lock screen",
-        ["vitreus emit wp_picker_toggle"] = "Wallpaper picker",
-        ["vitreus emit desk_toggle"] = "Desk",
-        ["vitreus emit dash_toggle"] = "Dashboard",
-        ["vitreus emit hints_toggle"] = "Key hints",
-        ["vitreus emit ov_toggle"] = "Workspace overview",
-        ["vitreus emit capbar_toggle"] = "Capture Bar",
-        ["vitreus emit shot 0"] = "Screenshot: region",
-        ["vitreus emit shot 1"] = "Screenshot: whole screen",
-        ["vitreus emit rec_toggle"] = "Record the screen",
+        ["sidr emit wp_picker_toggle"] = "Wallpaper picker",
+        ["sidr emit desk_toggle"] = "Desk",
+        ["sidr emit dash_toggle"] = "Dashboard",
+        ["sidr emit hints_toggle"] = "Key hints",
+        ["sidr emit ov_toggle"] = "Workspace overview",
+        ["sidr emit capbar_toggle"] = "Capture Bar",
+        ["sidr emit shot 0"] = "Screenshot: region",
+        ["sidr emit shot 1"] = "Screenshot: whole screen",
+        ["sidr emit rec_toggle"] = "Record the screen",
         ["reload-shell"] = "Reload shell",
-        ["launch vitreus-files"] = "Files",
-        ["vitreus-files"] = "Files",
+        ["launch sidr-files"] = "Files",
+        ["sidr-files"] = "Files",
         ["close"] = "Close window",             -- (pleamar-wm and Hyprland)
     }
     -- The combos this shell ships with, per window manager, as (modifier bits, key); a second one is for an action that has two.
     local DEFAULTS = {
         hypr = {
-            ["vitreus-files"] = { { 1, "e" } },
-            ["vitreus emit launch_toggle"] = { { 1, "space" } }, ["vitreus emit settings_toggle"] = { { 1, "i" } }, ["vitreus emit controls_toggle"] = { { 1, "c" } },
-            ["sidr-lock"] = { { 1, "l" } }, ["vitreus emit wp_picker_toggle"] = { { 1, "b" } },
-            ["vitreus emit desk_toggle"] = { { 1, "d" } }, ["vitreus emit dash_toggle"] = { { 3, "d" } }, ["vitreus emit ov_toggle"] = { { 1, "Tab" } }, ["vitreus emit hints_toggle"] = { { 1, "f" } },
-            ["vitreus emit capbar_toggle"] = { { 3, "s" } }, ["reload-shell"] = { { 3, "r" } },
-            ["vitreus emit shot 0"] = { { 1, "a" }, { 0, "Print" } }, ["vitreus emit shot 1"] = { { 5, "a" }, { 4, "Print" } }, ["vitreus emit rec_toggle"] = { { 3, "a" }, { 2, "Print" } },
+            ["sidr-files"] = { { 1, "e" } },
+            ["sidr emit launch_toggle"] = { { 1, "space" } }, ["sidr emit settings_toggle"] = { { 1, "i" } }, ["sidr emit controls_toggle"] = { { 1, "c" } },
+            ["sidr-lock"] = { { 1, "l" } }, ["sidr emit wp_picker_toggle"] = { { 1, "b" } },
+            ["sidr emit desk_toggle"] = { { 1, "d" } }, ["sidr emit dash_toggle"] = { { 3, "d" } }, ["sidr emit ov_toggle"] = { { 1, "Tab" } }, ["sidr emit hints_toggle"] = { { 1, "f" } },
+            ["sidr emit capbar_toggle"] = { { 3, "s" } }, ["reload-shell"] = { { 3, "r" } },
+            ["sidr emit shot 0"] = { { 1, "a" }, { 0, "Print" } }, ["sidr emit shot 1"] = { { 5, "a" }, { 4, "Print" } }, ["sidr emit rec_toggle"] = { { 3, "a" }, { 2, "Print" } },
         },
         niri = {
-            ["vitreus-files"] = { { 1, "e" } },
-            ["vitreus emit launch_toggle"] = { { 1, "space" } }, ["vitreus emit settings_toggle"] = { { 3, "space" } }, ["vitreus emit controls_toggle"] = { { 1, "c" } },
-            ["lockscreen fact locked true"] = { { 1, "l" } }, ["vitreus emit wp_picker_toggle"] = { { 1, "b" } },
-            ["vitreus emit desk_toggle"] = { { 1, "d" } }, ["vitreus emit dash_toggle"] = { { 3, "d" } }, ["vitreus emit ov_toggle"] = { { 1, "Tab" } }, ["vitreus emit hints_toggle"] = { { 1, "f" } },
-            ["vitreus emit shot 0"] = { { 1, "a" } }, ["vitreus emit shot 1"] = { { 5, "a" } }, ["vitreus emit rec_toggle"] = { { 3, "a" } },
+            ["sidr-files"] = { { 1, "e" } },
+            ["sidr emit launch_toggle"] = { { 1, "space" } }, ["sidr emit settings_toggle"] = { { 3, "space" } }, ["sidr emit controls_toggle"] = { { 1, "c" } },
+            ["lockscreen fact locked true"] = { { 1, "l" } }, ["sidr emit wp_picker_toggle"] = { { 1, "b" } },
+            ["sidr emit desk_toggle"] = { { 1, "d" } }, ["sidr emit dash_toggle"] = { { 3, "d" } }, ["sidr emit ov_toggle"] = { { 1, "Tab" } }, ["sidr emit hints_toggle"] = { { 1, "f" } },
+            ["sidr emit shot 0"] = { { 1, "a" } }, ["sidr emit shot 1"] = { { 5, "a" } }, ["sidr emit rec_toggle"] = { { 3, "a" } },
         },
         pwm = {
-            ["vitreus emit launch_toggle"] = { { 1, "space" } }, ["vitreus emit settings_toggle"] = { { 3, "space" } }, ["vitreus emit controls_toggle"] = { { 1, "c" } },
-            ["lockscreen fact locked true"] = { { 1, "l" } }, ["vitreus emit wp_picker_toggle"] = { { 1, "b" } },
-            ["vitreus emit desk_toggle"] = { { 1, "d" } }, ["vitreus emit dash_toggle"] = { { 3, "d" } }, ["vitreus emit hints_toggle"] = { { 1, "f" } }, ["vitreus emit shot 0"] = { { 1, "a" } },
-            ["vitreus emit shot 1"] = { { 5, "a" } }, ["vitreus emit rec_toggle"] = { { 3, "a" } },
-            ["launch vitreus-files"] = { { 1, "e" } },
+            ["sidr emit launch_toggle"] = { { 1, "space" } }, ["sidr emit settings_toggle"] = { { 3, "space" } }, ["sidr emit controls_toggle"] = { { 1, "c" } },
+            ["lockscreen fact locked true"] = { { 1, "l" } }, ["sidr emit wp_picker_toggle"] = { { 1, "b" } },
+            ["sidr emit desk_toggle"] = { { 1, "d" } }, ["sidr emit dash_toggle"] = { { 3, "d" } }, ["sidr emit hints_toggle"] = { { 1, "f" } }, ["sidr emit shot 0"] = { { 1, "a" } },
+            ["sidr emit shot 1"] = { { 5, "a" } }, ["sidr emit rec_toggle"] = { { 3, "a" } },
+            ["launch sidr-files"] = { { 1, "e" } },
         },
     }
 
@@ -74,7 +74,7 @@ return function()
     local REMOVED = { hypr = "-- removed in Settings: ", pwm = "#removed# ", niri = "// removed in Settings: " }
 
     -- Close window, Super+q, is not this shell's: under pleamar-wm it is one of its own keys (`defaults` brings it), and on Hyprland a bind in
-    -- hyprland.lua (`hl.bind(mainMod .. " + Q", hl.dsp.window.close())`, which hypr_vitreus.lua, required after it, can take away). So the file this
+    -- hyprland.lua (`hl.bind(mainMod .. " + Q", hl.dsp.window.close())`, which hypr_sidr.lua, required after it, can take away). So the file this
     -- page writes has no line for it until it is changed here, and until then its row is shown from where it is (`virtual`). Changing it adds an
     -- unbind of Super+q that stays (renaming leaves it alone: it has a comment after it, and on Hyprland only the close line is renamed) and a bind
     -- of the new key to close; Reset to defaults takes both away again, and Super+q closes as before. (niri keeps its close key in the person's own
@@ -92,8 +92,8 @@ return function()
     local function wm() return fact.wm_niri == true and "niri" or (fact.wm_hypr == true and "hypr" or "pwm") end
     local function home() return K.home or "" end
     local function path()
-        if wm() == "hypr" then return home() .. "/.config/hypr/hypr_vitreus.lua" end
-        if wm() == "niri" then return home() .. "/.config/niri/niri_vitreus.kdl" end
+        if wm() == "hypr" then return home() .. "/.config/hypr/hypr_sidr.lua" end
+        if wm() == "niri" then return home() .. "/.config/niri/niri_sidr.kdl" end
         return home() .. "/.config/pleamar/keys.conf"
     end
     -- (Close window's bind line, as this window manager writes it: see CLOSE above)
@@ -169,7 +169,7 @@ return function()
     -- Listening (`kb_cap`) has to be the only thing the keys do: on Hyprland its own binds would act on a shortcut before the shell hears it, so
     -- while it listens Hyprland is put in a submap with no binds (every key then reaches the shell). Escape leaves that submap by itself, so a shell
     -- that stopped while listening does not leave the desktop without its keys; it is made each time, a reload of Hyprland's config forgets it.
-    local HYPR_IN = 'hl.define_submap("vitreus_keys", function() hl.bind("Escape", hl.dsp.submap("reset"), { non_consuming = true }) end) hl.dispatch(hl.dsp.submap("vitreus_keys"))'
+    local HYPR_IN = 'hl.define_submap("sidr_keys", function() hl.bind("Escape", hl.dsp.submap("reset"), { non_consuming = true }) end) hl.dispatch(hl.dsp.submap("sidr_keys"))'
     local HYPR_OUT = 'hl.dispatch(hl.dsp.submap("reset"))'
     local function listen(on)
         fact.kb_cap = on
@@ -182,7 +182,7 @@ return function()
     -- (a shell that starts while Hyprland is still in that submap: the last one stopped while listening)
     after(4000, function()
         if wm() ~= "hypr" then return end
-        run("hyprctl", { "submap" }, function(out) if (out or ""):match("vitreus_keys") then run("hyprctl", { "eval", HYPR_OUT }, function() end) end end)
+        run("hyprctl", { "submap" }, function(out) if (out or ""):match("sidr_keys") then run("hyprctl", { "eval", HYPR_OUT }, function() end) end end)
     end)
     local function dirty()
         local r = K.rows[K.sel]
@@ -216,16 +216,16 @@ return function()
                     local combo, scene, cmd
                     if wm() == "niri" then
                         combo, scene, cmd = line:match("^%s*(%S+)%s*{%s*spawn%-sh%s+\"pleamar %-%-say (%S+) '(.-)'\"")
-                        if not combo then combo, scene = line:match('^%s*(%S+)%s*{%s*spawn%s+"(vitreus%-files)"') end
+                        if not combo then combo, scene = line:match('^%s*(%S+)%s*{%s*spawn%s+"(sidr%-files)"') end
                     elseif wm() == "hypr" then
                         combo, scene, cmd = line:match('^hl%.bind%("([^"]+)",.-pleamar %-%-say (%S+) \\"(.-)\\"')
-                        if not combo then combo, scene, cmd = line:match('^hl%.bind%("([^"]+)", hl%.dsp%.exec_cmd%(".-(vitreus%-files)"%)') end
+                        if not combo then combo, scene, cmd = line:match('^hl%.bind%("([^"]+)", hl%.dsp%.exec_cmd%(".-(sidr%-files)"%)') end
                         if not combo then combo, scene = line:match('^hl%.bind%("([^"]+)", hl%.dsp%.exec_cmd%(".-(sidr%-lock)"%)') end
                         if not combo then combo, scene = line:match('^hl%.bind%("([^"]+)", hl%.dsp%.exec_cmd%(".-(reload%-shell)%.sh') end
                         if not combo then combo, scene = line:match('^hl%.bind%("([^"]+)",%s*hl%.dsp%.window%.(close)%(%)%)') end
                     else
                         combo, scene, cmd = line:match('^bind%s+(%S+)%s+.-pleamar %-%-say (%S+) "(.-)"')
-                        if not combo then combo, scene, cmd = line:match('^bind%s+(%S+)%s+(launch)%s+(vitreus%-files)%s*$') end
+                        if not combo then combo, scene, cmd = line:match('^bind%s+(%S+)%s+(launch)%s+(sidr%-files)%s*$') end
                         if not combo then combo, scene = line:match('^bind%s+(%S+)%s+(close)%s*$') end
                         if not combo then combo, scene = line:match('^bind%s+(%S+)%s+(close)%s+#') end
                     end
@@ -292,7 +292,7 @@ return function()
             -- Settings > Bar > "Key hints" names its key in the line under it: the one the file has now (the first, if there are two), or that there is none.
             local hk = nil
             for _, r in ipairs(rows) do
-                if r.act == "vitreus emit hints_toggle" and not r.missing and not hk then
+                if r.act == "sidr emit hints_toggle" and not r.missing and not hk then
                     local names = {}
                     for _, m in ipairs(MODS) do if bit32.band(r.mask, m[1]) ~= 0 then names[#names + 1] = m[2]:upper() end end
                     names[#names + 1] = disp_key(r.key):upper()
@@ -319,7 +319,7 @@ return function()
         listen(false)
         fact.kb_dirty = false
         text.kb_msg = ""
-        text.kb_where = wm() == "hypr" and "Hyprland  ·  hypr_vitreus.lua" or (wm() == "niri" and "niri  ·  niri_vitreus.kdl" or "Pleamar-WM  ·  keys.conf")
+        text.kb_where = wm() == "hypr" and "Hyprland  ·  hypr_sidr.lua" or (wm() == "niri" and "niri  ·  niri_sidr.kdl" or "Pleamar-WM  ·  keys.conf")
         refresh()
     end)
 
@@ -463,19 +463,19 @@ return function()
     -- Reset to defaults: every bind of this shell's goes back to the key it ships with, whether it was changed, taken out here or edited by hand.
     -- Its lines are dropped (and the ones Delete left as comments) and one block of the stock ones is written at the end of the file. Pressed
     -- twice (the first press only arms it): it overwrites the keys that were changed.
-    local BLOCK = { hypr = { "-- >>> vitreus defaults (Settings > Keybinds)", "-- <<< vitreus defaults" },
-                    pwm = { "# >>> vitreus defaults (Settings > Keybinds)", "# <<< vitreus defaults" },
-                    niri = { "// >>> vitreus defaults (Settings > Keybinds)", "// <<< vitreus defaults" } }
+    local BLOCK = { hypr = { "-- >>> sidr defaults (Settings > Keybinds)", "-- <<< sidr defaults" },
+                    pwm = { "# >>> sidr defaults (Settings > Keybinds)", "# <<< sidr defaults" },
+                    niri = { "// >>> sidr defaults (Settings > Keybinds)", "// <<< sidr defaults" } }
     -- The lines that bind `combo` to `act`, as this window manager's file writes them (and before them, the unbind that frees the key).
     function bind_lines(w, act, combo, out)
         local scene, cmd = act:match("^(%S+) (.+)$")
         if w == "niri" then
-            out[#out + 1] = (act == "vitreus-files") and ("    " .. combo .. ' { spawn "vitreus-files"; }')
+            out[#out + 1] = (act == "sidr-files") and ("    " .. combo .. ' { spawn "sidr-files"; }')
                 or ("    " .. combo .. " { spawn-sh \"pleamar --say " .. scene .. " '" .. cmd .. "'\"; }")
         elseif w == "hypr" then
             local run_it
-            if act == "vitreus-files" then
-                run_it = 'PATH=\\"$HOME/.local/bin:$PATH\\" vitreus-files'
+            if act == "sidr-files" then
+                run_it = 'PATH=\\"$HOME/.local/bin:$PATH\\" sidr-files'
             elseif act == "sidr-lock" then
                 run_it = 'PATH=\\"$HOME/.local/bin:$PATH\\" sidr-lock'
             elseif act == "reload-shell" then
@@ -486,7 +486,7 @@ return function()
             out[#out + 1] = 'hl.unbind("' .. combo .. '")'
             out[#out + 1] = 'hl.bind("' .. combo .. '", hl.dsp.exec_cmd("' .. run_it .. '"))'
         else
-            local run_it = (act == "launch vitreus-files") and "launch vitreus-files"
+            local run_it = (act == "launch sidr-files") and "launch sidr-files"
                 or ('launch pleamar --say ' .. scene .. ' "' .. cmd .. '"')
             out[#out + 1] = "unbind " .. combo
             out[#out + 1] = "bind " .. combo .. " " .. run_it
@@ -522,25 +522,25 @@ return function()
         local alt = table.concat(cmds, "|")
         local drop, script2 = {}, {}
         if w == "niri" then
-            drop = { "-e", "/^[[:space:]]*[^[:space:]]+[[:space:]]*\\{[[:space:]]*(spawn-sh[[:space:]]+\"pleamar --say (vitreus|lockscreen) '(" .. alt .. ")'\"|spawn[[:space:]]+\"vitreus-files\")/d",
+            drop = { "-e", "/^[[:space:]]*[^[:space:]]+[[:space:]]*\\{[[:space:]]*(spawn-sh[[:space:]]+\"pleamar --say (sidr|lockscreen) '(" .. alt .. ")'\"|spawn[[:space:]]+\"sidr-files\")/d",
                      "-e", "/^\\/\\/ removed in Settings: /d",
-                     "-e", "/^\\/\\/ >>> vitreus defaults/,/^\\/\\/ <<< vitreus defaults/d",
+                     "-e", "/^\\/\\/ >>> sidr defaults/,/^\\/\\/ <<< sidr defaults/d",
                      "-e", "${/^}[[:space:]]*$/d}" }
         elseif w == "hypr" then
-            -- (first: an `hl.unbind` with the Vitreus bind under it goes with it. A key changed on the page rewrites both, and left behind, the
+            -- (first: an `hl.unbind` with the Sidr bind under it goes with it. A key changed on the page rewrites both, and left behind, the
             -- unbind of the new key went on taking that key from whatever else had it)
             drop = { "-e", '/^hl\\.unbind\\("SUPER \\+ Q"\\) -- Close window has another key/d',
                      "-e", '/^hl\\.bind\\("[^"]+",[[:space:]]*hl\\.dsp\\.window\\.close\\(\\)\\)/d',
-                     "-e", '/^hl\\.unbind\\(/{N;/\\nhl\\.bind\\(.*(--say (vitreus|lockscreen) \\\\"(' .. alt .. ')\\\\"|vitreus-files|sidr-lock|reload-shell\\.sh)/d;P;D}',
-                     "-e", '/^hl\\.bind\\(.*(--say (vitreus|lockscreen) \\\\"(' .. alt .. ')\\\\"|vitreus-files|sidr-lock|reload-shell\\.sh)/d',
+                     "-e", '/^hl\\.unbind\\(/{N;/\\nhl\\.bind\\(.*(--say (sidr|lockscreen) \\\\"(' .. alt .. ')\\\\"|sidr-files|sidr-lock|reload-shell\\.sh)/d;P;D}',
+                     "-e", '/^hl\\.bind\\(.*(--say (sidr|lockscreen) \\\\"(' .. alt .. ')\\\\"|sidr-files|sidr-lock|reload-shell\\.sh)/d',
                      "-e", "/^-- removed in Settings: /d",
-                     "-e", "/^-- >>> vitreus defaults/,/^-- <<< vitreus defaults/d" }
+                     "-e", "/^-- >>> sidr defaults/,/^-- <<< sidr defaults/d" }
         else
-            drop = { "-e", '/^bind[[:space:]].*(pleamar --say (vitreus|lockscreen) "(' .. alt .. ')"|launch vitreus-files)[[:space:]]*$/d',
+            drop = { "-e", '/^bind[[:space:]].*(pleamar --say (sidr|lockscreen) "(' .. alt .. ')"|launch sidr-files)[[:space:]]*$/d',
                      "-e", "/^#removed# /{N;d}",
                      "-e", "/^bind[[:space:]]+[^[:space:]]+[[:space:]]+close[[:space:]]*(#.*)?$/d",
                      "-e", "/^unbind[[:space:]]+Super\\+q[[:space:]]+# Close window has another key/d",
-                     "-e", "/^# >>> vitreus defaults/,/^# <<< vitreus defaults/d" }
+                     "-e", "/^# >>> sidr defaults/,/^# <<< sidr defaults/d" }
         end
         local args = { "-i", "-E", "--follow-symlinks" }
         for _, a in ipairs(drop) do args[#args + 1] = a end

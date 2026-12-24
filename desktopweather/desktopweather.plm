@@ -1,5 +1,5 @@
 language 0.1
-// vitreus-fonts: lean
+// sidr-fonts: lean
 import "../palette-live.plm"
 import "../desktopclock/clockstyle.plm"
 
@@ -19,7 +19,7 @@ scene DesktopWeather {
 
     permissions {
         services: "files", "files.write"
-        run: "curl", "pleamar", "hyprctl", "socat", "printenv", "vitreus-btnwait", "vitreus-watch"
+        run: "curl", "pleamar", "hyprctl", "socat", "printenv", "sidr-btnwait", "sidr-watch"
     }
 
     fact pal_ink_r = 0.9608

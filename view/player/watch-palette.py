@@ -1,4 +1,4 @@
-# Waits, asleep, until the file named changes, and exits (0): the video player's watch on the shell's palette.plm (scripts/vitreus-player.lua starts it
+# Waits, asleep, until the file named changes, and exits (0): the video player's watch on the shell's palette.plm (scripts/sidr-player.lua starts it
 # again after each change). One process doing nothing but waiting on inotify, and gone with mpv however mpv ends. It watches the file's folder,
 # so a file written anew and moved into place (an atomic save) counts as well as one written in place. Exits 1 if it cannot watch.
 import ctypes

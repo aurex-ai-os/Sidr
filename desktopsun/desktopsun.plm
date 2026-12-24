@@ -1,5 +1,5 @@
 language 0.1
-// vitreus-fonts: lean   (it draws only in "Space Grotesk": bin/vitreus-keep starts it without the system's other fonts, see bin/vitreus-fonts)
+// sidr-fonts: lean   (it draws only in "Space Grotesk": bin/sidr-keep starts it without the system's other fonts, see bin/sidr-fonts)
 import "../palette.plm"
 import "../lang/desktopsun.plm"            // its words in every language there is (lang/<code>/desktopsun.plm; the list is written by dev/i18n.py imports)
 
@@ -21,7 +21,7 @@ scene DesktopSun {
 
     permissions {
         services: "files", "files.write"
-        run: "sh", "pleamar", "hyprctl", "socat", "printenv", "vitreus-btnwait", "vitreus-watch", "curl"
+        run: "sh", "pleamar", "hyprctl", "socat", "printenv", "sidr-btnwait", "sidr-watch", "curl"
     }
 
     fact where: top_left | top | top_right | left | center | right | bottom_left | bottom | bottom_right = top_right
@@ -249,7 +249,7 @@ scene DesktopSun {
                 box { at: CW - 50, 3; size: 70, 19; rotate: 5deg; color: #e8b9b4; opacity: 86% }
                 box { at: CW - 50, 3; size: 70, 19; rotate: 5deg; stroke: 1; color: deep; opacity: 22% }
             }
-            //  Obsidian (Vitreus has its glass off): the same plate, flat and dark.
+            //  Obsidian (Sidr has its glass off): the same plate, flat and dark.
             body {
                 color: mix(mix(mix(tint, #000000, 0.7), ink, 0.3), off, pl)
                 rim: 0%

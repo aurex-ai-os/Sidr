@@ -1,6 +1,6 @@
 #!/bin/sh
-# integrate.sh [--set | --no-set] [--yes] [--remove]: puts Files (vitreus-files) among the desktop's programs, and, when asked, makes it the file manager.
-#   always      the icon (~/.local/share/icons/hicolor/scalable/apps/vitreus-files.svg) and the entry (~/.local/share/applications/vitreus-files.desktop, with the
+# integrate.sh [--set | --no-set] [--yes] [--remove]: puts Files (sidr-files) among the desktop's programs, and, when asked, makes it the file manager.
+#   always      the icon (~/.local/share/icons/hicolor/scalable/apps/sidr-files.svg) and the entry (~/.local/share/applications/sidr-files.desktop, with the
 #               path of this copy in its Exec: the programs that start it do not have ~/.local/bin on their PATH). Without --set the entry does not say it opens
 #               folders (no MimeType): the desktop picks the opener of a folder from the entries that say so, and one that does would be chosen over the person's own
 #   --set       also make it the one that opens folders (the entry's MimeType, and xdg-mime) and the one that answers «Show in folder» in other programs
@@ -8,23 +8,23 @@
 #   --no-set    only the icon and the entry; what the person uses now stays
 #   (neither)   ask, when there is a keyboard to ask on
 #   --yes       the same as --set
-#   --portal    only this: the file dialogs of other programs (a browser's «Open», «Save as») come up in Files. bin/vitreus-portal answers xdg-desktop-portal's FileChooser:
+#   --portal    only this: the file dialogs of other programs (a browser's «Open», «Save as») come up in Files. bin/sidr-portal answers xdg-desktop-portal's FileChooser:
 #               its portal file and D-Bus service in ~/.local/share, and a line in ~/.config/xdg-desktop-portal/<desktop>-portals.conf for pleamar-wm and Hyprland (a copy of the
 #               system's own file, with the line added, when there is none of the person's). The portal service is restarted so that it reads them
 #   --remove    take all of it away, and put the folder opener that was in use back
-# What opened folders before is kept in ~/.local/share/pleamar/vitreus/files-previous-handler, the first time it is changed: «explicit <entry>» when the person had chosen
+# What opened folders before is kept in ~/.local/share/pleamar/sidr/files-previous-handler, the first time it is changed: «explicit <entry>» when the person had chosen
 # one (~/.config/mimeapps.list), «fallback» when it was only the order of the desktop's own list (then --remove deletes the line this wrote, and that order rules again).
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 dest=$(cd "$here/.." && pwd)
 # (the path quoted in the entries, and its `|`, `&` or `\` escaped for sed: a home with a space in it gave commands that ran nothing)
 # (quoted in the entry only when it has to be: xdg-open, outside a desktop it knows, takes the quotes as part of the program's name and opens nothing)
-bin=$dest/bin/vitreus-files
+bin=$dest/bin/sidr-files
 case $bin in *[!A-Za-z0-9/._+-]*) bin="\"$bin\"" ;; esac
 bin_esc=$(printf '%s' "$bin" | sed 's/[\\&|]/\\&/g')
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 conf=${XDG_CONFIG_HOME:-$HOME/.config}
-state=$data/pleamar/vitreus
+state=$data/pleamar/sidr
 mimeapps=$conf/mimeapps.list
 mode=ask
 action=install
@@ -37,22 +37,22 @@ for a in "$@"; do
         *) echo "integrate.sh: I do not know $a" >&2; exit 1 ;;
     esac
 done
-icon=$data/icons/hicolor/scalable/apps/vitreus-files.svg
-entry=$data/applications/vitreus-files.desktop
+icon=$data/icons/hicolor/scalable/apps/sidr-files.svg
+entry=$data/applications/sidr-files.desktop
 service=$data/dbus-1/services/org.freedesktop.FileManager1.service
 prev=$state/files-previous-handler
-pfile=$data/xdg-desktop-portal/portals/vitreus.portal
-pservice=$data/dbus-1/services/org.freedesktop.impl.portal.desktop.vitreus.service
+pfile=$data/xdg-desktop-portal/portals/sidr.portal
+pservice=$data/dbus-1/services/org.freedesktop.impl.portal.desktop.sidr.service
 pconf=$conf/xdg-desktop-portal
-pmark="# vitreus: file dialogs in Files (files/integrate.sh --portal)"
-pline="org.freedesktop.impl.portal.FileChooser=vitreus"
-# Run by install.sh on a terminal (VITREUS_UI=1), its lines look like the installer's; otherwise the plain ones.
-if [ "${VITREUS_UI:-}" = 1 ]; then
+pmark="# sidr: file dialogs in Files (files/integrate.sh --portal)"
+pline="org.freedesktop.impl.portal.FileChooser=sidr"
+# Run by install.sh on a terminal (SIDR_UI=1), its lines look like the installer's; otherwise the plain ones.
+if [ "${SIDR_UI:-}" = 1 ]; then
     say() { printf '  \033[38;5;45m•\033[0m %s\n' "$*"; }
     ask_prefix='  \033[1;38;5;177m?\033[0m '; ask_yn='\033[2m[Y/n]\033[0m'
 else
-    say() { printf 'vitreus · %s\n' "$*"; }
-    ask_prefix='vitreus · '; ask_yn='[Y/n]'
+    say() { printf 'sidr · %s\n' "$*"; }
+    ask_prefix='sidr · '; ask_yn='[Y/n]'
 fi
 have() { command -v "$1" > /dev/null 2>&1; }
 # A D-Bus service file written or taken away in ~/.local/share/dbus-1/services: dbus-broker (Arch's session bus) does not watch that folder and goes on starting
@@ -72,7 +72,7 @@ refresh_caches() {
 drop_explicit() {
     [ -f "$mimeapps" ] || return 0
     tmp=$(mktemp)
-    grep -v '^inode/directory=vitreus-files.desktop' "$mimeapps" > "$tmp" || true
+    grep -v '^inode/directory=sidr-files.desktop' "$mimeapps" > "$tmp" || true
     cat "$tmp" > "$mimeapps"
     rm -f "$tmp"
 }
@@ -84,8 +84,8 @@ portal_on() {
         return 0
     fi
     mkdir -p "$(dirname "$pfile")" "$(dirname "$pservice")" "$pconf"
-    printf '[portal]\nDBusName=org.freedesktop.impl.portal.desktop.vitreus\nInterfaces=org.freedesktop.impl.portal.FileChooser;\n' > "$pfile"
-    printf '[D-BUS Service]\nName=org.freedesktop.impl.portal.desktop.vitreus\nExec="%s/bin/vitreus-portal"\n' "$dest" > "$pservice"
+    printf '[portal]\nDBusName=org.freedesktop.impl.portal.desktop.sidr\nInterfaces=org.freedesktop.impl.portal.FileChooser;\n' > "$pfile"
+    printf '[D-BUS Service]\nName=org.freedesktop.impl.portal.desktop.sidr\nExec="%s/bin/sidr-portal"\n' "$dest" > "$pservice"
     reload_bus
     for d in pleamar hyprland; do
         f=$pconf/$d-portals.conf
@@ -120,7 +120,7 @@ if [ "$action" = portal ]; then portal_on; exit 0; fi
 
 if [ "$action" = remove ]; then
     portal_off
-    if [ "$(explicit)" = vitreus-files.desktop ]; then
+    if [ "$(explicit)" = sidr-files.desktop ]; then
         case "$(cat "$prev" 2> /dev/null || true)" in
             "explicit "*) old=$(cat "$prev"); old=${old#explicit }; xdg-mime default "$old" inode/directory && say "folders open in $old again" ;;
             *) drop_explicit; say "folders open as the desktop's own list says again" ;;
@@ -138,7 +138,7 @@ had=$(explicit)
 now=$(current)
 
 mkdir -p "$(dirname "$icon")" "$(dirname "$entry")"
-cp "$here/vitreus-files.svg" "$icon"
+cp "$here/sidr-files.svg" "$icon"
 
 if [ "$mode" = ask ]; then
     mode=no
@@ -150,10 +150,10 @@ if [ "$mode" = ask ]; then
 fi
 
 # The entry: it claims folders only for someone who chose it (now, or before: a refresh keeps that).
-if [ "$mode" = yes ] || [ "$had" = vitreus-files.desktop ]; then
-    sed "s|@BIN@|$bin_esc|" "$here/vitreus-files.desktop" > "$entry"
+if [ "$mode" = yes ] || [ "$had" = sidr-files.desktop ]; then
+    sed "s|@BIN@|$bin_esc|" "$here/sidr-files.desktop" > "$entry"
 else
-    sed -e "s|@BIN@|$bin_esc|" -e '/^MimeType=/d' "$here/vitreus-files.desktop" > "$entry"
+    sed -e "s|@BIN@|$bin_esc|" -e '/^MimeType=/d' "$here/sidr-files.desktop" > "$entry"
 fi
 refresh_caches
 say "Files has its icon and its entry ($entry)"
@@ -162,10 +162,10 @@ say "Files has its icon and its entry ($entry)"
 
 # What opened folders is remembered once, to put it back (--remove).
 mkdir -p "$state"
-if [ "$had" != vitreus-files.desktop ] && [ ! -f "$prev" ]; then
+if [ "$had" != sidr-files.desktop ] && [ ! -f "$prev" ]; then
     if [ -n "$had" ]; then printf 'explicit %s\n' "$had" > "$prev"; else printf 'fallback\n' > "$prev"; fi
 fi
-xdg-mime default vitreus-files.desktop inode/directory
+xdg-mime default sidr-files.desktop inode/directory
 say "folders open in Files (they opened in ${now:-nothing in particular})"
 
 # «Show in folder» in other programs: org.freedesktop.FileManager1. D-Bus starts the service by itself when one asks. It is a few lines of Python with Gio (python-gobject): without
@@ -175,7 +175,7 @@ if python3 -c 'import gi; gi.require_version("Gio", "2.0")' 2> /dev/null; then
     cat > "$service" <<EOF
 [D-BUS Service]
 Name=org.freedesktop.FileManager1
-Exec="$dest/bin/vitreus-filemanager"
+Exec="$dest/bin/sidr-filemanager"
 EOF
     reload_bus
     say "«Show in folder» opens Files ($service)"

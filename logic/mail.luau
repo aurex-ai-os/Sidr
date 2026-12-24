@@ -1,9 +1,9 @@
--- Settings > Notifications > Mail: the accounts bin/vitreus-mail watches (new mail comes in as notifications, in the dashboard's
+-- Settings > Notifications > Mail: the accounts bin/sidr-mail watches (new mail comes in as notifications, in the dashboard's
 -- Notifications tab), listed with a Remove pill each, and a row to add one: the address, its password (an app password for Gmail, iCloud
--- and Yahoo) and Add. The password is read out of its field and emptied at once, and handed to `vitreus-mail add --stdin` on its input
+-- and Yahoo) and Add. The password is read out of its field and emptied at once, and handed to `sidr-mail add --stdin` on its input
 -- only (never its arguments, which other users can see); the program logs in, keeps it in the keyring (or a file only its owner reads)
 -- and switches its service on. It answers one line, `ok <label>` or `error <why>`, which is shown under the row.
--- Where vitreus-mail is not built (install.sh builds it with cargo; Rust came in after the install, say), Add is Build it: the same
+-- Where sidr-mail is not built (install.sh builds it with cargo; Rust came in after the install, say), Add is Build it: the same
 -- `install.sh --refresh` an update runs, without sudo or questions, and then the section looks again.
 return function(with_dirs)
     local busy = false
@@ -19,7 +19,7 @@ return function(with_dirs)
 
     local function refresh(after)
         if not have then emails = {}; model.mail_accts = {}; fact.mail_n = 0; if after then after() end; return end
-        run("vitreus-mail", { "list", "--json" }, function(out, code)
+        run("sidr-mail", { "list", "--json" }, function(out, code)
             local ok, list = pcall(json.decode, out or "")
             local rows, shown = {}, {}
             if code == 0 and ok and type(list) == "table" then
@@ -38,7 +38,7 @@ return function(with_dirs)
 
     -- Is the program there? install.sh builds it only where cargo is; without it, what to do is said, and Build it does the rest.
     local function look(after_build)
-        run("which", { "vitreus-mail" }, function(out, code)
+        run("which", { "sidr-mail" }, function(out, code)
             have = code == 0 and (out or "") ~= ""
             fact.mail_have = have
             if have then
@@ -46,9 +46,9 @@ return function(with_dirs)
             else
                 run("which", { "cargo" }, function(cout, ccode)
                     if ccode == 0 and (cout or "") ~= "" then
-                        status(after_build and tr("It did not build: install.sh's log says why (~/.local/state/vitreus/install.log)") or tr("Mail needs vitreus-mail, which is not built yet: press Build it"), true)
+                        status(after_build and tr("It did not build: install.sh's log says why (~/.local/state/sidr/install.log)") or tr("Mail needs sidr-mail, which is not built yet: press Build it"), true)
                     else
-                        status(tr("Mail needs Rust to build vitreus-mail: sudo pacman -S rust (or sudo apt install cargo), then Build it"), true)
+                        status(tr("Mail needs Rust to build sidr-mail: sudo pacman -S rust (or sudo apt install cargo), then Build it"), true)
                     end
                 end)
             end
@@ -61,7 +61,7 @@ return function(with_dirs)
         if busy or have then return end
         busy = true
         fact.mail_busy = true
-        status(tr("Building vitreus-mail: a minute or two the first time…"), false)
+        status(tr("Building sidr-mail: a minute or two the first time…"), false)
         with_dirs(function(d)
             run("setsid", { "-w", "sh", d.conf .. "/install.sh", "--refresh" }, function()
                 busy = false
@@ -83,7 +83,7 @@ return function(with_dirs)
         turn = turn + 1
         local mine = turn
         status("Checking " .. email .. "…", false)
-        -- vitreus-mail gives up by itself after 90 s (a server that does not answer); should even that not come back, Add is not left
+        -- sidr-mail gives up by itself after 90 s (a server that does not answer); should even that not come back, Add is not left
         -- greyed for good.
         after(100000, function()
             if turn ~= mine or not busy then return end
@@ -92,7 +92,7 @@ return function(with_dirs)
             fact.mail_busy = false
             status(tr("The mail server did not answer: try again"), true)
         end)
-        run("vitreus-mail", { "add", "--stdin", email }, function(out, code)
+        run("sidr-mail", { "add", "--stdin", email }, function(out, code)
             if turn ~= mine then refresh(); return end
             turn = turn + 1
             busy = false
@@ -103,7 +103,7 @@ return function(with_dirs)
                 text.mail_email = ""
                 status("Added. New mail from " .. email .. " comes in as notifications", false)
             else
-                local why = last:match("^error (.*)$") or tr("It did not work (vitreus-mail add from a terminal says more)")
+                local why = last:match("^error (.*)$") or tr("It did not work (sidr-mail add from a terminal says more)")
                 status(why, true)
             end
             refresh()
@@ -118,7 +118,7 @@ return function(with_dirs)
         if not email or email == "" then return end
         busy = true
         fact.mail_busy = true
-        run("vitreus-mail", { "remove", email }, function(_, code)
+        run("sidr-mail", { "remove", email }, function(_, code)
             status(code == 0 and ("Removed " .. email) or ("Could not remove " .. email), code ~= 0)
             refresh(function()
                 busy = false
@@ -128,6 +128,6 @@ return function(with_dirs)
     end)
 
     -- Coming to the page shows the list as it is now (an account added from a terminal included).
-    -- (`ui_gen`, vitreus.plm: the panel or the page changed, whoever changed it; `fact:set_page` is not told of a page the logic opened, nor of Settings opened again on the same page)
+    -- (`ui_gen`, sidr.plm: the panel or the page changed, whoever changed it; `fact:set_page` is not told of a page the logic opened, nor of Settings opened again on the same page)
     on("fact:ui_gen", function() if fact.panel == "settings" and fact.set_page == "pg_nt" and not busy then refresh() end end)
 end

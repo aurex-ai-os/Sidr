@@ -1,6 +1,6 @@
 # Files
 
-Vitreus's own file manager, in the shell's glass. Open it with **SUPER + E**, or type "Files" in the launcher.
+Sidr's own file manager, in the shell's glass. Open it with **SUPER + E**, or type "Files" in the launcher.
 
 * **Places** down the left: Recent, Starred, your folders, drives, network, and any folder you pin.
 * **Where you are** across the top: click it, or press Ctrl+L, to type a path.

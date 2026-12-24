@@ -3,7 +3,7 @@ part BatteryCard {
     //  What the bar's battery icon opens (`panel == battery`): the control center's own drawer (pages/controls_drawer.plm includes this inside its clip, so it
     //  drops out of the bar, and out of a strip or a frame's edge, exactly as the controls do), holding the charge as in the Power window, the battery's
     //  health (what it holds now against what it held new) and the charging options the firmware offers: its charge modes and, in Custom (or where there
-    //  are no modes), the levels it charges between. The drawer's height is `bat_bot` (see `content_bot`). Logic: logic/battery_card.luau, through bin/vitreus-battery.
+    //  are no modes), the levels it charges between. The drawer's height is `bat_bot` (see `content_bot`). Logic: logic/battery_card.luau, through bin/sidr-battery.
     //  Laid out in `cu` from the drawer's content top (`ck`), 276 wide about `pcx`, as the controls are.
     group {
         opacity: fb

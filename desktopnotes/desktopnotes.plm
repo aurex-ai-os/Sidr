@@ -7,7 +7,7 @@ import "../palette.plm"
 //  where they were put, from one session to the next.
 //
 //  (They sit on the bottom layer, under the windows, like the clock and the system monitor. Two things lift the surface to the top layer: pleamar-wm, where a bottom-layer surface hears no
-//  mouse (`pwm`, which Vitreus knows), and a sticker being written on (`eix >= 0`), because only a surface above the windows can be given the keyboard. Only the stickers take the pointer either way.)
+//  mouse (`pwm`, which Sidr knows), and a sticker being written on (`eix >= 0`), because only a surface above the windows can be given the keyboard. Only the stickers take the pointer either way.)
 //  The scene is one surface a monitor, each as big as it, and only the stickers take the pointer. Where a sticker is is kept in the desktop's own coordinates (all the monitors'
 //  together, `gx`, `gy`), and each monitor draws the part of that which falls on it: the logic tells the scene where the monitors lie (`m0x` and the rest, from `hyprctl monitors`).
 //
@@ -23,9 +23,9 @@ scene DesktopNotes {
 
     fact shown = false     // the logic sets it from desktopnotes.json (so that `sh` follows it from nothing)
     fact cli = 1           // the glass: 0 clear, 1 soft, 2 full
-    fact pwm = false       // the session is pleamar-wm (asked of Vitreus: `wm_pwm`): there the surface has to be on top to hear the mouse
+    fact pwm = false       // the session is pleamar-wm (asked of Sidr: `wm_pwm`): there the surface has to be on top to hear the mouse
     fact edit = false      // the desktop editor is open (desktopedit says so): the stickers come above the windows to be moved, written on or taken away; otherwise they stay under them
-    fact obs = false       // Vitreus has its glass off (Vitreus says so with `fact obs true`): the stickers are flat obsidian
+    fact obs = false       // Sidr has its glass off (Sidr says so with `fact obs true`): the stickers are flat obsidian
     fact nmon = 0          // a new sticker is asked for: on which monitor, and where in it (-1 for the middle)
     fact nx = -1
     fact ny = -1
@@ -60,7 +60,7 @@ scene DesktopNotes {
     follow sh = if(shown, 1, 0)
     prop ob = 0 ~calm
     follow ob = if(obs or look == 1 or look == 2 or look == 7, 1, 0)
-    fact look = 0           // the shell's theme (Vitreus says so): 0 Glass, 1 Retro, 2 UwU; the last two draw the stickers as plastic, like the bar (outline, hard shadow)
+    fact look = 0           // the shell's theme (Sidr says so): 0 Glass, 1 Retro, 2 UwU; the last two draw the stickers as plastic, like the bar (outline, hard shadow)
     prop pl = 0 ~calm
     follow pl = if(look == 1 or look == 2 or look == 7, 1, 0)
     prop dd = 0 ~calm

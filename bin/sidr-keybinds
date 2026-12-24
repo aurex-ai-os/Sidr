@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """sidr-keybinds: beginner-friendly GUI keybind backend for Sidr Settings > Keybinds.
 
-Manages user-created shortcuts in ~/.local/share/pleamar/vitreus/custom-keybinds.json
+Manages user-created shortcuts in ~/.local/share/pleamar/sidr/custom-keybinds.json
 and regenerates ~/.config/hypr/sidr_custom_binds.lua (never touches git-tracked files).
 Also scans installed .desktop apps and checks live `hyprctl -j binds` for conflicts.
 """
@@ -16,16 +16,16 @@ import sys
 import uuid
 
 HOME = os.path.expanduser("~")
-DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share"), "pleamar", "vitreus")
+DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share"), "pleamar", "sidr")
 STORE_FILE = os.path.join(DATA_DIR, "custom-keybinds.json")
 SUPER_TAP_FILE = os.path.join(DATA_DIR, "super-tap")
 OUT_LUA = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "hypr", "sidr_custom_binds.lua")
 
 SUPER_TAP_ACTIONS = {
-    "launcher":  ("Launcher",       'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit launch_toggle"'),
-    "overview":  ("Overview",       'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit ov_toggle"'),
-    "dashboard": ("Dashboard",      'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit dash_toggle"'),
-    "controls":  ("Control Center", 'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit controls_toggle"'),
+    "launcher":  ("Launcher",       'PATH="$HOME/.local/bin:$PATH" pleamar --say sidr "emit launch_toggle"'),
+    "overview":  ("Overview",       'PATH="$HOME/.local/bin:$PATH" pleamar --say sidr "emit ov_toggle"'),
+    "dashboard": ("Dashboard",      'PATH="$HOME/.local/bin:$PATH" pleamar --say sidr "emit dash_toggle"'),
+    "controls":  ("Control Center", 'PATH="$HOME/.local/bin:$PATH" pleamar --say sidr "emit controls_toggle"'),
 }
 
 FIELD_CODES_RE = re.compile(r"\s+%[fFuUdDnNickvm]")
@@ -41,10 +41,10 @@ PRESETS = {
         ("mic_mute",  "Mute mic",    "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle",   {"locked": True}),
     ],
     "screen": [
-        ("bri_up5",  "Brightness +5%",  'PATH="$HOME/.local/bin:$PATH"; f=$(brightnessctl -e4 -n2 -m set 5%+ | awk -F, \'{printf "%.4f", $3/$5}\'); pleamar --say vitreus "emit bright_key $f"', {"locked": True, "repeating": True}),
-        ("bri_dn5",  "Brightness -5%",  'PATH="$HOME/.local/bin:$PATH"; f=$(brightnessctl -e4 -n2 -m set 5%- | awk -F, \'{printf "%.4f", $3/$5}\'); pleamar --say vitreus "emit bright_key $f"', {"locked": True, "repeating": True}),
-        ("bri_up10", "Brightness +10%", 'PATH="$HOME/.local/bin:$PATH"; f=$(brightnessctl -e4 -n2 -m set 10%+ | awk -F, \'{printf "%.4f", $3/$5}\'); pleamar --say vitreus "emit bright_key $f"', {"locked": True, "repeating": True}),
-        ("bri_dn10", "Brightness -10%", 'PATH="$HOME/.local/bin:$PATH"; f=$(brightnessctl -e4 -n2 -m set 10%- | awk -F, \'{printf "%.4f", $3/$5}\'); pleamar --say vitreus "emit bright_key $f"', {"locked": True, "repeating": True}),
+        ("bri_up5",  "Brightness +5%",  'PATH="$HOME/.local/bin:$PATH"; f=$(brightnessctl -e4 -n2 -m set 5%+ | awk -F, \'{printf "%.4f", $3/$5}\'); pleamar --say sidr "emit bright_key $f"', {"locked": True, "repeating": True}),
+        ("bri_dn5",  "Brightness -5%",  'PATH="$HOME/.local/bin:$PATH"; f=$(brightnessctl -e4 -n2 -m set 5%- | awk -F, \'{printf "%.4f", $3/$5}\'); pleamar --say sidr "emit bright_key $f"', {"locked": True, "repeating": True}),
+        ("bri_up10", "Brightness +10%", 'PATH="$HOME/.local/bin:$PATH"; f=$(brightnessctl -e4 -n2 -m set 10%+ | awk -F, \'{printf "%.4f", $3/$5}\'); pleamar --say sidr "emit bright_key $f"', {"locked": True, "repeating": True}),
+        ("bri_dn10", "Brightness -10%", 'PATH="$HOME/.local/bin:$PATH"; f=$(brightnessctl -e4 -n2 -m set 10%- | awk -F, \'{printf "%.4f", $3/$5}\'); pleamar --say sidr "emit bright_key $f"', {"locked": True, "repeating": True}),
     ],
     "media": [
         ("play_pause", "Play / Pause",   "playerctl play-pause", {"locked": True}),
@@ -64,17 +64,17 @@ PRESETS = {
         ("power_menu",  "Power menu",       '"$HOME/.config/hypr/scripts/powermenu.sh"', {}),
     ],
     "shell": [
-        ("sh_launch",   "Launcher",         'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit launch_toggle"', {}),
-        ("sh_settings", "Settings",         'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit settings_toggle"', {}),
-        ("sh_controls", "Control Center",   'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit controls_toggle"', {}),
-        ("sh_dash",     "Dashboard",        'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit dash_toggle"', {}),
-        ("sh_capbar",   "Capture Bar",      'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit capbar_toggle"', {}),
-        ("sh_shot0",    "Region shot",      'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit shot 0"', {}),
-        ("sh_shot1",    "Full shot",        'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit shot 1"', {}),
-        ("sh_rec",      "Record screen",    'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit rec_toggle"', {}),
+        ("sh_launch",   "Launcher",         'PATH="$HOME/.local/bin:$PATH" pleamar --say sidr "emit launch_toggle"', {}),
+        ("sh_settings", "Settings",         'PATH="$HOME/.local/bin:$PATH" pleamar --say sidr "emit settings_toggle"', {}),
+        ("sh_controls", "Control Center",   'PATH="$HOME/.local/bin:$PATH" pleamar --say sidr "emit controls_toggle"', {}),
+        ("sh_dash",     "Dashboard",        'PATH="$HOME/.local/bin:$PATH" pleamar --say sidr "emit dash_toggle"', {}),
+        ("sh_capbar",   "Capture Bar",      'PATH="$HOME/.local/bin:$PATH" pleamar --say sidr "emit capbar_toggle"', {}),
+        ("sh_shot0",    "Region shot",      'PATH="$HOME/.local/bin:$PATH" pleamar --say sidr "emit shot 0"', {}),
+        ("sh_shot1",    "Full shot",        'PATH="$HOME/.local/bin:$PATH" pleamar --say sidr "emit shot 1"', {}),
+        ("sh_rec",      "Record screen",    'PATH="$HOME/.local/bin:$PATH" pleamar --say sidr "emit rec_toggle"', {}),
         ("sh_lock",     "Lock screen",      'PATH="$HOME/.local/bin:$PATH" sidr-lock', {}),
-        ("sh_wall",     "Wallpaper picker", 'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit wp_picker_toggle"', {}),
-        ("sh_ov",       "Overview",         'PATH="$HOME/.local/bin:$PATH" pleamar --say vitreus "emit ov_toggle"', {}),
+        ("sh_wall",     "Wallpaper picker", 'PATH="$HOME/.local/bin:$PATH" pleamar --say sidr "emit wp_picker_toggle"', {}),
+        ("sh_ov",       "Overview",         'PATH="$HOME/.local/bin:$PATH" pleamar --say sidr "emit ov_toggle"', {}),
         ("sh_wmode",    "Float / Tile",     'PATH="$HOME/.local/bin:$PATH" sidr-window-mode toggle', {}),
         ("sh_reload",   "Reload shell",     'sh -c \'"$HOME/.config/hypr/scripts/reload-shell.sh"\'', {}),
     ],
@@ -83,7 +83,7 @@ PRESETS = {
 QUICK_APPS = [
     ("Terminal (Kitty)", "kitty"),
     ("Browser (Zen)", "zen-browser"),
-    ("Files (Sidr)", 'PATH="$HOME/.local/bin:$PATH" vitreus-files'),
+    ("Files (Sidr)", 'PATH="$HOME/.local/bin:$PATH" sidr-files'),
     ("Files (Dolphin)", "dolphin"),
     ("Code / VS Code", "code"),
     ("Firefox", "firefox"),

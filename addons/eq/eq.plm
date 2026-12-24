@@ -1,12 +1,12 @@
 language 0.1
-// vitreus-fonts: lean   (draws only in "Space Grotesk" + fallback icons)
+// sidr-fonts: lean   (draws only in "Space Grotesk" + fallback icons)
 import "addon-palette.plm"
 import "addon-pencil.plm"
 import "addon-theme.plm"                          // the theme's own pieces (PThumb: see STYLE.md, "Themes")
 
 //  Equalizer, in boiled pencil: ten bands you drag, five presets and one switch, in a panel out of the add-on pill.
 //  The scene only draws and reports what was touched (`eq_toggle`, `preset(n)`, `bset(band * 1000 + (dB + 12) * 10)`, `boost(dB)`); eq.luau keeps the bands and
-//  runs vitreus-eq, which does the filtering (PipeWire's filter-chain). Drag a band, right-click it to put it back to 0 dB.
+//  runs sidr-eq, which does the filtering (PipeWire's filter-chain). Drag a band, right-click it to put it back to 0 dB.
 
 scene Equalizer {
     //  Spanish: the English text is the key and is never edited.
@@ -32,7 +32,7 @@ scene Equalizer {
 
     permissions {
         services: "files", "files.write"
-        run: "vitreus-eq", "pleamar"
+        run: "sidr-eq", "pleamar"
     }
 
     fact pal_ink_r = 0.9608
@@ -148,7 +148,7 @@ scene Equalizer {
     follow psel = max(cur, 0)
     follow pa = if(cur >= 0, 1, 0)
 
-    //  The spectrum eq.luau gets from vitreus-eq while the panel is out: a level and a peak for each band, 0 to 1. Each goes through a spring so the bars move like light, not like numbers.
+    //  The spectrum eq.luau gets from sidr-eq while the panel is out: a level and a peak for each band, 0 to 1. Each goes through a spring so the bars move like light, not like numbers.
     //  `fl` is the flash that runs along the bands when the switch goes on.
     repeat i in 0..10 {
         fact lv.$i = 0
@@ -185,7 +185,7 @@ scene Equalizer {
     }
     let energy = (ls.0 + ls.1 + ls.2 + ls.3 + ls.4 + ls.5 + ls.6 + ls.7 + ls.8 + ls.9) / 10
 
-    //  Where the content is: it glides to `slot_x`, `slot_y` on the glass's own spring (Vitreus's `ax_sp`), so it moves with the panel as it is pulled, and is put
+    //  Where the content is: it glides to `slot_x`, `slot_y` on the glass's own spring (Sidr's `ax_sp`), so it moves with the panel as it is pulled, and is put
     //  there at once while it is not drawn yet (the panel opening, or a resize).
     spring ax_sp = 415, 24
     prop slx = 0 ~ax_sp

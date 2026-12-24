@@ -4,7 +4,7 @@
 -- so that their text stays easy to read. It is rewritten each time the palette changes (see `iris_fx.apply_palette`), and
 -- apps read it when they start (an open window keeps what it had until it is reopened).
 --
--- It is on by default; `pleamar --say vitreus "fact gtk_skin false"` takes it off (the files are given back as an empty comment, not deleted), `true` brings it back; the choice is kept in
+-- It is on by default; `pleamar --say sidr "fact gtk_skin false"` takes it off (the files are given back as an empty comment, not deleted), `true` brings it back; the choice is kept in
 -- gtk-skin.json. A gtk.css of your own is never overwritten: only a file that begins with our marker line is replaced.
 return function(with_dirs)
     local cfg = { on = true }
@@ -12,7 +12,7 @@ return function(with_dirs)
     if ok and type(saved) == "table" and type(saved.on) == "boolean" then cfg.on = saved.on end
     fact.gtk_skin = cfg.on
 
-    local MARK = "/* Vitreus glass skin"
+    local MARK = "/* Sidr glass skin"
     local function rgb(h)
         h = (h or "#000000"):gsub("^#", "")
         return tonumber(h:sub(1, 2), 16) or 0, tonumber(h:sub(3, 4), 16) or 0, tonumber(h:sub(5, 6), 16) or 0
@@ -25,7 +25,7 @@ return function(with_dirs)
     local function css4(p)
         local L = {}
         local function def(name, value) L[#L + 1] = string.format("@define-color %s %s;", name, value) end
-        L[#L + 1] = MARK .. ": written by Vitreus (logic/gtk_skin.luau) from the wallpaper's colours. Turn it off with: pleamar --say vitreus \"fact gtk_skin false\" */"
+        L[#L + 1] = MARK .. ": written by Sidr (logic/gtk_skin.luau) from the wallpaper's colours. Turn it off with: pleamar --say sidr \"fact gtk_skin false\" */"
         L[#L + 1] = "/* libadwaita's named colours: tints of the shell's glass, a little see-through (Hyprland does not blur these windows, so they stay fairly dense). */"
         def("accent_bg_color", p.mint); def("accent_fg_color", p.onmint); def("accent_color", p.minthi)
         def("destructive_bg_color", p.alert); def("destructive_fg_color", "#ffffff"); def("destructive_color", p.alert)
@@ -59,7 +59,7 @@ return function(with_dirs)
     local function css3(p)
         local L = {}
         local function def(name, value) L[#L + 1] = string.format("@define-color %s %s;", name, value) end
-        L[#L + 1] = MARK .. ": written by Vitreus (logic/gtk_skin.luau) from the wallpaper's colours. Turn it off with: pleamar --say vitreus \"fact gtk_skin false\" */"
+        L[#L + 1] = MARK .. ": written by Sidr (logic/gtk_skin.luau) from the wallpaper's colours. Turn it off with: pleamar --say sidr \"fact gtk_skin false\" */"
         def("theme_bg_color", rgba(p.tint, 0.86)); def("theme_fg_color", p.ink)
         def("theme_base_color", rgba(p.tint, 0.45)); def("theme_text_color", p.ink)
         def("theme_selected_bg_color", p.mint); def("theme_selected_fg_color", p.onmint)
@@ -83,7 +83,7 @@ return function(with_dirs)
 
     local function apply()
         with_dirs(function(d)
-            local base = d.conf:gsub("/pleamar/shells/vitreus$", "")
+            local base = d.conf:gsub("/pleamar/shells/sidr$", "")
             local p = iris_fx and (iris_fx.last_pal or iris_fx.saved)
             local c4, c3
             if cfg.on and p then

@@ -1,5 +1,5 @@
-//  Vitreus's colours as the scene has them: three numbers each, which Vitreus's own logic sets (Iris, from the wallpaper) as the
-//  `pal_*` facts declared in vitreus.plm. A palette change is a change of facts, so the scene does not reload.
+//  Sidr's colours as the scene has them: three numbers each, which Sidr's own logic sets (Iris, from the wallpaper) as the
+//  `pal_*` facts declared in sidr.plm. A palette change is a change of facts, so the scene does not reload.
 //  The lock screen is another program and cannot see those facts: it still imports `palette.plm`, a file the logic rewrites.
 
 library Palette {

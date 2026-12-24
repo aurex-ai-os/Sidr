@@ -3,7 +3,7 @@
 -- for a battery; a heavy one (full-screen glass at 1920 x 1080 and up) can need the discrete card, whose frames are then handed to the
 -- compositor, which still shows them on whichever card drives the screen. The page is only there (`gpu_has`) when the machine has more
 -- than one graphics card: the PCI devices of class 0x0300 (VGA) and 0x0302 (3D) are counted.
--- The choice is kept in gpu.json (`discrete`), in Vitreus's data folder, and it is bin/vitreus-keep that reads it, every time it starts the
+-- The choice is kept in gpu.json (`discrete`), in Sidr's data folder, and it is bin/sidr-keep that reads it, every time it starts the
 -- shell, and sets PLEAMAR_GPU for it: so it takes the next start, and the page starts one (the same restart as the Bar page's, without
 -- the desktop widgets, which draw on the integrated card whatever this says). Without gpu.json nothing is decided here and the shell
 -- is drawn where it was started (PLEAMAR_GPU as the autostart line sets it, which `printenv` tells), so a setup from before is not changed.
@@ -12,12 +12,12 @@ return function(with_dirs)
     local RESTART = [[
 P="$1"; L="$2"
 export PATH="$HOME/.local/bin:$PATH"
-pleamar --say vitreus quit >/dev/null 2>&1
+pleamar --say sidr quit >/dev/null 2>&1
 i=0
 while pgrep -f "pleamar --scene $P" >/dev/null && [ $i -lt 15 ]; do sleep 0.2; i=$((i+1)); done
 sleep 0.3
-# under its keeper (bin/vitreus-keep), which starts it again by itself and reads gpu.json as it does; without one, started here
-if command -v vitreus-keep >/dev/null 2>&1; then exec vitreus-keep "$P" "$L"; fi
+# under its keeper (bin/sidr-keep), which starts it again by itself and reads gpu.json as it does; without one, started here
+if command -v sidr-keep >/dev/null 2>&1; then exec sidr-keep "$P" "$L"; fi
 if [ "$3" = high ]; then export PLEAMAR_GPU=high; else unset PLEAMAR_GPU; fi
 S=$(head -n 1 "$(dirname "$L")/bar-screens" 2>/dev/null | tr -d ' \t')
 if [ -n "$S" ]; then exec pleamar --scene "$P" --no-hud --screen "$S" >>"$L" 2>&1; fi
@@ -38,7 +38,7 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
         pcall(sys.call, "files.write", "gpu.json", { discrete = G.discrete })
         show()
         with_dirs(function(d)
-            run("setsid", { "-f", "sh", "-c", RESTART, "sh", d.conf .. "/vitreus.plm", d.data .. "/vitreus.log", G.discrete and "high" or "" }, function() end)
+            run("setsid", { "-f", "sh", "-c", RESTART, "sh", d.conf .. "/sidr.plm", d.data .. "/sidr.log", G.discrete and "high" or "" }, function() end)
         end)
     end)
 

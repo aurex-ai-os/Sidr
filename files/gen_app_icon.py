@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the Files app's icons: vitreus-files.svg, Peek (View's cat) as a folder of glass (the one the desktop entry names), and vitreus-files-pencil.svg, the same folder in boiled pencil, the way the shell draws its own icons.
+"""Writes the Files app's icons: sidr-files.svg, Peek (View's cat) as a folder of glass (the one the desktop entry names), and sidr-files-pencil.svg, the same folder in boiled pencil, the way the shell draws its own icons.
 
 The same folder as files.plm's (a tab at the top left, a line across the front, hatching), larger and finer. Each stroke is drawn three times, each a little
 off the last and fainter, as a hand would redraw it; under them a dark pass (so the white lines read on a light background too) and a misregistered mint wash.
@@ -130,9 +130,9 @@ def main():
     svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none" '
            'stroke-linecap="round" stroke-linejoin="round">\n  <title>Files</title>\n  ' + "\n  ".join(parts) +
            '\n  <g fill="none">\n    ' + "\n    ".join(body) + '\n  </g>\n</svg>\n')
-    with open(os.path.join(here, "vitreus-files-pencil.svg"), "w") as f:
+    with open(os.path.join(here, "sidr-files-pencil.svg"), "w") as f:
         f.write(svg)
-    print("wrote vitreus-files-pencil.svg (%d bytes)" % len(svg))
+    print("wrote sidr-files-pencil.svg (%d bytes)" % len(svg))
 
 
 
@@ -205,9 +205,9 @@ def glass():
   %(paws)s</g>
 </svg>
 """ % {"front": front, "back": back, "tail": tail, "e0": ears[0], "e1": ears[1], "i0": inner[0], "i1": inner[1], "face": face, "paws": paws}
-    with open(os.path.join(here, "vitreus-files.svg"), "w") as f:
+    with open(os.path.join(here, "sidr-files.svg"), "w") as f:
         f.write(svg)
-    print("wrote vitreus-files.svg (%d bytes)" % len(svg))
+    print("wrote sidr-files.svg (%d bytes)" % len(svg))
 
 
 main()

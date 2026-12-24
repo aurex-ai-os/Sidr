@@ -51,8 +51,8 @@ if hyprctl plugins list 2>/dev/null | grep -q "sidr-minimize"; then
         dock_helper=""
         if [ -x "$HOME/.local/bin/sidr-dock-target" ]; then
             dock_helper="$HOME/.local/bin/sidr-dock-target"
-        elif [ -x "$HOME/.config/pleamar/shells/vitreus/bin/sidr-dock-target" ]; then
-            dock_helper="$HOME/.config/pleamar/shells/vitreus/bin/sidr-dock-target"
+        elif [ -x "$HOME/.config/pleamar/shells/sidr/bin/sidr-dock-target" ]; then
+            dock_helper="$HOME/.config/pleamar/shells/sidr/bin/sidr-dock-target"
         fi
         if [ -n "$dock_helper" ]; then
             dock_pt="$("$dock_helper" "$mon_name" 2>/dev/null | tr -d '"\r\n[:space:]' || true)"

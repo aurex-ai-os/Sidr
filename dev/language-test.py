@@ -6,7 +6,7 @@ Fast: reads the files and runs `pleamar --check`. Needs no display. Exits 0 when
   - a language is a folder, lang/<code>/, and no scene names one: each scene imports its list (lang/<scene>.plm);
   - the lists are what `dev/i18n.py imports` would write now (a folder added without running it is caught here);
   - there is nothing to choose: no `fact language`, no `fact locale`, no `env` service asked for;
-  - the one override (the data folder's `language` file) is read by bin/vitreus-lang, and every launcher of a scene asks it;
+  - the one override (the data folder's `language` file) is read by bin/sidr-lang, and every launcher of a scene asks it;
   - every row keeps its slots, in every language;
   - the shell and every separate scene compile, with no error or warning.
 """
@@ -42,27 +42,27 @@ check(r.returncode == 0 and "0 list(s) written" in r.stdout, "the lists in lang/
 # Each scene imports its list, and names no language itself.
 lists = sorted(f[:-4] for f in os.listdir(LANG) if f.endswith(".plm"))
 for scene in lists:
-    path = "vitreus.plm" if scene == "vitreus" else "%s/%s.plm" % (scene, scene)
-    want = 'import "lang/vitreus.plm"' if scene == "vitreus" else 'import "../lang/%s.plm"' % scene
+    path = "sidr.plm" if scene == "sidr" else "%s/%s.plm" % (scene, scene)
+    want = 'import "lang/sidr.plm"' if scene == "sidr" else 'import "../lang/%s.plm"' % scene
     text = read(path)
     check(want in text, "%s imports its list (%s)" % (path, want))
     check(re.search(r'import "[^"]*lang/[a-z_]+/', text) is None, "%s names no language's folder" % path)
     check(re.search(r'^\s*translations\s+\w+\s*\{', text, re.M) is None, "%s carries no table of its own" % path)
 
-scene = read("vitreus.plm")
-check(re.search(r'^\s*fact (locale|language)\b', scene, re.M) is None, "vitreus.plm declares no fact named locale or language")
+scene = read("sidr.plm")
+check(re.search(r'^\s*fact (locale|language)\b', scene, re.M) is None, "sidr.plm declares no fact named locale or language")
 check(re.search(r'services:[^\n]*"env"', scene) is None, "the env service is not asked for")
 logic = read("logic/language.luau")
 check("lang_hooks = hooks" in logic, "the global lang_hooks is the module's own table")
 check('on("fact:locale"' in logic, "the writers run when locale changes")
 
-# The override: bin/vitreus-lang answers with a locale the system has, or with nothing, and every launcher asks it.
+# The override: bin/sidr-lang answers with a locale the system has, or with nothing, and every launcher asks it.
 import tempfile
 with tempfile.TemporaryDirectory() as tmp:
-    os.makedirs(os.path.join(tmp, "pleamar", "vitreus"))
+    os.makedirs(os.path.join(tmp, "pleamar", "sidr"))
 
     def lang(wrote, **session):
-        p = os.path.join(tmp, "pleamar", "vitreus", "language")
+        p = os.path.join(tmp, "pleamar", "sidr", "language")
         if wrote is None:
             if os.path.exists(p):
                 os.remove(p)
@@ -71,25 +71,25 @@ with tempfile.TemporaryDirectory() as tmp:
                 f.write(wrote + "\n")
         env = {k: v for k, v in os.environ.items() if k not in ("LC_ALL", "LC_MESSAGES", "LANG")}
         env.update(session, XDG_DATA_HOME=tmp)
-        r = subprocess.run([os.path.join(ROOT, "bin", "vitreus-lang")], env=env, capture_output=True, text=True)
+        r = subprocess.run([os.path.join(ROOT, "bin", "sidr-lang")], env=env, capture_output=True, text=True)
         return r.returncode, r.stdout.strip()
 
     have = subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.lower().split()
     other = codes[0]
-    check(lang(None, LANG=other + "_XX.UTF-8") == (0, ""), "vitreus-lang: with no file, nothing (the session's language)")
+    check(lang(None, LANG=other + "_XX.UTF-8") == (0, ""), "sidr-lang: with no file, nothing (the session's language)")
     code, out = lang("en", LANG=other + "_XX.UTF-8")
-    check(code == 0 and (out.lower().startswith("en_") or out == "C.UTF-8"), "vitreus-lang: `en` in a session in `%s` gives a locale for English (%s)" % (other, out))
-    check(lang("en", LANG="en_US.UTF-8") == (0, ""), "vitreus-lang: the session's own language asks for nothing")
-    check(lang("en", LANG=other + "_XX.UTF-8", LC_ALL=other + "_XX.UTF-8")[0] == 1, "vitreus-lang: LC_ALL set to another language is said, not overridden")
+    check(code == 0 and (out.lower().startswith("en_") or out == "C.UTF-8"), "sidr-lang: `en` in a session in `%s` gives a locale for English (%s)" % (other, out))
+    check(lang("en", LANG="en_US.UTF-8") == (0, ""), "sidr-lang: the session's own language asks for nothing")
+    check(lang("en", LANG=other + "_XX.UTF-8", LC_ALL=other + "_XX.UTF-8")[0] == 1, "sidr-lang: LC_ALL set to another language is said, not overridden")
     code, out = lang(other, LANG="en_US.UTF-8")
     if any(l.startswith(other + "_") for l in have):
-        check(code == 0 and out.lower().startswith(other + "_"), "vitreus-lang: `%s` in an English session gives one of its locales (%s)" % (other, out))
+        check(code == 0 and out.lower().startswith(other + "_"), "sidr-lang: `%s` in an English session gives one of its locales (%s)" % (other, out))
     else:
-        check(code == 1 and out == "", "vitreus-lang: `%s` with none of its locales on this system is refused (nothing printed)" % other)
-    check(lang("zz", LANG="en_US.UTF-8") == (1, ""), "vitreus-lang: a code with no folder in lang/ is refused")
-    check(lang("$(id); x", LANG="en_US.UTF-8") == (1, ""), "vitreus-lang: what is not a code is refused")
-for launcher in ("vitreus-keep", "vitreus-files", "vitreus-view", "vitreus-vetris", "vitreus-portal"):
-    check("vitreus-lang" in read("bin/" + launcher), "bin/%s asks bin/vitreus-lang" % launcher)
+        check(code == 1 and out == "", "sidr-lang: `%s` with none of its locales on this system is refused (nothing printed)" % other)
+    check(lang("zz", LANG="en_US.UTF-8") == (1, ""), "sidr-lang: a code with no folder in lang/ is refused")
+    check(lang("$(id); x", LANG="en_US.UTF-8") == (1, ""), "sidr-lang: what is not a code is refused")
+for launcher in ("sidr-keep", "sidr-files", "sidr-view", "sidr-vetris", "sidr-portal"):
+    check("sidr-lang" in read("bin/" + launcher), "bin/%s asks bin/sidr-lang" % launcher)
 
 # Every row of every language keeps its slots.
 rows = 0
@@ -104,7 +104,7 @@ for code in codes:
 check(rows > 0, "%d rows read, each with the slots of its key" % rows)
 
 for scene in lists:
-    path = "vitreus.plm" if scene == "vitreus" else "%s/%s.plm" % (scene, scene)
+    path = "sidr.plm" if scene == "sidr" else "%s/%s.plm" % (scene, scene)
     r = subprocess.run(["pleamar", "--check", path], cwd=ROOT, capture_output=True, text=True)
     bad = [l for l in (r.stdout + r.stderr).splitlines() if l.startswith(("error", "warn"))]
     check(r.returncode == 0 and not bad, "pleamar --check %s" % path)

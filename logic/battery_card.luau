@@ -1,6 +1,6 @@
 -- The battery panel the bar's battery icon opens (pages/battery_card.plm, in the control center's drawer): the battery's health and its charging options.
--- Everything comes from bin/vitreus-battery: `info` when the card opens, `mode NAME` and `limits START END` to change them
--- (those ask for the password through polkit unless udev/70-vitreus-battery.rules is installed).
+-- Everything comes from bin/sidr-battery: `info` when the card opens, `mode NAME` and `limits START END` to change them
+-- (those ask for the password through polkit unless udev/70-sidr-battery.rules is installed).
 -- The limits are stepped by 5 % in the card and written once the clicks stop for a moment, so a run of presses is one password prompt.
 return function()
     local trf = require("logic/i18n")()
@@ -26,7 +26,7 @@ return function()
         fact["bc.thr"] = has_thr and (#modes == 0 or cur == "Custom")
     end
 
-    -- Demo mode (`fact.demo`, set in vitreus.luau): a made-up healthy battery instead of the helper's answer, so the card has something to show.
+    -- Demo mode (`fact.demo`, set in sidr.luau): a made-up healthy battery instead of the helper's answer, so the card has something to show.
     local DEMO_INFO = "full=50300000\ndesign=57000000\nunit=wh\nmaker=SMP\ntech=Li-ion\ncycles=214\n"
 
     local function refresh()
@@ -86,7 +86,7 @@ return function()
             bios = v.bios == "1"
             fact["bc.bios"] = bios
         end
-        if fact.demo == true then info(DEMO_INFO, 0) else run("vitreus-battery", { "info" }, info) end
+        if fact.demo == true then info(DEMO_INFO, 0) else run("sidr-battery", { "info" }, info) end
     end
 
     -- A change that did not go through says why, in the panel: 126/127 is pkexec's own (the password was cancelled), the rest is what the helper or the kernel said.
@@ -110,7 +110,7 @@ return function()
             return
         end
         fact["bc.busy"] = true
-        run("vitreus-battery", args, function(out, code)
+        run("sidr-battery", args, function(out, code)
             fact["bc.busy"] = false
             fail(out, code)
             refresh()
@@ -128,7 +128,7 @@ return function()
         pending = nil
         fact["bc.pwask"] = false
         fact["bc.busy"] = true
-        run("vitreus-battery", args, function(out, code)
+        run("sidr-battery", args, function(out, code)
             fact["bc.busy"] = false
             fail(out, code)
             refresh()

@@ -1,5 +1,5 @@
 part Theme {
-        //  The Theme page: a card for each theme (logic: `theme_pick`), one file each in themes/ (Glass, Retro, UwU, Cyber) or in ~/.config/pleamar/vitreus-themes (a person's own; themes/_template.toml
+        //  The Theme page: a card for each theme (logic: `theme_pick`), one file each in themes/ (Glass, Retro, UwU, Cyber) or in ~/.config/pleamar/sidr-themes (a person's own; themes/_template.toml
         //  is the model). Glass: liquid glass in the colours Iris reads off the wallpaper. Retro: moulded plastic in its own palette. UwU: candy-coloured plastic with cat ears, stars, hearts and paws. Cyber: near-black glass with neon HUD marks, digital rain and terminal readouts.
         //  The lock screen, the window borders and the rest follow whichever is chosen.
         group {
@@ -35,7 +35,7 @@ part Theme {
             on change panel { th_scroll_to = 0; th_pg = floor(max(0, theme_sel) / 8) }
             group {
             move: 0, -th.off
-            //  Glass, Retro, UwU, Cyber and whatever is in ~/.config/pleamar/vitreus-themes: a card each (the `themes` model, filled by the logic from the theme files),
+            //  Glass, Retro, UwU, Cyber and whatever is in ~/.config/pleamar/sidr-themes: a card each (the `themes` model, filled by the logic from the theme files),
             //  four to a row and two rows to a page; the pages slide sideways (`th_pgs`) inside the clip. The selected card has a ring and a tick.
             //  With more than eight themes, the wheel over the cards turns the page (one page a turn: a touchpad's many small steps count once the cards have
             //  slid). Its zone is declared before the cards: a press goes to the zone declared last, and the cards must keep theirs.
@@ -176,7 +176,7 @@ part Theme {
             box { at: spx + 219 * pw, sby + (pcd.c + 88 * th_ex) * pu; size: 438 * pw, pcd.h * pu; corner: 14 * pu; stroke: 1 * pu; color: ink; opacity: hair * (1 - dd_k) }
             measure ldr_palc
             group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + (266 + 88 * th_ex) * pu + 0.5); text pal_cap { at: floor(spx + 14 * pw + 0.5), floor(sby + (266 + 88 * th_ex) * pu + 0.5); anchor: left center; size: 13.5; weight: 700; color: faint; measure: ldr_palc; family: "Space Grotesk" } }
-            //  Vitreus's own palettes, or the reader's (~/.config/pleamar/vitreus-palettes): the picker on the title line.
+            //  Sidr's own palettes, or the reader's (~/.config/pleamar/sidr-palettes): the picker on the title line.
             //  Its zones are declared before the cards': a press goes to the zone declared last.
             PLeader(spx + 14 * pw + ldr_palc.width * rs + 8 * pu, spx + 262 * pw - 6 * pu, sby + (266 + 88 * th_ex) * pu, pal_grl.hover, pu)
             SetPick(spx + 300 * pw, sby + (266 + 88 * th_ex) * pu, 76 * pw, 2, 22 * pu, pal_group, pal_grl.hover, pu)
@@ -295,7 +295,7 @@ part Theme {
             zone box snd_hit { at: spx + 424 * pw - 19 * du, sby + snd.t * pu; size: 44 * du, 28 * du; cursor: pointer; active: sby + snd.t * pu - th.off > sby and sby + snd.t * pu - th.off < sby + set.h * pu; label: "Panel sound" }
             on press snd_hit { emit snd_toggle }
             //  Zen Browser (logic/zen.luau): under its name, a card with a switch for each Zen profile, which puts the browser's frame in these colours
-            //  (bin/vitreus-zen). Not there at all without a Zen profile.
+            //  (bin/sidr-zen). Not there at all without a Zen profile.
             group {
                 show: zn.n > 0
                 group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + (zn.t - 13) * pu + 0.5); text "Zen Browser" { at: floor(spx + 14 * pw + 0.5), floor(sby + (zn.t - 13) * pu + 0.5); anchor: left center; size: 16; weight: 700; color: faint; family: "Space Grotesk" } }

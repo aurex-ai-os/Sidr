@@ -67,7 +67,7 @@ return function(with_dirs)
         end)
     end
     local function clock(n) n = math.floor((n or 0) + 0.5); return string.format("%d:%02d", n // 60, n % 60) end
-    -- the time of day as the shell writes it everywhere (`clock_text`, vitreus.luau): 24-hour by the bar's switch or the session's locale
+    -- the time of day as the shell writes it everywhere (`clock_text`, sidr.luau): 24-hour by the bar's switch or the session's locale
     local render
     local function at(t) return clock_text(tonumber(os.date("%H", t)), tonumber(os.date("%M", t))) end
     local playing, play_k, play_el, play_len = nil, -1, 0, 0

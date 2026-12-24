@@ -1,4 +1,4 @@
-// Vitreus: a cursor trail for Ghostty (1.2 or newer, which hands a shader the cursor).
+// Sidr: a cursor trail for Ghostty (1.2 or newer, which hands a shader the cursor).
 //
 // When the cursor jumps, a smear in the cursor's own colour stretches from where it was to where it is, wide at the
 // cursor and thin at the tail, and the tail catches up in DURATION seconds. Small moves (typing) leave no trail.

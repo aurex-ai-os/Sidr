@@ -279,7 +279,7 @@ def cmd_pam_apply():
 
 
 def cmd_passwd():
-    term = shutil.which("vitreus-term") or shutil.which("kitty") or shutil.which("alacritty") or shutil.which("foot")
+    term = shutil.which("sidr-term") or shutil.which("kitty") or shutil.which("alacritty") or shutil.which("foot")
     if not term:
         sys.stderr.write("No terminal found to run passwd.\n")
         return 1
@@ -472,7 +472,7 @@ def cmd_enroll(finger="right-index-finger"):
     if not shutil.which("fprintd-enroll"):
         sys.stderr.write("fprintd-enroll is not installed.\n")
         return 1
-    term = shutil.which("vitreus-term") or shutil.which("kitty") or shutil.which("alacritty") or shutil.which("foot")
+    term = shutil.which("sidr-term") or shutil.which("kitty") or shutil.which("alacritty") or shutil.which("foot")
     if term:
         user = os.environ.get("USER") or ""
         cmd = f'echo "=== Sidr Fingerprint Enrollment ({finger}) ==="; fprintd-enroll -f {finger} {user}; echo ""; read -p "Press Enter to close..." _'

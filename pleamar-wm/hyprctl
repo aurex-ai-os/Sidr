@@ -1,5 +1,5 @@
 #!/bin/sh
-# `hyprctl` for a desktop that is not Hyprland. Vitreus asks hyprctl about the monitors and the windows; on Hyprland this is the real
+# `hyprctl` for a desktop that is not Hyprland. Sidr asks hyprctl about the monitors and the windows; on Hyprland this is the real
 # one (Hyprland's variable is set there), under niri it is hyprctl-niri's answer (niri's own, in Hyprland's words: `monitors`,
 # `activewindow` and `clients`), under Umbriel hyprctl-umbriel's (`monitors`, from its own socket: the bar keeps one copy per monitor
 # with it), and under pleamar-wm it is pleamar-wm's own answer in Hyprland's words, which it has for `monitors` and `activewindow`.

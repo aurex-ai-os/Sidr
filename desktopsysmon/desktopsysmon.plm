@@ -1,10 +1,10 @@
 language 0.1
-// vitreus-fonts: lean   (it draws only in "Space Grotesk": bin/vitreus-keep starts it without the system's other fonts, see bin/vitreus-fonts)
+// sidr-fonts: lean   (it draws only in "Space Grotesk": bin/sidr-keep starts it without the system's other fonts, see bin/sidr-fonts)
 import "../palette.plm"
 import "../lang/desktopsysmon.plm"            // its words in every language there is (lang/<code>/desktopsysmon.plm; the list is written by dev/i18n.py imports)
 
 //  The desktop system monitor: glass channels and writing on the bottom layer (above the wallpaper, under every window) with the processor, the memory, the
-//  graphics card and the network, a smaller cousin of Settings > System monitor. Its numbers come from `vitreus-sysmon`, which runs only while the
+//  graphics card and the network, a smaller cousin of Settings > System monitor. Its numbers come from `sidr-sysmon`, which runs only while the
 //  card is shown. Its tint is the shell's (`tint` of palette.plm, which Iris keeps), the same as the clock's and the bar's glass.
 //
 //  Turn it on or off with   pleamar --say desktopsysmon "fact shown true"   (or false).
@@ -24,7 +24,7 @@ scene DesktopSysmon {
 
     permissions {
         services: "files", "files.write"
-        run: "locale", "vitreus-sysmon", "sh", "pleamar", "hyprctl", "socat", "printenv", "vitreus-btnwait", "vitreus-watch"
+        run: "locale", "sidr-sysmon", "sh", "pleamar", "hyprctl", "socat", "printenv", "sidr-btnwait", "sidr-watch"
     }
 
     fact where: top_left | top | top_right | left | center | right | bottom_left | bottom | bottom_right = bottom_right
@@ -57,7 +57,7 @@ scene DesktopSysmon {
     fact sm3 = false
     fact hk = 0            // which of them is the widget's own monitor
     //  Carried: the compositor lets go of a drag as the pointer goes on to another monitor. When it ends by an edge (`edge`) with the button still down
-    //  (bin/vitreus-btnwait says so to the logic), the widget goes on following the pointer (`carry`: the logic gives where it is, `pnx`, `pny`, from
+    //  (bin/sidr-btnwait says so to the logic), the widget goes on following the pointer (`carry`: the logic gives where it is, `pnx`, `pny`, from
     //  Hyprland), and when the button comes up the logic says `drop`: it stays in the cell it is in, on that monitor.
     fact carry = false
     fact drop = false
@@ -82,7 +82,7 @@ scene DesktopSysmon {
     fact orphan = false    // its monitor is not plugged in: it is shown only in Edit mode, on the first monitor, marked (the logic)
     text orph = ""         // and that monitor's name
     fact shown = false     // the logic sets it from desktopsysmon.json (so that `sh` follows it from nothing)
-    fact sty = 0           // the style: 0 System (Vitreus rings + network graph), 1 Rings (Sidr compact CPU/RAM/GPU rings)
+    fact sty = 0           // the style: 0 System (Sidr rings + network graph), 1 Rings (Sidr compact CPU/RAM/GPU rings)
     fact cli = 1           // the glass: 0 clear, 1 soft, 2 full
 
     fact cpu_f = 0         // the processor's load, 0..1
@@ -116,10 +116,10 @@ scene DesktopSysmon {
     prop sh = 0 ~calm
     follow sh = if(shown, 1, 0)
     shader paper = file "../paper.wgsl"
-    fact obs = false        // Vitreus has its glass off: the card is flat obsidian (Vitreus says so with `fact obs true`)
+    fact obs = false        // Sidr has its glass off: the card is flat obsidian (Sidr says so with `fact obs true`)
     prop ob = 0 ~calm
     follow ob = if(obs or look == 1 or look == 2 or look == 4 or look == 5 or look == 6 or look == 7, 1, 0)
-    fact look = 0           // the shell's theme (Vitreus says so): 0 Glass, 1 Retro, 2 UwU; the last two draw the card as plastic, like the bar (a body with an outline and a hard shadow)
+    fact look = 0           // the shell's theme (Sidr says so): 0 Glass, 1 Retro, 2 UwU; the last two draw the card as plastic, like the bar (a body with an outline and a hard shadow)
     prop pl = 0 ~calm
     follow pl = if(look == 1 or look == 2 or look == 4 or look == 5 or look == 6 or look == 7, 1, 0)
     prop mk = 0 ~calm
@@ -153,7 +153,7 @@ scene DesktopSysmon {
     //  The desktop is a grid of 16 columns and 9 rows, inside a 40 px margin; the settings put a widget on it by the cell of its top left corner (`gx`, `gy`) and it
     //  takes as many cells as it needs (`cfw`, `cfh`, which Settings > Widgets asks for). Against an edge of the grid it sits against that edge, between them it is centred in its cells.
     //  `gx` and `gy` below 0 are an older settings file: it is put where `where` says (one of the nine places, which is what the cells are made of).
-    //  The room the bar's frame takes round the screen (Vitreus tells it: `room_*`, in pixels, 0 when the bar is not a frame), which the grid stays out of, so a widget cannot be put under the bar.
+    //  The room the bar's frame takes round the screen (Sidr tells it: `room_*`, in pixels, 0 when the bar is not a frame), which the grid stays out of, so a widget cannot be put under the bar.
     fact room_t = 0
     fact room_r = 0
     fact room_b = 0
@@ -185,7 +185,7 @@ scene DesktopSysmon {
     prop erx = 0 ~quick
     prop ery = 0 ~quick
     follow erx = if(gx < 0, ex0, gx)      // (one for all the copies, so it must not depend on this monitor's size: `ex` clamps it)
-    //  Settings > Theme > Pin widgets: while a theme puts the widgets back (`glide`, said by Vitreus), what is drawn slides to its new cell on a slower
+    //  Settings > Theme > Pin widgets: while a theme puts the widgets back (`glide`, said by Sidr), what is drawn slides to its new cell on a slower
     //  spring instead of jumping to it.
     fact glide = false
     prop glp = 0 ~0ms                    // (at once: the slower spring is already where the widget is, so taking it over shows nothing)
@@ -310,7 +310,7 @@ scene DesktopSysmon {
                 box { at: 18 + ow - 58, -2 + 4; size: 70, 19; rotate: 3deg; color: #c9d8ec; opacity: 86% }
                 box { at: 18 + ow - 58, -2 + 4; size: 70, 19; rotate: 3deg; stroke: 1; color: deep; opacity: 22% }
             }
-            //  Obsidian (Vitreus has its glass off): the same shapes as a flat, dark piece.
+            //  Obsidian (Sidr has its glass off): the same shapes as a flat, dark piece.
             body {
                 color: mix(mix(tint, #000000, 0.7), ink, 0.3)
                 rim: 0%

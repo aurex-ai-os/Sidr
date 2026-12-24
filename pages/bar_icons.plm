@@ -37,7 +37,7 @@ part BarIcons {
             show: fm < 0.5 and bs.ax > 0.02
             for t in adk_pins { BarAddon(t) }
         }
-        //  The workspace marks (Settings > Bar > Workspaces): five looks, each morphing into the next (`ws.st.k`; their lengths are `ws.s` in vitreus.plm).
+        //  The workspace marks (Settings > Bar > Workspaces): five looks, each morphing into the next (`ws.st.k`; their lengths are `ws.s` in sidr.plm).
         //  What they share: a busy workspace is more solid than an empty one, one asking for attention is coral (breathing, if chosen), and under the pointer
         //  a mark swells a little, popping past, and brightens. The one in view takes the accent (`wsacc`): one piece that travels (`pl.*`), or that fades in place.
         let wk = ws.K

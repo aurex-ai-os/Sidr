@@ -453,7 +453,7 @@ part PanelFrame {
             let ty = ck + 26 * cu
             let tv = clamp(abs(vel(dtab_x)) * 0.06, 0, 0.4)
             //  Five tabs of one size (the widest word's, Notifications, with its icon and room either side), 4 apart inside the rail; the capsule slides
-            //  between their middles. The rail sets how narrow the dashboard can be (`dtb_rail_u`, in vitreus.plm).
+            //  between their middles. The rail sets how narrow the dashboard can be (`dtb_rail_u`, in sidr.plm).
             let dtbw.0 = dtb_pill_u * cu
             let dtbw.1 = dtbw.0
             let dtbw.2 = dtbw.0

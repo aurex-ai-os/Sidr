@@ -4,8 +4,8 @@
 set -euo pipefail
 
 CAPDIR="${XDG_RUNTIME_DIR:-/tmp}/sidr-capbar"
-SHELL_DIR="${HOME}/.config/pleamar/shells/vitreus"
-DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/vitreus"
+SHELL_DIR="${HOME}/.config/pleamar/shells/sidr"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/sidr"
 
 safe_rm() {
     local p="${1:-}"
@@ -17,7 +17,7 @@ safe_rm() {
 
 setup_fonts() {
     local fc
-    if fc="$("$SHELL_DIR/bin/vitreus-fonts" "$DATA_DIR" 2>/dev/null)" && [ -n "$fc" ]; then
+    if fc="$("$SHELL_DIR/bin/sidr-fonts" "$DATA_DIR" 2>/dev/null)" && [ -n "$fc" ]; then
         export FONTCONFIG_FILE="$fc"
     fi
 }
@@ -84,7 +84,7 @@ PY
 
     snap)
         src="$1"; full="${2:-0}"; mon="${3:-}"
-        snap_dir="${XDG_RUNTIME_DIR:-/tmp}/vitreus-snap"
+        snap_dir="${XDG_RUNTIME_DIR:-/tmp}/sidr-snap"
         mkdir -p "$snap_dir"
         cp -f -- "$src" "$snap_dir/shot.png"
         p="$SHELL_DIR/snap/snap.plm"

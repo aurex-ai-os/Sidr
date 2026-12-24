@@ -2,7 +2,7 @@
 library EsScenes {
     translations es {
         //  pages/niri.plm (Settings > niri, the window-manager pages: one page for the compositor in use): the gaps, corners
-        //  and border, where the columns go, the animations and the input. Every change goes to ~/.config/niri/vitreus.kdl.
+        //  and border, where the columns go, the animations and the input. Every change goes to ~/.config/niri/sidr.kdl.
         "GENERAL & LAYOUT" = "GENERAL Y DISTRIBUCIÓN"
         "ANIMATIONS" = "ANIMACIONES"
         "INPUT" = "ENTRADA"
@@ -29,7 +29,7 @@ library EsScenes {
         //  pages/hyprland.plm (Settings > Hyprland): the same rows as niri's for what Hyprland also has, plus the layout,
         //  the border resize, the tearing and the animations. Every change goes to Hyprland at once.
         "Layout" = "Distribución"
-        //  Hyprland's and Umbriel's own layout names (`LAYOUTS = dwindle, master, scrolling` in vitreus.luau, and Umbriel's
+        //  Hyprland's and Umbriel's own layout names (`LAYOUTS = dwindle, master, scrolling` in sidr.luau, and Umbriel's
         //  `layout.*`): they are the values of both configs, so they are kept as the compositors write them, and they are
         //  what the user meets in the compositors' documentation. They fit their cell as they are (59 to 67 px of 118).
         "Scrolling" = "Scrolling"

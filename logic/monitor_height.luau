@@ -5,7 +5,7 @@
 -- It also restarts the shell when a monitor changes (a new mode, scale or rotation): the surface keeps the size it had, so the bar and the
 -- panels were left laid out for the old screen. Not for a monitor plugged in or unplugged (or switched on or off): pleamar gives it a copy of
 -- its own, or takes it away, and the other monitors keep theirs as they are. (Restarting then made the bar, already on its new monitor, and the
--- desktop widgets vanish and come back a few seconds later.) The restart is the keeper's (bin/vitreus-keep starts the scene again when
+-- desktop widgets vanish and come back a few seconds later.) The restart is the keeper's (bin/sidr-keep starts the scene again when
 -- it stops), and the new run takes the monitors as they are as its starting point, so it does not go round again.
 -- A change that is on trial (Settings > Display: "Keep these display settings?") restarts it too, at once: held at the old size, the page and its
 -- Keep button could be off the new screen, with no way to answer. The trial is written down (display-trial.json), so the new run opens the
@@ -35,7 +35,7 @@ return function()
         -- a moment first, for the mode switch to finish (Hyprland can report two steps in a row)
         -- (the wallpaper scene too: its picture is drawn at `screen.width` x `screen.height`, which stay the old size, and it was left
         -- in a corner of the new screen over awww's)
-        exec_on_desktop("sleep 1.5; pkill -f '^([^ ]*/)?pleamar --scene .*/vitreus/(vitreus.plm|desktop|wptrans/wptrans.plm)'")
+        exec_on_desktop("sleep 1.5; pkill -f '^([^ ]*/)?pleamar --scene .*/sidr/(sidr.plm|desktop|wptrans/wptrans.plm)'")
     end
     local function check_change(list)
         local now = {}

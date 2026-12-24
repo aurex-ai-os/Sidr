@@ -143,12 +143,12 @@ on("fact:gx", function(v) if type(v) == "number" then cfg.gx = v; save() end end
 on("fact:gy", function(v) if type(v) == "number" then cfg.gy = v; save() end end)
 
 local function ask_obs()
-    run("pleamar", { "--say", "vitreus", "get glass_obs" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get glass_obs" }, function(out, code)
         if code == 0 and out then fact.obs = out:match("true") ~= nil end
     end)
 end
 local function ask_look()
-    run("pleamar", { "--say", "vitreus", "get look_w" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get look_w" }, function(out, code)
         if code ~= 0 or not out then return end
         local v = tonumber(out:match("%-?%d+"))
         if v and v >= 0 then fact.look = v end
@@ -157,7 +157,7 @@ end
 ask_obs()
 ask_look()
 after(4000, function() ask_obs(); ask_look() end)
-run("pleamar", { "--say", "vitreus", "emit pal_push" }, function() end)
+run("pleamar", { "--say", "sidr", "emit pal_push" }, function() end)
 
 do
     local sent, waiting = nil, false
@@ -170,7 +170,7 @@ do
         end
         if sent == line then return end
         sent = line
-        run("pleamar", { "--say", "vitreus", "text hole_med " .. line }, function() end)
+        run("pleamar", { "--say", "sidr", "text hole_med " .. line }, function() end)
     end
     local function soon()
         if waiting then return end

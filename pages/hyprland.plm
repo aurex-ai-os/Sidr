@@ -1,7 +1,7 @@
 part Hyprland {
         //  The Hyprland page: layout and gaps, border resize and tearing, animations and input.
         //  Every change goes to Hyprland at once and is kept for the next start (see the Hyprland section of
-        //  vitreus.luau). It is a little taller than the page, so it scrolls like Glass (`hy.h`). Each section's name sits over its card, and every card keeps 14 inside it on all four sides.
+        //  sidr.luau). It is a little taller than the page, so it scrolls like Glass (`hy.h`). Each section's name sits over its card, and every card keeps 14 inside it on all four sides.
         group {
             show: set_pgh > 0.01 and not wm_niri
             opacity: set_pgh
@@ -17,7 +17,7 @@ part Hyprland {
             //  The same keys, for while the walk holds the keyboard: a page down and a page up.
             on scroll_down while panel == settings and set_page == pg_hypr and scroll_pick != 0 { hy_scroll_to = clamp(hy_scroll_to + 320, 0, max(0, hy.h - set.h)) }
             on scroll_up while panel == settings and set_page == pg_hypr and scroll_pick != 0 { hy_scroll_to = clamp(hy_scroll_to - 320, 0, max(0, hy.h - set.h)) }
-            //  The slider numbers are also fields: leaving Settings, changing page or Escape closes them (vitreus.luau).
+            //  The slider numbers are also fields: leaving Settings, changing page or Escape closes them (sidr.luau).
             on change panel while panel != settings { hy_num_edit = 0; emit hy_num_close }
             on change set_page while set_page != pg_hypr { hy_num_edit = 0; emit hy_num_close }
             on key Escape while hy_num_edit > 0.5 { hy_num_edit = 0; emit hy_num_close }
@@ -89,7 +89,7 @@ part Hyprland {
             on press hy_gaps_hit { hy_num_edit = 0; emit hy_num_close; emit hy_gaps_set(clamp(((pointer.x - tx.pnl) - hsl.x0) / hsl.w, 0, 1)) }
             on drag hy_gaps_hit { emit hy_gaps_set(clamp(((pointer.x - tx.pnl) - hsl.x0) / hsl.w, 0, 1)) }
             //  The number is also a field: pressing it turns the value into one, so it can be typed as it is. It opens empty,
-            //  with what the row reads now as its placeholder, and Enter keeps what was typed (the Hyprland section of vitreus.luau).
+            //  with what the row reads now as its placeholder, and Enter keeps what was typed (the Hyprland section of sidr.luau).
             box { at: spx + 403.5 * pw, sby + 118.5 * pu; size: 51 * pw, 26 * pu; corner: 12 * pu; color: ink; opacity: 7% * hy_gaps_val.hover * if(hy_num_edit > 0.5, 0, 1) }
             zone box hy_gaps_val { at: spx + 403.5 * pw, sby + 118.5 * pu; size: 51 * pw, 28 * pu; cursor: text; active: hy_num_edit < 0.5 and (sby + 118.5 * pu) - hy.off > sby and (sby + 118.5 * pu) - hy.off < sby + set.h * pu; label: "Gaps: type the pixels" }
             on scroll hy_gaps_val { hy_scroll_to = clamp(hy_scroll_to - wheel * 44, 0, max(0, hy.h - set.h)) }

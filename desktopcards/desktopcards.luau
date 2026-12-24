@@ -44,7 +44,7 @@ local function save_todos() pcall(sys.call, "files.write", "desktopcards-todos.j
 
 -- With both cards off and the desktop editor closed there is nothing to draw, and waiting costs this scene's ~70 MB all the same: after a while like that it
 -- leaves, its keeper first or the keeper would start it again. The editor's tiles start it again when a card is switched on (desktopedit.luau), and so do a
--- theme's pinned widgets (logic/theme_widgets.luau); at login Vitreus starts it only when one is on. The `[s]` keeps the pattern from matching the `sh`.
+-- theme's pinned widgets (logic/theme_widgets.luau); at login Sidr starts it only when one is on. The `[s]` keeps the pattern from matching the `sh`.
 local IDLE_MS = 20000
 local idle_n = 0
 local function idle_check()
@@ -52,7 +52,7 @@ local function idle_check()
     local mine = idle_n
     after(IDLE_MS, function()
         if mine ~= idle_n or cfg.cal.shown or cfg.rem.shown or cfg.tr.shown or fact.edit == true then return end
-        run("sh", { "-c", "pkill -f 'vitreus-keep .*/desktopcard[s]/desktopcards[.]plm'; pleamar --say desktopcards quit" }, function() end)
+        run("sh", { "-c", "pkill -f 'sidr-keep .*/desktopcard[s]/desktopcards[.]plm'; pleamar --say desktopcards quit" }, function() end)
     end)
 end
 idle_check()
@@ -342,18 +342,18 @@ on("tr_empty", function()
     end)
 end)
 
--- ---- how Vitreus looks (glass or flat obsidian), asked of it ----
+-- ---- how Sidr looks (glass or flat obsidian), asked of it ----
 local function ask_obs()
-    run("pleamar", { "--say", "vitreus", "get glass_obs" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get glass_obs" }, function(out, code)
         if code == 0 and out then fact.obs = out:match("true") ~= nil end
     end)
 end
 ask_obs()
 after(4000, ask_obs)
--- And which theme it has (0 Glass, 1 Retro, 2 UwU, 3 Cyber): the last three are not glass, so the cards are plastic plates there. Vitreus tells it when the theme changes.
+-- And which theme it has (0 Glass, 1 Retro, 2 UwU, 3 Cyber): the last three are not glass, so the cards are plastic plates there. Sidr tells it when the theme changes.
 local function ask_look()
-    -- the exact number Vitreus pushes (`look_w`): its theme flags alone left Milk, Proxy, Paper and Doodle as Glass, and the later asks overwrote the push
-    run("pleamar", { "--say", "vitreus", "get look_w" }, function(out, code)
+    -- the exact number Sidr pushes (`look_w`): its theme flags alone left Milk, Proxy, Paper and Doodle as Glass, and the later asks overwrote the push
+    run("pleamar", { "--say", "sidr", "get look_w" }, function(out, code)
         if code ~= 0 or not out then return end
         local v = tonumber(out:match("%-?%d+"))
         if v and v >= 0 then fact.look = v end
@@ -362,8 +362,8 @@ end
 ask_look()
 after(900, ask_look)
 after(4000, ask_look)
-run("pleamar", { "--say", "vitreus", "emit pal_push" }, function() end)
-after(1500, function() run("pleamar", { "--say", "vitreus", "emit pal_push" }, function() end) end)
+run("pleamar", { "--say", "sidr", "emit pal_push" }, function() end)
+after(1500, function() run("pleamar", { "--say", "sidr", "emit pal_push" }, function() end) end)
 
 -- Where each card is, told to the shell (`text hole_cal` / `hole_rem`: "monitor|x,y,w,h", empty while the card is off the desktop) so that the window manager's
 -- desktop-click zone leaves a hole there: a zone over a bottom-layer widget takes its clicks. Told once it has stopped moving.
@@ -379,7 +379,7 @@ do
         end
         if sent[c] == line then return end
         sent[c] = line
-        run("pleamar", { "--say", "vitreus", "text hole_" .. c .. " " .. line }, function() end)
+        run("pleamar", { "--say", "sidr", "text hole_" .. c .. " " .. line }, function() end)
     end
     local function soon(c)
         if waiting[c] then return end

@@ -97,7 +97,7 @@ return function()
     run("printenv", { "XDG_RUNTIME_DIR" }, function(out)
         local rt = ((out or ""):gsub("%s+$", ""))
         if rt == "" then rt = "/tmp" end
-        frame_dir = rt .. "/vitreus-deskcam"
+        frame_dir = rt .. "/sidr-deskcam"
         frame_file = frame_dir .. "/frame.jpg"
         raw_file = frame_dir .. "/raw.jpg"
         run("mkdir", { "-p", frame_dir }, function() want() end)

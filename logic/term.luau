@@ -15,7 +15,7 @@ return function(key)
         local fresh = fact.term_wanted ~= true or fact[name .. ".alive"] == 0
         if fresh then fact.term_wanted = true end
         -- when the update ends, whatever way, the card checks again (`aur_check`), so it stops showing what was just installed
-        local typed = cmd .. "; pleamar --say vitreus \"emit aur_check\" >/dev/null"
+        local typed = cmd .. "; pleamar --say sidr \"emit aur_check\" >/dev/null"
         after(fresh and 900 or 0, function() sys.call("terminal.write", name, typed .. "\r") end)
     end)
 end

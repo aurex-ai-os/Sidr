@@ -75,7 +75,7 @@ return function()
         if wm_frame_sync then wm_frame_sync() end
         if bar_mon.refit then bar_mon.refit() end
         after(150, function()
-            exec_on_desktop('t="$HOME/.config/pleamar/shells/vitreus/bin/toggle-maximize.sh"; [ -x "$t" ] || t="$HOME/.local/bin/toggle-maximize.sh"; [ -x "$t" ] || t="$HOME/.config/hypr/scripts/toggle-maximize.sh"; [ -x "$t" ] && "$t" --snap-all')
+            exec_on_desktop('t="$HOME/.config/pleamar/shells/sidr/bin/toggle-maximize.sh"; [ -x "$t" ] || t="$HOME/.local/bin/toggle-maximize.sh"; [ -x "$t" ] || t="$HOME/.config/hypr/scripts/toggle-maximize.sh"; [ -x "$t" ] && "$t" --snap-all')
         end)
     end)
 end

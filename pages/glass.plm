@@ -16,7 +16,7 @@ part Glass {
             //  The same keys, for while the walk holds the keyboard: a page down and a page up.
             on scroll_down while panel == settings and set_page == pg_glass and scroll_pick != 0 { gl_scroll_to = clamp(gl_scroll_to + 320, 0, max(0, gl.h - set.h)) }
             on scroll_up while panel == settings and set_page == pg_glass and scroll_pick != 0 { gl_scroll_to = clamp(gl_scroll_to - 320, 0, max(0, gl.h - set.h)) }
-            //  The ten slider numbers are also fields: leaving Settings, changing page or Escape closes them (vitreus.luau).
+            //  The ten slider numbers are also fields: leaving Settings, changing page or Escape closes them (sidr.luau).
             on change panel while panel != settings { gl_num_edit = 0; emit gl_num_close }
             on change set_page while set_page != pg_glass { gl_num_edit = 0; emit gl_num_close }
             on key Escape while gl_num_edit > 0.5 { gl_num_edit = 0; emit gl_num_close }
@@ -369,7 +369,7 @@ part Glass {
             on scroll glass_hit9_val { gl_scroll_to = clamp(gl_scroll_to - wheel * 44, 0, max(0, gl.h - set.h)) }
             on press glass_hit9_val { gl_num_row = 9; gl_num_y = sby + 1065.5 * pu; emit gl_num_open }
 
-            //  Rest while idle: Live bend captures every 2 s while nothing of the shell is open over the windows (see `lens.idle` in vitreus.plm). Dimmed without Live bend.
+            //  Rest while idle: Live bend captures every 2 s while nothing of the shell is open over the windows (see `lens.idle` in sidr.plm). Dimmed without Live bend.
             //  Obsidian: a solid plate a step lighter than the shell, with a small tight shadow, in place of the veil.
             body { color: mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k); opacity: (obs) * (1 - dd_k); border: 2.4 * pu * dd_k, ink; shadow: 0, 2 * pu, 7 * pu, 40% * (1 - dd_k), #000000; show: obs > 0.004; box { at: spx + 219 * pw, sby + 1143 * pu; size: 438 * pw, 60 * pu; corner: 14 * pu } }
             DdCard(spx + 219 * pw, sby + 1143 * pu, 438 * pw, 60 * pu, 586.5, mix(mix(obsidian, ink, (veil) * 1.6), dd_cream, dd_k), (obs) * dd_k, pu) { show: dd_k > 0.004 and (obs > 0.004) }      // Doodle: the hand-drawn card
@@ -419,7 +419,7 @@ part Glass {
 
             }
             //  One field for the ten rows, placed at the active one's y (`gl_num_y`): a hidden copy of the same words is measured
-            //  and the field is placed so its text ends at the column's right edge (vitreus.luau keeps it). It sits outside the greyed-out
+            //  and the field is placed so its text ends at the column's right edge (sidr.luau keeps it). It sits outside the greyed-out
             //  group above, so the field is never dimmed, whatever the glass switch reads.
             measure gl_num_mw
             group {

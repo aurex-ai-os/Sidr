@@ -46,7 +46,7 @@ local function clean(p)
     return "/" .. table.concat(parts, "/")
 end
 -- A number that is read has the session's decimal mark between its digits ("31,3 GB"): `locale decimal_point` (LC_NUMERIC, not the
--- language of the words), asked once at the start, as the shell does (`num_text` in vitreus.luau). Globals: no local is spent on them.
+-- language of the words), asked once at the start, as the shell does (`num_text` in sidr.luau). Globals: no local is spent on them.
 num_dec = "."
 run("locale", { "decimal_point" }, function(out, code)
     local d = tostring(out or ""):match("%S+")
@@ -431,7 +431,7 @@ function F.flush_later()
         F.show_rows()
     end)
 end
--- Still pictures go to vitreus-thumb (a separate program, optional) a batch at a time, if it is installed: one program for up to VT_BATCH pictures (all that is on screen, as a rule), each JPEG decoded
+-- Still pictures go to sidr-thumb (a separate program, optional) a batch at a time, if it is installed: one program for up to VT_BATCH pictures (all that is on screen, as a rule), each JPEG decoded
 -- at the size it is needed and THUMB_JOBS of them at once, about four times faster than a magick each. It writes the same `th-*.png` names as below, so the cache is the same one.
 -- What it cannot read (svg, heic, tiff…) comes back to the queue marked `vt_failed` and is made the old way; if it is not there at all, magick from then on (`vt_ok`).
 local VT_BATCH = 64
@@ -457,7 +457,7 @@ local function thumb_batch()
     local by_path = {}
     for _, e in ipairs(batch) do by_path[e.path] = e end
     -- (`spawn` raises an error when the program is not there, where `run` would give a code: hence the pcall.)
-    local started, id = pcall(spawn, "vitreus-thumb", args, function(line)
+    local started, id = pcall(spawn, "sidr-thumb", args, function(line)
         local st, src = line:match("^(%a+)\t([^\t]*)\t")
         local e = st == "ok" and by_path[src]
         if e and not made[src] then
@@ -1358,7 +1358,7 @@ function F.open_item(e)
 end
 
 -- ── choosing for another program ──
--- bin/vitreus-portal answers a browser's «Open» and «Save as» (the desktop's file chooser portal) by starting Files with $FILES_CHOOSE, a file of `key=value` lines: mode (open, save, folder, or
+-- bin/sidr-portal answers a browser's «Open» and «Save as» (the desktop's file chooser portal) by starting Files with $FILES_CHOOSE, a file of `key=value` lines: mode (open, save, folder, or
 -- savemany: a folder for several files), multi, name (to save as), ok (the button's word), title, filter (a name and its patterns, tab apart), current (which filter first), out. The answer is written
 -- to `out` as NUL-ended entries: `filter:N` and then the paths chosen. Cancel (or Escape, or closing the window) writes nothing, and the portal tells the program so.
 local function glob_pat(g)
@@ -1930,8 +1930,8 @@ function F.close_window()
     -- close this window: Hyprland closes the one that has the pointer (the one just clicked); elsewhere the window has its own cross, and this asks the scene to quit (by its own name)
     run("hyprctl", { "dispatch", "hl.dsp.window.close()" }, function(_, code)
         if code ~= 0 then
-            -- bin/vitreus-files --close: the window that runs it asks for the name that is its own (a second window is not "files")
-            run("vitreus-files", { "--close" }, function() end)
+            -- bin/sidr-files --close: the window that runs it asks for the name that is its own (a second window is not "files")
+            run("sidr-files", { "--close" }, function() end)
         end
     end)
 end
@@ -2287,7 +2287,7 @@ local function menu_row(rows, label, k, on, ic, key, sep, danger, chk)
     rows[#rows + 1] = { label = label, k = k, on = on, ic = ic, key = key or "", sep = sep == true, danger = danger == true, chk = chk == true }
 end
 -- ── custom actions (local) ──
--- Your own commands in the right-click menu, from ~/.config/pleamar/vitreus-files-actions.json (files/actions.example.json is a model; outside the shell's folder: updating Vitreus
+-- Your own commands in the right-click menu, from ~/.config/pleamar/sidr-files-actions.json (files/actions.example.json is a model; outside the shell's folder: updating Sidr
 -- never touches it). Each: { "name", "command", "group" (optional, shown as "Group › Name"), "on": "files" | "folders" | "both" |
 -- "background" (a click on the empty part of a folder), "patterns": ["*.jpg", …] (optional, files only), "many": true (optional: also with
 -- several picked) }. In the command %f is the item (or the folder, for background), %F every one picked, %d the folder in view, %n the
@@ -2297,7 +2297,7 @@ local CUSTOM = {}
 local SHOWN = {}               -- the actions the open menu was built from (the file may be read again before a click: its places must not move under it)
 local CUSTOM_K = 200            -- their keys in the menu: 200 + their place
 local function load_custom()
-    run("sh", { "-c", 'cat "${XDG_CONFIG_HOME:-$HOME/.config}/pleamar/vitreus-files-actions.json" 2>/dev/null' }, function(out, code)
+    run("sh", { "-c", 'cat "${XDG_CONFIG_HOME:-$HOME/.config}/pleamar/sidr-files-actions.json" 2>/dev/null' }, function(out, code)
         if code ~= 0 or not out or out == "" then CUSTOM = {} return end
         local ok, d = pcall(json.decode, out)
         if not ok or type(d) ~= "table" or type(d.actions) ~= "table" then CUSTOM = {} return end
@@ -3939,7 +3939,7 @@ end
 function F.set_wallpaper()
     local e = picked_list()[1]
     if not e or (e.ik ~= 1 and not e.path:lower():match("%.mp4$")) then return end
-    run("vitreus-awww", { e.path, "--transition-type", "fade", "--transition-duration", "0.8" }, function(_, code)
+    run("sidr-awww", { e.path, "--transition-type", "fade", "--transition-duration", "0.8" }, function(_, code)
         say(code == 0 and "That is the wallpaper now" or "Could not change the wallpaper (is awww running?)", 4)
     end)
 end
@@ -3979,7 +3979,7 @@ function F.open_terminal(dir)
 end
 function F.new_window(path)
     path = path or s.path
-    spawn("vitreus-files", path:sub(1, 1) == "/" and { path } or {}, function() end, function() end)       -- (This Computer, Recent and Starred are not paths: Home)
+    spawn("sidr-files", path:sub(1, 1) == "/" and { path } or {}, function() end, function() end)       -- (This Computer, Recent and Starred are not paths: Home)
 end
 
 -- a folder pinned to the places
@@ -5064,13 +5064,13 @@ on("key", function(name, txt)
     end
 end)
 
--- the window's corners: Hyprland's rounding (Vitreus sets it from the theme), so the glass meets the window's border; elsewhere the theme's own (`wr` -1)
+-- the window's corners: Hyprland's rounding (Sidr sets it from the theme), so the glass meets the window's border; elsewhere the theme's own (`wr` -1)
 local function ask_round()
     run("hyprctl", { "getoption", "decoration:rounding", "-j" }, function(out, code)
         local n = code == 0 and out and tonumber(out:match('"int"%s*:%s*(%-?%d+)'))
         if n and n >= 0 then fact.wr = n return end
         -- not Hyprland (pleamar-wm): the shell knows the windows' corners (Settings > Pleamar-WM)
-        run("pleamar", { "--say", "vitreus", "get hy_round" }, function(o, c)
+        run("pleamar", { "--say", "sidr", "get hy_round" }, function(o, c)
             local r = c == 0 and o and tonumber(o:match("%-?[%d.]+"))
             if r and r >= 0 then fact.wr = r end
         end)
@@ -5094,15 +5094,15 @@ every(50, function()
     if s.undo_until and s.tick > s.undo_until and fact["undo.on"] == true then fact["undo.on"] = false end
 end)
 
--- ── the theme: asked of Vitreus when this starts (it says so itself when it changes), and again a few seconds in ──
+-- ── the theme: asked of Sidr when this starts (it says so itself when it changes), and again a few seconds in ──
 local function ask_obs()
-    run("pleamar", { "--say", "vitreus", "get glass_obs" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get glass_obs" }, function(out, code)
         if code == 0 and out then fact.obs = out:match("true") ~= nil end
     end)
 end
 local function ask_look()
-    -- the exact number Vitreus pushes (`look_v`): its theme flags alone left Milk, Proxy, Paper and Doodle as Glass, and the later asks overwrote the push
-    run("pleamar", { "--say", "vitreus", "get look_v" }, function(out, code)
+    -- the exact number Sidr pushes (`look_v`): its theme flags alone left Milk, Proxy, Paper and Doodle as Glass, and the later asks overwrote the push
+    run("pleamar", { "--say", "sidr", "get look_v" }, function(out, code)
         if code ~= 0 or not out then return end
         local v = tonumber(out:match("%-?%d+"))
         if v and v >= 0 then fact.look = v end
@@ -5111,7 +5111,7 @@ end
 local GLASS_FACTS = { gop = "glass_op", gbend = "files_bend", glive = "glass_live", gcap = "lens_interval_ms", grefr = "glass_refr", gdisp = "glass_disp", gclear = "glass_clear", gdome = "glass_dome", gmilk = "glass_milk", gsmoke = "glass_smoke", grim = "glass_rim" }
 local function ask_glass()
     for mine, theirs in pairs(GLASS_FACTS) do
-        run("pleamar", { "--say", "vitreus", "get " .. theirs }, function(out, code)
+        run("pleamar", { "--say", "sidr", "get " .. theirs }, function(out, code)
             if code ~= 0 or not out then return end
             if mine == "gbend" or mine == "glive" then fact[mine] = out:match("true") ~= nil
             else
@@ -5121,10 +5121,10 @@ local function ask_glass()
         end)
     end
 end
--- Settings > Style's fill and its strength (Vitreus also says so itself when they change: logic/pencil_style.luau)
+-- Settings > Style's fill and its strength (Sidr also says so itself when they change: logic/pencil_style.luau)
 local function ask_style()
     for _, k in ipairs({ "pn_fill_i", "pn_shade_i" }) do
-        run("pleamar", { "--say", "vitreus", "get " .. k }, function(out, code)
+        run("pleamar", { "--say", "sidr", "get " .. k }, function(out, code)
             local n = code == 0 and out and tonumber(out:match("%-?%d+"))
             if n then fact[k] = n end
         end)

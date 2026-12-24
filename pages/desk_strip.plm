@@ -1,5 +1,5 @@
 part DeskStrip {
-    //  The myPad strip (Settings > Style, `desk_strip`; the glass is in bar_shapes.plm, `ms.*` in vitreus.plm): the myPad's tools as icons down the edge it comes out of, in the
+    //  The myPad strip (Settings > Style, `desk_strip`; the glass is in bar_shapes.plm, `ms.*` in sidr.plm): the myPad's tools as icons down the edge it comes out of, in the
     //  shell's boiled pencil (DIcon, pages/desk_icons.plm), so they can be used without the tablet. The dock's shown tools, in the order Customize keeps (`dk.$s`). Hidden until the
     //  right tab is pressed (or SUPER + D, or the Island's myPad button), and then out until the right tab's three dots, out on the strip's open edge, put it away. An icon opens its tool in a panel of its own beside the strip (the drawer's glass, without the tablet's
     //  screen, buttons or home button), or puts it away when that panel is the one open; the tool whose panel is open is drawn in the accent. Laid out in the glass's own drawing
@@ -33,7 +33,7 @@ part DeskStrip {
             }
         }
     }
-    //  The right tab's three dots ride out on its tab, on the strip's open edge, while it is out (drawn in vitreus.plm, with the tab's): a press on them puts it away, with its panel if it has
+    //  The right tab's three dots ride out on its tab, on the strip's open edge, while it is out (drawn in sidr.plm, with the tab's): a press on them puts it away, with its panel if it has
     //  one open beside it (as SUPER + D does when it is out); a panel pulled away from it (`ms.free`) stays open. After the icons and the grace zone, so it wins where they meet.
     zone box ms_close { at: mix(screen.width - th.r - nt_so - (nt_d + 6 * cu) / 2, th.r + nt_so + (nt_d + 6 * cu) / 2, rt), mix(ncy, yo + vb - ncy, bt); size: nt_d + 6 * cu, nt_w; cursor: pointer; role: button; active: fm > 0.5 and ms.g > 0.6 and (not desk_open or ms.free > 0.5); label: "Close" }
     on press ms_close while ms.free < 0.5 { ms_pin = false; desk_open = false }

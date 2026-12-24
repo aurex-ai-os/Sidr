@@ -15,17 +15,17 @@ return function(set_panel)
 
     -- ── Screenshots ──────────────────────────────────────────────────────────────────────────────────────────────
     -- Region (0) opens Snap (snap/snap.plm): the screen frozen, a part of it picked and drawn on, then copied or saved; a saved one comes up as the
-    -- card (`shot_done`, in vitreus.luau), told by Snap itself. Only one Snap at a time: a press while it is open does nothing. It is put on the
+    -- card (`shot_done`, in sidr.luau), told by Snap itself. Only one Snap at a time: a press while it is open does nothing. It is put on the
     -- focused monitor (`--screen`) and takes that one (SNAP_OUTPUT): left to choose, pleamar opened it on the other monitor, over a picture of this one.
     -- Without Hyprland the focused monitor is the one under the mouse: pleamar-wm's `mon`, named from its `desktop` file.
-    -- And in the theme's typeface: the font setup bin/vitreus-fonts makes for the shell (nothing for Space Grotesk). Snap reads the look itself.
+    -- And in the theme's typeface: the font setup bin/sidr-fonts makes for the shell (nothing for Space Grotesk). Snap reads the look itself.
     -- The whole screen (1) opens Snap too (SNAP_FULL=1): the picture shown smaller with the bar under it, to draw on, copy or save like a region.
     local function start_snap(full, wait, extra)
-        spawn(sh('p="$HOME/.config/pleamar/shells/vitreus/snap/snap.plm"; pgrep -f "pleamar --scene $p" > /dev/null && exit 0; '
+        spawn(sh('p="$HOME/.config/pleamar/shells/sidr/snap/snap.plm"; pgrep -f "pleamar --scene $p" > /dev/null && exit 0; '
             .. 'export SNAP_NOT_BEFORE=$(( $(date +%s%3N) + ' .. wait .. ' )); '
             .. (full and 'export SNAP_FULL=1; ' or '') .. extra
             .. 'o=$(hyprctl -j monitors 2> /dev/null | jq -r ".[] | select(.focused) | .name" 2> /dev/null | head -n 1); if [ -z "$o" ]; then i=$(pleamar --say wm "get mon" 2>/dev/null); o=$(grep "^monitor " "${PLEAMAR_SOCKETS:-/nonexistent}/desktop" 2>/dev/null | sed -n "$((${i:-0} + 1))p" | cut -d" " -f2); fi; '
-            .. 'fc=$("$HOME/.config/pleamar/shells/vitreus/bin/vitreus-fonts" "${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/vitreus" 2> /dev/null) && [ -n "$fc" ] && export FONTCONFIG_FILE="$fc"; '
+            .. 'fc=$("$HOME/.config/pleamar/shells/sidr/bin/sidr-fonts" "${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/sidr" 2> /dev/null) && [ -n "$fc" ] && export FONTCONFIG_FILE="$fc"; '
             .. 'if [ -n "$o" ]; then SNAP_OUTPUT="$o" exec pleamar --scene "$p" --no-hud --screen "$o"; else exec pleamar --scene "$p" --no-hud; fi'))
     end
     -- An old screenshot opened in Snap again (the Capture window's recent pictures): the whole-screen layout, with this file as the picture (SNAP_FILE: snap.luau
@@ -50,7 +50,7 @@ return function(set_panel)
         end
         after_closed(function()
             spawn(sh('d="$HOME/Pictures/Screenshots"; mkdir -p "$d"; f="$d/screenshot_$(date +%F_%H-%M-%S).png"; '
-                .. 'grim "$f" && wl-copy < "$f" && pleamar --say vitreus "text shot_path $f" && pleamar --say vitreus "emit shot_done"'))
+                .. 'grim "$f" && wl-copy < "$f" && pleamar --say sidr "text shot_path $f" && pleamar --say sidr "emit shot_done"'))
         end)
     end
     CAPTURE_SHOT = shot_do
@@ -60,8 +60,8 @@ return function(set_panel)
     -- `wf-recorder`, video only (or with the microphone, when `rec_mic` is on, or the system sound, when `rec_sys` is), into ~/Videos. The whole-screen one names the focused monitor (`-o`): with two, wf-recorder
     -- otherwise asks which one on a terminal that is not there, and records nothing. Pressing the tile's button again (or Stop) ends it cleanly, which is
     -- what makes the file playable. Whether it is running is asked of `pgrep`, so a recording started from anywhere counts.
-    -- It goes through bin/vitreus-rec, which records in pieces so the region's frame (recframe/) can pause it and move it, and joins them when it stops:
-    -- `vitreus-rec` runs for as long as the recording does, paused or not, so it counts as running too.
+    -- It goes through bin/sidr-rec, which records in pieces so the region's frame (recframe/) can pause it and move it, and joins them when it stops:
+    -- `sidr-rec` runs for as long as the recording does, paused or not, so it counts as running too.
     local seen = nil                                -- when it was first seen running
     local starting_until = 0                        -- after a start, until when to keep looking: slurp may take a while to pick the region
     local function rec_show(running)
@@ -77,7 +77,7 @@ return function(set_panel)
         end
     end
     local function rec_poll()
-        run("pgrep", { "-x", "wf-recorder|vitreus-rec" }, function(_, code) rec_show(code == 0) end)
+        run("pgrep", { "-x", "wf-recorder|sidr-rec" }, function(_, code) rec_show(code == 0) end)
     end
     local function rec_start(mode, pre_geom)
         if fact.rec_on then return end
@@ -93,7 +93,7 @@ return function(set_panel)
             local frame = 'set -- $(echo "$g" | tr ",x" "  "); x=$1; y=$2; w=$3; h=$4; '
                 .. [[m=$(hyprctl -j monitors 2> /dev/null | jq -r --argjson x "$x" --argjson y "$y" ".[] | (if .transform % 2 == 1 then [.height, .width] else [.width, .height] end) as \$s ]]
                 .. [[| select(\$x >= .x and \$y >= .y and \$x < .x + \$s[0] / .scale and \$y < .y + \$s[1] / .scale) | \"\(.name) \(.x + .reserved[0]) \(.y + .reserved[1]) \(.reserved[0]) \(.reserved[1]) \(\$s[0] / .scale | floor) \(\$s[1] / .scale | floor)\"" 2> /dev/null | head -n 1); ]]
-                .. [[if [ -n "$m" ]; then set -- $m; REC_FRAME="$((x - $2)) $((y - $3)) $w $h $2 $3 $((-$4)) $((-$5)) $(($6 - $4)) $(($7 - $5))" pleamar --scene "$HOME/.config/pleamar/shells/vitreus/recframe/recframe.plm" --no-hud --screen "$1" > /dev/null 2>&1 & fi; ]]
+                .. [[if [ -n "$m" ]; then set -- $m; REC_FRAME="$((x - $2)) $((y - $3)) $w $h $2 $3 $((-$4)) $((-$5)) $(($6 - $4)) $(($7 - $5))" pleamar --scene "$HOME/.config/pleamar/shells/sidr/recframe/recframe.plm" --no-hud --screen "$1" > /dev/null 2>&1 & fi; ]]
             local pick
             if safe_geom then
                 pick = 'g="' .. safe_geom .. '"; ' .. frame .. '"$r" start "$f" "$g"' .. a .. ' $c'
@@ -106,7 +106,7 @@ return function(set_panel)
             end
             -- `c`: encode on an NVIDIA card (NVENC) when there is one and ffmpeg has the encoder, else wf-recorder's default, x264 on the CPU. Measured on
             -- the RTX A2000, 6 s of 3440 x 1440: 2.0 s of CPU time against 23 s, at about the same size (constant quality 23, not the 2 Mb/s default).
-            spawn(sh('d="$HOME/Videos"; mkdir -p "$d"; f="$d/recording_$(date +%F_%H-%M-%S).mp4"; c=""; r="$HOME/.config/pleamar/shells/vitreus/bin/vitreus-rec"; '
+            spawn(sh('d="$HOME/Videos"; mkdir -p "$d"; f="$d/recording_$(date +%F_%H-%M-%S).mp4"; c=""; r="$HOME/.config/pleamar/shells/sidr/bin/sidr-rec"; '
                 .. '[ -e /dev/nvidia0 ] && ffmpeg -hide_banner -encoders 2>/dev/null | grep -q h264_nvenc && c="-c h264_nvenc -p rc=vbr -p cq=23 -p b=0 -p preset=p4"; '
                 .. pick .. '; if [ -s "$f" ]; then notify-send -a Sidr "Recording saved" "$f"; else notify-send -a Sidr "Recording failed" "Nothing was saved"; fi'))
             after(1500, rec_poll)
@@ -119,8 +119,8 @@ return function(set_panel)
         end
     end
     local function rec_stop()
-        -- vitreus-rec ends a paused recording too, and joins its pieces; then pkill for a wf-recorder started some other way.
-        spawn(sh('"$HOME/.config/pleamar/shells/vitreus/bin/vitreus-rec" stop'))
+        -- sidr-rec ends a paused recording too, and joins its pieces; then pkill for a wf-recorder started some other way.
+        spawn(sh('"$HOME/.config/pleamar/shells/sidr/bin/sidr-rec" stop'))
         after(800, rec_poll)
     end
     local function rec_mic_toggle()
@@ -163,7 +163,7 @@ return function(set_panel)
             local why = ""
             for l in (out or ""):gmatch("[^\n]+") do if l:match("%S") then why = l end end
             if why == "" then why = "it ended with code " .. tostring(code) end
-            run("notify-send", { "-u", "critical", "-a", "Vitreus", "Couldn't " .. what, why }, function() end)
+            run("notify-send", { "-u", "critical", "-a", "Sidr", "Couldn't " .. what, why }, function() end)
         end
     end
     local function do_it(i)

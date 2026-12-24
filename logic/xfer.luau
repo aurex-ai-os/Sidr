@@ -1,5 +1,5 @@
 -- What is on its way, in the status panel under the Island's title (pages/busy_card.plm, above the busy windows): downloads and the system's updates.
--- `bin/vitreus-xfer` watches the downloads folder, pacman (whoever started it: a terminal, paru, yay, the AUR panel) and makepkg, and prints a line of
+-- `bin/sidr-xfer` watches the downloads folder, pacman (whoever started it: a terminal, paru, yay, the AUR panel) and makepkg, and prints a line of
 -- JSON whenever what it shows changes; each line becomes the `xfer` model's rows, in words: `a` the name, `src` the website it comes from, `c` a word for where it is (45%, Paused, Done…),
 -- `b` the detail under it, `p` how far (-1: nobody can say, the bar runs instead), `st` 0 going, 1 waiting, 2 done, 3 failed, `k` 0 download, 1 update.
 -- A press (`xfer_go`): a finished download is shown in Files (its folder, the file chosen), one under way shows its folder, an update brings the terminal it runs in forward.
@@ -134,7 +134,7 @@ return function()
     end
     local function start()
         local mine
-        mine = spawn("vitreus-xfer", {}, function(line) if proc == mine then on_line(line) end end, function()
+        mine = spawn("sidr-xfer", {}, function(line) if proc == mine then on_line(line) end end, function()
             if proc ~= mine then return end
             proc = nil
             base_rows = {}
@@ -159,7 +159,7 @@ return function()
             -- Shown in Files, not opened: finished, its folder with the file chosen in it; under way, the folder it is coming into. (Not `gio open`:
             -- that hands the file to whatever opens its kind, and an ISO went to the video player.)
             local p = a.done and a.path or (a.path:match("^(.*)/[^/]*$") or a.path)
-            spawn('PATH="$HOME/.local/bin:$PATH" vitreus-files ' .. "'" .. p:gsub("'", "'\\''") .. "'")
+            spawn('PATH="$HOME/.local/bin:$PATH" sidr-files ' .. "'" .. p:gsub("'", "'\\''") .. "'")
         end
     end)
 end

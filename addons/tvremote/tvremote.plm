@@ -34,7 +34,7 @@ scene TvRemote {
     spring calm = 208, 27
     surface { size: full, full; anchor: top_left; margin: 0; level: top, overlay while slot_open; screens: each max 4; open: shown > 0.5 }
 
-    //  The Display page's pill outline (PPillOutline in vitreus.plm): a crooked double outline over the fill, calm at rest and redrawn five times a second under the pointer.
+    //  The Display page's pill outline (PPillOutline in sidr.plm): a crooked double outline over the fill, calm at rest and redrawn five times a second under the pointer.
     component TvPill(cx: number, cy: number, w: number, h: number, r: number, hot: number, o: number, ku: number) {
         prop a = 0 ~calm
         follow a = hot
@@ -50,7 +50,7 @@ scene TvRemote {
 
     permissions {
         services: "files", "files.write"
-        run: "vitreus-tvremote", "pleamar"
+        run: "sidr-tvremote", "pleamar"
     }
 
     fact pal_ink_r = 0.9608
@@ -139,7 +139,7 @@ scene TvRemote {
     on change here while here > 0.5 { tail: 1 ~0ms }
     on change here while here < 0.5 { tail: 0 ~340ms }
     every 250ms while here < 0.5 and en1 < 0.004 and tail > 0.004 { tail: 0 ~340ms }
-    //  Where the content is: it glides to `slot_x`, `slot_y` on the glass's own spring (Vitreus's `ax_sp`), so it moves with the panel as it is pulled, and is put
+    //  Where the content is: it glides to `slot_x`, `slot_y` on the glass's own spring (Sidr's `ax_sp`), so it moves with the panel as it is pulled, and is put
     //  there at once while it is not drawn yet (the panel opening, or a resize).
     spring ax_sp = 415, 24
     prop slx = 0 ~ax_sp

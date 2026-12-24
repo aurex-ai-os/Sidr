@@ -27,7 +27,7 @@ return function(with_dirs)
 
     local function conf()
         local say = 'PATH="$HOME/.local/bin:$PATH" sidr-lock'
-        local out = { "# Written by Vitreus (Settings > Idle): do not edit, it is written again with every change.\n" }
+        local out = { "# Written by Sidr (Settings > Idle): do not edit, it is written again with every change.\n" }
         if I.lock > 0 then out[#out + 1] = string.format("listener {\n    timeout = %d\n    on-timeout = %s\n%s}\n", I.lock * 60, say, I.force == 1 and "    ignore_inhibit = true\n" or "") end
         -- (niri turns its screens off with its own action and wakes them on input: `hyprctl dispatch dpms` is Hyprland's, and niri's stand-in
         -- for hyprctl does not know it, so the time set did nothing there)

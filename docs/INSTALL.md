@@ -3,7 +3,7 @@
 Most people only need the installer from the [README](../README.md#-install). This page has the details: what it
 installs, its options, trying Sidr next to another shell, and setting it up by hand.
 
-> **Upstream note:** Sidr is powered by [pleamar](https://github.com/k4ditano/pleamar) and forked from MIT-licensed [natepayn3/Vitreus](https://github.com/natepayn3/Vitreus). Internal paths (`~/.config/pleamar/shells/vitreus`, `bin/vitreus-*`) remain unchanged for compatibility.
+> **Note:** Sidr Design is powered by [pleamar](https://github.com/k4ditano/pleamar). See [LICENSE](../LICENSE) for licensing and third-party notices. Existing installs using legacy paths are migrated automatically by `install.sh`.
 
 ## Requirements
 
@@ -39,8 +39,8 @@ The packages `install.sh` installs (from pacman; `iris-colors` and `mpvpaper` co
 | `power-profiles-daemon` | the power profile |
 | `polkit`, `python-gobject` | the authentication dialog |
 | `python-pyte`, `ttf-space-mono-nerd` | the Desk's terminal |
-| `python` 3.11 or newer | reads the theme `.toml` files (`bin/vitreus-themes`) and sets up the font for each theme |
-| `gcc`, `pkgconf`, `wayland`, `wayland-protocols` | building Caffeine's idle inhibitor (`bin/vitreus-inhibit.c`) |
+| `python` 3.11 or newer | reads the theme `.toml` files (`bin/sidr-themes`) and sets up the font for each theme |
+| `gcc`, `pkgconf`, `wayland`, `wayland-protocols` | building Caffeine's idle inhibitor (`bin/sidr-inhibit.c`) |
 | `glib2` | `gio`: the Trash and Open With in Files and View |
 | `file` | telling a file's kind (Files, the Shelf) |
 | `python-pillow` | the terminal greeting's picture (`vitfetch`) |
@@ -59,7 +59,7 @@ and lists what to add by hand.
 > **Debian and Ubuntu support is experimental and untested.** The installer has an `apt` path that installs what those releases package, one
 > package at a time so a missing one costs only itself, and lists the rest to add by hand: `awww`, `mpvpaper`,
 > `hyprsunset` (needed on Hyprland), `iris` and the Space Mono Nerd Font have no Debian package. Hyprland itself needs a
-> recent release (Debian 13 or Ubuntu 25.04 or later, or build it). If you try it, `vitreus-report` collects what is
+> recent release (Debian 13 or Ubuntu 25.04 or later, or build it). If you try it, `sidr-report` collects what is
 > needed to see what went wrong, and a report is very welcome.
 
 ```sh
@@ -83,19 +83,19 @@ config is never touched: it stays in `~/.config/quickshell`.
 
 ### By hand
 
-For compatibility with upstream paths, Sidr installs into pleamar's shells folder under the name `vitreus`: the palette it writes and the data
+For compatibility with upstream paths, Sidr installs into pleamar's shells folder under the name `sidr`: the palette it writes and the data
 it keeps are found from there.
 
 ```sh
-git clone https://github.com/aurex-ai-os/Sidr.git ~/.config/pleamar/shells/vitreus
-cd ~/.config/pleamar/shells/vitreus
+git clone https://github.com/aurex-ai-os/Sidr.git ~/.config/pleamar/shells/sidr
+cd ~/.config/pleamar/shells/sidr
 cp palette.default.plm palette.plm          # the lock screen's colours; Sidr rewrites this file from your wallpaper
 cp wm-palette.default.plm wm-palette.plm    # pleamar-wm's window borders; the same
-pleamar --scene ~/.config/pleamar/shells/vitreus/vitreus.plm --no-hud
+pleamar --scene ~/.config/pleamar/shells/sidr/sidr.plm --no-hud
 ```
 
-To start it with the desktop, add `vitreus-keep ~/.config/pleamar/shells/vitreus/vitreus.plm` to `~/.config/pleamar/autostart`
-(after linking `bin/vitreus-keep` into `~/.local/bin`: it runs the scene and starts it again if it ever stops, such as a crash
+To start it with the desktop, add `sidr-keep ~/.config/pleamar/shells/sidr/sidr.plm` to `~/.config/pleamar/autostart`
+(after linking `bin/sidr-keep` into `~/.local/bin`: it runs the scene and starts it again if it ever stops, such as a crash
 when a monitor wakes; the installer does the same for the lock screen, the wallpaper transition and the desktop clock), and on Hyprland put
 `exec-once = pleamar --autostart` in your config (`hl.on("hyprland.start", …)` in a Lua config). The scene reloads
 itself whenever a file in the folder is saved.
@@ -103,24 +103,24 @@ itself whenever a file in the folder is saved.
 ### On niri
 
 The script adds three lines to the end of `~/.config/niri/config.kdl` (it asks first, keeps a copy as
-`config.kdl.before-vitreus`, and takes them out again on `--uninstall`): `spawn-at-startup "pleamar" "--autostart"`, and
-`include "niri_vitreus.kdl"` and `include "vitreus.kdl"`. The first of these two files, linked into `~/.config/niri`, has the shell's key binds; the
+`config.kdl.before-sidr`, and takes them out again on `--uninstall`): `spawn-at-startup "pleamar" "--autostart"`, and
+`include "niri_sidr.kdl"` and `include "sidr.kdl"`. The first of these two files, linked into `~/.config/niri`, has the shell's key binds; the
 second is written by the shell: the room the windows keep clear of the bar and docks (as `struts`), the focus ring, and what Settings > niri
 changes. Settings > niri takes the place of the Hyprland page there.
 
 ### On Hyprland
 
-Two things the script does that you would do by hand: link `bin/vitreus-clipimg` into a folder on your `PATH` (the
+Two things the script does that you would do by hand: link `bin/sidr-clipimg` into a folder on your `PATH` (the
 launcher's clipboard pictures), and, on Hyprland with a Lua config, load the key binds and what Settings saves:
 
 ```lua
-require("hypr_vitreus")                 -- SUPER + Space launcher, SUPER + SHIFT + Space settings, SUPER + L lock
-pcall(require, "vitreus_monitors")      -- written by Settings > Display
-pcall(require, "vitreus_hypr")          -- written by Settings > Hyprland
+require("hypr_sidr")                 -- SUPER + Space launcher, SUPER + SHIFT + Space settings, SUPER + L lock
+pcall(require, "sidr_monitors")      -- written by Settings > Display
+pcall(require, "sidr_hypr")          -- written by Settings > Hyprland
 ```
 
-after linking `hypr_vitreus.lua` into `~/.config/hypr`. (The script adds these lines to the end of `hyprland.lua`
-after asking, keeps a copy as `hyprland.lua.before-vitreus`, and takes them out again on `--uninstall`.)
+after linking `hypr_sidr.lua` into `~/.config/hypr`. (The script adds these lines to the end of `hyprland.lua`
+after asking, keeps a copy as `hyprland.lua.before-sidr`, and takes them out again on `--uninstall`.)
 
 Sidr takes over `org.freedesktop.Notifications` from whatever handled notifications before it, and hands it back
 when it exits.
@@ -128,5 +128,5 @@ when it exits.
 
 ## Your data
 
-Sidr keeps its data in `~/.local/share/pleamar/vitreus`. Your own themes (`~/.config/pleamar/vitreus-themes/`) and add-ons
-(`~/.config/pleamar/vitreus-addons/`) live outside the shell's folder, so updates never touch them.
+Sidr keeps its data in `~/.local/share/pleamar/sidr`. Your own themes (`~/.config/pleamar/sidr-themes/`) and add-ons
+(`~/.config/pleamar/sidr-addons/`) live outside the shell's folder, so updates never touch them.

@@ -1,6 +1,6 @@
--- The login screen (Settings > Greeter): its picture or video and its clock. Everything goes through bin/vitreus-greeter, which keeps them in a folder of the
+-- The login screen (Settings > Greeter): its picture or video and its clock. Everything goes through bin/sidr-greeter, which keeps them in a folder of the
 -- user's that the greeter reads, so nothing asks for a password. `info` is read when the page opens and after each change.
--- `list(dir)`, `entry(i)` and `home()` are the folder browser's (vitreus.luau's FACE: this module reads none of its globals, which a handler here would see stale).
+-- `list(dir)`, `entry(i)` and `home()` are the folder browser's (sidr.luau's FACE: this module reads none of its globals, which a handler here would see stale).
 return function(list, entry, home)
     local trf = require("logic/i18n")()
     local ver = 0
@@ -21,7 +21,7 @@ return function(list, entry, home)
     end
 
     local function refresh(keep_msg)
-        run("vitreus-greeter", { "info" }, function(out, code)
+        run("sidr-greeter", { "info" }, function(out, code)
             if code ~= 0 then say(trf("The login screen's helper could not run: {why}", { why = last_line(out, code) }), true); return end
             local v = {}
             for k, val in (out or ""):gmatch("([%w_]+)=([^\n]*)") do v[k] = val end
@@ -44,7 +44,7 @@ return function(list, entry, home)
             fact.gr_c24 = c24 and 1 or 0
             if v.kind == "video" then text.gr_kind_t = tr("Video")
             elseif v.kind == "picture" then text.gr_kind_t = tr("Picture")
-            elseif ready then text.gr_kind_t = tr("Vitreus's own picture")
+            elseif ready then text.gr_kind_t = tr("Sidr's own picture")
             else text.gr_kind_t = v.name == "video" and tr("The video installed earlier") or tr("The picture installed earlier") end
             if v.kind == "picture" or v.kind == "video" then text.gr_name_t = v.name or ""
             elseif ready then text.gr_name_t = tr("Installed with the login screen")
@@ -68,7 +68,7 @@ return function(list, entry, home)
     local function change(args, busy_msg)
         fact.gr_busy = true
         say(busy_msg or "", false)
-        run("vitreus-greeter", args, function(out, code)
+        run("sidr-greeter", args, function(out, code)
             fact.gr_busy = false
             if code ~= 0 then
                 say(trf("Not changed: {why}", { why = last_line(out, code) }), true)
@@ -107,8 +107,8 @@ return function(list, entry, home)
         active = on
         fact.gr_active = on
         fact.gr_busy = true
-        say(on and tr("Turning the Vitreus login screen on…") or tr("Turning the Vitreus login screen off…"), false)
-        run("vitreus-greeter", on and { "install" } or { "use", "off" }, function(out, code)
+        say(on and tr("Turning the Sidr login screen on…") or tr("Turning the Sidr login screen off…"), false)
+        run("sidr-greeter", on and { "install" } or { "use", "off" }, function(out, code)
             fact.gr_busy = false
             if code == 126 then say(tr("Not changed: the password was cancelled"), true)
             elseif code == 127 then say(tr("Not changed: the password was not accepted, or no password box could open"), true)
@@ -119,12 +119,12 @@ return function(list, entry, home)
     end)
 
     on("gr_preview", function()
-        run("vitreus-greeter", { "preview" }, function(out, code)
+        run("sidr-greeter", { "preview" }, function(out, code)
             if code ~= 0 then say(trf("Could not open it: {why}", { why = last_line(out, code) }), true) end
         end, { errors = true })
     end)
 
-    -- (`ui_gen`, vitreus.plm: the panel or the page changed, whoever changed it; `fact:set_page` is not told of a page the logic opened, nor of Settings opened again on the same page)
+    -- (`ui_gen`, sidr.plm: the panel or the page changed, whoever changed it; `fact:set_page` is not told of a page the logic opened, nor of Settings opened again on the same page)
     on("fact:ui_gen", function() if fact.panel == "settings" and fact.set_page == "pg_greeter" then refresh() end end)
     after(1500, function() refresh() end)       -- (the launcher's «Settings: Greeter» sets the page from the logic, which no `fact:` handler hears)
     --  What this module writes itself is translated with tr(), and a sentence it joins with trf() (logic/i18n); both are written again when the

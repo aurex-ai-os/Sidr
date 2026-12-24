@@ -1691,7 +1691,7 @@ part BarGlass {
             particles { at: wdz.l + 36 * u, wdz.b - 16; area: 36 * u, 6; count: 16; life: 1.4s .. 2.6s; speed: 18 .. 42; direction: -90deg; spread: 40deg; size: 3.6, 1; colors: #ff6eb4, #b69cff; shape: spark }
         }
         //  The UwU's star burst, in place of the ripples the liquid sends along the strip's edge (switched off while it is on): when a drawer has closed, five small stars fan
-        //  out from where it went back into the frame, shrink and fade. One clock for each drawer (`sb.*`, restarted by its closing; vitreus.plm).
+        //  out from where it went back into the frame, shrink and fade. One clock for each drawer (`sb.*`, restarted by its closing; sidr.plm).
         group {
             show: uwu_k > 0.01 and sb_dc < 0.995 and fm > 0.5
             opacity: uwu_k * 80%
@@ -1813,7 +1813,7 @@ part BarGlass {
             }
         }
 
-        //  The strip's zones: none on a monitor that has only the frame (`sb`, vitreus.plm).
+        //  The strip's zones: none on a monitor that has only the frame (`sb`, sidr.plm).
         group {
             show: sb > 0.5
         // ── the bar ──────────────────────────────────────────────────

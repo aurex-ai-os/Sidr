@@ -1,10 +1,10 @@
-# ── A Vitreus add-on with a drawer ─────────────────────────────────────────────────────────────────────
-# Copy this whole folder to  ~/.config/pleamar/vitreus-addons/<id>/  (the id is the folder's
+# ── A Sidr add-on with a drawer ─────────────────────────────────────────────────────────────────────
+# Copy this whole folder to  ~/.config/pleamar/sidr-addons/<id>/  (the id is the folder's
 # name: lowercase letters, digits and dashes) and change it. It appears under
-# Settings > Add-ons as a card of its own, with a switch; updating Vitreus never touches that folder.
+# Settings > Add-ons as a card of its own, with a switch; updating Sidr never touches that folder.
 # A folder there that starts with "_" is ignored, and so is this one where it stands.
 #
-# An add-on is a pleamar scene of its own, started and kept running by Vitreus while its
+# An add-on is a pleamar scene of its own, started and kept running by Sidr while its
 # switch is on. It draws its own surface and declares its own `permissions` (every program
 # it runs, every service it reads): read them before turning someone else's add-on on, it
 # is not sandboxed. A mistake in this file is shown under the list and the add-on is left out.
@@ -18,8 +18,8 @@ version     = "0.1"
 # put it here: two add-ons whose scene files have the same name cannot both run.
 scene = "addon.plm"
 
-# Style: read STYLE.md in this folder (and use addon-pencil.plm, which draws it). An add-on included in Vitreus itself has to follow it; one you write and share on your own is free to look as you like. Vitreus prefers the boiled pencil for an add-on's icon and graphics: hand-drawn, slightly crooked lines, each drawn twice (the second pass fainter and a hair off) with a wash
-# of the accent colour inside, and, in the scene, strokes redrawn about eight times a second (`floor(ax_clk * 8)` on a clock of the scene's own, never `time`: STYLE.md; see PCup, PBell and PEnvelope in vitreus.plm, and the pencil
+# Style: read STYLE.md in this folder (and use addon-pencil.plm, which draws it). An add-on included in Sidr itself has to follow it; one you write and share on your own is free to look as you like. Sidr prefers the boiled pencil for an add-on's icon and graphics: hand-drawn, slightly crooked lines, each drawn twice (the second pass fainter and a hair off) with a wash
+# of the accent colour inside, and, in the scene, strokes redrawn about eight times a second (`floor(ax_clk * 8)` on a clock of the scene's own, never `time`: STYLE.md; see PCup, PBell and PEnvelope in sidr.plm, and the pencil
 # components of the Home Assistant add-on). The shell wobbles the pill icon itself under the pointer. An add-on may instead use its own SVG or PNG icons and artwork: that is allowed.
 #
 # The icon on the add-on pill, the pill of icons in the corner the app dock is not in (an .svg or .png in this folder, about 24 px: a single colour that suits dark and light
@@ -33,7 +33,7 @@ icon = "icon.svg"
 width  = 0
 height = 420
 
-# An add-on that frames wallpapers (a matte frame, blur, any effect): whenever Vitreus sets a wallpaper it first asks this add-on for the picture awww should show, and waits
+# An add-on that frames wallpapers (a matte frame, blur, any effect): whenever Sidr sets a wallpaper it first asks this add-on for the picture awww should show, and waits
 # (the old wallpaper stays, for up to 30 s, longer while the add-on says it is busy). One add-on frames at a time: the first that is on. logic/wallpaper_hook.luau has the
 # messages (`wph_cur` is sent again every 10 s with the same path: act only when it differs from the last one you saw); the scene needs `"pleamar"` in its `run:` permissions. Take it out for an add-on that does not touch wallpapers.
 # [wallpaper]
@@ -43,7 +43,7 @@ height = 420
 # tile for it, after its own, with this name and picture (the add-on's icon if left out); a click on the tile shows or hides the widget. Settings > Theme > Pin widgets keeps it
 # with the theme, like the others. Take the # off to use it, and give the scene a surface of its own for it (see the scene). What the scene is told and answers:
 #   fact widget_shown   whether it is on the desktop: the tile sets it (`fact widget_shown true`) and reads it back (`get widget_shown`). Keep it (in your data folder) and say
-#                       it at start: the add-on decides, Vitreus only asks.
+#                       it at start: the add-on decides, Sidr only asks.
 #   fact widget_edit    the desktop editor is open: show the cells it takes, and let it be dragged (and resized, and set up) on the desktop itself, as the clock is.
 #   text widget_place   where it is, in your own words (cells, size, monitor...): Pin widgets reads it (`get widget_place`) and gives it back (`text widget_place ...`). Keep it
 #                       up to date whenever the widget moves, and take a value you gave as an order to go there; one you cannot use (a monitor that is not plugged in) is ignored.

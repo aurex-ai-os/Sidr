@@ -1,12 +1,12 @@
--- The desktop editor's logic: it does what the tiles say, by telling Vitreus (which knows how to start a desktop card that is not running) and the widgets' own scenes.
+-- The desktop editor's logic: it does what the tiles say, by telling Sidr (which knows how to start a desktop card that is not running) and the widgets' own scenes.
 -- A tile is a position: 0 clock, 1 system monitor, 2 audio visualiser (the bottom edge rising into the music), 3 the Sun Clock, 4 calendar, 5 reminders, 6 new sticky note,
 -- 7 Weather (desktopweather), 8 Media (desktopmedia), 9 Trash (desktopcards: tr_shown).
 local EVENTS = { "dclock_toggle", "dsys_toggle", "fw_toggle", "dsun_toggle", false, false, "sticky_new" }
 local CARD_FACT = { [4] = "cal_shown", [5] = "rem_shown", [9] = "tr_shown" }
-local SCENES = { "desktopclock", "desktopsysmon", "vitreus", "desktopsun" }
-local SHOWN = { "shown", "shown", "fw_on", "shown" }      -- the fact that says whether each is on (the audio visualiser is Vitreus's own: the bottom edge)
+local SCENES = { "desktopclock", "desktopsysmon", "sidr", "desktopsun" }
+local SHOWN = { "shown", "shown", "fw_on", "shown" }      -- the fact that says whether each is on (the audio visualiser is Sidr's own: the bottom edge)
 -- The scenes whose cards can be dragged in place (`fact edit`): they show the cells they take while the editor is open.
-local MOVABLE = { "desktopclock", "desktopsysmon", "desktopsun", "desktopweather", "desktopmedia", "desktopcards", "desktopnotes", "vitreus" }      -- (vitreus: the kept visible clock pill)
+local MOVABLE = { "desktopclock", "desktopsysmon", "desktopsun", "desktopweather", "desktopmedia", "desktopcards", "desktopnotes", "sidr" }      -- (sidr: the kept visible clock pill)
 -- Native Sidr widget scenes wired to shelf tiles 7 (on6), 8 (on7), and 9 (on8).
 local SIDR_WIDGETS = {
     [7] = { scene = "desktopweather", entry = "desktopweather/desktopweather.plm", label = "Weather", fact = "shown",    on_fact = "on6" },
@@ -29,9 +29,9 @@ local function refresh()
     end
 end
 
-local SHELL_DIR = '$HOME/.config/pleamar/shells/vitreus/'
+local SHELL_DIR = '$HOME/.config/pleamar/shells/sidr/'
 local function start_scene(rel_plm)
-    run("sh", { "-c", 'PATH="$HOME/.local/bin:$PATH" vitreus-keep "' .. SHELL_DIR .. rel_plm .. '" >/dev/null 2>&1 &' }, function() end)
+    run("sh", { "-c", 'PATH="$HOME/.local/bin:$PATH" sidr-keep "' .. SHELL_DIR .. rel_plm .. '" >/dev/null 2>&1 &' }, function() end)
 end
 local function start_cards()
     start_scene("desktopcards/desktopcards.plm")
@@ -44,7 +44,7 @@ local function refresh_cards()
         end)
     end
 end
--- Add-ons with a desktop widget (`[widget]` in their addon.toml): the ones that are running, as Vitreus lists them (`aw_list`: a line each, the socket, "menu" or
+-- Add-ons with a desktop widget (`[widget]` in their addon.toml): the ones that are running, as Sidr lists them (`aw_list`: a line each, the socket, "menu" or
 -- nothing, the name and the icon, between tabs), a tile each. A tile flips the add-on's `widget_shown`, or opens the add-on's own menu (`menu = true`); while the
 -- editor is open each one is told `widget_edit`. A scene that does not answer is left as it was.
 local aw = {}
@@ -61,7 +61,7 @@ local function aw_refresh()
     end
 end
 local function aw_load(done, tries)
-    run("pleamar", { "--say", "vitreus", "get aw_list" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get aw_list" }, function(out, code)
         if code == 0 and out and out:find("?", 1, true) == 1 and (tries or 0) < 8 then after(700, function() aw_load(done, (tries or 0) + 1) end) return end     -- (busy: again in a moment)
         if code ~= 0 or not out or out:find("?", 1, true) == 1 then if done then done() end return end
         local list = {}
@@ -89,7 +89,7 @@ local function edit_addons(on)
 end
 
 -- Closed, the editor draws nothing, and waiting costs its ~70 MB all the same: a while after it was closed (and after it started, if it is never opened)
--- it leaves, its keeper first or the keeper would start it again. A right press on the wallpaper starts it again (wptrans.luau, or vitreus.luau
+-- it leaves, its keeper first or the keeper would start it again. A right press on the wallpaper starts it again (wptrans.luau, or sidr.luau
 -- under pleamar-wm). The `[t]` keeps the pattern from matching the `sh` that runs it.
 local IDLE_MS = 30000
 local idle_n = 0
@@ -98,7 +98,7 @@ local function idle_check()
     local mine = idle_n
     after(IDLE_MS, function()
         if mine ~= idle_n or fact.open == true then return end
-        run("sh", { "-c", "pkill -f 'vitreus-keep .*/desktopedi[t]/desktopedit[.]plm'; pleamar --say desktopedit quit" }, function() end)
+        run("sh", { "-c", "pkill -f 'sidr-keep .*/desktopedi[t]/desktopedit[.]plm'; pleamar --say desktopedit quit" }, function() end)
     end)
 end
 idle_check()
@@ -129,7 +129,7 @@ on("fact:open", function(v)
     edit_widgets(opened)
     if opened then aw_load(function() edit_addons(true) end) else edit_addons(false) end        -- (the add-ons' list first, so the ones that came since are told too)
     if opened then refresh(); refresh_cards() end
-    if not opened then run("pleamar", { "--say", "vitreus", "emit widgets_changed" }, function() end) end      -- (a theme that keeps its widgets takes them as they were left: Settings > Theme > Pin widgets)
+    if not opened then run("pleamar", { "--say", "sidr", "emit widgets_changed" }, function() end) end      -- (a theme that keeps its widgets takes them as they were left: Settings > Theme > Pin widgets)
 end)
 
 on("tile_do", function(i)
@@ -179,7 +179,7 @@ on("tile_do", function(i)
     end
     local ev = EVENTS[n + 1]
     if not ev then return end
-    run("pleamar", { "--say", "vitreus", "emit " .. ev }, function() end)
+    run("pleamar", { "--say", "sidr", "emit " .. ev }, function() end)
     -- a card that was not running has to be started first: look again a moment later, and once more when it has settled
     after(450, refresh)
     after(1500, refresh)
@@ -217,23 +217,23 @@ on("aw_say", function()
     end
 end)
 
--- Whether Vitreus has its glass off (then the shelf is flat obsidian): asked of it when this starts, and again a few seconds in.
+-- Whether Sidr has its glass off (then the shelf is flat obsidian): asked of it when this starts, and again a few seconds in.
 local function ask_obs()
-    run("pleamar", { "--say", "vitreus", "get glass_obs" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get glass_obs" }, function(out, code)
         if code == 0 and out then fact.obs = out:match("true") ~= nil end
     end)
 end
 ask_obs()
 after(4000, ask_obs)
--- The theme, as the widgets ask for it (`look_w`): the editor is started when it is wanted now, after Vitreus last told the desktop scenes.
+-- The theme, as the widgets ask for it (`look_w`): the editor is started when it is wanted now, after Sidr last told the desktop scenes.
 local function ask_look()
-    run("pleamar", { "--say", "vitreus", "get look_w" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get look_w" }, function(out, code)
         local v = code == 0 and tonumber((out or ""):match("%-?%d+")) or nil
         if v and v >= 0 then fact.look = v end
     end)
 end
 ask_look()
 after(1500, ask_look)
--- Its colours come from Vitreus too (as facts, see `push_pal` in vitreus.luau).
-run("pleamar", { "--say", "vitreus", "emit pal_push" }, function() end)
-after(1500, function() run("pleamar", { "--say", "vitreus", "emit pal_push" }, function() end) end)
+-- Its colours come from Sidr too (as facts, see `push_pal` in sidr.luau).
+run("pleamar", { "--say", "sidr", "emit pal_push" }, function() end)
+after(1500, function() run("pleamar", { "--say", "sidr", "emit pal_push" }, function() end) end)

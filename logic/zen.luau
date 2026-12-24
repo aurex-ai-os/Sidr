@@ -1,6 +1,6 @@
--- Settings > Theme > Zen Browser: a switch for each Zen profile found (bin/vitreus-zen json; the one Zen opens first leads). On puts Vitreus into that profile
--- (`vitreus-zen install`: its frame in the palette in use, see browser/zen/), off takes it out again (`remove`). Zen reads it when it starts, so a row that was
--- just switched says so until the page is opened again. The palette follows on its own afterwards (iris_fx.apply_palette runs `vitreus-zen sync`).
+-- Settings > Theme > Zen Browser: a switch for each Zen profile found (bin/sidr-zen json; the one Zen opens first leads). On puts Sidr into that profile
+-- (`sidr-zen install`: its frame in the palette in use, see browser/zen/), off takes it out again (`remove`). Zen reads it when it starts, so a row that was
+-- just switched says so until the page is opened again. The palette follows on its own afterwards (iris_fx.apply_palette runs `sidr-zen sync`).
 -- The section is not there at all when no Zen profile is (`zen_prof.count` 0).
 return function(with_dirs)
     local list, changed, busy = {}, {}, false
@@ -21,7 +21,7 @@ return function(with_dirs)
     local function refresh(fresh)
         if fresh then changed = {} end
         with_dirs(function(d)
-            run("vitreus-zen", { "json" }, function(out, code)
+            run("sidr-zen", { "json" }, function(out, code)
                 local ok, got = pcall(json.decode, out or "")
                 list = (code == 0 and ok and type(got) == "table") and got or {}
                 show()
@@ -29,7 +29,7 @@ return function(with_dirs)
         end)
     end
 
-    -- (`ui_gen`, vitreus.plm: the panel or the page changed, whoever changed it; `fact:set_page` is not told of a page the logic opened, nor of Settings opened again on the same page)
+    -- (`ui_gen`, sidr.plm: the panel or the page changed, whoever changed it; `fact:set_page` is not told of a page the logic opened, nor of Settings opened again on the same page)
     on("fact:ui_gen", function() if fact.panel == "settings" and fact.set_page == "pg_theme" then refresh(true) end end)
     on("zen_toggle", function(k)
         local p = list[(tonumber(k) or -1) + 1]
@@ -39,7 +39,7 @@ return function(with_dirs)
         changed[p.path] = not changed[p.path]
         show()
         with_dirs(function(d)
-            run("vitreus-zen", { p.on and "install" or "remove", p.path }, function()
+            run("sidr-zen", { p.on and "install" or "remove", p.path }, function()
                 busy = false
                 refresh(false)
             end)

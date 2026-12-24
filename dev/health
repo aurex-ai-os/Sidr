@@ -10,7 +10,7 @@
 What it looks at:
   static   `pleamar --check` on every scene (not the libraries), the property budget (65 536), JSON decoded outside a pcall
   live     the desktop in use, without saying anything to it: the same scene running twice, a scene's helpers started twice (socat, pactl,
-           cava, udevadm...), zombies, memory/fds/threads per scene and their growth since the last runs (kept in ~/.local/state/vitreus/health),
+           cava, udevadm...), zombies, memory/fds/threads per scene and their growth since the last runs (kept in ~/.local/state/sidr/health),
            `pleamar --report` (how much of the time each scene is drawing, and its CPU), duplicate Hyprland key bindings, the user journal and
            core dumps of pleamar since boot
   rig      a headless copy (dev/rig): opens and closes every panel, every Settings page and every Controls window a few times, measuring the
@@ -18,13 +18,13 @@ What it looks at:
 
 Nothing is sent to the shell in use: the rig is a copy with its own folders (see dev/rig). The rig is never asked to press a power, lock, restart
 or monitor action, and the Controls' Power window is left out. The exit code is 2 if something failed, 1 if there are warnings, 0 if all is well.
-The whole report is also written to ~/.local/state/vitreus/health/report-DATE.txt (the rig's log beside it).
+The whole report is also written to ~/.local/state/sidr/health/report-DATE.txt (the rig's log beside it).
 """
 import argparse, collections, json, os, re, shutil, subprocess, sys, time
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RIG = os.environ.get("RIG", "/tmp/vrig")
-STATE = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")), "vitreus", "health")
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")), "sidr", "health")
 PROP_LIMIT = 65536
 
 PANELS = ["calendar", "controls", "player", "volume", "notif", "settings", "launch", "tray", "desk"]
@@ -32,7 +32,7 @@ PAGES = ["pg_wall", "pg_glass", "pg_disp", "pg_bar", "pg_night", "pg_hypr", "pg_
          "pg_clock", "pg_theme", "pg_keys", "pg_addons"]
 SUBS = ["netview", "btview", "notifview", "cafview", "capview"]          # (not powview: the power actions)
 
-# Lines in the rig's log that come from the rig itself, not from the shell: the stock headless pleamar-wm session lacks the facts Vitreus's own
+# Lines in the rig's log that come from the rig itself, not from the shell: the stock headless pleamar-wm session lacks the facts Sidr's own
 # window manager session has (the shell sets them: the gaps, borders, `fr.*` room round the windows...; wm_facts() adds those), has no PipeWire
 # portal, and has notes of its own.
 RIG_NOISE = [re.compile(p) for p in [
@@ -208,9 +208,9 @@ def live(report_secs):
     say("\n== Live desktop (read only: nothing is said to it)")
     ps = all_procs()
     scenes = {pid: scene_of(p["argv"]) for pid, p in ps.items()}
-    scenes = {pid: s for pid, s in scenes.items() if s and "/vitreus/" in s and not s.startswith(RIG)}
+    scenes = {pid: s for pid, s in scenes.items() if s and "/sidr/" in s and not s.startswith(RIG)}
     if not scenes:
-        mark("info", "live", "no Vitreus scene is running here")
+        mark("info", "live", "no Sidr scene is running here")
         return
 
     by_scene = collections.defaultdict(list)
@@ -327,7 +327,7 @@ def live(report_secs):
                 mark("ok", "live", f"{len(binds)} Hyprland key bindings, none bound twice")
 
     # the journal and core dumps since boot
-    code, o, _ = sh(["journalctl", "--user", "-b", "--no-pager", "-o", "short-iso", "-g", "pleamar|vitreus"], timeout=60)
+    code, o, _ = sh(["journalctl", "--user", "-b", "--no-pager", "-o", "short-iso", "-g", "pleamar|sidr"], timeout=60)
     errs = collections.Counter()
     for line in o.splitlines():
         if BAD.search(line):
@@ -336,11 +336,11 @@ def live(report_secs):
             msg = re.sub(r"\d+(\.\d+)?", "N", msg)
             errs[msg[:200]] += 1
     if errs:
-        mark("warn", "live", f"{sum(errs.values())} error-like lines about pleamar/Vitreus in the journal since boot; the most frequent:")
+        mark("warn", "live", f"{sum(errs.values())} error-like lines about pleamar/Sidr in the journal since boot; the most frequent:")
         for m, n in errs.most_common(8):
             say(f"        {n:>4}×  {m}")
     else:
-        mark("ok", "live", "no error-like lines about pleamar/Vitreus in the user journal since boot")
+        mark("ok", "live", "no error-like lines about pleamar/Sidr in the user journal since boot")
     if shutil.which("coredumpctl"):
         code, o, _ = sh(["coredumpctl", "list", "--no-pager", "--no-legend", "-S", "-7d"], timeout=30)
         dumps = [l for l in o.splitlines() if "pleamar" in l]
@@ -381,7 +381,7 @@ def rig(cycles, idle):
 
 
 def rig_pid():
-    target = os.path.join(RIG, "conf/pleamar/shells/vitreus/vitreus.plm")
+    target = os.path.join(RIG, "conf/pleamar/shells/sidr/sidr.plm")
     for pid, p in all_procs().items():
         if scene_of(p["argv"]) == target:
             return pid
@@ -478,7 +478,7 @@ def _rig_body(rigcmd, cycles, idle):
 
 
 def wm_facts():
-    """Patterns for the facts Vitreus's own pleamar-wm session declares (`fact gap`, `fact fr.$i.top` ...), which the stock headless one does not know."""
+    """Patterns for the facts Sidr's own pleamar-wm session declares (`fact gap`, `fact fr.$i.top` ...), which the stock headless one does not know."""
     src = read(os.path.join(SRC, "pleamar-wm", "wm", "session.plm")) or ""
     names = set(re.findall(r"^\s*(?:repeat [^{]*\{\s*)?fact ([\w.$]+)", src, re.M))
     return [re.compile("I don't know the fact '" + re.escape(n).replace(r"\$i", r"\d+").replace(r"\$k", r"\d+") + "'") for n in names]
@@ -511,7 +511,7 @@ def rig_log(log, keep):
 # ── main ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def main():
-    ap = argparse.ArgumentParser(description="A check-up of Vitreus: compile, live desktop (read only), and a driven headless copy.")
+    ap = argparse.ArgumentParser(description="A check-up of Sidr: compile, live desktop (read only), and a driven headless copy.")
     ap.add_argument("--quick", action="store_true", help="shorter: 2 rounds, 30 s idle, a 6 s report")
     ap.add_argument("--no-rig", action="store_true")
     ap.add_argument("--no-live", action="store_true")
@@ -527,7 +527,7 @@ def main():
         say("(fewer than 3 rounds: the per-round memory trend is not judged, only the idle one)")
 
     started = time.time()
-    say(f"Vitreus health · {time.strftime('%Y-%m-%d %H:%M')} · {SRC}")
+    say(f"Sidr health · {time.strftime('%Y-%m-%d %H:%M')} · {SRC}")
     if not a.no_static:
         static()
     if not a.no_live:

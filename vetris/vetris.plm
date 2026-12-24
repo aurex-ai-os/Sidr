@@ -2,22 +2,22 @@ language 0.15
 import "../palette.plm"
 import "../lang/vetris.plm"            // its words in every language there is (lang/<code>/vetris.plm; the list is written by dev/i18n.py imports)
 
-//  Vetris: Vitreus's falling-block game, found in the launcher like any program (vetris/integrate.sh gives it its entry and its icon). Blocks of four
+//  Vetris: Sidr's falling-block game, found in the launcher like any program (vetris/integrate.sh gives it its entry and its icon). Blocks of four
 //  squares fall into a well ten wide and twenty deep; a full row goes, and every ten rows the fall gets faster, with no end but the pile reaching the top.
 //
 //  It wears the shell's theme, blocks and all (blocks.wgsl draws them, well.wgsl what is behind them): 0 Glass (cut gems), 1 Retro (moulded bricks),
 //  2 UwU (cats), 3 Cyber (neon wire), 4 Milk (frosted candy), 5 Paper (cut-outs), 6 Doodle (ink and pencil). The look and the glass settings are asked
-//  of Vitreus by the logic (vetris.luau), which also plays the game: nothing here knows the rules, it draws what the logic says.
+//  of Sidr by the logic (vetris.luau), which also plays the game: nothing here knows the rules, it draws what the logic says.
 //
 //  Keys: Left / Right move, Down falls faster, Up (or X) turns, Z turns the other way, Space drops, C (or Shift) holds a piece for later,
 //  P (or Esc) pauses, M mutes, R starts over, F turns the speeding-up off (and on), G the grid's lines, Enter starts, Q closes.
 
 scene Vetris {
     surface {
-        size: 780, 820; min_size: 470, 520; kind: window; title: "Vetris"; app_id: "vitreus.vetris"; keyboard: on_demand; decorations: none
+        size: 780, 820; min_size: 470, 520; kind: window; title: "Vetris"; app_id: "sidr.vetris"; keyboard: on_demand; decorations: none
         rate: 240, 60 while state == 0 or state == 3, 20 while state == 2
     }
-    lens = image "~/.cache/pleamar/vitreus/lens.png"
+    lens = image "~/.cache/pleamar/sidr/lens.png"
     permissions {
         run: "pleamar", "printenv"
         services: "sound", "files", "files.write"
@@ -27,7 +27,7 @@ scene Vetris {
 
     // ── what the logic says ──
     fact look = 0                    // the shell's look, in this game's numbers (above)
-    fact obs = false                 // Vitreus has its glass off
+    fact obs = false                 // Sidr has its glass off
     fact gop = 1                     // its glass, as Files and View wear it: opacity, frost, milk, smoke, rim
     fact gclear = 1
     fact gmilk = 0
@@ -187,7 +187,7 @@ scene Vetris {
         box { from: x, y; size: w, h; corner: pr; stroke: 2.4; color: ink; show: look == 6 }
     }
 
-    //  The shell's switch, as Settings draws it (SettingsSwitch in vitreus.plm): a track that is a dark hollow off and raised and lit from inside on, a solid
+    //  The shell's switch, as Settings draws it (SettingsSwitch in sidr.plm): a track that is a dark hollow off and raised and lit from inside on, a solid
     //  knob that swells while it moves and under the finger (a cat's paw on UwU), and its pencil outline. `rx` the track's right edge, `cy` its middle,
     //  `k` how on it is (a spring), `press` and `hot` its zone's, `acc` the colour on. Laid out in `u`.
     component Switch(rx: number, cy: number, k: number, press: number, hot: number, acc: color) {
@@ -245,7 +245,7 @@ scene Vetris {
     }
 
     //  The shell's pill (a verb: Reset, Apply), as Settings draws it: a veil of ink, a crooked double outline in pencil that is calm at rest and redrawn about
-    //  five times a second under the pointer (PPillOutline in vitreus.plm), and its word in the middle. `cx`, `cy` its middle, `w`, `h` its size, `hot` its hover;
+    //  five times a second under the pointer (PPillOutline in sidr.plm), and its word in the middle. `cx`, `cy` its middle, `w`, `h` its size, `hot` its hover;
     //  `main` 1 for the one thing to do (Settings' Save): a veil of the accent, and its word in the accent.
     component Pill(cx: number, cy: number, w: number, h: number, hot: number, word: text, main: number = 0) {
         prop a = 0 ~calm

@@ -5,7 +5,7 @@
 -- Every mode freezes the exact current frame (zero blur, zero dimming) the moment the bar opens,
 -- and holds that frozen frame while picking a region/window so animations, hover menus, tooltips,
 -- and auto-hide bars never move or vanish mid-capture. Uses `bin/sidr-capbar` so no raw `sh`/`rm`/`python3`
--- permission is added to `vitreus.plm`.
+-- permission is added to `sidr.plm`.
 return function()
     local freeze_seq = 0
     local freeze_file = nil

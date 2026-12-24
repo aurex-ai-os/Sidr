@@ -1,6 +1,6 @@
--- Add-ons (Settings > Add-ons): scenes people write and keep in ~/.config/pleamar/vitreus-addons/<id>/ (the model is addons/_template/). Each has an
--- addon.toml and a scene; bin/vitreus-addons reads them and leaves `addons.json` in the data folder, and this is that list. The folder is outside the shell's own, so
--- updating Vitreus never touches it. A switch starts the scene under `vitreus-keep` (started again if it stops) or stops it; which are on is kept in addons-state.json,
+-- Add-ons (Settings > Add-ons): scenes people write and keep in ~/.config/pleamar/sidr-addons/<id>/ (the model is addons/_template/). Each has an
+-- addon.toml and a scene; bin/sidr-addons reads them and leaves `addons.json` in the data folder, and this is that list. The folder is outside the shell's own, so
+-- updating Sidr never touches it. A switch starts the scene under `sidr-keep` (started again if it stops) or stops it; which are on is kept in addons-state.json,
 -- and the ones that are on start with the shell. An add-on is not sandboxed: its scene declares what it runs and reads in its own `permissions`.
 return function()
     local trf = require("logic/i18n")()
@@ -8,7 +8,7 @@ return function()
     local list, errors, folder, template = {}, {}, "", ""
     local enabled = {}
     local ready = false
-    addon_scenes = addon_scenes or {}           -- the running add-ons' sockets: the palette, the bar's room and the weather are told to them (vitreus.luau)
+    addon_scenes = addon_scenes or {}           -- the running add-ons' sockets: the palette, the bar's room and the weather are told to them (sidr.luau)
 
     -- What the shell tells an add-on, as facts and texts of its scene (`pleamar --say <scene> "fact x 1"`): the palette (`pal_*`, the same facts the desktop clock gets), the
     -- room the bar takes (`room_t/r/b/l`), the theme's look (`look`) and the forecast (`wx_*`, and `wx_d0_*` .. `wx_d6_*` for the days). A scene that does not declare one of
@@ -41,7 +41,7 @@ return function()
         return out
     end
     local needs = {}            -- add-on id -> the packages it still wants (an add-on works without them, with a feature off): the card names them
-    local NEEDS = { eq = { "vitreus-eq", "--missing" } }       -- how to ask an add-on what it is missing: a command that prints a package name a line
+    local NEEDS = { eq = { "sidr-eq", "--missing" } }       -- how to ask an add-on what it is missing: a command that prints a package name a line
     local hidden = {}           -- ids of bundled add-ons the user removed from the page (they are not listed, and do not start; the line under the cards brings them back)
     local hidden_n = 0
     local asked = nil           -- the id whose bin was pressed once: the card asks, and a second press (within 4 s) deletes it
@@ -70,7 +70,7 @@ return function()
         run("pleamar", args, done)
         after(1500, done)
     end
-    -- How far down the add-on scenes' surfaces start: the bar's reserve on the Island (the same rule as `ax.yoff` in vitreus.plm). Worked out here from the facts, not read from `ax_yoff`:
+    -- How far down the add-on scenes' surfaces start: the bar's reserve on the Island (the same rule as `ax.yoff` in sidr.plm). Worked out here from the facts, not read from `ax_yoff`:
     -- that one is set by a scene rule that may not have run yet when the panel's first message is sent, which told News & Weather a height that matched none of its copies.
     local function yoff()
         if fact.bar_anchor == "top" and fact.bar_frame ~= true and fact.wm_session ~= true and math.abs((tonumber(fact.bar_size) or 1) - 1) < 0.005 then return 62 end
@@ -104,7 +104,7 @@ return function()
         shut_left = 3
         push_slot()
     end
-    local pill_out = 0            -- whether the add-on pill was out at the last `show_slot`, for the room the windows keep clear of it (`dock_fx`, vitreus.luau)
+    local pill_out = 0            -- whether the add-on pill was out at the last `show_slot`, for the room the windows keep clear of it (`dock_fx`, sidr.luau)
     local function show_slot()
         local was = (tonumber(fact.ax_cur) or -1) >= 0 and pins[(tonumber(fact.ax_cur) or -1) + 1] or nil       -- (the open panel stays on its add-on when the pill's order changes)
         pins = {}
@@ -194,9 +194,9 @@ return function()
     on("fact:ax_sw", function(v) after(150, push_slot) end)
     on("fact:ax_rsz", function(v) after(150, push_slot) end)
 
-    -- A field in the panel (`axf_on` in vitreus.plm): the add-on draws it and the shell takes the keys for it, so that the keyboard is lent by the shell, to the copy
+    -- A field in the panel (`axf_on` in sidr.plm): the add-on draws it and the shell takes the keys for it, so that the keyboard is lent by the shell, to the copy
     -- the panel is on, and the add-on's surface never asks for it. The messages:
-    --   add-on -> shell (`pleamar --say vitreus ...`):  fact axf_l, axf_t, axf_r, axf_h (where the field is, from the top left of the content; `axf_r` from its right edge),
+    --   add-on -> shell (`pleamar --say sidr ...`):  fact axf_l, axf_t, axf_r, axf_h (where the field is, from the top left of the content; `axf_r` from its right edge),
     --       text axf_q (what it starts with), then fact axf_on true; fact axf_on false takes it away; text axf_q + emit axf_set changes the text while it is shown.
     --       The shell puts it away when the panel shuts or another add-on takes the panel: send it again when `slot_open` comes back.
     --   shell -> add-on:  text field_q (what is written, after each key; `--say` drops a space at its very end, which shows with the next key), fact field_kb (it is being
@@ -280,7 +280,7 @@ return function()
         if #addon_scenes == 0 then return end
         iris_fx.push_pal()
         iris_fx.push_room()
-        local look = tonumber(fact.look_a) or 0      -- (a fact, read live: `addon_look`, a global of vitreus.luau, was the look from when this module loaded)
+        local look = tonumber(fact.look_a) or 0      -- (a fact, read live: `addon_look`, a global of sidr.luau, was the look from when this module loaded)
         say_all({ "fact look " .. look })
         addon_push_wx()
         push_slot()
@@ -423,7 +423,7 @@ return function()
         elseif #list > MAX then
             text.ad_note = trf("Only the first {n} add-ons are shown", { n = MAX })
         else
-            text.ad_note = tr("Yours go in ~/.config/pleamar/vitreus-addons")
+            text.ad_note = tr("Yours go in ~/.config/pleamar/sidr-addons")
         end
         fact.ad_err = #errors > 0
         fact.ad_hidn = hidden_n
@@ -438,7 +438,7 @@ return function()
             if not enabled[a.id] then return end       -- (switched off again before this answered: it was started anyway, its switch off)
             if code ~= 0 then
                 -- single-quoted for the shell: the path comes from an add-on's folder, and in double quotes a `$(…)` in a file name would run
-                exec_on_desktop("vitreus-keep '" .. a.scene:gsub("'", "'\\''") .. "'")
+                exec_on_desktop("sidr-keep '" .. a.scene:gsub("'", "'\\''") .. "'")
             end
             local known = false
             for _, sk in ipairs(addon_scenes) do if sk == a.sock then known = true end end
@@ -456,7 +456,7 @@ return function()
         local function kill_scene()
             run("pkill", { "-f", "pleamar --scene " .. a.scene .. "( |$)" }, function() end)
         end
-        run("pkill", { "-f", "vitreus-keep " .. a.scene }, function()
+        run("pkill", { "-f", "sidr-keep " .. a.scene }, function()
             if not a.stop_fact then kill_scene(); return end
             -- An add-on that changes files or settings outside its own data folder (addon.toml's `stop_fact`) gets the fact first; it sets
             -- `<stop_fact>_done` when its cleanup is finished, or is stopped after 4 s anyway.
@@ -540,7 +540,7 @@ return function()
     local function refresh(first)
         local data = sys.ask("files.folder")
         if type(data) ~= "string" then return end
-        run("vitreus-addons", { data }, function(_, code)
+        run("sidr-addons", { data }, function(_, code)
             if code ~= 0 or not load_list() then return end
             check_needs(show)
             -- (on the first scan that works, not only the very first: if that one failed, nothing could be switched on or off until a reload)
@@ -556,7 +556,7 @@ return function()
         local a = list[(tonumber(k) or -1) + 1]
         if a and a.repo ~= "" then exec_on_desktop("xdg-open '" .. a.repo .. "'") end
     end)
-    -- The bin on a card: the first press asks on the card, the second removes the add-on: the folder of one of the user's own (to the trash, bin/vitreus-addons --remove), or, for one that ships with the shell, just its place in the list.
+    -- The bin on a card: the first press asks on the card, the second removes the add-on: the folder of one of the user's own (to the trash, bin/sidr-addons --remove), or, for one that ships with the shell, just its place in the list.
     on("addon_del", function(k)
         local a = list[(tonumber(k) or -1) + 1]
         if not a or not ready then return end
@@ -579,7 +579,7 @@ return function()
         end
         local data = sys.ask("files.folder")
         if type(data) ~= "string" then return end
-        run("vitreus-addons", { "--remove", data, a.id }, function(_, code)
+        run("sidr-addons", { "--remove", data, a.id }, function(_, code)
             refresh(false)
             if code ~= 0 then after(800, function() text.ad_note = trf("Could not delete {name}", { name = a.name }) end) end
         end)
@@ -601,6 +601,6 @@ return function()
     --  What this module writes itself is translated with tr(), and written again when the language changes (logic/language.luau runs these).
     table.insert(lang_hooks, show)
     after(5000, function() refresh(true) end)       -- with the desktop's own scenes, once the shell is up
-    -- What vitreus.luau hands on: the add-ons' desktop widgets, for Settings > Theme > Pin widgets (logic/theme_widgets.luau).
+    -- What sidr.luau hands on: the add-ons' desktop widgets, for Settings > Theme > Pin widgets (logic/theme_widgets.luau).
     return { widgets = addon_widgets }
 end

@@ -1,6 +1,6 @@
 part Workspaces {
         //  The Workspaces page (Shell, under Bar): how the bar's workspace marks look (five looks, a picture tile each, drawn as they are on the bar: the second in view,
-        //  the third with windows) and how they behave. The marks: pages/bar_icons.plm and `ws.s` in vitreus.plm; what is chosen is kept by logic/ws_marks.luau.
+        //  the third with windows) and how they behave. The marks: pages/bar_icons.plm and `ws.s` in sidr.plm; what is chosen is kept by logic/ws_marks.luau.
         group {
             show: set_pgws > 0.01
             opacity: set_pgws

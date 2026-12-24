@@ -59,7 +59,7 @@ def card(P, title, fw, fh, defx, defy):
 '''
 
 def glass(P):
-    # the card's body: glass; flat obsidian when Vitreus has its glass off; and a plastic plate (an outline and a hard shadow, like the bar) with Retro and UwU, which are not glass themes (Cyber is glass)
+    # the card's body: glass; flat obsidian when Sidr has its glass off; and a plastic plate (an outline and a hard shadow, like the bar) with Retro and UwU, which are not glass themes (Cyber is glass)
     return f'''
         body {{
             color: tint
@@ -137,12 +137,12 @@ scene DesktopCards {
 '''
 common = '''
     fact edit = false          // the desktop editor is open: the cards are framed and can be dragged
-    fact room_t = 0            // the room the bar's frame takes round the screen (Vitreus tells it, in pixels): the grid stays out of it
+    fact room_t = 0            // the room the bar's frame takes round the screen (Sidr tells it, in pixels): the grid stays out of it
     fact room_r = 0
     fact room_b = 0
     fact room_l = 0
-    fact obs = false           // Vitreus has its glass off: flat obsidian
-    fact look = 0              // the shell's theme (Vitreus says so): 0 Glass, 1 Retro, 2 UwU, 3 Cyber; Retro and UwU are not glass, so the cards are plastic plates there, like the bar; Cyber is glass
+    fact obs = false           // Sidr has its glass off: flat obsidian
+    fact look = 0              // the shell's theme (Sidr says so): 0 Glass, 1 Retro, 2 UwU, 3 Cyber; Retro and UwU are not glass, so the cards are plastic plates there, like the bar; Cyber is glass
     prop ob = 0 ~calm
     follow ob = if(obs or look == 1 or look == 2, 1, 0)
     prop pl = 0 ~calm

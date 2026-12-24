@@ -39,7 +39,7 @@ Choices made in a `repeat` cannot have their zones read from outside it: put a p
   The hint sits at `ty + 18`, so a row with one is 44 tall and a plain one 28; the rest is air, and it is what the next row's label needs above it.
   A hint that wraps to two lines makes its row taller, never the rhythm shorter. Measure, do not guess: the rows of a card read evenly only when every
   step in it is the same.
-- **8 units between cards**, always: the bottom of one card to the top of the next. A loose caption or hint between two cards keeps 8 above and 8 below its line box. A page's length (`xx.h` in vitreus.plm) follows its last card.
+- **8 units between cards**, always: the bottom of one card to the top of the next. A loose caption or hint between two cards keeps 8 above and 8 below its line box. A page's length (`xx.h` in sidr.plm) follows its last card.
 - A page opens with what it is: a title card (19 / 700), a one-line hint, and the page's master switch when it has one.
 - **A section's name sits above its card, never inside it**: small caps (16 / 700, faint) at `spx + 14`, its middle 13 above the card's top, with 17 from the
   card above's bottom to that middle (so 30 between the two cards). Every section on a page is named the same way, or none is.

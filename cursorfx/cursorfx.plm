@@ -1,5 +1,5 @@
 language 0.1
-// vitreus-fonts: lean   (draws vector overlays only; no system font scan needed)
+// sidr-fonts: lean   (draws vector overlays only; no system font scan needed)
 import "../palette.plm"
 
 //  Sidr CursorFX: silky click-through overlay rendering multi-layer tapered trails,

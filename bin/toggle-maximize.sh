@@ -43,7 +43,7 @@ def dispatch(expr):
 
 def get_fact(name, default=""):
     try:
-        out = subprocess.check_output(["pleamar", "--say", "vitreus", f"get {name}"], text=True, stderr=subprocess.DEVNULL).strip().strip('"')
+        out = subprocess.check_output(["pleamar", "--say", "sidr", f"get {name}"], text=True, stderr=subprocess.DEVNULL).strip().strip('"')
         if not out or out.startswith("?"):
             return default
         return out
@@ -96,7 +96,7 @@ def safe_rect_for(mon, sidr_state):
     rb = int(res[3]) if len(res) > 3 else 0
 
     if frame:
-        # Match vitreus.plm drawn frame (8 * 1.35 = 11 px) and strip (40 or 36 * 1.35 * bar_size)
+        # Match sidr.plm drawn frame (8 * 1.35 = 11 px) and strip (40 or 36 * 1.35 * bar_size)
         fpx = int(round(1.35 * 8))
         strip = int(round(1.35 * (36 if seg else 40) * bsize))
         in_l = strip if anchor == "left" else fpx

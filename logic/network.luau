@@ -2,7 +2,7 @@
 -- its address. The connection is the cable's when one is carrying something, Wi-Fi's otherwise; a VPN is the cards below, not this.
 --
 -- Everything is asked of NetworkManager through nmcli, and only while the page shows: when it opens, when the network service says something changed,
--- and after Apply. The traffic is bin/vitreus-nettraf (a line four times a second from the adapter's own counters), started with the page and stopped
+-- and after Apply. The traffic is bin/sidr-nettraf (a line four times a second from the adapter's own counters), started with the page and stopped
 -- when it is left, so nothing runs while nobody looks. nmcli's error text goes to stderr, which `run` does not give back: a failure is explained from
 -- its exit code. A change NetworkManager wants a password for is asked by the shell's own password dialog.
 return function()
@@ -85,7 +85,7 @@ return function()
         fact.nw_traf = false
         if not dev or not dev:match("^[%w._-]+$") then return end
         local mine
-        mine = spawn("vitreus-nettraf", { dev }, function(line) if S.proc == mine then on_traf(line) end end,
+        mine = spawn("sidr-nettraf", { dev }, function(line) if S.proc == mine then on_traf(line) end end,
             function() if S.proc == mine then S.proc = nil; S.pdev = nil end end)
         S.proc = mine
     end
@@ -276,7 +276,7 @@ return function()
             text.nw_msg = other_words(S.was.method)
         end
     end)
-    -- (`ui_gen`, vitreus.plm: the panel or the page changed, whoever changed it; `fact:set_page` is not told of a page the logic opened, nor of Settings opened again on the same page)
+    -- (`ui_gen`, sidr.plm: the panel or the page changed, whoever changed it; `fact:set_page` is not told of a page the logic opened, nor of Settings opened again on the same page)
     on("fact:ui_gen", wake)
     sys.watch("network", function() if shown() and not fact.nw_busy then refresh() end end)
     nothing()

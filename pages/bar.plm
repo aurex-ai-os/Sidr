@@ -3,7 +3,7 @@ part Bar {
     let bar_fm = clamp(bar_lm + bar_tm, 0, 1)      // how far the bar is a Frame, on any of the four edges: only the Island can be rearranged
     let bar_ahc_on = if(bar_ah and not bar_frame and bar_ah_clock, 1, 0)      // the clock kept visible is really on: its Clock size row is active (otherwise it is drawn dimmed) and the page keeps room for it
         //  The Bar page: how the bar itself is set up. So far, which monitors it shows on: one or two.
-        //  Choosing restarts the bar there (see the Bar section of vitreus.luau).
+        //  Choosing restarts the bar there (see the Bar section of sidr.luau).
         group {
             show: set_pgb > 0.01
             opacity: set_pgb
@@ -256,7 +256,7 @@ part Bar {
                 on scroll bar_ahc_hit { br_scroll_to = clamp(br_scroll_to - wheel * 44, 0, max(0, br.h - set.h)) }
                 on press bar_ahc_hit { emit bar_ah_clock_toggle }
             }
-            //  Clock size: how big the kept clock's time is, 100 to 250 % (`ahc.k` in vitreus.plm; logic/dock.luau keeps it). Dimmed, and does nothing, while
+            //  Clock size: how big the kept clock's time is, 100 to 250 % (`ahc.k` in sidr.plm; logic/dock.luau keeps it). Dimmed, and does nothing, while
             //  the clock is not kept visible (the toggle off, auto-hide off or with a frame), as every row of the page that cannot apply.
             let ahcy = sby + 700 * pu
             let ahcx0 = spx + 120 * pw
@@ -286,7 +286,7 @@ part Bar {
                 on press glass_soft_hit { emit glass_soft_toggle }
             }
             group { scale: rs; pivot: floor(spx + 14 * pw + 0.5), floor(sby + 417 * pu + 0.5); text "SIZE AND MOTION" { at: floor(spx + 14 * pw + 0.5), floor(sby + 417 * pu + 0.5); anchor: left center; size: 16; weight: 700; color: faint; family: "Space Grotesk" } }
-            //  Size: how big the bar is, 70 to 100 % (`bz` in vitreus.plm), a slider on a row of its own under the layouts.
+            //  Size: how big the bar is, 70 to 100 % (`bz` in sidr.plm), a slider on a row of its own under the layouts.
             let bzy = sby + 457 * pu
             let bzx0 = spx + 120 * pw
             let bzw = 250 * pw

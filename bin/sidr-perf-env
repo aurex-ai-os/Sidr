@@ -1,14 +1,14 @@
 #!/bin/sh
-# sidr-perf-env: hardware-aware runtime profile for Sidr (sourced by vitreus-keep and sidr-lock).
+# sidr-perf-env: hardware-aware runtime profile for Sidr (sourced by sidr-keep and sidr-lock).
 # Keeps 100% of features and exact visual appearance while cutting RAM retention and idle CPU/GPU
 # overhead dramatically — tuned automatically for 8 GB RAM / Intel i5 integrated GPU laptops as well
 # as high-RAM discrete-GPU desktops.
 #
-# Optional user override (~/.local/share/pleamar/vitreus/perf.json):
+# Optional user override (~/.local/share/pleamar/sidr/perf.json):
 #   { "profile": "auto" | "laptop" | "desktop", "ondemandLock": true | false }
 # Or env override: SIDR_PERF_PROFILE=auto|laptop|desktop, SIDR_ONDEMAND_LOCK=0|1
 
-_sidr_data="${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/vitreus"
+_sidr_data="${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/sidr"
 _sidr_prof="${SIDR_PERF_PROFILE:-auto}"
 
 if [ "$_sidr_prof" = "auto" ] && [ -f "$_sidr_data/perf.json" ]; then
@@ -48,19 +48,19 @@ export SIDR_PERF_MODE="$_sidr_prof"
 export SIDR_IGPU="$_sidr_igpu"
 
 # mimalloc (statically linked inside pleamar) honors lowercase mimalloc_* options.
-# By default it retains hugepages and committed arenas indefinitely (up to 950 MB in vitreus.plm!).
+# By default it retains hugepages and committed arenas indefinitely (up to 950 MB in sidr.plm!).
 # Returning freed pages promptly saves 30-60% PSS on every single scene with zero visual change.
 # Using 250ms (laptop) / 500ms (desktop) avoids purging/re-faulting pages mid-animation at 60 fps
 # while still giving all burst memory right back to the OS the moment an animation settles.
 if [ "$_sidr_prof" = "laptop" ]; then
     export mimalloc_purge_delay="${mimalloc_purge_delay:-250}"
     export PLEAMAR_WINDOWS_BUDGET_MB="${PLEAMAR_WINDOWS_BUDGET_MB:-128}"
-    export VITREUS_KEEP_EVERY="${VITREUS_KEEP_EVERY:-90}"
+    export SIDR_KEEP_EVERY="${SIDR_KEEP_EVERY:-90}"
     _sidr_odl_default=1
 else
     export mimalloc_purge_delay="${mimalloc_purge_delay:-500}"
     export PLEAMAR_WINDOWS_BUDGET_MB="${PLEAMAR_WINDOWS_BUDGET_MB:-256}"
-    export VITREUS_KEEP_EVERY="${VITREUS_KEEP_EVERY:-60}"
+    export SIDR_KEEP_EVERY="${SIDR_KEEP_EVERY:-60}"
     _sidr_odl_default=0
 fi
 

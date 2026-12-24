@@ -7,7 +7,7 @@
 -- Camera: who has a /dev/video* open (`fuser`), named with `ps`. `fuser` walks every process's open files (~40 ms a time), so every two seconds
 -- the camera's USB power state is read first (`power/runtime_status`, a file): a webcam nobody has open is "suspended", and then there is
 -- no one to look for. Only a camera that is awake (or one whose state cannot be read, or that never sleeps) is asked of `fuser`.
--- The screen: Hyprland says it itself (`screencast>>1,…` on its event socket), and vitreus.luau's listener on that socket sets `priv_scr`
+-- The screen: Hyprland says it itself (`screencast>>1,…` on its event socket), and sidr.luau's listener on that socket sets `priv_scr`
 -- itself; that one is at once.
 return function()
     local videos = {}                                  -- /dev/video0, /dev/video1, … (read once: a camera plugged in later shows after a restart)
@@ -133,7 +133,7 @@ return function()
         tick_cam()
     end)
     tick_mic()
-    -- bin/vitreus-watch reads the cameras' power state itself and says when it changes (`watchd` in vitreus.luau): a `cat` every two seconds
+    -- bin/sidr-watch reads the cameras' power state itself and says when it changes (`watchd` in sidr.luau): a `cat` every two seconds
     -- was started only to learn that they were still asleep. While one is awake, who has it is still asked every two seconds; and without
     -- the watcher (`cam_live`, a local: a handler here reads the shared tables as they were), the timer looks as before.
     local cam_live, cam_awake = false, false

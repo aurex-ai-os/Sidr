@@ -1,5 +1,5 @@
 #!/bin/sh
-# build-assets.sh OUTDIR [IMAGE]: makes everything the theme needs that is not in the repository, in OUTDIR (a copy of vitreus/ with the pictures, the font, your face and the colours).
+# build-assets.sh OUTDIR [IMAGE]: makes everything the theme needs that is not in the repository, in OUTDIR (a copy of sidr/ with the pictures, the font, your face and the colours).
 # IMAGE is the login screen's picture (default assets/greeter.jpeg in the repository), or a video (.mp4, .mkv, .webm, .mov), which plays on a loop, muted, behind it all.
 # Needs ImageMagick (and ffmpeg for a video). Does not touch the system.
 set -e
@@ -10,7 +10,7 @@ img=${2:-$here/../assets/greeter.jpeg}
 stock=false; [ "$(readlink -f "$img")" = "$(readlink -f "$here/../assets/greeter.jpeg")" ] && stock=true
 rm -rf "$out"
 mkdir -p "$out/fonts"
-cp -r "$here/vitreus/." "$out/"
+cp -r "$here/sidr/." "$out/"
 # A video: kept without its sound (made to start at once), and its first frame is the picture, shown until it plays (and instead of it, if the greeter cannot play videos).
 case $(printf '%s' "$img" | tr 'A-Z' 'a-z') in
     *.mp4|*.m4v|*.mkv|*.webm|*.mov)
@@ -45,7 +45,7 @@ for w in Regular Medium Bold; do
 done
 # your face, if you have one (the greeter cannot read your home folder)
 if [ -f "$HOME/.face" ]; then magick "$HOME/.face[0]" -resize 512x512 "$out/avatar.png"; fi
-# the colours of Vitreus's palette, if it has one
+# the colours of Sidr's palette, if it has one
 pal="$here/../palette.plm"
 if [ -f "$pal" ]; then
     get() { sed -n -E "s/^[[:space:]]*let[[:space:]]+$1[[:space:]]*=[[:space:]]*(#[0-9a-fA-F]{6}).*/\1/p" "$pal" | head -1; }

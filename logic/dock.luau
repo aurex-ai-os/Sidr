@@ -1,4 +1,4 @@
--- The corner dock: the pinned apps in one row, in one of the two corners of the edge opposite the bar (see `cdk.*` in vitreus.plm). A pin keeps what it needs to be
+-- The corner dock: the pinned apps in one row, in one of the two corners of the edge opposite the bar (see `cdk.*` in sidr.plm). A pin keeps what it needs to be
 -- drawn and started (`id`, `name`, `icon`, `exec`) so it shows before the apps list has arrived. Kept in dock-pins.json: `pins` in order, `corner` (0 or 1, the
 -- scene's `cdk_corner`: where it was left) and `on` (the dock switched on). Pin from the launcher with a right click on an app's row (and again to let it go); in
 -- the dock a click starts the app, a right click unpins it, and pulling it takes the dock to the other corner.
@@ -26,7 +26,7 @@ return function(with_dirs)
     local function save()
         pcall(sys.call, "files.write", "dock-pins.json", { pins = pins, corner = (fact.cdk_corner == 1 or fact.cdk_corner == true) and 1 or 0, on = shown, room = room_on, mid = mid_on, ah = ah_on, ahc = ahc_on, ahcs = ahc_scale, ahcd = ahc_side, ahcx = ahc_px, ahcy = ahc_py, tiles = tiles })
     end
-    local was = 0                 -- whether the dock was out at the last `render`, for the room the windows keep clear of it (`dock_fx`, vitreus.luau)
+    local was = 0                 -- whether the dock was out at the last `render`, for the room the windows keep clear of it (`dock_fx`, sidr.luau)
     local function norm(s)
         return (tostring(s or ""):lower():gsub("%.desktop$", ""):gsub("[^%w]", ""))
     end
@@ -220,7 +220,7 @@ return function(with_dirs)
         local id = a.id or a.name or ""
         for i, p in ipairs(pins) do if p.id == id then return i end end
     end
-    -- Called by the launcher (vitreus.luau) with the app a row stands for.
+    -- Called by the launcher (sidr.luau) with the app a row stands for.
     function cdk_pinned(a) return type(a) == "table" and find(a) ~= nil end
     -- A right click on an app's row: pin it, or let it go. True when pinned, false when unpinned, nil when nothing could be done.
     function cdk_toggle(a)
@@ -249,7 +249,7 @@ return function(with_dirs)
     local function focus_addr(addr, minimized)
         if type(addr) == "string" and addr:match("^0x%x+$") then
             if minimized then
-                exec_on_desktop('r="$HOME/.config/pleamar/shells/vitreus/bin/restore-minimized.sh"; [ -x "$r" ] || r="$HOME/.config/hypr/scripts/restore-minimized.sh"; "$r" "address:' .. addr .. '"')
+                exec_on_desktop('r="$HOME/.config/pleamar/shells/sidr/bin/restore-minimized.sh"; [ -x "$r" ] || r="$HOME/.config/hypr/scripts/restore-minimized.sh"; "$r" "address:' .. addr .. '"')
                 return true
             end
             run("hyprctl", { "dispatch", 'hl.dsp.focus({ window = "address:' .. addr .. '" })' }, function() end)
@@ -324,7 +324,7 @@ return function(with_dirs)
         save()
         dock_fx.changed()
         after(120, function()
-            exec_on_desktop('t="$HOME/.config/pleamar/shells/vitreus/bin/toggle-maximize.sh"; [ -x "$t" ] || t="$HOME/.local/bin/toggle-maximize.sh"; [ -x "$t" ] || t="$HOME/.config/hypr/scripts/toggle-maximize.sh"; [ -x "$t" ] && "$t" --snap-all')
+            exec_on_desktop('t="$HOME/.config/pleamar/shells/sidr/bin/toggle-maximize.sh"; [ -x "$t" ] || t="$HOME/.local/bin/toggle-maximize.sh"; [ -x "$t" ] || t="$HOME/.config/hypr/scripts/toggle-maximize.sh"; [ -x "$t" ] && "$t" --snap-all')
         end)
     end)
     on("dock_mid_toggle", function()

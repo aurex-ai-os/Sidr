@@ -1,6 +1,6 @@
 language 0.1
 
-//  The pencil, as the shell draws it: the building blocks of a Vitreus add-on's panel. Import this next to addon-palette.plm and read STYLE.md first.
+//  The pencil, as the shell draws it: the building blocks of a Sidr add-on's panel. Import this next to addon-palette.plm and read STYLE.md first.
 //
 //  What it expects of the scene that imports it (it reads them as the scene's own names, like the palette's colours):
 //    let u = 1.1                                              // the panel's unit: size every length as N * u

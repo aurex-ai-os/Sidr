@@ -114,14 +114,14 @@ return function(w)
     -- Monitors come and go rarely. On Hyprland its event socket says when (added, removed, a config reload that may move one), with a look every
     -- minute for a missed event; elsewhere every five seconds. Never while it is dragged. A copy reporting a new name (a monitor plugged in) is looked at too.
     local events = false
-    -- Not Hyprland: pleamar-wm keeps a file that says which monitors there are, where and turned how. bin/vitreus-watch (the shell's watcher)
+    -- Not Hyprland: pleamar-wm keeps a file that says which monitors there are, where and turned how. bin/sidr-watch (the shell's watcher)
     -- reads it and says a line when that changes, which is when `hyprctl monitors` is worth asking; a line with nothing after its name is no
     -- such file (another desktop, where the timer asks as before). `stale`: it changed, and has not been looked at yet (a drag was on).
     -- Such a line is not taken as the answer at once: pleamar-wm writes the file anew by emptying it first, and a read in between finds nothing.
     -- The watcher says a line only when what it reads changes (it looks twice a second), so it is given three seconds to say that the file is back.
     local stale, watcher, said_n = false, nil, 0
     local function watch_file()
-        local ok, id = pcall(spawn, "vitreus-watch", {}, function(line)
+        local ok, id = pcall(spawn, "sidr-watch", {}, function(line)
             said_n = said_n + 1
             if not line:find("\t", 1, true) then
                 local mine = said_n
@@ -199,7 +199,7 @@ return function(w)
         place()
     end)
     -- The compositor lets go of a drag as the pointer goes on to another monitor (the scene gets a release there and is not told when the button comes
-    -- up on the other side). So a drag that ends by an edge (`edge`) asks bin/vitreus-btnwait whether the button is still down: if it is, the widget is
+    -- up on the other side). So a drag that ends by an edge (`edge`) asks bin/sidr-btnwait whether the button is still down: if it is, the widget is
     -- carried on (`carry`: every monitor's surface hears the pointer, the scene follows it from cell to cell), from where Hyprland says the pointer is,
     -- and when the button comes up it stays where it is (`drop`). Nothing runs meanwhile: the helper waits, blocked on the input devices, and the
     -- pointer comes in as events. Without the helper (no access to the input devices) it stays where the drag ended.
@@ -221,7 +221,7 @@ return function(w)
     end
     local function carry_on()
         local up = false            -- (the button came up before the carry began: it is dropped as soon as it does)
-        local ok = pcall(spawn, "vitreus-btnwait", { "30" }, function(line)
+        local ok = pcall(spawn, "sidr-btnwait", { "30" }, function(line)
             if not line:match("down") then return end
             fact.carry = true
             follow()

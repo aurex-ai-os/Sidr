@@ -1,4 +1,4 @@
--- The bar's size (Settings > Bar > Size): a slider from 70 to 125 % of its size on every layout (`bz` in vitreus.plm: the bar's own unit is `u * bz`).
+-- The bar's size (Settings > Bar > Size): a slider from 70 to 125 % of its size on every layout (`bz` in sidr.plm: the bar's own unit is `u * bz`).
 -- Kept in bar-size.json (`size`, 0.7 to 1.25). The room the strip takes round the windows follows it (`bar_fx.size`, see iris_fx.gaps_code and wm_frame_sync):
 -- sent when the slider rests, not at every step of it.
 return function()

@@ -12,7 +12,7 @@
 --   dark   the slideshow takes the darker wallpapers at night (Settings > Wallpaper)
 --   base   the Iris intensity and ground last chosen by hand: what a wallpaper with none of its own takes
 --
--- It hears no event and reads nothing of the shell's: vitreus.luau asks it, and tells it. (A module's handler reads the shell's globals as they were
+-- It hears no event and reads nothing of the shell's: sidr.luau asks it, and tells it. (A module's handler reads the shell's globals as they were
 -- when it loaded, see CLAUDE.md; so everything it needs comes in as an argument.)
 return function()
     local L = {}

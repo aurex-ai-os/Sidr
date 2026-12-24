@@ -1,6 +1,6 @@
 # Lock screen
 
-A lock screen for Vitreus, the wallpaper arrives sharp and blurs into place under a ring of
+A lock screen for Sidr, the wallpaper arrives sharp and blurs into place under a ring of
 liquid that leaves the centre (`lockwave.wgsl`), then the clock, avatar and password bar rise in one after another.
 Typed characters become random shapes (`shapes.svg`); the password itself is never drawn. It checks the password with
 PAM (`auth.check`) and opens when it is right.
@@ -13,10 +13,10 @@ monitor setting below uses, and fixed a portrait monitor beside a landscape one 
 ## Turning it on
 
 1. The installer adds it to `~/.config/pleamar/autostart` for you, so it starts with the desktop. By hand, the line is
-   `vitreus-keep ~/.config/pleamar/shells/vitreus/lockscreen/lockscreen.plm` (or `pleamar --scene … --no-hud`, without the
+   `sidr-keep ~/.config/pleamar/shells/sidr/lockscreen/lockscreen.plm` (or `pleamar --scene … --no-hud`, without the
    keeper that starts it again if it stops).
 2. Lock with `pleamar --say lockscreen "fact locked true"`. For idle and sleep, point hypridle's `lock_cmd`,
-   `before_sleep_cmd` and idle listener at that same command, and bind a key to it. The Vitreus binds (`SUPER + L`) and its
+   `before_sleep_cmd` and idle listener at that same command, and bind a key to it. The Sidr binds (`SUPER + L`) and its
    lock buttons already use it, and do nothing while the scene is not running.
 3. Try it first with `fact safe = true` in `lockscreen.plm`: then Esc on an empty box, or a minute of nothing, opens
    the lock, so a lock that does not behave cannot keep you out. It is `false` as shipped: only the password opens it.
@@ -27,7 +27,7 @@ not hold a bigger one), and they are made once, in the background, each time the
 
 ## Settings
 
-They are on Vitreus's **Settings > System > Lock screen** page, which changes them in the running lock screen at once (it has to be
+They are on Sidr's **Settings > System > Lock screen** page, which changes them in the running lock screen at once (it has to be
 running). They live in a file, which can also be edited by hand:
 
 `~/.local/share/pleamar/lockscreen/lockscreen.json` (the scene's own folder; it is written with the defaults the first time

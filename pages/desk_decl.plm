@@ -124,7 +124,7 @@ part DeskDecl {
     on cam_toggle while desk_open and desk_tab == 8 { desk_open = false }
     on cam_toggle while not (desk_open and desk_tab == 8) { desk_tab = 8; desk_open = true }
 
-    //  Your picture, chosen on Home (a press on it): the dashboard's chooser (the `face_*` events and `face_pics`, vitreus.luau), drawn on the
+    //  Your picture, chosen on Home (a press on it): the dashboard's chooser (the `face_*` events and `face_pics`, sidr.luau), drawn on the
     //  tablet's screen. `desk_face` is it open; `dfp_s` how far its grid is scrolled.
     fact desk_face = false
     fact dfp_to = 0

@@ -1,9 +1,9 @@
 -- Caps Lock, Num Lock and the keyboard layout.
 --
--- Hyprland says nothing when a lock key is pressed, so hypr_vitreus.lua binds Caps_Lock and Num_Lock without taking them from the window
+-- Hyprland says nothing when a lock key is pressed, so hypr_sidr.lua binds Caps_Lock and Num_Lock without taking them from the window
 -- (`non_consuming`): the bind says `emit lockkeys` here, and the state is read from `hyprctl devices -j` a moment later (the main keyboard's
 -- `capsLock` and `numLock`). No polling. A change shows a row of the volume drawer for two seconds (pages/osd_drawer.plm).
--- The layout: Hyprland's event socket says `activelayout>>KEYBOARD,NAME` when it changes (vitreus.luau's listener calls `LOCKKEYS.layout`); the bar
+-- The layout: Hyprland's event socket says `activelayout>>KEYBOARD,NAME` when it changes (sidr.luau's listener calls `LOCKKEYS.layout`); the bar
 -- shows a two-letter chip with the tray icons only when more than one layout is set up (`kb_multi`), and a press on it switches to the next.
 -- Under pleamar-wm the window manager scene says the new state itself (`lockkeys_set`, from pleamar-wm/wm/session.luau); the layout is
 -- Hyprland's only.

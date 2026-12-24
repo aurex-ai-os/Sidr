@@ -7,8 +7,8 @@ DIR="$(dirname "$(readlink -f "$0")")"
 # shellcheck source=/dev/null
 [ -r "$DIR/sidr-perf-env" ] && . "$DIR/sidr-perf-env"
 
-CONF="${XDG_CONFIG_HOME:-$HOME/.config}/pleamar/shells/vitreus"
-DATA="${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/vitreus"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/pleamar/shells/sidr"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/sidr"
 LOG="$DATA/logs/lockscreen.log"
 PLM="$CONF/lockscreen/lockscreen.plm"
 RUN="${XDG_RUNTIME_DIR:-/tmp}"
@@ -23,7 +23,7 @@ fi
 
 # Start on demand with lean fonts + mimalloc tuning + swapchain workaround.
 if ! pgrep -f "^([^ ]*/)?pleamar --scene $PLM( |\$)" >/dev/null 2>&1; then
-    fonts=$("$DIR/vitreus-fonts" "$DATA" --lean 2>/dev/null) || fonts=""
+    fonts=$("$DIR/sidr-fonts" "$DATA" --lean 2>/dev/null) || fonts=""
     if [ -n "$fonts" ]; then
         setsid -f env -u PLEAMAR_TIMING PLEAMAR_SWAPCHAIN=1 FONTCONFIG_FILE="$fonts" \
             pleamar --scene "$PLM" --no-hud >>"$LOG" 2>&1 </dev/null

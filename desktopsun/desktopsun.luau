@@ -2,7 +2,7 @@
 -- time, and the day's sunrise, sunset and length where the user is, and it keeps the card's settings, which can be changed from outside
 -- (`pleamar --say desktopsun "fact shown true"`).
 --
--- The place is the shell's (the one the forecast is for, Settings > Network > Weather), asked of Vitreus when this starts and every ten minutes; until
+-- The place is the shell's (the one the forecast is for, Settings > Network > Weather), asked of Sidr when this starts and every ten minutes; until
 -- the shell has one to give, it is guessed by IP (ipwho.is, at most once a day, kept in this scene's data folder). Times follow Settings > Clock's 12 or
 -- 24 hours. The sun's position is the usual low-precision one (the Astronomical Almanac's, good to about a minute, more than the map can show).
 --
@@ -207,9 +207,9 @@ local function guess_place()
 end
 
 
--- The shell's place and clock: asked of Vitreus (they are its weather's, and Settings > Clock's).
+-- The shell's place and clock: asked of Sidr (they are its weather's, and Settings > Clock's).
 local function ask_place()
-    run("pleamar", { "--say", "vitreus", "get wx_loc_ok", "get wx_lat", "get wx_lon", "get wx_name", "get ck_12h" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get wx_loc_ok", "get wx_lat", "get wx_lon", "get wx_name", "get ck_12h" }, function(out, code)
         if code ~= 0 or not out then return end
         local r = {}
         for l in (out .. "\n"):gmatch("([^\n]*)\n") do r[#r + 1] = (l:gsub("^%s+", ""):gsub("%s+$", ""):gsub('^"(.*)"$', "%1")) end
@@ -246,14 +246,14 @@ on("fact:cli", function(v) if type(v) == "number" then cfg.clarity = clampi(v, 0
 update()
 after(1500, wake)
 
--- Whether Vitreus has its glass off, and which theme it has (it tells this when they change; asked at start, and again for when Vitreus starts later).
+-- Whether Sidr has its glass off, and which theme it has (it tells this when they change; asked at start, and again for when Sidr starts later).
 local function ask_obs()
-    run("pleamar", { "--say", "vitreus", "get glass_obs" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get glass_obs" }, function(out, code)
         if code == 0 and out then fact.obs = out:match("true") ~= nil end
     end)
 end
 local function ask_look()
-    run("pleamar", { "--say", "vitreus", "get look_w" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get look_w" }, function(out, code)
         if code ~= 0 or not out then return end
         local v = tonumber(out:match("%-?%d+"))
         if v and v >= 0 then fact.look = v end
@@ -261,8 +261,8 @@ local function ask_look()
 end
 ask_obs(); ask_look()
 after(4000, function() ask_obs(); ask_look() end)
-run("pleamar", { "--say", "vitreus", "emit pal_push" }, function() end)
-after(1500, function() run("pleamar", { "--say", "vitreus", "emit pal_push" }, function() end) end)
+run("pleamar", { "--say", "sidr", "emit pal_push" }, function() end)
+after(1500, function() run("pleamar", { "--say", "sidr", "emit pal_push" }, function() end) end)
 
 -- Where the card is, told to the shell (`text hole_sun`) so that the window manager's desktop-click zone leaves a hole there (logic/desk_holes.luau).
 do
@@ -276,7 +276,7 @@ do
         end
         if sent == l then return end
         sent = l
-        run("pleamar", { "--say", "vitreus", "text hole_sun " .. l }, function() end)
+        run("pleamar", { "--say", "sidr", "text hole_sun " .. l }, function() end)
     end
     local function soon()
         if waiting then return end

@@ -3,8 +3,8 @@ import "addon-palette.plm"
 import "addon-pencil.plm"                          // the pencil components (see STYLE.md): PLn, PCir, PRound, PSwitch, PFill, PSlider, PSliderMini, PIcon
 import "addon-theme.plm"                           // the theme's own pieces (see STYLE.md, "Themes"): PThumb, PPick
 
-//  A Vitreus add-on with a PANEL: the shell puts the add-on's icon on the add-on pill (the pill of icons in the corner the app dock is not in) and draws a panel out of it
-//  (the same glass as its own drawers) and this scene draws what is in it. A click on the icon opens the panel (or `pleamar --say vitreus "emit ax_toggle"`, which a key can run).
+//  A Sidr add-on with a PANEL: the shell puts the add-on's icon on the add-on pill (the pill of icons in the corner the app dock is not in) and draws a panel out of it
+//  (the same glass as its own drawers) and this scene draws what is in it. A click on the icon opens the panel (or `pleamar --say sidr "emit ax_toggle"`, which a key can run).
 //
 //  What the shell does, and an add-on cannot change or leave out:
 //    - The icon: a panel needs one (`icon` in addon.toml, with `[drawer]`); without it the add-on is left out of the list, with that said under it.
@@ -24,16 +24,16 @@ import "addon-theme.plm"                           // the theme's own pieces (se
 //
 //  Text fields: this scene does not take the keyboard (no `keyboard:` on its surface: asked of every copy at once, Hyprland gave it, and the pointer with it, to a
 //  copy on the wrong monitor). The shell takes the keys for it instead: the logic tells the shell where the field is (`axf_*`, see addon.luau and logic/addons.luau in
-//  Vitreus), this scene leaves that rectangle without a zone of its own, so a click there reaches the shell, and the shell sends back what is written (`field_q`), whether
+//  Sidr), this scene leaves that rectangle without a zone of its own, so a click there reaches the shell, and the shell sends back what is written (`field_q`), whether
 //  it is being typed in (`field_kb`: draw the caret) and Enter and Escape (`field_enter`, `field_esc`). One field at a time, one line, the caret at its end; it takes the
 //  keys only from a click on it (a field given the keys without one would take the pointer from this scene until it let go).
 //
 //  The logic is addon.luau beside this file (the scene's name with .luau): it keeps what it must in the scene's own data folder with the `files` services below, and any
 //  program it runs (`run("wl-paste", ...)`, `curl`, a helper of your own) has to be named in `permissions` (`pleamar`, to talk to the shell about the field). The shell sets `wx_*` texts on a scene that declares them: name your own weather facts something else (the News & Weather add-on uses `nw_*`).
 //
-//  Style: read STYLE.md beside this file (an add-on included in Vitreus itself has to follow it; one you write on your own is free to look as you like). It says how a panel should look and move (the boiled pencil, the Control Center's switches and sliders, even margins, how the content arrives, how
+//  Style: read STYLE.md beside this file (an add-on included in Sidr itself has to follow it; one you write on your own is free to look as you like). It says how a panel should look and move (the boiled pencil, the Control Center's switches and sliders, even margins, how the content arrives, how
 //  input is stacked), and addon-pencil.plm holds the drawing, imported above; the sample card below uses every piece. The boiled pencil is preferred for an add-on's icons and graphics (hand-drawn lines, each drawn twice, the second fainter and a hair off, an accent wash inside, strokes
-//  redrawn about eight times a second with `floor(ax_clk * 8)`, a clock that runs only while the panel shows (`time` would keep the scene awake for good): see PCup, PBell and PEnvelope in vitreus.plm). SVGs or images of your own are allowed in its place.
+//  redrawn about eight times a second with `floor(ax_clk * 8)`, a clock that runs only while the panel shows (`time` would keep the scene awake for good): see PCup, PBell and PEnvelope in sidr.plm). SVGs or images of your own are allowed in its place.
 
 scene MyDrawer {
     //  Spanish: the English text is the key and is never edited. These are examples: copy their shape, not their
@@ -54,7 +54,7 @@ scene MyDrawer {
 
     permissions {
         services: "files", "files.write"          // what addon.luau uses to keep `clicks`
-        run: "pleamar"                           // the programs the logic may run, by name: `pleamar --say vitreus ...` places the field (add "wl-paste", "curl"... as you need them)
+        run: "pleamar"                           // the programs the logic may run, by name: `pleamar --say sidr ...` places the field (add "wl-paste", "curl"... as you need them)
     }
 
     fact pal_ink_r = 0.9608
@@ -95,7 +95,7 @@ scene MyDrawer {
     fact room_r = 0
     fact room_b = 0
     fact room_l = 0
-    fact look = 0                                     // the theme's shape, set by Vitreus: 0 Glass, 1 Retro, 2 UwU, 3 Cyber, 4 Milkbox, 5 Proxy (PThumb reads it)
+    fact look = 0                                     // the theme's shape, set by Sidr: 0 Glass, 1 Retro, 2 UwU, 3 Cyber, 4 Milkbox, 5 Proxy (PThumb reads it)
     fact wx_ok = false
     text wx_temp = ""
     text wx_desc = ""
@@ -147,7 +147,7 @@ scene MyDrawer {
     on change here while here > 0.5 { tail: 1 ~0ms }
     on change here while here < 0.5 { tail: 0 ~340ms }
     every 250ms while here < 0.5 and en1 < 0.004 and tail > 0.004 { tail: 0 ~340ms }
-    //  Where the content is: it glides to `slot_x`, `slot_y` on the glass's own spring (Vitreus's `ax_sp`), so it moves with the panel as it is pulled, and is put
+    //  Where the content is: it glides to `slot_x`, `slot_y` on the glass's own spring (Sidr's `ax_sp`), so it moves with the panel as it is pulled, and is put
     //  there at once while it is not drawn yet (the panel opening, or a resize).
     spring ax_sp = 415, 24
     prop slx = 0 ~ax_sp
@@ -168,7 +168,7 @@ scene MyDrawer {
     event field_esc ->
     text hello = ""                                   // what Enter kept (addon.luau)
     measure fq
-    //  The rectangle the shell gives (`slot_*`) is already inside the glass by the shell's one margin (30 px, `mg` in vitreus.plm): draw to its edges, with no padding of your own.
+    //  The rectangle the shell gives (`slot_*`) is already inside the glass by the shell's one margin (30 px, `mg` in sidr.plm): draw to its edges, with no padding of your own.
     let left = slx - slot_w / 2
     let top = sly - slot_h / 2
     group {

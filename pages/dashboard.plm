@@ -21,8 +21,8 @@ part Dashboard {
     //
     //  Everything on it works, through the same events as the shell's own panels: the volume slider, mute and the microphone, the
     //  player's buttons, the quick toggles, Do Not Disturb, and ticking off today's reminders (the calendar's). The system tile keeps
-    //  bin/vitreus-sysmon running while the dashboard is open (vitreus.luau).
-    //  SUPER + SHIFT + D (hypr_vitreus.lua) or `pleamar --say vitreus "emit dash_toggle"` opens and closes it; Escape or a click
+    //  bin/sidr-sysmon running while the dashboard is open (sidr.luau).
+    //  SUPER + SHIFT + D (hypr_sidr.lua) or `pleamar --say sidr "emit dash_toggle"` opens and closes it; Escape or a click
     //  outside the tiles closes it.
 
     //  One tile: its glass (the shell's, like the overview's cards), the water over it until it has run off, and what it holds, all

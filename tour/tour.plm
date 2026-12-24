@@ -3,8 +3,8 @@ import "../palette-live.plm"
 import "../lang/tour.plm"            // its words in every language there is (lang/<code>/tour.plm; the list is written by dev/i18n.py imports)
 
 //  The first-run tour: a few glass cards over a dimmed screen, one at a time, on the keys that open everything and where the looks are changed.
-//  Vitreus starts it once, at the first start after a new install (install.sh leaves `tour.json` saying so), and again from the launcher ("Tour").
-//  It has no logic: Next, Back, the arrow keys and Enter step through; Skip, Escape or Done fade it out and it quits. Vitreus sends it the
+//  Sidr starts it once, at the first start after a new install (install.sh leaves `tour.json` saying so), and again from the launcher ("Tour").
+//  It has no logic: Next, Back, the arrow keys and Enter step through; Skip, Escape or Done fade it out and it quits. Sidr sends it the
 //  shell's colours as facts when it starts it (palette-live.plm reads them); until then it is drawn in the stock ones.
 
 scene Tour {

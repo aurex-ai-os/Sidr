@@ -1,6 +1,6 @@
 -- How big a notification is (Settings > Notifications, "Size", beside the test button): the drawer and what it holds are drawn at
--- `nt_size` of their size (vitreus.plm, `nk`). Kept in notif-size.json, in Vitreus's data folder, and put back when it starts.
--- The chips send 0, 1 or 2; the fact can be set from outside too (`pleamar --say vitreus "fact nt_size 0.8"`) and is kept.
+-- `nt_size` of their size (sidr.plm, `nk`). Kept in notif-size.json, in Sidr's data folder, and put back when it starts.
+-- The chips send 0, 1 or 2; the fact can be set from outside too (`pleamar --say sidr "fact nt_size 0.8"`) and is kept.
 return function()
     local SIZES = { [0] = 0.7, [1] = 0.85, [2] = 1 }
     local size = 1

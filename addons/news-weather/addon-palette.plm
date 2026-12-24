@@ -1,4 +1,4 @@
-//  Vitreus's colours as the add-on has them: three numbers each, which Vitreus sets on the add-on's scene as the `pal_*` facts it declares (addon.plm). A palette change is a change of facts, so the scene does not reload. Copied with the template: leave it as it is.
+//  Sidr's colours as the add-on has them: three numbers each, which Sidr sets on the add-on's scene as the `pal_*` facts it declares (addon.plm). A palette change is a change of facts, so the scene does not reload. Copied with the template: leave it as it is.
 
 library Palette {
     let ink    = rgb(pal_ink_r, pal_ink_g, pal_ink_b)

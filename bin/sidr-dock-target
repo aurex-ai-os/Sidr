@@ -5,7 +5,7 @@ set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 
 MON_ARG="${1:-}"
-get_fact() { pleamar --say vitreus "get $1" 2>/dev/null | tr -d '"\r\n[:space:]' || true; }
+get_fact() { pleamar --say sidr "get $1" 2>/dev/null | tr -d '"\r\n[:space:]' || true; }
 
 # Resolve target monitor geometry in global Hyprland coords (pleamar surface is full monitor from 0,0)
 mon_json="$(hyprctl monitors -j 2>/dev/null || echo '[]')"
@@ -18,7 +18,7 @@ $(printf '%s' "$mon_json" | jq -r --arg name "$MON_ARG" '
 EOF
 
 # Query live dock coordinates (per-screen facts cdk_cx.<idx>/cdk_cy.<idx>) and mirror flags
-# Matches vitreus.plm:
+# Matches sidr.plm:
 #   rt = (bar_frame and bar_anchor == right) ? 1 : 0
 #   bt = (bar_frame and bar_anchor == bottom) ? 1 : 0
 #   rcx = rt ? (screen.width - cx) : cx

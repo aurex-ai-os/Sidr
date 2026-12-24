@@ -1,6 +1,6 @@
 -- The panels opened from a key (the launcher, Settings, the desk) open on the monitor that has the focus. A press on the bar or on a notch
 -- already says which copy of the scene it came from (`panel_scr = screen.index`); a key bind does not, so the panel came out wherever the
--- last one had been. The scene's own rules for these events are gone (vitreus.plm): here the focused monitor is asked of Hyprland first.
+-- last one had been. The scene's own rules for these events are gone (sidr.plm): here the focused monitor is asked of Hyprland first.
 -- Which copy is on which monitor is learnt from the scene itself (`describe` says each copy's size), and matched by size; where two monitors
 -- are the same size, Hyprland's order of monitors is what the copies follow when they are made. It is asked at each press (about 30 ms):
 -- which copies are open changes without any monitor changing (the bar moved to another monitor, the others' copies closed or opened).
@@ -22,10 +22,10 @@ return function()
     local function learn(done)
         local sig = signature()
         if copies ~= nil and seen_sig == sig then return done() end
-        run("pleamar", { "--say", "vitreus", "describe" }, function(out)
+        run("pleamar", { "--say", "sidr", "describe" }, function(out)
             local list = {}
             -- Each open copy's header: "main (screen N) · panel W×H". The first copy says no "(screen 0)" when the bar was started with its monitors by
-            -- name (`--screen`, bin/vitreus-keep since #67): a header with no number is copy 0.
+            -- name (`--screen`, bin/sidr-keep since #67): a header with no number is copy 0.
             for line in (out or ""):gmatch("[^\n]+") do
                 if line:match("^main[ ·]") then
                     local w, h = line:match("(%d+)×(%d+)")
@@ -257,5 +257,5 @@ return function()
             if v and snd_hook and snd_hook.chime then snd_hook.chime() end   -- set from the logic, so the fact handler does not hear it
         end)
     end)
-    return toggle_here      -- for the others opened from a key on the focused monitor (the wallpaper picker, in vitreus.luau)
+    return toggle_here      -- for the others opened from a key on the focused monitor (the wallpaper picker, in sidr.luau)
 end

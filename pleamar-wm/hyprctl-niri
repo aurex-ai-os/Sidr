@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""hyprctl for niri: `hyprctl [-j] monitors | activewindow | clients | workspaces | dispatch ... | eval hl.monitor(...)`, answered from `niri msg --json` in Hyprland's words (the ones Vitreus reads:
+"""hyprctl for niri: `hyprctl [-j] monitors | activewindow | clients | workspaces | dispatch ... | eval hl.monitor(...)`, answered from `niri msg --json` in Hyprland's words (the ones Sidr reads:
 monitors with name, id, size, scale, transform, focused; the focused window; the windows as Hyprland's text lists them; the workspaces; and the dispatchers that focus, close and move a window). Anything else
 fails (exit 1), which is what a program asking hyprctl has to be ready for on a desktop that is not Hyprland. Reached through pleamar-wm/hyprctl."""
 import json, os, re, subprocess, sys
@@ -55,10 +55,10 @@ def windows():
     return out
 
 def niri_numbers():
-    """(gap, struts) as niri has them: `gaps` from config.kdl, the struts as the last block says (the shell's vitreus.kdl is included after it)."""
+    """(gap, struts) as niri has them: `gaps` from config.kdl, the struts as the last block says (the shell's sidr.kdl is included after it)."""
     gap, struts = 16.0, {"left": 0.0, "right": 0.0, "top": 0.0, "bottom": 0.0}
     base = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "niri")
-    for name in ("config.kdl", "vitreus.kdl"):
+    for name in ("config.kdl", "sidr.kdl"):
         try:
             with open(os.path.join(base, name)) as f:
                 text = re.sub(r"//[^\n]*", "", f.read())
@@ -125,7 +125,7 @@ def workspaces():
              "active": bool(w.get("is_active")), "focused": bool(w.get("is_focused"))} for w in wss]
 
 def dispatch(arg):
-    """The few dispatchers Vitreus sends, in Hyprland's Lua words, as niri's actions."""
+    """The few dispatchers Sidr sends, in Hyprland's Lua words, as niri's actions."""
     def act(*a):
         sys.exit(subprocess.run(["niri", "msg", "action", *a], capture_output=True, timeout=5).returncode)
     m = re.search(r'hl\.dsp\.focus\(\{\s*window\s*=\s*"address:0x([0-9a-fA-F]+)"', arg)

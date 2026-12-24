@@ -1,6 +1,6 @@
-# Home Assistant for Vitreus
+# Home Assistant for Sidr
 
-A [Vitreus](https://github.com/natepayn3/Vitreus) add-on that brings your Home Assistant home into the shell: lights, switches, an Apple TV, DLNA speakers and a 3D printer, grouped by room, in a panel made of Vitreus's own glass.
+A [Sidr](https://github.com/natepayn3/Sidr) add-on that brings your Home Assistant home into the shell: lights, switches, an Apple TV, DLNA speakers and a 3D printer, grouped by room, in a panel made of Sidr's own glass.
 
 It speaks English by default and ships with a Spanish translation already installed (see [Languages](#languages)).
 
@@ -33,25 +33,25 @@ It speaks English by default and ships with a Spanish translation already instal
 - **3D printer.** A card shows the print's cover or the live camera, its progress and times, and Pause / Resume / Stop buttons.
 - **Settings menu.** The gear opens a settings page where you set everything from the panel itself, with no JSON needed. Your entities are suggested as you type.
 - **Edit mode.** You can resize tiles in half columns, down to icon-only tiles, and drag them to rearrange.
-- **Desktop widgets.** A card on the desktop for each entity you pick, placed and resized in Vitreus's desktop editor like its own widgets.
-- **Native look.** It uses Vitreus's palette, theme, pencil icons, switches and sliders, and follows the shell when its theme changes.
+- **Desktop widgets.** A card on the desktop for each entity you pick, placed and resized in Sidr's desktop editor like its own widgets.
+- **Native look.** It uses Sidr's palette, theme, pencil icons, switches and sliders, and follows the shell when its theme changes.
 - **Demo mode** until a token is set, so you can try the panel before connecting it.
 - **Translatable.** Every text lives in a JSON file. English and Spanish are included, and adding a language is just one more file.
 
 ## Install and update
 
-You need a Vitreus with add-on support, and `curl`.
+You need a Sidr with add-on support, and `curl`.
 
 ```sh
-git clone https://github.com/datingesp-hash/HomeAssistant-Vitreus-Addon ~/.config/pleamar/vitreus-addons/homeassistant
+git clone https://github.com/datingesp-hash/HomeAssistant-Sidr-Addon ~/.config/pleamar/sidr-addons/homeassistant
 ```
 
-Then turn it on in Vitreus under **Settings > Add-ons**.
+Then turn it on in Sidr under **Settings > Add-ons**.
 
-To update, pull and restart Vitreus:
+To update, pull and restart Sidr:
 
 ```sh
-git -C ~/.config/pleamar/vitreus-addons/homeassistant pull
+git -C ~/.config/pleamar/sidr-addons/homeassistant pull
 ```
 
 ## Setting it up
@@ -77,7 +77,7 @@ Click the **gear** to open the settings. It has two tabs.
 - A Bambu Lab printer is detected automatically, and all its entities are filled in for you.
 - A room has a name and optional temperature and humidity sensors. Rooms can be moved up or down, or deleted.
 
-Fields are typed through Vitreus's own text field. Hover a field, then click it to type. Each change is saved right away: press Enter, move to another field, or flip a switch.
+Fields are typed through Sidr's own text field. Hover a field, then click it to type. Each change is saved right away: press Enter, move to another field, or flip a switch.
 
 ![Settings, the entity list, and an entity being edited](docs/img/settings.png)
 
@@ -85,7 +85,7 @@ Fields are typed through Vitreus's own text field. Hover a field, then click it 
 
 Everything is stored in `~/.local/share/pleamar/homeassistant/config.json`. On first run the add-on writes it with an example, the same as [`config.example.json`](config.example.json). The settings menu writes this file in a fixed order and keeps its notes, so you can still edit it by hand.
 
-**Open config.json in the editor**, at the bottom of the settings, opens the file through Vitreus's `vitreus-edit`. That uses `$VISUAL`, `$EDITOR` or your desktop's text editor. If no editor is found, the panel says so and copies the file's path. The panel reloads as soon as the file is saved.
+**Open config.json in the editor**, at the bottom of the settings, opens the file through Sidr's `sidr-edit`. That uses `$VISUAL`, `$EDITOR` or your desktop's text editor. If no editor is found, the panel says so and copies the file's path. The panel reloads as soon as the file is saved.
 
 See the [config.json reference](#configjson-reference) for every key.
 
@@ -116,7 +116,7 @@ The new order is saved to `config.json`, and sizes to `layout.json` beside it.
 
 ### On the desktop
 
-The add-on also has **desktop widgets**: a glass card on the desktop for each entity you choose, which behaves like Vitreus's own widgets (the clock, the system monitor). They need a Vitreus whose desktop editor lists add-on widgets.
+The add-on also has **desktop widgets**: a glass card on the desktop for each entity you choose, which behaves like Sidr's own widgets (the clock, the system monitor). They need a Sidr whose desktop editor lists add-on widgets.
 
 1. Right-click the bare wallpaper to open the **desktop editor**. Home Assistant has a tile on its shelf: click it and a list of your entities opens over the shelf.
 2. **Tick an entity** to put a card for it on the desktop; tick it again, or press the card's cross, to take it off. Up to eight cards.
@@ -137,7 +137,7 @@ Drag the add-ons piece onto the bar (**Settings > Bar > Island layout**), and th
 
 ```lua
 hl.unbind("SUPER + H")
-hl.bind("SUPER + H", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say vitreus \"emit ax_toggle\""))
+hl.bind("SUPER + H", hl.dsp.exec_cmd("PATH=\"$HOME/.local/bin:$PATH\" pleamar --say sidr \"emit ax_toggle\""))
 ```
 
 ## Two buttons on a right click
@@ -306,7 +306,7 @@ The example uses the [Bambu Lab integration](https://github.com/greghesp/ha-bamb
 
 ## Icons
 
-Every icon in the panel is drawn in Vitreus's pencil style, and it sketches itself when hovered or lit. You can pick an icon from the settings menu, or set `icon` by hand. There are three kinds:
+Every icon in the panel is drawn in Sidr's pencil style, and it sketches itself when hovered or lit. You can pick an icon from the settings menu, or set `icon` by hand. There are three kinds:
 
 1. **Pencil icons**, by name:
    - `lightbulb`, `floor_lamp`, `power`, `bedtime`, `mode_fan`, `tv`, `power_outlet`, `door_front`, `home`, and a few close names.
@@ -402,9 +402,9 @@ This keeps the token from other users of the machine. Programs running as you ca
 ## Notes
 
 - Up to 12 rooms and 32 tiles.
-- With two monitors of the same size, the panel opens on the one Vitreus opened it from.
-- The repository's lint workflow runs Vitreus's add-on checks (`vitreus-sync-addons lint`) on every push.
+- With two monitors of the same size, the panel opens on the one Sidr opened it from.
+- The repository's lint workflow runs Sidr's add-on checks (`sidr-sync-addons lint`) on every push.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). `addon-palette.plm`, `addon-theme.plm` and `addon-pencil.plm` come from Vitreus's add-on template (MIT, © natepayn3).
+MIT, see [LICENSE](LICENSE). `addon-palette.plm`, `addon-theme.plm` and `addon-pencil.plm` come from Sidr's add-on template (MIT, © natepayn3).

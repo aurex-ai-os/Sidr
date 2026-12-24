@@ -1,8 +1,8 @@
 #!/bin/sh
 # Puts «pleamar-wm» in the login screen (SDDM, GDM). It needs root, so run it with sudo:
 #
-#   sudo sh ~/.config/pleamar/shells/vitreus/pleamar-wm/install-session.sh            install
-#   sudo sh ~/.config/pleamar/shells/vitreus/pleamar-wm/install-session.sh --remove   take it away again
+#   sudo sh ~/.config/pleamar/shells/sidr/pleamar-wm/install-session.sh            install
+#   sudo sh ~/.config/pleamar/shells/sidr/pleamar-wm/install-session.sh --remove   take it away again
 #
 # It does what `pleamar-update --session` does for the login screen, and nothing else: that one also updates and rebuilds pleamar from git,
 # which this does not. Three files, then. The session entry (/usr/share/wayland-sessions), the program the login screen starts
@@ -25,7 +25,7 @@ done
 [ -x "$home/.local/bin/pleamar-session" ] || { echo "not there: $home/.local/bin/pleamar-session"; exit 1; }
 cat > /usr/local/bin/pleamar-wm-session << 'WRAP'
 #!/bin/sh
-# pleamar-wm as the login screen starts it (see Vitreus's pleamar-wm/install-session.sh).
+# pleamar-wm as the login screen starts it (see Sidr's pleamar-wm/install-session.sh).
 export XDG_CURRENT_DESKTOP=pleamar XDG_SESSION_DESKTOP=pleamar XDG_SESSION_TYPE=wayland PLEAMAR_WM_EXPORT=1
 export PATH="$HOME/.local/bin:$PATH"
 exec "$HOME/.local/bin/pleamar-session" "$@"

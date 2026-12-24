@@ -1,5 +1,5 @@
 part Addons {
-        //  The Add-ons page: a card for each folder in ~/.config/pleamar/vitreus-addons (logic/addons.luau; the model is addons/_template/). The card carries what the
+        //  The Add-ons page: a card for each folder in ~/.config/pleamar/sidr-addons (logic/addons.luau; the model is addons/_template/). The card carries what the
         //  add-on's own addon.toml says (its name as the title, its description under it, then who wrote it and its version) and its own switch, which starts or stops
         //  its scene. The page scrolls like Widgets.
         group {

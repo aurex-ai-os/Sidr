@@ -93,7 +93,7 @@ elif is_minimized(target):
         (
             p for p in (
                 os.path.expanduser("~/.local/bin/restore-minimized.sh"),
-                os.path.expanduser("~/.config/pleamar/shells/vitreus/bin/restore-minimized.sh"),
+                os.path.expanduser("~/.config/pleamar/shells/sidr/bin/restore-minimized.sh"),
                 os.path.expanduser("~/.config/hypr/scripts/restore-minimized.sh"),
             )
             if os.path.isfile(p) and os.access(p, os.X_OK)

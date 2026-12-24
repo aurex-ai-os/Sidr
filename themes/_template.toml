@@ -1,17 +1,17 @@
-# ── A Vitreus theme ──────────────────────────────────────────────────────────────────────
-# Copy this file to  ~/.config/pleamar/vitreus-themes/<anything>.toml  and change it.
+# ── A Sidr theme ──────────────────────────────────────────────────────────────────────
+# Copy this file to  ~/.config/pleamar/sidr-themes/<anything>.toml  and change it.
 # It appears as a card on Settings > Theme (open the page again if it was already open);
 # a file here that starts with "_" is ignored, and so is this one where it stands.
 #
 # A theme is colours, a typeface and the roundness of the window corners. It wears one of
-# Vitreus's eight shapes (`base`); it cannot add shapes of its own.
+# Sidr's eight shapes (`base`); it cannot add shapes of its own.
 #
 # The colours reach the whole shell: the bar, its panels and drawers, notifications, the
 # dashboard, Files, the workspace overview, the lock screen, the desktop widgets and the
 # add-ons; and, under pleamar-wm, the windows' title bars and buttons, their menus, the dock
 # and its overview. The typeface and the corners reach all of them too.
 #
-# Colours are "#rrggbb" (or "#rgb"). Leave a colour out and it takes Vitreus's stock one.
+# Colours are "#rrggbb" (or "#rgb"). Leave a colour out and it takes Sidr's stock one.
 # A mistake in this file is shown in a line under the cards and the card is left out; the
 # other themes are not affected.
 
@@ -28,7 +28,7 @@ tagline = "Mine"
 #   "doodle"  a sketchbook: hand-inked outlines with a solid shadow, sticky-note pastels
 #   "paper"   taped-down sheets of paper written on in pencil
 #   "proxy"   a combat HUD: slanted plates, hazard stripes, round ability buttons
-# Each of Vitreus's own themes (in the shell's themes folder) is one of these, a good start
+# Each of Sidr's own themes (in the shell's themes folder) is one of these, a good start
 # to copy instead. Anything else is read as "glass".
 base = "glass"
 

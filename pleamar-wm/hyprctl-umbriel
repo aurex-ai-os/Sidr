@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""hyprctl for Umbriel: `hyprctl [-j] monitors`, answered from `umbriel subscribe outputs` in Hyprland's words (the ones Vitreus reads:
+"""hyprctl for Umbriel: `hyprctl [-j] monitors`, answered from `umbriel subscribe outputs` in Hyprland's words (the ones Sidr reads:
 name, id, size, scale, transform, position and focus, and the workspace active on each). Anything else fails (exit 1), which is what a
 program asking hyprctl has to be ready for on a desktop that is not Hyprland; so does a compositor that does not answer, rather than an
 empty monitor list that would look like an answer. Reached through pleamar-wm/hyprctl.
 
-Vitreus learns how many monitors there are, and where, this way: `logic/bar_monitors.luau` keeps one copy of the bar per monitor and
+Sidr learns how many monitors there are, and where, this way: `logic/bar_monitors.luau` keeps one copy of the bar per monitor and
 `m[NAME]` gaps under Hyprland, and every desktop widget places itself by it. With no answer, the bar stayed at one copy and only the
 monitor its first name landed on had one."""
 import json, os, select, subprocess, sys, time

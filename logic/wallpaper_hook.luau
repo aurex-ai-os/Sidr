@@ -1,7 +1,7 @@
--- The wallpaper hook: an add-on with `[wallpaper] frames = true` in its addon.toml is asked for the picture awww shows whenever Vitreus sets a
+-- The wallpaper hook: an add-on with `[wallpaper] frames = true` in its addon.toml is asked for the picture awww shows whenever Sidr sets a
 -- wallpaper (a pick, Random, the slideshow, the picker; not a card's quick try). It answers with a picture it made (a frame, an effect) or the
 -- one it was given. While it works the old wallpaper stays; after 30 s with neither an answer nor `wph_busy`, or with the add-on gone, the
--- plain one is shown. `wph.rec` (vitreus.luau) keeps the picture it made and the wallpaper it came from: Iris and the page read the wallpaper.
+-- plain one is shown. `wph.rec` (sidr.luau) keeps the picture it made and the wallpaper it came from: Iris and the page read the wallpaper.
 --   shell -> add-on:  text wph_path, text wph_src, emit wph_frame <n>;  text wph_cur (on change, and every 10 s)
 --   add-on -> shell:  text wph_out + emit wph_done <n>;  emit wph_busy <n>;  emit wph_again
 return function(wp_apply, wp_cur)

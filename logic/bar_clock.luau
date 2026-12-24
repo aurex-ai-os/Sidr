@@ -1,8 +1,8 @@
 -- Settings > Bar > "24-hour clock": the bar's clock reads 23:05 instead of 11:05 pm. The writing of the clock is in
--- vitreus.luau (`bar_clk_paint`, from the `clock` service); this keeps the choice in bar-clock.json (as the bar's other
+-- sidr.luau (`bar_clk_paint`, from the `clock` service); this keeps the choice in bar-clock.json (as the bar's other
 -- settings do) and repaints the clock the moment it changes, instead of waiting for the next minute of the service.
 -- `bar_clk_paint` is called with nothing: a module reads a global table as it was when the module was made (CLAUDE.md),
--- so the payload must be read inside that function, in vitreus.luau, where the table is the live one. Only the write
+-- so the payload must be read inside that function, in sidr.luau, where the table is the live one. Only the write
 -- below (`bar_clk.c24`) reaches the real table, as `fact` and `text` do.
 return function()
     local c24 = false

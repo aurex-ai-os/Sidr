@@ -4,7 +4,7 @@ import "../palette.plm"
 //  RecFrame: the frame around a region being recorded (Controls > Record > Region). slurp's own box is gone once the region is picked, so this
 //  draws one while the recording runs. It sits just OUTSIDE the region (`gap`), so the recording never shows it. Its only zones are its three buttons
 //  (stop, pause, and, while paused, the grip that carries the region): every other press goes through to the windows under it. The logic gives it the region (in
-//  this surface's plane) and quits it when the recording ends; pausing and moving are bin/vitreus-rec's, which records in pieces.
+//  this surface's plane) and quits it when the recording ends; pausing and moving are bin/sidr-rec's, which records in pieces.
 scene RecFrame {
     surface { size: full, full; anchor: top_left; margin: 0; level: overlay; keyboard: none }
     permissions { run: "sh", "pleamar" }
@@ -22,7 +22,7 @@ scene RecFrame {
     fact gx = 0            // where the region was when the grip was pressed
     fact gy = 0
     fact carrying = false
-    event stop ->          // the logic ends the recording (vitreus-rec stop)
+    event stop ->          // the logic ends the recording (sidr-rec stop)
     event pause_toggle ->  // pauses it, or goes on
     event moved ->         // the region was carried to rx, ry (only while paused): the next piece is recorded there
 
@@ -60,7 +60,7 @@ scene RecFrame {
         ellipse { at: c0 + 40, cy; radius: 15; color: #15181c; opacity: 82% + 10% * pauseb.hover }
         ellipse { at: c0 + 80, cy; radius: 15; color: #15181c; opacity: (82% + 10% * max(grip.hover, if(carrying, 1, 0))) * pz }
 
-        //  Stop: the bar's (BarRec in vitreus.plm) drawn bigger (`u`). It is the frame's mark of recording too: its pulse is the light, still while paused.
+        //  Stop: the bar's (BarRec in sidr.plm) drawn bigger (`u`). It is the frame's mark of recording too: its pulse is the light, still while paused.
         ellipse { at: c0, cy; radius: (6 + 7 * wave) * u; stroke: 1.3 * u; color: #ef4444; opacity: 55% * (1 - wave) * (1 - stopb.hover) * (1 - pz) }
         body {
             color: #ef4444

@@ -15,7 +15,7 @@ end)
 -- The field (see the scene): the shell takes the keys for it. Where it is, from the top left of the content: 0 in from the left, 246 down, 36 tall, and 0 in from the
 -- right edge (so it follows the panel's width). Told again each time the panel comes out: the shell forgets it when the panel shuts.
 local function say_shell(cmds)
-    local args = { "--say", "vitreus" }
+    local args = { "--say", "sidr" }
     for _, c in ipairs(cmds) do args[#args + 1] = c end
     run("pleamar", args, function() end)
 end

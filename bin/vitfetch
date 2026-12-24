@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""vitfetch: the Vitreus fetch. A pixel-art picture with the system's details written over its top-right corner,
-in the shell's own colours (the palette Vitreus keeps in palette.json, so it follows the wallpaper).
+"""vitfetch: the Sidr fetch. A pixel-art picture with the system's details written over its top-right corner,
+in the shell's own colours (the palette Sidr keeps in palette.json, so it follows the wallpaper).
 
     vitfetch                 show it
     vitfetch --from IMAGE    make your own picture from IMAGE (any size; it is turned into 160-pixel-wide pixel art)
-    vitfetch --reset         back to the picture Vitreus ships
+    vitfetch --reset         back to the picture Sidr ships
 
 The picture needs a terminal that shows images (Ghostty, kitty); anywhere else it runs plain fastfetch.
 Your own picture is kept in ~/.config/vitfetch/sprite.png; without one it is terminal/vitfetch.png in the shell.
@@ -13,11 +13,11 @@ import base64, fcntl, json, math, os, re, shutil, struct, subprocess, sys, termi
 
 HOME = os.path.expanduser("~")
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-DATA = os.path.join(os.environ.get("XDG_DATA_HOME", f"{HOME}/.local/share"), "pleamar/vitreus")
+DATA = os.path.join(os.environ.get("XDG_DATA_HOME", f"{HOME}/.local/share"), "pleamar/sidr")
 MINE = os.path.join(os.environ.get("XDG_CONFIG_HOME", f"{HOME}/.config"), "vitfetch/sprite.png")
 STOCK_PIC = os.path.join(REPO, "terminal/vitfetch.png")
 
-# Glass's stock colours, for when Vitreus has not written a palette yet
+# Glass's stock colours, for when Sidr has not written a palette yet
 pal = {"ink": "#f5f7f5", "mint": "#9ed6bd", "minthi": "#d8f3e7", "deep": "#161a1f"}
 try:
     with open(os.path.join(DATA, "palette.json")) as f:
@@ -78,7 +78,7 @@ def info_lines():
     m = re.match(r"(v[\d.]+)(?:-(\d+)-g\w+)?", run("git", "-C", REPO, "describe", "--tags"))
     ver = (m.group(1) + (f" +{m.group(2)}" if m.group(2) else "")) if m else "dev"
     mods = [
-        {"type": "custom", "key": "vitreus", "format": ver},
+        {"type": "custom", "key": "sidr", "format": ver},
         {"type": "wm", "key": "wm", "format": "{pretty-name} {version}"},
         {"type": "kernel", "key": "kernel", "format": "{release}"},
         {"type": "cpu", "key": "cpu", "format": "{name} ×{cores-logical}"},
@@ -172,7 +172,7 @@ if __name__ == "__main__":
     elif args[:1] == ["--reset"]:
         if os.path.exists(MINE):
             os.remove(MINE)
-        print("vitfetch: back to the picture Vitreus ships")
+        print("vitfetch: back to the picture Sidr ships")
     elif args[:1] in (["-h"], ["--help"]):
         print(__doc__.strip())
     elif not sys.stdout.isatty() or not (os.environ.get("TERM") in ("xterm-ghostty", "xterm-kitty")

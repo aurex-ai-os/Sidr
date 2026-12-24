@@ -1,5 +1,5 @@
 language 0.1
-// vitreus-fonts: lean   (it draws only in "Space Grotesk": bin/vitreus-keep starts it without the system's other fonts, see bin/vitreus-fonts)
+// sidr-fonts: lean   (it draws only in "Space Grotesk": bin/sidr-keep starts it without the system's other fonts, see bin/sidr-fonts)
 import "../palette-live.plm"
 import "clockface.plm"
 import "clockface_styled.plm"
@@ -23,9 +23,9 @@ scene DesktopClock {
     //  full-screen copy on every monitor (~27 MB on the card each, drawing nothing but on one of them). See widget_place.luau.
     surface { size: 1, 1; anchor: top_left; margin: 0; level: background; screens: each max 4; reserve: -1; keyboard: none }
 
-    permissions { services: "clock", "files", "files.write"; run: "pleamar", "hyprctl", "socat", "printenv", "vitreus-btnwait", "vitreus-watch" }
+    permissions { services: "clock", "files", "files.write"; run: "pleamar", "hyprctl", "socat", "printenv", "sidr-btnwait", "sidr-watch" }
 
-    //  The shell's colours as facts (palette-live.plm reads them): Vitreus sets them when the palette changes (`push_pal` in vitreus.luau), so the theme
+    //  The shell's colours as facts (palette-live.plm reads them): Sidr sets them when the palette changes (`push_pal` in sidr.luau), so the theme
     //  changes the colour at once, not after a reload of this scene as the imported palette.plm did.
     fact pal_ink_r = 0.9608   // #f5f7f5
     fact pal_ink_g = 0.9686
@@ -93,7 +93,7 @@ scene DesktopClock {
     fact sm3 = false
     fact hk = 0            // which of them is the widget's own monitor
     //  Carried: the compositor lets go of a drag as the pointer goes on to another monitor. When it ends by an edge (`edge`) with the button still down
-    //  (bin/vitreus-btnwait says so to the logic), the widget goes on following the pointer (`carry`: the logic gives where it is, `pnx`, `pny`, from
+    //  (bin/sidr-btnwait says so to the logic), the widget goes on following the pointer (`carry`: the logic gives where it is, `pnx`, `pny`, from
     //  Hyprland), and when the button comes up the logic says `drop`: it stays in the cell it is in, on that monitor.
     fact carry = false
     fact drop = false
@@ -133,7 +133,7 @@ scene DesktopClock {
     text ck_dts = "16 November"
     text ck_dtl = "November 16, 2026"
     fact px = 100          // the size: a digit's height in pixels (50 to 190)
-    //  The weather, for Day: the shell's (Vitreus fetches it), asked of it now and then by the logic. `wx_on` once there is some.
+    //  The weather, for Day: the shell's (Sidr fetches it), asked of it now and then by the logic. `wx_on` once there is some.
     fact wx_on = false
     fact wx_kind = 2       // 0 clear, 1 partly cloudy, 2 cloud, 3 fog, 4 rain, 5 snow, 6 storm
     text wx_temp = ""
@@ -151,10 +151,10 @@ scene DesktopClock {
 
     prop sh = 0 ~calm
     follow sh = if(shown, 1, 0)
-    fact obs = false        // Vitreus has its glass off: the digits are flat obsidian (Vitreus says so with `fact obs true`)
+    fact obs = false        // Sidr has its glass off: the digits are flat obsidian (Sidr says so with `fact obs true`)
     prop ob = 0 ~calm
     follow ob = if(obs or look == 1 or look == 2 or look == 4 or look == 5 or look == 6 or look == 7, 1, 0)
-    fact look = 0           // the shell's theme (Vitreus says so): 0 Glass, 1 Retro, 2 UwU, 3 Cyber; the last three draw the digits as plastic, like the bar (outline, hard shadow)
+    fact look = 0           // the shell's theme (Sidr says so): 0 Glass, 1 Retro, 2 UwU, 3 Cyber; the last three draw the digits as plastic, like the bar (outline, hard shadow)
     prop pl = 0 ~calm
     follow pl = if(look == 1 or look == 2 or look == 4 or look == 5 or look == 6 or look == 7, 1, 0)
     prop dd = 0 ~calm
@@ -182,7 +182,7 @@ scene DesktopClock {
     //  The desktop is a grid of 16 columns and 9 rows, inside a 40 px margin; the settings put a widget on it by the cell of its top left corner (`gx`, `gy`) and it
     //  takes as many cells as it needs (`cfw`, `cfh`, which Settings > Widgets asks for). Against an edge of the grid it sits against that edge, between them it is centred in its cells.
     //  `gx` and `gy` below 0 are an older settings file: it is put where `where` says (one of the nine places, which is what the cells are made of).
-    //  The room the bar's frame takes round the screen (Vitreus tells it: `room_*`, in pixels, 0 when the bar is not a frame), which the grid stays out of, so a widget cannot be put under the bar.
+    //  The room the bar's frame takes round the screen (Sidr tells it: `room_*`, in pixels, 0 when the bar is not a frame), which the grid stays out of, so a widget cannot be put under the bar.
     fact room_t = 0
     fact room_r = 0
     fact room_b = 0
@@ -208,7 +208,7 @@ scene DesktopClock {
     prop erx = 0 ~quick
     prop ery = 0 ~quick
     follow erx = if(gx < 0, ex0, gx)      // (`ex` clamps it to what fits)
-    //  Settings > Theme > Pin widgets: while a theme puts the widgets back (`glide`, said by Vitreus), what is drawn slides to its new cell on a slower
+    //  Settings > Theme > Pin widgets: while a theme puts the widgets back (`glide`, said by Sidr), what is drawn slides to its new cell on a slower
     //  spring instead of jumping to it.
     fact glide = false
     prop glp = 0 ~0ms                    // (at once: the slower spring is already where the widget is, so taking it over shows nothing)

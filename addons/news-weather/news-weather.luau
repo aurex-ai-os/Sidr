@@ -1,7 +1,7 @@
--- The News & Weather add-on's logic. News: settings (news.json), `vitreus-feedfetch` every so often, what was read (news-state.json) and the feed manager. Weather: an
+-- The News & Weather add-on's logic. News: settings (news.json), `sidr-feedfetch` every so often, what was read (news-state.json) and the feed manager. Weather: an
 -- Open-Meteo forecast fetched with `curl` (current conditions, 48 hours, 16 days), saved places by their coordinates (weather.json). Both are kept in this scene's own
 -- data folder (~/.local/share/pleamar/news-weather), which the files service reads and writes by name.
--- Based on jaslrobinson's news drawer (Vitreus issue #22): news.luau and weather_plus.luau there, moved off the shell's own code and onto the add-on system. Differences:
+-- Based on jaslrobinson's news drawer (Sidr issue #22): news.luau and weather_plus.luau there, moved off the shell's own code and onto the add-on system. Differences:
 -- feeds and places are typed in fields the shell takes the keys for (Ctrl+V pastes there), and the manager narrows the popular feeds as a feed is typed.
 --
 -- news.json: feeds { "name": "XDA", "url": "https://…/feed/" } (RSS or Atom; a feed may carry its own "block"), block (words that keep an item out: its title, address or
@@ -142,10 +142,10 @@ local function fetch_now()
     fetching = true
     fact.news_loading = true
     load_cfg()
-    run("vitreus-feedfetch", { DATA .. "/news.json", DATA .. "/news" }, function(out, code)
+    run("sidr-feedfetch", { DATA .. "/news.json", DATA .. "/news" }, function(out, code)
         fetching = false
         fact.news_loading = false
-        if code ~= 0 or not out then last_err = "The fetcher did not run (vitreus-feedfetch has to be in ~/.local/bin: run Vitreus's install.sh)." publish() after(60000, fetch_now) return end
+        if code ~= 0 or not out then last_err = "The fetcher did not run (sidr-feedfetch has to be in ~/.local/bin: run Sidr's install.sh)." publish() after(60000, fetch_now) return end
         local ok, d = pcall(json.decode, out)
         if not ok or type(d) ~= "table" then last_err = "The fetcher's answer could not be read." publish() after(60000, fetch_now) return end
         feed_names = {}
@@ -210,7 +210,7 @@ end)
 -- ── the feed manager (the tab's gear) ──
 local directory = {}
 local function load_directory()
-    run("vitreus-feedfetch", { "--directory" }, function(out, code)
+    run("sidr-feedfetch", { "--directory" }, function(out, code)
         if code ~= 0 or not out then return end
         local ok, d = pcall(json.decode, out)
         if ok and type(d) == "table" and type(d.list) == "table" then directory = d.list publish_dir() end
@@ -241,7 +241,7 @@ local U = 1.1
 local field = nil              -- "feed", "place" or nil: which one is shown
 local last_q = nil             -- the writing last acted on
 local function say_shell(cmds)
-    local args = { "--say", "vitreus" }
+    local args = { "--say", "sidr" }
     for _, c in ipairs(cmds) do args[#args + 1] = c end
     run("pleamar", args, function() end)
 end
@@ -324,7 +324,7 @@ local function resolve_and_add(q)
     resolving = true
     fact.news_mng_busy = true
     say("checking…")
-    run("vitreus-feedfetch", { "--resolve", q }, function(out, code)
+    run("sidr-feedfetch", { "--resolve", q }, function(out, code)
         resolving = false
         fact.news_mng_busy = false
         local ok, d = pcall(json.decode, out or "")
@@ -568,7 +568,7 @@ function refresh_weather()
     if wcfg.sel then wx_forecast(wcfg.sel) return end
     if follow_loc then wx_forecast(follow_loc) return end
     -- Follow me: the place the shell is set to (weather-config.json, next to this folder) or, with none set, where the IP says
-    run("cat", { DATA:gsub("/[^/]+$", "") .. "/vitreus/weather-config.json" }, function(out, code)
+    run("cat", { DATA:gsub("/[^/]+$", "") .. "/sidr/weather-config.json" }, function(out, code)
         local ok, sc = pcall(json.decode, out or "")
         local loc = (code == 0 and ok and type(sc) == "table" and type(sc.location) == "string") and trim(sc.location) or ""
         local url = loc ~= "" and ("https://geocoding-api.open-meteo.com/v1/search?name=" .. urlenc(loc) .. "&count=1&format=json") or "https://ipwho.is/"

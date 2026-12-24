@@ -4,12 +4,12 @@
 -- plugged in**: a desk of three gets three copies, a desk of one pays for one. Growing is at once, because a monitor without a copy
 -- shows nothing at all, not even the frame; shrinking waits for the next start, so unplugging does not restart the bar.
 -- **Each copy is given its monitor by name** (`--screen A,B`: copy K to the K-th name), from the list this leaves in bar-screens in the
--- data folder, which bin/vitreus-keep passes on every start. Left to pleamar, copy K went to the K-th monitor in the order the compositor
+-- data folder, which bin/sidr-keep passes on every start. Left to pleamar, copy K went to the K-th monitor in the order the compositor
 -- announced them, and a monitor switched off and on again is announced last: the bar's copy landed on another monitor and was closed
 -- there, and the bar was gone until the next login (issue #67). By name, a chosen monitor that goes away keeps its copy waiting, and
 -- the bar is back on it as soon as it is, without a restart.
 -- The copies of the monitors that are not chosen are closed: each copy knows its monitor by name (`screen.K.name`), and this says
--- which of them are chosen (`bar_c0` to `bar_c3`), so choosing takes effect at once. A vitreus.plm from before, whose `screens:` names
+-- which of them are chosen (`bar_c0` to `bar_c3`), so choosing takes effect at once. A sidr.plm from before, whose `screens:` names
 -- one monitor, is moved over once: that line is rewritten and the bar started again, from a command left running on its own (`setsid`)
 -- that asks this one to quit and then opens the scene afresh. What was chosen is kept in bar.json (a list of names; from before, one
 -- name or "all"); a chosen monitor that is not plugged in is left out until it is back, and with none of them plugged in the bar
@@ -23,7 +23,7 @@ return function(with_dirs)
                                      -- `rate:` clause is honoured, so there is one value to choose besides "Screen"
     local B = { pref = nil, file = nil, mons = {}, busy = false, awake = false, others = false, may_shrink = true, fit = nil }
     -- How many copies to pay for. Pleamar stopped capping a scene at 65 536 properties on 2026-11-09 (they are named with 32 bits
-    -- now: `tests/many-properties.plm` loads 71 681), so this is Vitreus's own guard for memory and reading time, not the engine's
+    -- now: `tests/many-properties.plm` loads 71 681), so this is Sidr's own guard for memory and reading time, not the engine's
     -- ceiling. Every copy holds all of the scene's own, so N copies cost N times it (`prop`/`fact` aside): this shell is ~32 000
     -- a copy, so 100 000 buys three copies and the fourth is the page's (`each max 4`). Below it the bar shows on as many
     -- monitors as it can and says so (`bar_msg`).
@@ -31,15 +31,15 @@ return function(with_dirs)
     local RESTART = [[
 P="$1"; L="$2"
 export PATH="$HOME/.local/bin:$PATH"
-pleamar --say vitreus quit >/dev/null 2>&1
+pleamar --say sidr quit >/dev/null 2>&1
 i=0
 while pgrep -f "^([^ ]*/)?pleamar --scene $P" >/dev/null && [ $i -lt 15 ]; do sleep 0.2; i=$((i+1)); done
 pkill -f "^([^ ]*/)?pleamar --scene $P"
-pkill -f "^([^ ]*/)?pleamar --scene .*/vitreus/desktop"  # the desktop widgets restart with the shell (their keepers start them again)
+pkill -f "^([^ ]*/)?pleamar --scene .*/sidr/desktop"  # the desktop widgets restart with the shell (their keepers start them again)
 sleep 0.3
 [ "$(stat -c %s "$L" 2>/dev/null || echo 0)" -gt 1048576 ] && mv -f "$L" "$L.1"
-# under its keeper when there is one (bin/vitreus-keep): a keeper already looking after it starts it again itself
-command -v vitreus-keep >/dev/null 2>&1 && exec vitreus-keep "$P" "$L"
+# under its keeper when there is one (bin/sidr-keep): a keeper already looking after it starts it again itself
+command -v sidr-keep >/dev/null 2>&1 && exec sidr-keep "$P" "$L"
 if [ -n "$3" ]; then exec pleamar --scene "$P" --no-hud --screen "$3" >>"$L" 2>&1; fi
 exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
 ]]
@@ -108,7 +108,7 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
                     B.stuck = true
                     if not B.stuck_said then
                         B.stuck_said = true
-                        log("bar · started without --screen even after bar-screens said " .. B.written .. ": is an old vitreus-keep running? The bar stays where its copies landed")
+                        log("bar · started without --screen even after bar-screens said " .. B.written .. ": is an old sidr-keep running? The bar stays where its copies landed")
                     end
                     return false
                 end
@@ -216,15 +216,15 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
         B.busy = true
         show()
         with_dirs(function(d)
-            local plm = d.conf .. "/vitreus.plm"
+            local plm = d.conf .. "/sidr.plm"
             local value = "each max " .. #t
             local list = table.concat(t, ",")
-            -- (said in vitreus.log: a restart of the whole shell is worth knowing the reason of)
+            -- (said in sidr.log: a restart of the whole shell is worth knowing the reason of)
             local names = {}
             for _, m in ipairs(B.mons) do names[#names + 1] = m.name end
             local was = type(B.started) == "table" and table.concat(B.started, ",") or "unnamed"
             log("bar · restarting for " .. value .. " on " .. list .. " (was " .. tostring(B.file) .. " on " .. was .. "; plugged in: " .. table.concat(names, ", ") .. "; chosen: " .. table.concat(B.pref or {}, ", ") .. ")")
-            -- what bin/vitreus-keep hands pleamar as `--screen`, on this start and every one after it
+            -- what bin/sidr-keep hands pleamar as `--screen`, on this start and every one after it
             pcall(sys.call, "files.write", "bar-screens", list .. "\n")
             B.saved = list
             run("sed", { "-i", "-E", "/^    surface \\{/s/screens: [^;]*;/screens: " .. value .. ";/", plm }, function(_, code)
@@ -235,7 +235,7 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
                     return
                 end
                 B.file = value
-                run("setsid", { "-f", "sh", "-c", RESTART, "sh", plm, d.data .. "/vitreus.log", list }, function() end)
+                run("setsid", { "-f", "sh", "-c", RESTART, "sh", plm, d.data .. "/sidr.log", list }, function() end)
             end)
         end)
     end
@@ -410,7 +410,7 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
     -- What this bar was started with: the `screens:` of the scene's surface, and the monitors its copies were given (`--screen`, from
     -- its command line; `false` when it was started without them).
     with_dirs(function(d)
-        run("pgrep", { "-af", "^([^ ]*/)?pleamar --scene " .. d.conf .. "/vitreus.plm( |$)" }, function(out)
+        run("pgrep", { "-af", "^([^ ]*/)?pleamar --scene " .. d.conf .. "/sidr.plm( |$)" }, function(out)
             local l = (out or ""):match("%-%-screen (%S+)")
             if l and l ~= "all" then
                 B.started = {}
@@ -420,14 +420,14 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
             end
             settle()
         end)
-        run("grep", { "-o", "-m1", "-E", "screens: [^;]*;", d.conf .. "/vitreus.plm" }, function(out)
+        run("grep", { "-o", "-m1", "-E", "screens: [^;]*;", d.conf .. "/sidr.plm" }, function(out)
             local v = (out or ""):match("screens:%s*(.-)%s*;")
             if v == nil then return end
             B.file = v
             -- How many copies fit: what this file holds now, said by `pleamar --check`, over the copies it has (the little the scene
             -- holds once for all of them is counted in each, which only errs low). Without an answer, as many as the page offers.
             local have = tonumber(v:match("^each max (%d+)") or "") or 1
-            run("pleamar", { "--check", d.conf .. "/vitreus.plm" }, function(chk)
+            run("pleamar", { "--check", d.conf .. "/sidr.plm" }, function(chk)
                 local props = tonumber((chk or ""):match("ok · (%d+) properties") or "")
                 B.fit = props and props > 0 and math.max(1, math.min(MAX, math.floor(LIMIT * have / props))) or MAX
                 if B.fit < MAX then log("bar · " .. B.fit .. " copies fit (" .. tostring(props) .. " properties for " .. have .. ")") end

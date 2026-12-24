@@ -1,7 +1,7 @@
 part Inbox {
     //  ── The dashboard's Notifications tab ──
     //  Chips across the top pick an app (or All), with how many each has; under them the list on the left, newest first, and on the right the one picked, read
-    //  in full: its icon, app and when, the whole title and everything it said, then its buttons. The logic is "The inbox" in vitreus.luau.
+    //  in full: its icon, app and when, the whole title and everything it said, then its buttons. The logic is "The inbox" in sidr.luau.
     group {
         show: tf.ntf > 0.005
         opacity: tf.ntf * f1

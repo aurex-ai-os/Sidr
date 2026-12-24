@@ -111,7 +111,7 @@ return function(apps_by_class, focus_window)
         if not it or not it.addr or not it.addr:match("^%x+$") then return end
         local full = "0x" .. it.addr
         if it.minimized then
-            exec_on_desktop('r="$HOME/.config/pleamar/shells/vitreus/bin/restore-minimized.sh"; [ -x "$r" ] || r="$HOME/.local/bin/restore-minimized.sh"; [ -x "$r" ] || r="$HOME/.config/hypr/scripts/restore-minimized.sh"; "$r" "address:' .. full .. '"')
+            exec_on_desktop('r="$HOME/.config/pleamar/shells/sidr/bin/restore-minimized.sh"; [ -x "$r" ] || r="$HOME/.local/bin/restore-minimized.sh"; [ -x "$r" ] || r="$HOME/.config/hypr/scripts/restore-minimized.sh"; "$r" "address:' .. full .. '"')
             return
         end
         focus_window(it.addr, function()

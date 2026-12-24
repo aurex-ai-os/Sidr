@@ -1,5 +1,5 @@
 part AddonDock {
-    //  The add-on pill's icons (the glass is in bar_shapes.plm, `adk.*` in vitreus.plm): the corner dock's twin, in the corner the dock is not in. Pulled like the dock, and
+    //  The add-on pill's icons (the glass is in bar_shapes.plm, `adk.*` in sidr.plm): the corner dock's twin, in the corner the dock is not in. Pulled like the dock, and
     //  the two swap when the one pulled crosses the middle of the screen. A click on an icon (let go without having been pulled) is `adk_go` (logic/addons.luau).
     //  The title bar, its grip, the corner handles and the X come first: zones declared later are on top, so the pill's icons below always win where they overlap (whichever corner or edge the
     //  pill is in), and a click on an icon always reaches it, to open its panel or to shut it.
@@ -51,14 +51,14 @@ part AddonDock {
         path { at: axb.cx + dax.ew / 2 - 28 * cu - axb.xr, axb.y; stroke: 1.5 * cu; color: ink; opacity: 70% + 30% * ax_x_z.hover; move 3.4 * cu, -3.4 * cu; line -3.4 * cu, 3.4 * cu }
         zone box ax_x_z { at: axb.cx + dax.ew / 2 - 28 * cu - axb.xr, axb.y; size: 28 * cu, 28 * cu; cursor: pointer; label: "Close the add-on panel" }
         on press ax_x_z { ax_open = false }
-        //  The add-on's field (see `axf_on` in vitreus.plm): where the add-on draws it, while the panel is settled; a press here takes the keys for it.
+        //  The add-on's field (see `axf_on` in sidr.plm): where the add-on draws it, while the panel is settled; a press here takes the keys for it.
         let axf.x0 = ax_rx - ax_rw / 2 + axf_l
         let axf.x1 = ax_rx + ax_rw / 2 - axf_r
         zone box axf_z { at: (axf.x0 + axf.x1) / 2, ax_ry - ax_rh / 2 + axf_t + axf_h / 2; size: max(1, axf.x1 - axf.x0), max(1, axf_h); cursor: text; active: axf_on and dax0 > 0.9 and not ax_hold and not ax_rsz; label: "The add-on's text field" }
         on press axf_z { axf_kb = true; blur }
     }
 
-    //  The dock's bulge (`adb_*`, vitreus.plm; the glass is in bar_shapes.plm): slivers along the pill, under its own zone and its icons, that say where along it the pointer is.
+    //  The dock's bulge (`adb_*`, sidr.plm; the glass is in bar_shapes.plm): slivers along the pill, under its own zone and its icons, that say where along it the pointer is.
     //  Every one's leaving is before any one's entering: going from one to the next is both in the same frame, and the rule declared last is the one that counts.
     repeat i in 0..10 {
         zone box adk_bz.$i { at: adk.rcx + (1 - lm) * ((i + 0.5) * mix(adk.W, adk.H, lm) / 10 - mix(adk.W, adk.H, lm) / 2), adk.rcy + lm * ((i + 0.5) * mix(adk.W, adk.H, lm) / 10 - mix(adk.W, adk.H, lm) / 2); size: mix(mix(adk.W, adk.H, lm) / 10, adk.W, lm), mix(adk.H, mix(adk.W, adk.H, lm) / 10, lm); active: adk.g > 0.6 and bar_bulge }

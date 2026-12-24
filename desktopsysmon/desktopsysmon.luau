@@ -1,5 +1,5 @@
--- The desktop system monitor's logic. It runs `vitreus-sysmon` while the card is shown and turns each line into the numbers the scene draws (a
--- small cut of what vitreus.luau does for Settings > System monitor), and keeps the settings, which can be changed from outside
+-- The desktop system monitor's logic. It runs `sidr-sysmon` while the card is shown and turns each line into the numbers the scene draws (a
+-- small cut of what sidr.luau does for Settings > System monitor), and keeps the settings, which can be changed from outside
 -- (`pleamar --say desktopsysmon "fact where top_left"`).
 --
 -- `desktopsysmon.json`, in this scene's own folder (~/.local/share/pleamar/desktopsysmon): what is missing from it is the default below, and a
@@ -8,7 +8,7 @@
 --   gx, gy     the cell of its top left corner on the 16 x 9 grid of the desktop (-1: not chosen yet, `position` says)
 --   position   "top_left", "top", "top_right", "left", "center", "right", "bottom_left", "bottom" or "bottom_right"
 --   monitor    the name of the monitor that shows the card ("": not chosen yet)
---   style      0 System (Vitreus rings + network graph), 1 Rings (Sidr compact CPU/RAM/GPU rings)
+--   style      0 System (Sidr rings + network graph), 1 Rings (Sidr compact CPU/RAM/GPU rings)
 --   clarity    the glass: 0 clear, 1 soft, 2 full
 local POSITIONS = { top_left = true, top = true, top_right = true, left = true, center = true, right = true, bottom_left = true, bottom = true, bottom_right = true }
 local cfg = { shown = false, style = 0, position = "bottom_right", gx = -1, gy = -1, monitor = "", clarity = 1, grid = 2 }
@@ -53,7 +53,7 @@ fact.shown = cfg.shown
 
 local function clamp(v) return math.max(0, math.min(1, v or 0)) end
 -- A number that is read has the session's decimal mark between its digits ("31,3 GB"): `locale decimal_point` (LC_NUMERIC, not the
--- language of the words), asked once at the start, as the shell does (`num_text` in vitreus.luau). Globals: no local is spent on them.
+-- language of the words), asked once at the start, as the shell does (`num_text` in sidr.luau). Globals: no local is spent on them.
 num_dec = "."
 run("locale", { "decimal_point" }, function(out, code)
     local d = tostring(out or ""):match("%S+")
@@ -144,10 +144,10 @@ local function on_line(line)
     fact.net_step = fact.net_step + 1
 end
 
--- The updates: Vitreus asks them, once for the shell (logic/aur.luau, every half hour), and tells this card each time (`aur_txt`, `aur_on`), so the
--- widget and the Desk never ask twice or disagree. Started after Vitreus, or shown again, the card asks Vitreus for the last answer.
+-- The updates: Sidr asks them, once for the shell (logic/aur.luau, every half hour), and tells this card each time (`aur_txt`, `aur_on`), so the
+-- widget and the Desk never ask twice or disagree. Started after Sidr, or shown again, the card asks Sidr for the last answer.
 local function ask_aur()
-    run("pleamar", { "--say", "vitreus", "get aur_line" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get aur_line" }, function(out, code)
         local t = tostring(out or ""):gsub("%s+$", "")
         if code == 0 and t ~= "" and t:sub(1, 1) ~= "?" then text.aur_txt = t; fact.aur_on = true end
     end)
@@ -159,7 +159,7 @@ local proc = nil
 local function refresh()
     if fact.shown and not proc then
         local mine
-        mine = spawn("vitreus-sysmon", { "--card" }, function(line) if proc == mine then on_line(line) end end,
+        mine = spawn("sidr-sysmon", { "--card" }, function(line) if proc == mine then on_line(line) end end,
             function() if proc == mine then proc = nil end end)
         proc = mine
     elseif not fact.shown and proc then
@@ -178,19 +178,19 @@ on("fact:gy", function(v) if type(v) == "number" then cfg.gy = v; save() end end
 on("fact:sty", function(v) if type(v) == "number" then cfg.style = clampi(v, 0, 1); save() end end)
 on("fact:cli", function(v) if type(v) == "number" then cfg.clarity = clampi(v, 0, 2); save() end end)
 
--- Whether Vitreus has its glass off (then this is flat obsidian): asked of it when this starts (it says so itself when it changes), and again a
--- few seconds in, for when Vitreus starts after this does.
+-- Whether Sidr has its glass off (then this is flat obsidian): asked of it when this starts (it says so itself when it changes), and again a
+-- few seconds in, for when Sidr starts after this does.
 local function ask_obs()
-    run("pleamar", { "--say", "vitreus", "get glass_obs" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get glass_obs" }, function(out, code)
         if code == 0 and out then fact.obs = out:match("true") ~= nil end
     end)
 end
 ask_obs()
 after(4000, ask_obs)
--- And which theme it has (0 Glass, 1 Retro, 2 UwU): Retro and UwU draw this as plastic, like the bar. Vitreus tells it when the theme changes.
+-- And which theme it has (0 Glass, 1 Retro, 2 UwU): Retro and UwU draw this as plastic, like the bar. Sidr tells it when the theme changes.
 local function ask_look()
-    -- the exact number Vitreus pushes (`look_w`): its theme flags alone left Milk, Proxy, Paper and Doodle as Glass, and the later asks overwrote the push
-    run("pleamar", { "--say", "vitreus", "get look_w" }, function(out, code)
+    -- the exact number Sidr pushes (`look_w`): its theme flags alone left Milk, Proxy, Paper and Doodle as Glass, and the later asks overwrote the push
+    run("pleamar", { "--say", "sidr", "get look_w" }, function(out, code)
         if code ~= 0 or not out then return end
         local v = tonumber(out:match("%-?%d+"))
         if v and v >= 0 then fact.look = v end
@@ -199,9 +199,9 @@ end
 ask_look()
 after(4000, ask_look)
 
--- The room the bar's frame takes (`room_*`) is told by Vitreus when it changes; asked for at start (this scene starts after the shell may have said it).
-run("pleamar", { "--say", "vitreus", "emit pal_push" }, function() end)
-after(1500, function() run("pleamar", { "--say", "vitreus", "emit pal_push" }, function() end) end)
+-- The room the bar's frame takes (`room_*`) is told by Sidr when it changes; asked for at start (this scene starts after the shell may have said it).
+run("pleamar", { "--say", "sidr", "emit pal_push" }, function() end)
+after(1500, function() run("pleamar", { "--say", "sidr", "emit pal_push" }, function() end) end)
 
 -- Where the card is, told to the shell (`text hole_sys`: "monitor|x,y,w,h", empty while it is off the desktop) so that the window manager's desktop-click zone leaves a hole
 -- there: a zone over a bottom-layer widget takes its clicks (logic/desk_holes.luau). Told once it has stopped moving.
@@ -216,7 +216,7 @@ do
         end
         if sent == line then return end
         sent = line
-        run("pleamar", { "--say", "vitreus", "text hole_sys " .. line }, function() end)
+        run("pleamar", { "--say", "sidr", "text hole_sys " .. line }, function() end)
     end
     local function soon()
         if waiting then return end

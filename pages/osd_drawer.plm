@@ -9,7 +9,7 @@ part OsdDrawer {
         group {
             pivot: mix(do.edge, 2 * os.px - do.edge, rt), do.ey
             scale: max(do.lf, 0.05)
-        //  A notification at a smaller size (`nk`, vitreus.plm): its content scaled about the drawer's top right corner, as the glass is made smaller.
+        //  A notification at a smaller size (`nk`, sidr.plm): its content scaled about the drawer's top right corner, as the glass is made smaller.
         group {
             pivot: do.corner, os.cy
             scale: nk
@@ -204,7 +204,7 @@ part OsdDrawer {
             let fvy = ot + 32 * u
             let fvx = os.px - 128 * u
             //  The volume's icon: the control center's pencil speaker (PSpk), bobbing a little and a touch larger the louder it is. (The pencil smiley that was here is
-            //  `PSmiley` in vitreus.plm, kept to use somewhere else.)
+            //  `PSmiley` in sidr.plm, kept to use somewhere else.)
             group {
                 move: 0, -1.0 * u * (0.5 + 0.5 * sin(time * 200))
                 pivot: fvx, fvy

@@ -97,7 +97,7 @@ scene VpnToggle {
     on change here while here > 0.5 { tail: 1 ~0ms }
     on change here while here < 0.5 { tail: 0 ~340ms }
     every 250ms while here < 0.5 and en1 < 0.004 and tail > 0.004 { tail: 0 ~340ms }
-    //  Where the content is: it glides to `slot_x`, `slot_y` on the glass's own spring (Vitreus's `ax_sp`), so it moves with the panel as it is pulled, and is put
+    //  Where the content is: it glides to `slot_x`, `slot_y` on the glass's own spring (Sidr's `ax_sp`), so it moves with the panel as it is pulled, and is put
     //  there at once while it is not drawn yet (the panel opening, or a resize).
     spring ax_sp = 415, 24
     prop slx = 0 ~ax_sp

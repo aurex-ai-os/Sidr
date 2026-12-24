@@ -6,7 +6,7 @@ library EsLockscreen {
         "all" = "all"
         "long" = "long"
         "AM" = "AM"
-        "VITREUS" = "VITREUS"
+        "SIDR" = "SIDR"
         "System Locked" = "Sistema bloqueado"
         //  The name shown when nobody is signed in.
         "User" = "Usuario"

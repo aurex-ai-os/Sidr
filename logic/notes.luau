@@ -44,7 +44,7 @@ return function()
         end
         return out
     end
-    -- the time of day as the shell writes it everywhere (`clock_text`, vitreus.luau): 24-hour by the bar's switch or the session's locale
+    -- the time of day as the shell writes it everywhere (`clock_text`, sidr.luau): 24-hour by the bar's switch or the session's locale
     local function when(t)
         if t <= 0 then return "" end
         local now = os.time()
@@ -92,7 +92,7 @@ return function()
     -- The list is full: say so and keep them all. (A new note used to push the oldest one out without a word.)
     local function full()
         text.desk_ai_msg = trf("Notes are full ({n}): delete one first", { n = MAX })
-        pcall(run, "notify-send", { "-a", "Vitreus", tr("Notes are full"), trf("There is room for {n}. Delete one to keep another.", { n = MAX }) }, function() end)
+        pcall(run, "notify-send", { "-a", "Sidr", tr("Notes are full"), trf("There is room for {n}. Delete one to keep another.", { n = MAX }) }, function() end)
     end
 
     -- (false when there was no room for it, and nothing was kept)

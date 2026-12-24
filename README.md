@@ -23,7 +23,17 @@
 It runs on **Hyprland**, **niri**, **Umbriel**, and **pleamar-wm**.
 
 > [!WARNING]
-> Sidr Design is in active development, so features and layouts may evolve between updates. Underlying upstream foundation components from [natepayn3/Vitreus](https://github.com/natepayn3/Vitreus) retain their original MIT license (see [LICENSE](LICENSE)).
+> Sidr Design is in active development, so features and layouts may evolve between updates. See [LICENSE](LICENSE) for full licensing and third-party notices.
+
+## 🎬 Demo
+
+<p align="center">
+  <a href="assets/sidr-demo.mp4">
+    <img src="assets/sidr-banner.png" alt="Watch the Sidr Design demo video" width="100%" />
+  </a>
+  <br />
+  <a href="https://github.com/aurex-ai-os/Sidr/raw/main/assets/sidr-demo.mp4"><strong>▶ Watch / Download Sidr Design Demo (720p MP4, ~22 MB)</strong></a>
+</p>
 
 ## 🚀 Install
 
@@ -73,7 +83,7 @@ Run it again to update. To try Sidr Design without changing your existing setup,
 ## 🆘 Something not working?
 
 ```sh
-./bin/vitreus-report
+./bin/sidr-report
 ```
 
 It writes a plain-text report with personal details blanked out. Open an issue at [aurex-ai-os/Sidr](https://github.com/aurex-ai-os/Sidr/issues/new/choose) and attach the report.
@@ -82,7 +92,7 @@ It writes a plain-text report with personal details blanked out. Open an issue a
 
 **Sidr Design** additions, modifications, UI designs, scripts, branding, documentation, and visual assets are **Copyright (c) 2026 Sidr Design (aurex-ai-os) — All Rights Reserved**. Forking, mirroring, redistribution, sublicensing, or derivative works of Sidr Design additions or the combined package are prohibited without prior written permission. See **[LICENSE](LICENSE)** for full terms.
 
-Portions of the underlying shell foundation originate from [natepayn3/Vitreus](https://github.com/natepayn3/Vitreus) and remain under their original MIT License (`Copyright (c) 2026 natepayn3`), preserved in [LICENSE](LICENSE). `pleamar` is BSD-3-Clause and is not part of this repository.
+Portions of the underlying shell foundation originate from upstream MIT-licensed software (`Copyright (c) 2026 natepayn3`), preserved verbatim in [LICENSE](LICENSE). `pleamar` is BSD-3-Clause and is not part of this repository.
 
 ## ⭐ Star History
 

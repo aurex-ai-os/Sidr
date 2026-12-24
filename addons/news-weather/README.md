@@ -1,6 +1,6 @@
 # News & Weather
 
-A [Vitreus](https://github.com/natepayn3/Vitreus) add-on: an RSS reader and a forecast in one drawer out of the add-on pill, drawn in the shell's own boiled pencil.
+A [Sidr](https://github.com/natepayn3/Sidr) add-on: an RSS reader and a forecast in one drawer out of the add-on pill, drawn in the shell's own boiled pencil.
 
 ![News](screenshots/news.jpg)
 ![Weather](screenshots/weather.jpg)
@@ -19,17 +19,17 @@ A [Vitreus](https://github.com/natepayn3/Vitreus) add-on: an RSS reader and a fo
   - The next 16 days as range bars.
   - Saved places (+ to look one up), "Follow me", and °F / °C.
 
-It looks and moves as Vitreus's other panels do:
+It looks and moves as Sidr's other panels do:
 - the pencil only boils on what is in use or under the pointer, and holds still on the Proxy theme;
 - colours come from the shell's palette;
 - the tab, chip, place and unit highlights are the theme's own (`PThumb`).
 
 ## Install
 
-Copy this folder to `~/.config/pleamar/vitreus-addons/news-weather/`, then turn it on in Vitreus's **Settings › Add-ons**.
+Copy this folder to `~/.config/pleamar/sidr-addons/news-weather/`, then turn it on in Sidr's **Settings › Add-ons**.
 
 It needs two programs:
-- `vitreus-feedfetch`, which is part of Vitreus (its `install.sh` links it into `~/.local/bin`);
+- `sidr-feedfetch`, which is part of Sidr (its `install.sh` links it into `~/.local/bin`);
 - `curl`.
 
 No account and no API key.
@@ -37,9 +37,9 @@ No account and no API key.
 ## What it sends where
 
 Nothing is sent anywhere you did not set up. It talks to:
-- **the feeds you add**: their addresses are fetched by `vitreus-feedfetch`, every 15 minutes by default;
+- **the feeds you add**: their addresses are fetched by `sidr-feedfetch`, every 15 minutes by default;
 - **Open-Meteo**: `api.open-meteo.com` for the forecast, with the coordinates of the place shown, and `geocoding-api.open-meteo.com` for the places you look up by name;
-- **"Follow me"**: it uses the location set in Vitreus's own weather settings. If none is set, it asks [ipwho.is](https://ipwho.is) to place you by your IP address.
+- **"Follow me"**: it uses the location set in Sidr's own weather settings. If none is set, it asks [ipwho.is](https://ipwho.is) to place you by your IP address.
 
 It keeps everything in its own data folder, `~/.local/share/pleamar/news-weather/`:
 - `news.json`: your feeds and settings (its header in `news-weather.luau` lists every key);
@@ -55,14 +55,14 @@ It keeps no passwords or tokens.
 |---|---|
 | `news-weather.plm` | the panel |
 | `news-weather.luau` | its logic: fetching, the feed manager, places |
-| `addon.toml` | what Vitreus reads to list and run it |
-| `addon-palette.plm`, `addon-theme.plm`, `addon-pencil.plm`, `pencil-glyphs.plm` | copies of Vitreus's own pieces (MIT) for the palette, the theme, the pencil and its icons; refresh them from Vitreus when it changes them |
+| `addon.toml` | what Sidr reads to list and run it |
+| `addon-palette.plm`, `addon-theme.plm`, `addon-pencil.plm`, `pencil-glyphs.plm` | copies of Sidr's own pieces (MIT) for the palette, the theme, the pencil and its icons; refresh them from Sidr when it changes them |
 
 ## Credits
 
-- The design and the first version are jaslrobinson's ([Vitreus issue #22](https://github.com/natepayn3/Vitreus/issues/22)).
-- natepayn3 moved it onto Vitreus's add-on system.
-- The pencil pieces are Vitreus's (natepayn3, MIT).
+- The design and the first version are jaslrobinson's ([Sidr issue #22](https://github.com/natepayn3/Sidr/issues/22)).
+- natepayn3 moved it onto Sidr's add-on system.
+- The pencil pieces are Sidr's (natepayn3, MIT).
 
 An AI assistant (Claude) helped write parts of this add-on, including the move to the pencil style, and this README.
 

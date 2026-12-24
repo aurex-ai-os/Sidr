@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Equalizer's Boost, against the real PipeWire: a second EQ sink (vitreus_eq_test, never the default output) is started with
+"""The Equalizer's Boost, against the real PipeWire: a second EQ sink (sidr_eq_test, never the default output) is started with
 the helper's own functions, and what the running filter holds is read back from pw-dump.
 
     python3 dev/eq-boost-test.py          prints PASS, or FAIL and what went wrong (needs lsp-plugins-lv2 for the limiter checks)"""
@@ -16,9 +16,9 @@ import time
 import wave
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-os.environ["VITREUS_EQ_NAME"] = "vitreus_eq_test"
-sys.argv = ["vitreus-eq", tempfile.mkdtemp()]
-ld = importlib.machinery.SourceFileLoader("eq", os.path.join(HERE, "..", "bin", "vitreus-eq"))
+os.environ["SIDR_EQ_NAME"] = "sidr_eq_test"
+sys.argv = ["sidr-eq", tempfile.mkdtemp()]
+ld = importlib.machinery.SourceFileLoader("eq", os.path.join(HERE, "..", "bin", "sidr-eq"))
 eq = importlib.util.module_from_spec(importlib.util.spec_from_loader("eq", ld))
 ld.exec_module(eq)
 

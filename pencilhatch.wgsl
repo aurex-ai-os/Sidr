@@ -1,4 +1,4 @@
-// The pencil shading inside a slider (PSlider in vitreus.plm): the level coloured in with a pencil, in tight columns up and down, the second pass
+// The pencil shading inside a slider (PSlider in sidr.plm): the level coloured in with a pencil, in tight columns up and down, the second pass
 // fainter and a hair off. It is the same line the two 176-point paths drew, worked out here instead: as paths they were 56 KB of expressions,
 // written out again for each of the 53 sliders, and a tenth of the time the whole shell took to read when it started.
 //

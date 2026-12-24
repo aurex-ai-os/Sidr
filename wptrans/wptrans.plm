@@ -1,5 +1,5 @@
 language 0.1
-// vitreus-fonts: lean   (it draws only in "Space Grotesk": bin/vitreus-keep starts it without the system's other fonts, see bin/vitreus-fonts)
+// sidr-fonts: lean   (it draws only in "Space Grotesk": bin/sidr-keep starts it without the system's other fonts, see bin/sidr-fonts)
 
 //  The wallpaper's own layer: the wallpaper transition (a hexagon dissolve) and, on Hyprland and Umbriel, the right press on the bare wallpaper that opens the
 //  desktop editor (it was a scene of its own, desktopmenu_hypr.plm: one pleamar process costs ~60 MB of memory and ~40 MB on the card, and each of its
@@ -104,7 +104,7 @@ scene Wptrans {
     let pmx = pamt
     let pmy = pamt * screen.height / screen.width
 
-    // The right press on the bare wallpaper (Hyprland and Umbriel: under pleamar-wm the window manager's `desk` facts do it, see vitreus.luau; niri has none).
+    // The right press on the bare wallpaper (Hyprland and Umbriel: under pleamar-wm the window manager's `desk` facts do it, see sidr.luau; niri has none).
     // (A square as big as the longest side of any monitor: `screen.width` and `screen.height` are those of the first one.)
     fact mmon = 0                       // which monitor it was pressed on
     event edit_req ->

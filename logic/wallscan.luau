@@ -1,4 +1,4 @@
--- bin/vitreus-wallscan: the wallpapers read by one program, a few at once on its own threads, instead of an ImageMagick started for each
+-- bin/sidr-wallscan: the wallpapers read by one program, a few at once on its own threads, instead of an ImageMagick started for each
 -- (and a second one for its colour tags). It is started when the first picture is asked of it, kept while there are more, and let go a few
 -- seconds after the last (its input is closed, and it ends).
 --
@@ -48,7 +48,7 @@ return function()
         if off then return false end
         spoke = false
         local mine
-        local ok, got = pcall(spawn, "vitreus-wallscan", {}, heard, function()
+        local ok, got = pcall(spawn, "sidr-wallscan", {}, heard, function()
             if id == mine then id = nil end
             -- gone with pictures still asked of it: they go to ImageMagick. One that never said a word is not installed (or does not run here).
             if not spoke and waiting > 0 then

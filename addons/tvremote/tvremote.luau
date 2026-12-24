@@ -35,7 +35,7 @@ local function saved_host(h) for i, tv in ipairs(cfg.tvs) do if tv.host == h the
 
 local function trim(s) return (tostring(s or ""):match("^%s*(.-)%s*$")) end
 local function say_shell(cmds)
-    local args = { "--say", "vitreus" }
+    local args = { "--say", "sidr" }
     for _, c in ipairs(cmds) do args[#args + 1] = c end
     run("pleamar", args, function() end)
 end
@@ -218,12 +218,12 @@ local function on_line(line)
             if st ~= 1 and st ~= 5 then set_stage(0, "Connecting…", cur_host()) end      -- (an unreachable TV is retried quietly: the screen stays as it is until it answers)
         elseif s == "needs_pairing" then
             if lg() then
-                set_stage(3, "Pair with your TV", "Your TV will ask whether to allow Vitreus: answer with its own remote.", "Pair with TV")
+                set_stage(3, "Pair with your TV", "Your TV will ask whether to allow Sidr: answer with its own remote.", "Pair with TV")
             else
                 set_stage(3, "Pair with your TV", "A six-character code will appear on the TV. Type it here.", "Pair with TV")
             end
         elseif s == "pair_wait_accept" then                     -- an LG: the question is on its screen
-            set_stage(0, "Accept on your TV", "Use the TV's own remote to allow Vitreus. The question is on its screen now.")
+            set_stage(0, "Accept on your TV", "Use the TV's own remote to allow Sidr. The question is on its screen now.")
         elseif s == "pair_wait_code" then
             set_stage(4, "Type the code", ev.msg and (ev.msg .. ". Look at the TV again.") or "It is on the TV's screen, six letters and numbers.")
         elseif s == "pairing_failed" then
@@ -261,7 +261,7 @@ local function on_line(line)
 end
 local function start_helper()
     if helper then return end
-    helper = spawn("vitreus-tvremote", { folder }, on_line, function(_, code)
+    helper = spawn("sidr-tvremote", { folder }, on_line, function(_, code)
         helper = nil
         log("tvremote helper ended", code)
         if not stopping then after(3000, start_helper) end

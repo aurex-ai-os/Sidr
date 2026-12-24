@@ -13,12 +13,12 @@ fi
 
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
-SHELL_DIR="$CONF/pleamar/shells/vitreus"
+SHELL_DIR="$CONF/pleamar/shells/sidr"
 HYPR_DIR="$CONF/hypr"
 HYPR_LUA="$HYPR_DIR/hyprland.lua"
 AUTO_LUA="$HYPR_DIR/lua/autostart.lua"
 RELOAD_SH="$HYPR_DIR/scripts/reload-shell.sh"
-LOG_DIR="$STATE/vitreus"
+LOG_DIR="$STATE/sidr"
 LOG_FILE="$LOG_DIR/migrate.log"
 LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/sidr-migrate.lock"
 
@@ -38,8 +38,8 @@ notify() {
 
 say "Starting migration from Quickshell Sidr -> pleamar Sidr (repo=$REPO_DIR, dry=$DRY)"
 
-if [ ! -f "$REPO_DIR/vitreus.plm" ]; then
-    say "ERROR: $REPO_DIR/vitreus.plm not found"
+if [ ! -f "$REPO_DIR/sidr.plm" ]; then
+    say "ERROR: $REPO_DIR/sidr.plm not found"
     exit 1
 fi
 
@@ -53,7 +53,7 @@ fi
 
 notify -u normal "Sidr update installing" "Migrating to the new Sidr shell in the background (~3–5 min). Log: $LOG_FILE"
 
-# 1. Link ~/.config/pleamar/shells/vitreus -> this pulled repo (so future updates work in-place)
+# 1. Link ~/.config/pleamar/shells/sidr -> this pulled repo (so future updates work in-place)
 mkdir -p "$CONF/pleamar/shells"
 if [ ! -e "$SHELL_DIR" ] && [ ! -L "$SHELL_DIR" ]; then
     ln -s "$REPO_DIR" "$SHELL_DIR"
@@ -72,15 +72,15 @@ fi
 
 # 4. Ensure package.path includes ~/.config/hypr/?.lua for modular Hyprland 0.57+ configs
 if [ -f "$HYPR_LUA" ] && ! grep -q '/\.config/hypr/?\.lua;' "$HYPR_LUA"; then
-    [ -f "$HYPR_LUA.before-vitreus" ] || cp "$HYPR_LUA" "$HYPR_LUA.before-vitreus"
+    [ -f "$HYPR_LUA.before-sidr" ] || cp "$HYPR_LUA" "$HYPR_LUA.before-sidr"
     python3 - "$HYPR_LUA" <<'PY' || true
 from pathlib import Path
 import sys
 p = Path(sys.argv[1])
 s = p.read_text()
 line = 'package.path = (os.getenv("HOME") or "") .. "/.config/hypr/?.lua;" .. package.path\n'
-if '-- >>> vitreus' in s:
-    idx = s.index('-- >>> vitreus')
+if '-- >>> sidr' in s:
+    idx = s.index('-- >>> sidr')
     nl = s.index('\n', idx) + 1
     s = s[:nl] + line + s[nl:]
 else:
@@ -92,10 +92,10 @@ fi
 
 # 5. Back up & clean legacy ~/.config/hypr/lua/autostart.lua so next login won't call deleted Quickshell paths
 if [ -f "$AUTO_LUA" ] && grep -qE 'shell\.qml|sidr-gamepad\.py|sidr-gestures\.py|set-wallpaper\.sh|sidr-clip-watch\.sh' "$AUTO_LUA"; then
-    [ -f "$AUTO_LUA.before-vitreus" ] || cp "$AUTO_LUA" "$AUTO_LUA.before-vitreus"
+    [ -f "$AUTO_LUA.before-sidr" ] || cp "$AUTO_LUA" "$AUTO_LUA.before-sidr"
     cat > "$AUTO_LUA" <<'LUA'
 -- Startup Applications & Session Services (Sidr / pleamar)
--- Previous Quickshell autostart saved at autostart.lua.before-vitreus
+-- Previous Quickshell autostart saved at autostart.lua.before-sidr
 
 hl.on("hyprland.start", function()
     hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP XDG_MENU_PREFIX QT_QPA_PLATFORMTHEME")
@@ -104,12 +104,12 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("kbuildsycoca6")
 end)
 LUA
-    say "Updated $AUTO_LUA (backup at $AUTO_LUA.before-vitreus)"
+    say "Updated $AUTO_LUA (backup at $AUTO_LUA.before-sidr)"
 fi
 
 # 6. Update reload-shell.sh so SUPER+SHIFT+R reloads Sidr instead of falling back to waybar/swaync
 if [ -d "$(dirname "$RELOAD_SH")" ]; then
-    [ -f "$RELOAD_SH" ] && [ ! -f "$RELOAD_SH.before-vitreus" ] && cp "$RELOAD_SH" "$RELOAD_SH.before-vitreus"
+    [ -f "$RELOAD_SH" ] && [ ! -f "$RELOAD_SH.before-sidr" ] && cp "$RELOAD_SH" "$RELOAD_SH.before-sidr"
     cat > "$RELOAD_SH" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -117,7 +117,7 @@ LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/sidr-reload-shell.lock"
 exec 9>"$LOCK_FILE"
 flock -n 9 || exit 0
 export PATH="$HOME/.local/bin:$PATH"
-SHELL_DIR="$HOME/.config/pleamar/shells/vitreus"
+SHELL_DIR="$HOME/.config/pleamar/shells/sidr"
 pkill -x waybar 2>/dev/null || true
 pkill -x swaync-client 2>/dev/null || true
 pkill -x swaync 2>/dev/null || true
@@ -129,11 +129,11 @@ pkill -x waybar 2>/dev/null || true
 pkill -x swaync-client 2>/dev/null || true
 pkill -x swaync 2>/dev/null || true
 pkill -x mpvpaper 2>/dev/null || true
-if [ -f "$SHELL_DIR/vitreus.plm" ] && command -v pleamar >/dev/null 2>&1; then
+if [ -f "$SHELL_DIR/sidr.plm" ] && command -v pleamar >/dev/null 2>&1; then
     pgrep -x awww-daemon >/dev/null 2>&1 || setsid -f awww-daemon </dev/null >/dev/null 2>&1 9>&-
     sleep 0.2
     awww restore >/dev/null 2>&1 || true
-    pkill -f "vitreus-keep $SHELL_DIR/" 2>/dev/null || true
+    pkill -f "sidr-keep $SHELL_DIR/" 2>/dev/null || true
     pkill -f "pleamar --scene $SHELL_DIR/" 2>/dev/null || true
     sleep 0.3
     setsid -f pleamar --autostart </dev/null >/tmp/sidr-autostart.log 2>&1 9>&-

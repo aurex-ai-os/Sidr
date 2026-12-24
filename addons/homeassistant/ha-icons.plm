@@ -1,6 +1,6 @@
 language 0.1
 
-//  The Home Assistant add-on's icons in Vitreus's pencil (addon-pencil.plm's PLn and PCir): one table of strokes per set, looked up with pick(k, …), as the add-on
+//  The Home Assistant add-on's icons in Sidr's pencil (addon-pencil.plm's PLn and PCir): one table of strokes per set, looked up with pick(k, …), as the add-on
 //  template's PIcon is built (one drawing per icon would be instantiated for every row of a model). Drawn on Material's 24 grid about (cx, cy), `z` times the
 //  panel's unit; `f` is the frame its lines are drawn on (the scene's: they boil; 0: they rest, still crooked). Generated: each set's strokes are listed in the
 //  add-on's repository (tools/icons.py), which writes this file.

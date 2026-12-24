@@ -73,13 +73,13 @@ return function()
         if fx_on then
             run("pgrep", { "-f", "cursorfx/cursorfx.plm" }, function(_, code)
                 if code ~= 0 then
-                    exec_on_desktop('PATH="$HOME/.local/bin:$PATH" setsid -f vitreus-keep "$HOME/.config/pleamar/shells/vitreus/cursorfx/cursorfx.plm" >/dev/null 2>&1 < /dev/null')
+                    exec_on_desktop('PATH="$HOME/.local/bin:$PATH" setsid -f sidr-keep "$HOME/.config/pleamar/shells/sidr/cursorfx/cursorfx.plm" >/dev/null 2>&1 < /dev/null')
                 else
                     run("pleamar", { "--say", "cursorfx", "emit reload_cfg" }, function() end)
                 end
             end)
         else
-            run("pkill", { "-f", "vitreus-keep .*cursorfx/cursorfx.plm" }, function()
+            run("pkill", { "-f", "sidr-keep .*cursorfx/cursorfx.plm" }, function()
                 run("pleamar", { "--say", "cursorfx", "quit" }, function() end)
             end)
         end
@@ -348,7 +348,7 @@ return function()
         exec_on_desktop('sidr-cursor export | wl-copy && notify-send -a Sidr "Cursor look copied" "Paste it in another Sidr setup to import."')
     end)
     on("cur_import", function()
-        exec_on_desktop('t=$(wl-paste -n 2>/dev/null || true); if sidr-cursor import "$t" 2>/dev/null; then sidr-cursor apply >/dev/null 2>&1; pleamar --say vitreus "emit cur_refresh"; notify-send -a Sidr "Cursor look imported" "Applied your pasted cursor settings."; else notify-send -a Sidr "Nothing imported" "Clipboard does not contain a Sidr cursor look."; fi')
+        exec_on_desktop('t=$(wl-paste -n 2>/dev/null || true); if sidr-cursor import "$t" 2>/dev/null; then sidr-cursor apply >/dev/null 2>&1; pleamar --say sidr "emit cur_refresh"; notify-send -a Sidr "Cursor look imported" "Applied your pasted cursor settings."; else notify-send -a Sidr "Nothing imported" "Clipboard does not contain a Sidr cursor look."; fi')
     end)
     on("cur_find_now", function()
         run("sidr-cursor", { "find" }, function() end)

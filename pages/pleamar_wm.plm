@@ -11,7 +11,7 @@ part PleamarWm {
             //  The same keys, for while the walk holds the keyboard: a page down and a page up.
             on scroll_down while panel == settings and set_page == pg_wm and scroll_pick != 0 and scroll_pick != 2 { wm_scroll_to = clamp(wm_scroll_to + 320, 0, max(0, wm.h - set.h)) }
             on scroll_up while panel == settings and set_page == pg_wm and scroll_pick != 0 and scroll_pick != 2 { wm_scroll_to = clamp(wm_scroll_to - 320, 0, max(0, wm.h - set.h)) }
-            //  The slider numbers are also fields: leaving Settings, changing page or Escape closes them (vitreus.luau).
+            //  The slider numbers are also fields: leaving Settings, changing page or Escape closes them (sidr.luau).
             on change panel while panel != settings { wm_num_edit = 0; emit wm_num_close }
             on change set_page while set_page != pg_wm { wm_num_edit = 0; emit wm_num_close }
             on key Escape while wm_num_edit > 0.5 { wm_num_edit = 0; emit wm_num_close }
@@ -208,7 +208,7 @@ part PleamarWm {
                 on press wm_st_val.$i { wm_num_row = 5 + i; wm_num_y = sy; emit wm_num_open }
             }
             //  One field for the rows, placed at the active one's y (`wm_num_y`): a hidden copy of the same words is measured
-            //  and the field is placed so its text ends at the column's right edge (vitreus.luau keeps it).
+            //  and the field is placed so its text ends at the column's right edge (sidr.luau keeps it).
             measure wm_num_mw
             group {
                 scale: rs

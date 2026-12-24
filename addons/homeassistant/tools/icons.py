@@ -1,4 +1,4 @@
-"""Writes ha-icons.plm: the add-on's icons in Vitreus's pencil, as stroke tables looked up with pick(k, ...), the way addon-pencil.plm's PIcon is built.
+"""Writes ha-icons.plm: the add-on's icons in Sidr's pencil, as stroke tables looked up with pick(k, ...), the way addon-pencil.plm's PIcon is built.
 Icons are drawn on Material's 24 grid (0..24, y down) and stored about its middle."""
 import math, sys
 
@@ -128,7 +128,7 @@ ui_src, ui_keys, ui_n = emit("HUi", UI, 2, "The interface's icons, in place of M
 dev_src, dev_keys, dev_n = emit("HDev", DEV, 1, "The add-on's own device icons (its .svg files: tira-led.svg and the rest), drawn in pencil instead of as pictures, so they boil and tint like the shell's.")
 src = '''language 0.1
 
-//  The Home Assistant add-on's icons in Vitreus's pencil (addon-pencil.plm's PLn and PCir): one table of strokes per set, looked up with pick(k, …), as the add-on
+//  The Home Assistant add-on's icons in Sidr's pencil (addon-pencil.plm's PLn and PCir): one table of strokes per set, looked up with pick(k, …), as the add-on
 //  template's PIcon is built (one drawing per icon would be instantiated for every row of a model). Drawn on Material's 24 grid about (cx, cy), `z` times the
 //  panel's unit; `f` is the frame its lines are drawn on (the scene's: they boil; 0: they rest, still crooked). Generated: each set's strokes are listed in the
 //  add-on's repository (tools/icons.py), which writes this file.

@@ -5,7 +5,7 @@ import "../lang/snap.plm"            // its words in every language there is (la
 //  Snap: the screenshot tool. The logic takes the picture of the screen before anything is drawn (snap.luau); the scene freezes it, dims it, and lets you drag out the part to keep,
 //  then move it and pull its edges. Two pills of glass come up under it: the tools (not working yet) and what to do with the picture (Copy, Save).
 //
-//  Start it with   pleamar --scene ~/.config/pleamar/shells/vitreus/snap/snap.plm --no-hud   (Esc closes it).
+//  Start it with   pleamar --scene ~/.config/pleamar/shells/sidr/snap/snap.plm --no-hud   (Esc closes it).
 
 scene Snap {
     surface { size: full, full; anchor: top_left; margin: 0; level: overlay; reserve: -1; keyboard: exclusive while phase > 0 }
@@ -13,10 +13,10 @@ scene Snap {
     permissions { run: "sh", "pleamar", "notify-send", "magick" }
 
     fact phase = 0         // 0 taking the picture (nothing is drawn), 1 picking, 2 a part is picked
-    //  Vitreus's look (Settings > Theme), which the logic reads: 0 Glass, 1 Retro (moulded plastic: square corners, a dark outline, a hard shadow),
+    //  Sidr's look (Settings > Theme), which the logic reads: 0 Glass, 1 Retro (moulded plastic: square corners, a dark outline, a hard shadow),
     //  2 UwU (candy plastic: a pastel gradient, a thick grape outline, a hard pink shadow, cat ears), 3 Cyber (near-black glass, a neon hairline,
     //  magenta corner brackets), 4 Doodle (a sketchbook: paper, a thin ink outline, a solid ink shadow off to the bottom right, a strip of tape).
-    //  The colours are Vitreus's own already (../palette.plm), whichever the look.
+    //  The colours are Sidr's own already (../palette.plm), whichever the look.
     fact look = 0
     //  1 for the whole screen (Controls > Screen, Shift+Print): the picture is taken as it is, shown smaller with the bar underneath, and `vs`, `vx`, `vy` are its scale and
     //  where its corner is (1, 0, 0 when it fills the screen). The logic sets `full`; the scene lays the picture out.
@@ -32,7 +32,7 @@ scene Snap {
     fact vy = 0
     let pink_shadow = mix(deep, #ff6ec7, 0.75)
     let tape = #f7a8c4     // Doodle's strip of washi tape
-    //  Doodle's card, drawn by hand (the same as Vitreus's, vitreus.plm): a slightly crooked quad with sharp corners and gently bowed edges, a thin ink outline, and a solid ink shadow: the same shape, moved down and to the right.
+    //  Doodle's card, drawn by hand (the same as Sidr's, sidr.plm): a slightly crooked quad with sharp corners and gently bowed edges, a thin ink outline, and a solid ink shadow: the same shape, moved down and to the right.
     component DdCard(cx: number, cy: number, w: number, h: number, sd: number, fill: color, k: number = 1, s: number = 1) {
         let x0 = cx - w / 2
         let y0 = cy - h / 2
@@ -536,7 +536,7 @@ scene Snap {
 
     //  ── The tools pill ───────────────────────────────────────────────────────────────────────────────────────────
     //  One bar: the tools, then (after a hairline) undo, redo, Save and Copy.
-    //  Glass and Cyber: glass that bends (Cyber's near-black, with a neon hairline and magenta brackets). Retro and UwU: plastic, as Vitreus's drawers are.
+    //  Glass and Cyber: glass that bends (Cyber's near-black, with a neon hairline and magenta brackets). Retro and UwU: plastic, as Sidr's drawers are.
     let pty = tby + 14 * (1 - pv)
     body {
         color: if(look == 3, mix(tint, #000000, 0.8), tint)
@@ -561,7 +561,7 @@ scene Snap {
         let pbsy = if(mod(k, 4) < 2, 1, -1)
         path { at: pbx, pby; stroke: 2; color: deep; opacity: pv; show: pv > 0.01 and look == 3; move 0, pbsy * 14; line 0, 0; line pbsx * 14, 0 }
     }
-    //  Retro: moulded putty, a lit lip, a dark outline and a hard shadow, square corners; and the accent-coloured tab of Vitreus's drawers, at the top left.
+    //  Retro: moulded putty, a lit lip, a dark outline and a hard shadow, square corners; and the accent-coloured tab of Sidr's drawers, at the top left.
     body {
         color: tint
         rim: 40%
@@ -583,7 +583,7 @@ scene Snap {
         show: pv > 0.01 and look == 2
         box { from: tbx, pty; size: bw_, 52; corner: 26 }
     }
-    //  Doodle: a card drawn by hand, as Vitreus's are, and a strip of pink tape across its top left corner.
+    //  Doodle: a card drawn by hand, as Sidr's are, and a strip of pink tape across its top left corner.
     DdCard(tbx + bw_ / 2, pty + 26, bw_, 52, 9.5, tint, pv) { show: pv > 0.01 and look == 4 }
     group {
         opacity: pv
@@ -592,7 +592,7 @@ scene Snap {
         rotate: -6deg
         box { at: tbx + 34, pty + 1; size: 64, 16; corner: 1; color: tape; opacity: 78% }
     }
-    //  The ears, as Vitreus's drawers wear them (bar_glass.plm): one over each end of the bar —the tools pill's left, the actions pill's right—,
+    //  The ears, as Sidr's drawers wear them (bar_glass.plm): one over each end of the bar —the tools pill's left, the actions pill's right—,
     //  leaning outwards, in the pastel of that end, with the grape outline and a pink inside.
     repeat side in 0..2 {
         let ex = if(side == 0, tbx + 50, tbx + bw_ - 50)

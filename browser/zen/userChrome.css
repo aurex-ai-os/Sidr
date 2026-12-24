@@ -1,12 +1,12 @@
-/*  Vitreus for Zen: the browser's frame in the shell's colours, frosted glass over the wallpaper.
- *  bin/vitreus-zen copies this into a Zen profile's chrome/ folder and writes vitreus-palette.css beside it (the --vt-* colours, font and corners,
- *  from the palette in use). Edits here are overwritten by the next `vitreus-zen sync`; your own rules go in chrome/userChrome.css after its @import.
+/*  Sidr for Zen: the browser's frame in the shell's colours, frosted glass over the wallpaper.
+ *  bin/sidr-zen copies this into a Zen profile's chrome/ folder and writes sidr-palette.css beside it (the --vt-* colours, font and corners,
+ *  from the palette in use). Edits here are overwritten by the next `sidr-zen sync`; your own rules go in chrome/userChrome.css after its @import.
  *
  *  Zen's workspace themes set their colours as inline styles on #zen-browser-background, #zen-toolbar-background and the root; an !important rule here
- *  wins over those, so the Vitreus palette holds whichever workspace theme is picked. The window is see-through through zen.widget.linux.transparency
+ *  wins over those, so the Sidr palette holds whichever workspace theme is picked. The window is see-through through zen.widget.linux.transparency
  *  (user.js); the blur behind it is the compositor's, as for the shell's own panels. Web pages stay opaque.
  */
-@import url("vitreus-palette.css");
+@import url("sidr-palette.css");
 
 :root,
 #main-window,

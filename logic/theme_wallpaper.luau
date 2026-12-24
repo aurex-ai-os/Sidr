@@ -4,7 +4,7 @@
 --   The switch pins the wallpaper up now to the theme in use (off: unpins it); Change opens a picker over the page (the gallery, every wallpaper in
 --   the folder, sixteen at a time) and the one pressed is pinned and put up.
 --   Kept in theme-wallpapers.json in the data folder: { [theme id] = path }.
--- `w`: what vitreus.luau lends it, as functions, since a module reads the shell's own state only through them (see CLAUDE.md):
+-- `w`: what sidr.luau lends it, as functions, since a module reads the shell's own state only through them (see CLAUDE.md):
 --   apply(path)   put a wallpaper up (wp_apply)
 --   cur()         the wallpaper up now
 --   files()       every wallpaper in the folder (not narrowed by the colour filter)
@@ -99,7 +99,7 @@ return function(w)
         show()
     end)
 
-    -- A card on the Theme page: once the theme is set (vitreus.luau's handler runs first), its wallpaper, if it has one.
+    -- A card on the Theme page: once the theme is set (sidr.luau's handler runs first), its wallpaper, if it has one.
     on("theme_pick", function()
         after(60, function()
             show()
@@ -109,7 +109,7 @@ return function(w)
         end)
     end)
     on("themes_refresh", function() after(800, show) end)
-    -- (`ui_gen`, vitreus.plm: the panel or the page changed, whoever changed it; `fact:set_page` is not told of a page the logic opened, nor of Settings opened again on the same page)
+    -- (`ui_gen`, sidr.plm: the panel or the page changed, whoever changed it; `fact:set_page` is not told of a page the logic opened, nor of Settings opened again on the same page)
     on("fact:ui_gen", function() if fact.panel == "settings" then show() end end)
     after(1500, show)          -- once the themes have been read
 end

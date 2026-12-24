@@ -1,6 +1,6 @@
--- The desktop widgets: a card on the desktop for each entity it is given, which Vitreus's desktop editor (a right press on the bare wallpaper) shows and places like the
--- shell's own widgets. addon.toml's `[widget]` (with `menu = true`) asks Vitreus for a tile in the editor; pressed, it opens a list of the entities in config.json over
--- the shelf (`widget_menu`), where a tick puts a card for that entity on the desktop and another takes it off. What Vitreus tells it and asks of it is in Vitreus's
+-- The desktop widgets: a card on the desktop for each entity it is given, which Sidr's desktop editor (a right press on the bare wallpaper) shows and places like the
+-- shell's own widgets. addon.toml's `[widget]` (with `menu = true`) asks Sidr for a tile in the editor; pressed, it opens a list of the entities in config.json over
+-- the shelf (`widget_menu`), where a tick puts a card for that entity on the desktop and another takes it off. What Sidr tells it and asks of it is in Sidr's
 -- addons/_template_drawer/addon.toml. In the editor a card is carried by its middle and its corner pulls it bigger or smaller, a cell at a time; its cross takes it
 -- off. Out of it, a click switches the entity and the wheel over a light dims it.
 --
@@ -105,7 +105,7 @@ return function(api)
         for _, c in ipairs(cards) do lines[#lines + 1] = table.concat({ c.entity, c.mon, c.gx, c.gy, c.gw, c.gh }, ",") end
         return table.concat(lines, ";")
     end
-    -- Vitreus's desktop editor ticks this add-on's tile while there are cards: it is told when that changes (it does not keep asking)
+    -- Sidr's desktop editor ticks this add-on's tile while there are cards: it is told when that changes (it does not keep asking)
     local said = nil
     local function tell_editor()
         local on = #cards > 0

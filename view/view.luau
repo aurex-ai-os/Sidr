@@ -3,21 +3,21 @@
 -- It starts with $VIEW_START (a file, or a folder: its first picture), lists the pictures of that folder in the order Files gives names (case left aside,
 -- numbers as numbers: img2 before img10), measures the one shown with ImageMagick (`identify -ping`, which reads only its header), and shows it.
 -- pleamar reads PNG, JPEG, GIF, WebP and BMP itself; anything else (HEIC, AVIF, JPEG XL, TIFF, ICO, PSD...), and a photo whose camera wrote that it was
--- held turned (EXIF orientation), is first made into a PNG in the runtime folder ($XDG_RUNTIME_DIR/vitreus-view/<pleamar's pid>), which is gone with the session.
+-- held turned (EXIF orientation), is first made into a PNG in the runtime folder ($XDG_RUNTIME_DIR/sidr-view/<pleamar's pid>), which is gone with the session.
 --
--- The look is asked of Vitreus (`get look_v`, as Files does) when View starts and each time its window gets the keyboard, so a theme changed meanwhile is
--- taken up; $VIEW_LOOK (0 Glass, 1 Retro, 2 UwU, 3 Cyber, 4 Doodle) names one instead, to see them all without Vitreus.
+-- The look is asked of Sidr (`get look_v`, as Files does) when View starts and each time its window gets the keyboard, so a theme changed meanwhile is
+-- taken up; $VIEW_LOOK (0 Glass, 1 Retro, 2 UwU, 3 Cyber, 4 Doodle) names one instead, to see them all without Sidr.
 
 local NATIVE = { png = true, jpg = true, jpeg = true, jpe = true, jfif = true, gif = true, webp = true, bmp = true }
 local PICTURES = { "png", "jpg", "jpeg", "jpe", "jfif", "gif", "webp", "bmp", "svg", "tif", "tiff", "avif", "heic", "heif", "jxl", "ico", "tga", "psd", "qoi", "ppm", "pgm", "pnm", "xcf", "dng", "cr2", "nef", "arw" }
 -- Videos are listed with the pictures: what is drawn of one is its first picture (a frame from a few seconds in, made with ffmpeg into the runtime folder),
--- and it plays in View's player (bin/vitreus-view hands it to mpv, with the others of its folder after it).
+-- and it plays in View's player (bin/sidr-view hands it to mpv, with the others of its folder after it).
 local VIDEOS = { "mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "flv", "mpg", "mpeg", "m2ts", "mts", "ts", "ogv", "3gp", "3g2", "vob", "divx", "f4v" }
 local IS_VIDEO = {}
 for _, e in ipairs(VIDEOS) do IS_VIDEO[e] = true end
 -- Orientations that mean the picture is stored turned a quarter (its width and height swap once it is the right way up).
 local QUARTER = { RightTop = true, LeftBottom = true, LeftTop = true, RightBottom = true }
--- Vitreus's look numbers (`look_v`) as View's: 1 Retro, 2 UwU, 3 Cyber (and Proxy), 7 Doodle; Milk (4) and Paper (6) are drawn as Glass, as Snap does.
+-- Sidr's look numbers (`look_v`) as View's: 1 Retro, 2 UwU, 3 Cyber (and Proxy), 7 Doodle; Milk (4) and Paper (6) are drawn as Glass, as Snap does.
 local LOOKS = { [0] = 0, [1] = 1, [2] = 2, [3] = 3, [7] = 4 }
 
 local st = {
@@ -30,7 +30,7 @@ local st = {
     n = 0,              -- how many copies have been made
     shown = 0,          -- how many times a picture was shown (for `gen`)
     tap_at = false,     -- a first click is waiting for a second
-    look_fixed = false, -- $VIEW_LOOK set: Vitreus is not asked
+    look_fixed = false, -- $VIEW_LOOK set: Sidr is not asked
     toast_n = 0,
     hidden = false,     -- the file opened is a hidden one: hidden files are listed too
     rest = "",          -- the part of the line under the name that is the picture's own
@@ -52,7 +52,7 @@ end
 local function cut_words(v) v = v or "" if #v > 70 then return v:sub(1, 69) .. "…" end return v end
 
 -- A number that is read has the session's decimal mark between its digits ("31,3 GB"): `locale decimal_point` (LC_NUMERIC, not the
--- language of the words), asked once at the start, as the shell does (`num_text` in vitreus.luau). Globals: no local is spent on them.
+-- language of the words), asked once at the start, as the shell does (`num_text` in sidr.luau). Globals: no local is spent on them.
 num_dec = "."
 run("locale", { "decimal_point" }, function(out, code)
     local d = tostring(out or ""):match("%S+")
@@ -428,11 +428,11 @@ on("tap", function(still)
 end)
 
 -- Edit: Snap opens the picture to draw on, as the Capture window's recent screenshots do (SNAP_FILE, the whole-screen layout), on the monitor that has
--- the pointer's focus, in the shell's typeface (View's own font setup, which bin/vitreus-view took from the shell, goes on to it). The path goes in as an argument, never into the script.
+-- the pointer's focus, in the shell's typeface (View's own font setup, which bin/sidr-view took from the shell, goes on to it). The path goes in as an argument, never into the script.
 on("do_edit", function()
     local path = current()
     if not path then return end
-    local script = 'v="${VIEW_SHELL:-$HOME/.config/pleamar/shells/vitreus}"; p="$v/snap/snap.plm"; [ -f "$p" ] || exit 3; '
+    local script = 'v="${VIEW_SHELL:-$HOME/.config/pleamar/shells/sidr}"; p="$v/snap/snap.plm"; [ -f "$p" ] || exit 3; '
         .. 'pgrep -f "pleamar --scene $p" > /dev/null && exit 4; '
         .. 'o=$(hyprctl -j monitors 2> /dev/null | jq -r ".[] | select(.focused) | .name" 2> /dev/null | head -n 1); '
         .. 'export SNAP_FILE="$1" SNAP_FULL=1; '
@@ -451,17 +451,17 @@ on("do_browse", function()
     st.open_n = (st.open_n or 0) + 1
     local n = st.open_n
     after(2500, function() if st.open_n == n then fact.opening = false end end)
-    -- this window waits for what is chosen there (bin/vitreus-view hands it over): its name, for `pleamar --say`
-    local wait = 'n=$VIEW_NAME; if [ -n "$n" ]; then d="${XDG_RUNTIME_DIR:-/tmp}/vitreus-view"; mkdir -p "$d" && printf "%s\\n" "$n" > "$d/waiting"; fi; '
-    local script = wait .. 'v="${VIEW_SHELL:-$HOME/.config/pleamar/shells/vitreus}"; p=$1; '
+    -- this window waits for what is chosen there (bin/sidr-view hands it over): its name, for `pleamar --say`
+    local wait = 'n=$VIEW_NAME; if [ -n "$n" ]; then d="${XDG_RUNTIME_DIR:-/tmp}/sidr-view"; mkdir -p "$d" && printf "%s\\n" "$n" > "$d/waiting"; fi; '
+    local script = wait .. 'v="${VIEW_SHELL:-$HOME/.config/pleamar/shells/sidr}"; p=$1; '
         .. 'if [ -z "$p" ] || [ ! -e "$p" ]; then p=$(xdg-user-dir PICTURES 2> /dev/null); [ -n "$p" ] && [ -d "$p" ] || p=$HOME; fi; '
-        .. 'VIEW_PICKER="${XDG_RUNTIME_DIR:-/tmp}/vitreus-view/waiting" setsid "$v/bin/vitreus-files" "$p" > /dev/null 2>&1 &'
+        .. 'VIEW_PICKER="${XDG_RUNTIME_DIR:-/tmp}/sidr-view/waiting" setsid "$v/bin/sidr-files" "$p" > /dev/null 2>&1 &'
     run("sh", { "-c", script, "sh", st.browse or "" }, function() end)
 end)
 
 local to_player                 -- (below, with Play: the player takes this window's place)
 
--- A picture handed over by bin/vitreus-view (chosen in Files after the button above): opened here, and this window brought to the front.
+-- A picture handed over by bin/sidr-view (chosen in Files after the button above): opened here, and this window brought to the front.
 on("text:open_req", function(p)
     p = trim(p or "")
     if p == "" then return end
@@ -476,7 +476,7 @@ end)
 on("do_reveal", function()
     local path = current() or (st.dir and st.dir)
     if not path then return end
-    run("sh", { "-c", 'v="${VIEW_SHELL:-$HOME/.config/pleamar/shells/vitreus}"; setsid "$v/bin/vitreus-files" "$1" > /dev/null 2>&1 &', "sh", path }, function() end)
+    run("sh", { "-c", 'v="${VIEW_SHELL:-$HOME/.config/pleamar/shells/sidr}"; setsid "$v/bin/sidr-files" "$1" > /dev/null 2>&1 &', "sh", path }, function() end)
 end)
 
 -- What the video says of itself, kept for the words below (its tracks' names, how fast it goes, where it is for Copy): reported with each picture, kept, nothing more.
@@ -517,7 +517,7 @@ on("do_trash", function()
     end)
 end)
 
--- The wallpaper: given to awww, as Files does; Vitreus sees awww change (it asks it every few seconds) and takes it as its own, Iris's colours and all.
+-- The wallpaper: given to awww, as Files does; Sidr sees awww change (it asks it every few seconds) and takes it as its own, Iris's colours and all.
 -- A picture shown from a copy (HEIC, a turned photo...) is copied again where it stays (the runtime folder goes with the session): the data folder's
 -- view-wallpapers/, under its own name.
 on("do_wall", function()
@@ -530,7 +530,7 @@ on("do_wall", function()
         end)
     end
     if not m.copy then set(path) return end
-    local script = 'd="${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/vitreus/view-wallpapers"; mkdir -p "$d" && n=$(basename "$2"); f="$d/${n%.*}.png"; cp "$1" "$f" && echo "$f"'
+    local script = 'd="${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/sidr/view-wallpapers"; mkdir -p "$d" && n=$(basename "$2"); f="$d/${n%.*}.png"; cp "$1" "$f" && echo "$f"'
     run("sh", { "-c", script, "sh", m.file, path }, function(out, code)
         local f = trim(out)
         if code ~= 0 or f == "" then say("The wallpaper could not be changed") return end
@@ -538,14 +538,14 @@ on("do_wall", function()
     end)
 end)
 
--- Play: the video shown, in View's player (bin/vitreus-view: mpv, with the others of its folder after it). pleamar cannot draw a video itself, so the
+-- Play: the video shown, in View's player (bin/sidr-view: mpv, with the others of its folder after it). pleamar cannot draw a video itself, so the
 -- player takes this window's place: it is put where this window is (Hyprland: `VIEW_AT`, floating or not and where), this window closes, and closing
--- the player closes it for good (View does not come back; `back` is no longer used by bin/vitreus-view). The slideshow stops.
+-- the player closes it for good (View does not come back; `back` is no longer used by bin/sidr-view). The slideshow stops.
 to_player = function(what, back)
     local script = 'g=$(hyprctl -j clients 2> /dev/null | jq -r --argjson p "$PPID" \'.[] | select(.pid == $p) | "\\(if .floating then 1 else 0 end) \\(.at[0]) \\(.at[1]) \\(.size[0]) \\(.size[1])"\' 2> /dev/null | head -n 1); '
-        .. 'v="${VIEW_SHELL:-$HOME/.config/pleamar/shells/vitreus}"; VIEW_AT="$g" VIEW_BACK="$2" VIEW_FROM="$VIEW_NAME" setsid "$v/bin/vitreus-view" "$1" > /dev/null 2>&1 < /dev/null & '
+        .. 'v="${VIEW_SHELL:-$HOME/.config/pleamar/shells/sidr}"; VIEW_AT="$g" VIEW_BACK="$2" VIEW_FROM="$VIEW_NAME" setsid "$v/bin/sidr-view" "$1" > /dev/null 2>&1 < /dev/null & '
         .. '[ -n "$VIEW_NAME" ] || exit 9'
-    -- this window closes once the player's is up (bin/vitreus-view says `bye`); started without a name to be told by, after a moment
+    -- this window closes once the player's is up (bin/sidr-view says `bye`); started without a name to be told by, after a moment
     run("sh", { "-c", script, "sh", what, back or "" }, function(_, code)
         if code == 9 then after(900, function() emit("bye") end) end
     end)
@@ -881,28 +881,28 @@ on("do_full", function()
     end)
 end)
 
--- ── the theme, asked of Vitreus ──
+-- ── the theme, asked of Sidr ──
 local GLASS_FACTS = { gop = "glass_op", gbend = "files_bend", grefr = "glass_refr", gdisp = "glass_disp", gclear = "glass_clear", gdome = "glass_dome", gmilk = "glass_milk", gsmoke = "glass_smoke", grim = "glass_rim" }
 local function ask_theme()
     -- the shell's pencil (Settings > Style), for its slider drawn here
     for _, n in ipairs({ "pn_boil_i", "pn_wob_i", "pn_echo_i", "pn_shade_i", "pn_fill_i" }) do
-        run("pleamar", { "--say", "vitreus", "get " .. n }, function(out, code)
+        run("pleamar", { "--say", "sidr", "get " .. n }, function(out, code)
             local v = code == 0 and out and tonumber(out:match("%-?%d+"))
             if v then fact[n] = v end
         end)
     end
     if not st.look_fixed then
-        run("pleamar", { "--say", "vitreus", "get look_v" }, function(out, code)
+        run("pleamar", { "--say", "sidr", "get look_v" }, function(out, code)
             if code ~= 0 or not out then return end
             local v = tonumber(out:match("%-?%d+"))
             if v and v >= 0 then fact.look = LOOKS[v] or 0 end
         end)
     end
-    run("pleamar", { "--say", "vitreus", "get glass_obs" }, function(out, code)
+    run("pleamar", { "--say", "sidr", "get glass_obs" }, function(out, code)
         if code == 0 and out then fact.obs = out:match("true") ~= nil end
     end)
     for mine, theirs in pairs(GLASS_FACTS) do
-        run("pleamar", { "--say", "vitreus", "get " .. theirs }, function(out, code)
+        run("pleamar", { "--say", "sidr", "get " .. theirs }, function(out, code)
             if code ~= 0 or not out then return end
             if mine == "gbend" then fact.gbend = out:match("true") ~= nil
             else
@@ -919,7 +919,7 @@ local function ask_round()
         local n = code == 0 and out and tonumber(out:match('"int"%s*:%s*(%-?%d+)'))
         if n and n >= 0 then fact.wr = n return end
         -- not Hyprland (pleamar-wm): the shell knows the windows' corners (Settings > Pleamar-WM)
-        run("pleamar", { "--say", "vitreus", "get hy_round" }, function(o, c)
+        run("pleamar", { "--say", "sidr", "get hy_round" }, function(o, c)
             local r = c == 0 and o and tonumber(o:match("%-?[%d.]+"))
             if r and r >= 0 then fact.wr = r end
         end)
@@ -981,8 +981,8 @@ ask_round()
 -- The runtime folder is named after pleamar's own process (the shell's $PPID), so it is the same when the scene reloads: a new theme rewrites ../palette.plm,
 -- which reloads View and starts this logic again. The picture shown is kept there (`current`), and a reload opens it rather than the one View started with.
 -- (the folders of View windows that have closed go first: each window left its own behind, copies and all, until logout)
-run("sh", { "-c", 'for o in "${XDG_RUNTIME_DIR:-/tmp}"/vitreus-view/*/; do p=$(basename "$o"); case $p in *[!0-9]*) continue ;; esac; [ -d "/proc/$p" ] || rm -rf -- "$o"; done; '
-    .. 'd="${XDG_RUNTIME_DIR:-/tmp}/vitreus-view/$PPID"; mkdir -p "$d" && chmod 700 "$d" && echo "$d" && { cat "$d/current" 2> /dev/null; true; }' }, function(out, code)
+run("sh", { "-c", 'for o in "${XDG_RUNTIME_DIR:-/tmp}"/sidr-view/*/; do p=$(basename "$o"); case $p in *[!0-9]*) continue ;; esac; [ -d "/proc/$p" ] || rm -rf -- "$o"; done; '
+    .. 'd="${XDG_RUNTIME_DIR:-/tmp}/sidr-view/$PPID"; mkdir -p "$d" && chmod 700 "$d" && echo "$d" && { cat "$d/current" 2> /dev/null; true; }' }, function(out, code)
     local d, cur = (out or ""):match("^([^\n]*)\n?(.*)$")
     if code == 0 and d and d ~= "" then st.tmp = d end
     cur = trim(cur)

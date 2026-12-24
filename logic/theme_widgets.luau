@@ -3,7 +3,7 @@
 -- leaving it keeps them as they were left, so moving a widget while the theme is in use is remembered too. A theme with none leaves the widgets alone,
 -- as before. Nothing is pinned until someone pins it.
 --   The widgets: the clock, the system monitor, the calendar and the reminders (their own scenes, asked and told over their sockets, as Settings >
---   Widgets and the desktop editor do), and the audio visualiser (the bottom edge, Vitreus's own `fw_on`). The webcam is left out on purpose: a
+--   Widgets and the desktop editor do), and the audio visualiser (the bottom edge, Sidr's own `fw_on`). The webcam is left out on purpose: a
 --   theme switch never turns a camera on. Sticky notes are what is written on them, not a widget to place.
 --   Kept in theme-widgets.json in the data folder: { [theme id] = { [scene] = { [fact or text] = value }, fw_on = bool } }.
 --   A widget's monitor is kept by its name (`mon_name`, `cal_mon_name`, `rem_mon_name`). A pinned monitor that is not plugged in when the theme is
@@ -11,7 +11,7 @@
 --   that monitor's grid), shown or hidden as pinned. Plugged in again, the next time the theme is chosen it goes back there.
 --   What is kept is brought up to date when the widgets change (the desktop editor closed, a widget switched or sent to another monitor from Settings >
 --   Widgets, the launcher or the editor's tiles) and when the theme is left: nothing runs while nothing changes.
--- `w`: what vitreus.luau lends it, as functions (see CLAUDE.md): theme() the theme in use, its id and name; start(scene dir) starts a widget's scene.
+-- `w`: what sidr.luau lends it, as functions (see CLAUDE.md): theme() the theme in use, its id and name; start(scene dir) starts a widget's scene.
 return function(w)
     local trf = require("logic/i18n")()
     local FILE = "theme-widgets.json"
@@ -171,7 +171,7 @@ return function(w)
                 go()
             end
         end
-        if type(snap.fw_on) == "boolean" and snap.fw_on ~= fw() then say("vitreus", { "emit fw_toggle" }) end
+        if type(snap.fw_on) == "boolean" and snap.fw_on ~= fw() then say("sidr", { "emit fw_toggle" }) end
     end
 
     -- The switch: on keeps the widgets as they are now for the theme in use; off lets it go back to leaving them alone.
@@ -195,7 +195,7 @@ return function(w)
     -- When the widgets change, the theme in use keeps them as they are now: once, three seconds after the last change (a widget being started takes about
     -- two and a half). Not in the seconds after a theme switch, when the widgets are being put back. The changes: the desktop editor closed
     -- (`widgets_changed`, from desktopedit: what was moved or switched there), and the switches and monitors of Settings > Widgets, the launcher and the
-    -- editor's tiles, which all come through Vitreus.
+    -- editor's tiles, which all come through Sidr.
     local quiet_until = 0
     local due = 0
     local function changed()
@@ -214,7 +214,7 @@ return function(w)
     -- A card on the Theme page: the theme being left keeps its widgets as they are (if it has them pinned: asked at once, before the widgets reload
     -- with the new palette), then the new one's are put back once they are back (as `push_look` tells them the look again, a moment later).
     on("theme_pick", function()
-        local id = w.theme()                 -- (vitreus.luau's handler has already set it)
+        local id = w.theme()                 -- (sidr.luau's handler has already set it)
         local from = last
         last = id
         show()
@@ -238,7 +238,7 @@ return function(w)
         end
     end)
     on("themes_refresh", function() after(800, show) end)
-    -- (`ui_gen`, vitreus.plm: the panel or the page changed, whoever changed it; `fact:set_page` is not told of a page the logic opened, nor of Settings opened again on the same page)
+    -- (`ui_gen`, sidr.plm: the panel or the page changed, whoever changed it; `fact:set_page` is not told of a page the logic opened, nor of Settings opened again on the same page)
     on("fact:ui_gen", function() if fact.panel == "settings" then show() end end)
     --  The row's note is translated with tr(), and written again when the language changes (logic/language.luau runs these).
     table.insert(lang_hooks, show)

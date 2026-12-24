@@ -3,13 +3,13 @@
 #   IMAGE     a picture or video for the login screen, kept as your choice (as Settings > Greeter does); the theme itself carries assets/greeter.jpeg (.mp4, .mkv, .webm, .mov), played on a loop, muted
 #   --set     make it the theme in use without asking          --no-set   only install it: leave the theme in use as it is
 #   --yes     answer yes to the question (the same as --set)    --remove   take it away and put the theme that was in use back
-# It uses sudo for /usr/share/sddm/themes and for SDDM's configuration. Try it first, with nothing installed:  ./build-assets.sh /tmp/vitreus-greeter  and
-#   QT_QPA_PLATFORM=xcb sddm-greeter-qt6 --test-mode --theme /tmp/vitreus-greeter
+# It uses sudo for /usr/share/sddm/themes and for SDDM's configuration. Try it first, with nothing installed:  ./build-assets.sh /tmp/sidr-greeter  and
+#   QT_QPA_PLATFORM=xcb sddm-greeter-qt6 --test-mode --theme /tmp/sidr-greeter
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 themes=/usr/share/sddm/themes
 # Your face and the old theme setting are kept here. The old setting must not stay in /etc/sddm.conf.d: SDDM reads every file in it, whatever its name, and a later name wins.
-shared=/usr/local/share/vitreus-greeter
+shared=/usr/local/share/sidr-greeter
 setmode=ask
 action=install
 image=""
@@ -36,19 +36,19 @@ theme_file() {
 
 if [ "$action" = remove ]; then
     f=$(theme_file)
-    bak=$shared/$(basename "$f").before-vitreus
-    # Only the `Current=` line changes, to the theme in use before (its name, from bin/vitreus-greeter's root-owned note, or read out of an older
+    bak=$shared/$(basename "$f").before-sidr
+    # Only the `Current=` line changes, to the theme in use before (its name, from bin/sidr-greeter's root-owned note, or read out of an older
     # backup), or goes when there is none. (The whole file was copied back from a folder the user can write, as root, or deleted outright
     # when there was no backup, taking any other setting in it along.)
-    if [ "$(current_theme)" = vitreus ] && [ -f "$f" ]; then
-        prev=$(head -n 1 /var/lib/vitreus-greeter/previous-theme 2> /dev/null)
+    if [ "$(current_theme)" = sidr ] && [ -f "$f" ]; then
+        prev=$(head -n 1 /var/lib/sidr-greeter/previous-theme 2> /dev/null)
         [ -n "$prev" ] || prev=$(awk '/^\[/ { sec = $0 } sec == "[Theme]" && /^Current=/ { sub(/^Current=/, ""); v = $0 } END { print v }' "$bak" 2> /dev/null)
-        case $prev in *[!A-Za-z0-9._-]*|""|vitreus|.*) prev= ;; esac
-        if [ -n "$prev" ] && [ -d "$themes/$prev" ]; then sudo sed -i "s|^Current=vitreus\$|Current=$prev|" "$f"
-        else sudo sed -i '/^Current=vitreus$/d' "$f"; fi
+        case $prev in *[!A-Za-z0-9._-]*|""|sidr|.*) prev= ;; esac
+        if [ -n "$prev" ] && [ -d "$themes/$prev" ]; then sudo sed -i "s|^Current=sidr\$|Current=$prev|" "$f"
+        else sudo sed -i '/^Current=sidr$/d' "$f"; fi
     fi
     rm -f "$bak"
-    sudo rm -rf "$themes/vitreus" /usr/local/share/vitreus-greeter /var/lib/vitreus-greeter
+    sudo rm -rf "$themes/sidr" /usr/local/share/sidr-greeter /var/lib/sidr-greeter
     echo "taken away; the login screen uses: $(current_theme | sed 's/^$/SDDM'"'"'s own/')"
     exit 0
 fi
@@ -71,14 +71,14 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 # The theme carries the repository's picture (Settings > Greeter's "Use the default"). A picture or video given here, or one an older install carried of its own,
-# is kept as your choice in the folder below (bin/vitreus-greeter): before the old copy goes, so it can still be read.
-"$here/build-assets.sh" "$tmp/vitreus"
-greeter=$here/../bin/vitreus-greeter
-[ -d "$shared" ] && [ -w "$shared" ] && [ -x "$greeter" ] && "$greeter" adopt "$tmp/vitreus/background.jpg" || true
-sudo rm -rf "$themes/vitreus"
-sudo cp -r "$tmp/vitreus" "$themes/vitreus"
-sudo chmod -R a+rX "$themes/vitreus"
-echo "installed in $themes/vitreus"
+# is kept as your choice in the folder below (bin/sidr-greeter): before the old copy goes, so it can still be read.
+"$here/build-assets.sh" "$tmp/sidr"
+greeter=$here/../bin/sidr-greeter
+[ -d "$shared" ] && [ -w "$shared" ] && [ -x "$greeter" ] && "$greeter" adopt "$tmp/sidr/background.jpg" || true
+sudo rm -rf "$themes/sidr"
+sudo cp -r "$tmp/sidr" "$themes/sidr"
+sudo chmod -R a+rX "$themes/sidr"
+echo "installed in $themes/sidr"
 # Your face is kept in a folder that is yours (the greeter cannot read your home folder), so that changing your picture needs no sudo: Sidr's Settings copy it there.
 sudo install -d -o "$(id -un)" -m 755 "$shared"
 [ -f "$HOME/.face" ] && "$here/refresh-avatar.sh" || true
@@ -90,7 +90,7 @@ fi
 # Making it the one in use: with none (or already this one) there is nothing to replace; with another one, ask.
 now=$(current_theme)
 use=false
-if [ -z "$now" ] || [ "$now" = vitreus ]; then
+if [ -z "$now" ] || [ "$now" = sidr ]; then
     use=true
 elif [ "$setmode" = yes ]; then
     use=true
@@ -102,23 +102,23 @@ elif [ "$setmode" = ask ]; then
 fi
 if $use; then
     f=$(theme_file)
-    bak=$shared/$(basename "$f").before-vitreus
+    bak=$shared/$(basename "$f").before-sidr
     sudo install -d -o "$(id -un)" -m 755 "$shared"
     [ -f "$f" ] && [ ! -f "$bak" ] && cp "$f" "$bak"
-    # the theme in use before, by name, where only root can write it (what --remove and bin/vitreus-greeter put back)
+    # the theme in use before, by name, where only root can write it (what --remove and bin/sidr-greeter put back)
     prev=$(current_theme)
-    if [ -n "$prev" ] && [ "$prev" != vitreus ] && [ ! -s /var/lib/vitreus-greeter/previous-theme ]; then
-        sudo install -d -o root -g root -m 755 /var/lib/vitreus-greeter && printf '%s\n' "$prev" | sudo tee /var/lib/vitreus-greeter/previous-theme > /dev/null
+    if [ -n "$prev" ] && [ "$prev" != sidr ] && [ ! -s /var/lib/sidr-greeter/previous-theme ]; then
+        sudo install -d -o root -g root -m 755 /var/lib/sidr-greeter && printf '%s\n' "$prev" | sudo tee /var/lib/sidr-greeter/previous-theme > /dev/null
     fi
     if [ -f "$f" ] && grep -q '^Current=' "$f"; then
-        sudo sed -i 's|^Current=.*|Current=vitreus|' "$f"
+        sudo sed -i 's|^Current=.*|Current=sidr|' "$f"
     elif [ -f "$f" ] && grep -q '^\[Theme\]' "$f"; then
-        sudo sed -i 's|^\[Theme\]|[Theme]\nCurrent=vitreus|' "$f"
+        sudo sed -i 's|^\[Theme\]|[Theme]\nCurrent=sidr|' "$f"
     else
-        printf '\n[Theme]\nCurrent=vitreus\n' | sudo tee -a "$f" > /dev/null
+        printf '\n[Theme]\nCurrent=sidr\n' | sudo tee -a "$f" > /dev/null
     fi
     echo "it is the login screen now (SDDM reads its settings only when it starts: reboot, or restart it from a TTY with  sudo systemctl restart sddm  to see it). To see it without that:"
 else
     echo "the login screen is still \"$now\". To use this one: $0 --set. To see it first:"
 fi
-echo "  QT_QPA_PLATFORM=xcb sddm-greeter-qt6 --test-mode --theme $themes/vitreus"
+echo "  QT_QPA_PLATFORM=xcb sddm-greeter-qt6 --test-mode --theme $themes/sidr"

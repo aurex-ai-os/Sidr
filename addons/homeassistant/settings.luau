@@ -255,7 +255,7 @@ return function(api)
 
     -- ── the shell's field ──
     local function say_shell(cmds)
-        local args = { "--say", "vitreus" }
+        local args = { "--say", "sidr" }
         for _, c in ipairs(cmds) do args[#args + 1] = c end
         run("pleamar", args, function() end)
     end

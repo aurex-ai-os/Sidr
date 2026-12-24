@@ -6,7 +6,7 @@ local home = ""
 local counter = 0
 run("printenv", { "HYPRLAND_INSTANCE_SIGNATURE" }, function(out, code)
     if code == 0 and (out or "") ~= "" then fact.wp_dec = 1 return end
-    -- Umbriel: a right press on the bare wallpaper reaches this layer too (pleamar-wm keeps it in its window manager's scene instead, see vitreus.luau)
+    -- Umbriel: a right press on the bare wallpaper reaches this layer too (pleamar-wm keeps it in its window manager's scene instead, see sidr.luau)
     run("printenv", { "UMBRIEL_SOCKET" }, function(o, c)
         if c == 0 and (o or "") ~= "" then fact.wp_dec = 1 return end
         -- Only disable right-click on niri (where wptrans is not the wallpaper surface); keep enabled if env check hiccuped.
@@ -121,7 +121,7 @@ local start
 local function tell_shell(job)
     if not job.try and not job.shell and not job.told then
         job.told = true
-        run("pleamar", { "--say", "vitreus", "emit wp_hex_done" }, function() end)
+        run("pleamar", { "--say", "sidr", "emit wp_hex_done" }, function() end)
     end
 end
 local function next_one()
@@ -252,7 +252,7 @@ on("para_set", function()
     end
 end)
 -- This scene starts again by itself (below, and after an update): it asks the shell, which answers with `para_set`.
-after(1500, function() run("pleamar", { "--say", "vitreus", "emit para_ask" }, function() end) end)
+after(1500, function() run("pleamar", { "--say", "sidr", "emit para_ask" }, function() end) end)
 
 local function ask(try)
     local path = text.target
@@ -271,7 +271,7 @@ end)
 -- Hyprland only: a right press on the wallpaper opens the desktop editor (desktopedit/), started if it is not running (it leaves a while after it is closed:
 -- see desktopedit.luau). Once started it is told to open as soon as it answers, not after a fixed wait.
 local function launch_desktopedit()
-    run("setsid", { "-f", "sh", "-c", 'PATH="$HOME/.local/bin:$PATH" exec vitreus-keep "${XDG_CONFIG_HOME:-$HOME/.config}/pleamar/shells/vitreus/desktopedit/desktopedit.plm" >/dev/null 2>&1 </dev/null' }, function() end)
+    run("setsid", { "-f", "sh", "-c", 'PATH="$HOME/.local/bin:$PATH" exec sidr-keep "${XDG_CONFIG_HOME:-$HOME/.config}/pleamar/shells/sidr/desktopedit/desktopedit.plm" >/dev/null 2>&1 </dev/null' }, function() end)
 end
 local function open_when_up(mon, tries)
     run("pleamar", { "--say", "desktopedit", "fact emon " .. mon, "fact open true" }, function(out, code)

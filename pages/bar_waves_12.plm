@@ -1,6 +1,6 @@
 part BarWaves12 {
             //  The audio visualiser: the edge of the screen rising into the music, as columns of the same glass standing on the frame's inner edge and melted into it (and into each other) like a drawer's neck.
-            //  Where each stands, which way it points and how long it is are worked out in vitreus.plm (`fwx_*`, `fwy_*`, `fwdx_*`, `fwdy_*`, `fwh_*`) from the options (Settings > Widgets): along the bottom, the top,
+            //  Where each stands, which way it points and how long it is are worked out in sidr.plm (`fwx_*`, `fwy_*`, `fwdx_*`, `fwdy_*`, `fwh_*`) from the options (Settings > Widgets): along the bottom, the top,
             //  the left or the right, or fanned out of the four corners. Without the frame (the Island) they stand on the screen's edge. Moved off the screen while a column has no length (`show:` does not take a shape off the glass).
             box { at: fwx_0 + if(fwh_0 > 1, 0, 30000), fwy_0; size: fww_0, fwh_0 + 3 * u + fw.sk; corner: fww_0 * 0.45; rotate: atan2(fwdx_0, 0 - fwdy_0) * 1deg; blend: fw.bl * u * bk }
             box { at: fwx_1 + if(fwh_1 > 1, 0, 30000), fwy_1; size: fww_1, fwh_1 + 3 * u + fw.sk; corner: fww_1 * 0.45; rotate: atan2(fwdx_1, 0 - fwdy_1) * 1deg; blend: fw.bl * u * bk }

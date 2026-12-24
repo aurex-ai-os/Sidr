@@ -1,8 +1,8 @@
 -- Settings > Bar > Workspaces: how the workspace marks look and behave, kept in ws.json, and what the Apps look shows: the icons of up to three apps
 -- on each workspace (`wsic.N.K`, `ws.N.ni` in the scene). The scene morphs between the looks, so each choice is at once.
--- How many windows each workspace has (`ws.N.n`, for the pips and the rings) is set where the workspaces are read, in vitreus.luau.
+-- How many windows each workspace has (`ws.N.n`, for the pips and the rings) is set where the workspaces are read, in sidr.luau.
 --
--- `shared`: `icon_for(class)` (the icon of a program from its class, the apps' own table in vitreus.luau), `clients(done)` (Hyprland's and niri's windows,
+-- `shared`: `icon_for(class)` (the icon of a program from its class, the apps' own table in sidr.luau), `clients(done)` (Hyprland's and niri's windows,
 -- parsed `hyprctl clients`), `where()` ("hypr", "niri" or "wm", once it is known).
 return function(shared)
     local O = { style = 0, all = false, count = 5, nums = false, plus = true, motion = 0, pulse = false, size = 1, gap = 9, accent = 0, numerals = 0 }
@@ -201,8 +201,8 @@ return function(shared)
         soon = true
         after(150, function() soon = false; refresh() end)
     end)
-    -- Under pleamar-wm with bin/vitreus-watch running, the workspaces' answers come from it whenever one changes (`wm_q.icons`, called from
-    -- vitreus.luau with where the windows' answers are in them): no question of its own every 2.5 s. `fed` is a local: a handler here reads
+    -- Under pleamar-wm with bin/sidr-watch running, the workspaces' answers come from it whenever one changes (`wm_q.icons`, called from
+    -- sidr.luau with where the windows' answers are in them): no question of its own every 2.5 s. `fed` is a local: a handler here reads
     -- the shared tables as they were.
     local fed = false
     wm_q.icons = function(f, open_at, ws_at, app_at)
