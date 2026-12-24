@@ -119,6 +119,12 @@ migrate_legacy_shell() {
     if [ -f "$conf/hypr/hyprland.lua" ]; then
         run sed -i "s|hypr_${legacy_name}|hypr_sidr|g; s|${legacy_name}_monitors|sidr_monitors|g; s|${legacy_name}_hypr|sidr_hypr|g; s|${legacy_name}_colors|sidr_colors|g" "$conf/hypr/hyprland.lua"
     fi
+    if [ -f "$conf/mimeapps.list" ]; then
+        run sed -i "s|${legacy_name}-files\.desktop|sidr-files.desktop|g; s|${legacy_name}-view\.desktop|sidr-view.desktop|g; s|${legacy_name}-vetris\.desktop|sidr-vetris.desktop|g" "$conf/mimeapps.list"
+    fi
+    for app in files view vetris; do
+        run rm -f "$data/applications/${legacy_name}-${app}.desktop" "$data/icons/hicolor/scalable/apps/${legacy_name}-${app}.svg"
+    done
 }
 autostart="$conf/pleamar/autostart"
 fonts="$data/fonts/SpaceGrotesk"
