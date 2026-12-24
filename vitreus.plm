@@ -2807,6 +2807,7 @@ scene Vitreus {
     event fp_refresh ->
     event fp_enroll ->
     event fp_pam_apply ->
+    event lk_passwd ->
     prop lk_pill_sec = 0 ~pop
     follow lk_pill_sec = if(lk_secs, 1, 0)
     prop lk_pill_pw = 0 ~pop
@@ -7598,7 +7599,7 @@ scene Vitreus {
     let wsg.h = 742                    // the Workspaces page, the same
     let hy.h = 536.5                     // the Hyprland page: to the bottom of its last card
     let gl.h = 1133                    // the Glass page: to the bottom of its last card (its first 40, where a header was, are taken off in `gl.off`)
-    let lk.h = if(fp_state > 0, 1020, 875)                     // the Lock screen page (grows smoothly when fingerprint hardware is present)
+    let lk.h = 1006                    // the Lock screen page (includes Security card: Change password + Add fingerprint)
     //  The Notifications page: the apps card has a row for each app (up to 14), and the rules card is there while one is open.
     let nt.ds = (14 - clamp(nta_count, 1, 14)) * 36
     let ml.h = 99 + if(mail_st, 40, 0) + 36 * mail_n                          // the Mail card (pages/notifications.plm), under the quiet hours one

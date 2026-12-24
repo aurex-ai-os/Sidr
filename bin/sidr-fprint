@@ -274,6 +274,16 @@ def cmd_pam_apply():
     return r.returncode
 
 
+def cmd_passwd():
+    term = shutil.which("vitreus-term") or shutil.which("kitty") or shutil.which("alacritty") or shutil.which("foot")
+    if not term:
+        sys.stderr.write("No terminal found to run passwd.\n")
+        return 1
+    cmd = 'echo "=== Sidr Change Password ==="; echo ""; passwd; echo ""; read -p "Press Enter to close..." _'
+    subprocess.Popen([term, "-e", "sh", "-c", cmd], start_new_session=True)
+    return 0
+
+
 def cmd_enroll(finger="right-index-finger"):
     if not shutil.which("fprintd-enroll"):
         sys.stderr.write("fprintd-enroll is not installed.\n")
@@ -295,6 +305,8 @@ def main():
         return 0
     if cmd == "enroll":
         return cmd_enroll(args[1] if len(args) > 1 else "right-index-finger")
+    if cmd == "passwd":
+        return cmd_passwd()
     if cmd == "pam-snippet":
         print(cmd_pam_snippet())
         return 0
@@ -305,7 +317,7 @@ def main():
         query_dbus_devices()
         print(json.dumps(get_status()))
         return 0
-    sys.stderr.write("usage: sidr-fprint [status | activate | enroll [FINGER] | pam-snippet | pam-apply]\n")
+    sys.stderr.write("usage: sidr-fprint [status | activate | passwd | enroll [FINGER] | pam-snippet | pam-apply]\n")
     return 2
 
 

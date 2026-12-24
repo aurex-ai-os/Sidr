@@ -111,17 +111,33 @@ return function(key, with_dirs)
                 text.fp_hint = hint ~= "" and hint or (prod .. " detected, fprintd driver missing")
             else
                 fact.fp_state = 0
-                text.fp_title = ""
-                text.fp_hint = ""
+                text.fp_title = "Password & Fingerprint"
+                text.fp_hint = hint ~= "" and hint or "No fingerprint sensor detected on USB or SPI buses."
             end
         end)
     end
     on("fp_refresh", fp_refresh)
-    on("fp_enroll", function()
-        text.fp_msg = "Opening enrollment terminal…"
-        run("sidr-fprint", { "enroll" }, function()
-            after(4000, function() text.fp_msg = ""; fp_refresh() end)
+    text.fp_title = "Password & Fingerprint"
+    text.fp_hint = "Change your account password or add a fingerprint for unlock."
+    on("lk_passwd", function()
+        text.fp_msg = "Opening password terminal…"
+        run("sidr-fprint", { "passwd" }, function(_, code)
+            if code ~= 0 then text.fp_msg = "Could not open a terminal for passwd" return end
+            after(2500, function() text.fp_msg = "" end)
         end)
+    end)
+    on("fp_enroll", function()
+        if fact.fp_state == 2 then
+            text.fp_msg = "Opening fingerprint enrollment terminal…"
+            run("sidr-fprint", { "enroll" }, function(_, code)
+                if code ~= 0 then text.fp_msg = "Could not start fprintd-enroll" return end
+                after(4000, function() text.fp_msg = ""; fp_refresh() end)
+            end)
+        elseif fact.fp_state == 1 then
+            text.fp_msg = "Sensor found — install driver or start fprintd first (see hint above)"
+        else
+            text.fp_msg = "No fingerprint sensor detected on USB or SPI buses"
+        end
     end)
     on("fp_pam_apply", function()
         text.fp_msg = "Waiting for authentication…"
