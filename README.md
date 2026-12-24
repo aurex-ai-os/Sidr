@@ -25,14 +25,10 @@ It runs on **Hyprland**, **niri**, **Umbriel**, and **pleamar-wm**.
 > [!WARNING]
 > Sidr Design is in active development, so features and layouts may evolve between updates. See [LICENSE](LICENSE) for full licensing and third-party notices.
 
-## 🎬 Demo
+## 🎬 Preview
 
 <p align="center">
-  <a href="assets/sidr-demo.mp4">
-    <img src="assets/sidr-banner.png" alt="Watch the Sidr Design demo video" width="100%" />
-  </a>
-  <br />
-  <a href="https://github.com/aurex-ai-os/Sidr/raw/main/assets/sidr-demo.mp4"><strong>▶ Watch / Download Sidr Design Demo (720p MP4, ~22 MB)</strong></a>
+  <img src="assets/sidr-preview.gif" alt="Sidr Design animated preview" width="100%" />
 </p>
 
 ## 🚀 Install
