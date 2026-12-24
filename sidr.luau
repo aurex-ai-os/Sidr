@@ -11897,7 +11897,7 @@ require("logic/keybinds")()
     -- Opened on the focused monitor only, like the panels (`panel_scr`, logic/panel_monitor.luau): the shared fact alone opened it on every screen.
     on("wp_picker_toggle", function()
         local function go(opening)
-            if opening then fact.wp_picker_leaving = false; set_panel("none"); if G.laid then build() end end
+            if opening then fact.wp_picker_leaving = false; set_panel("none"); if G.laid then build() end; wp_load() end
             fact.wp_picker_open = opening
             if opening then cards_open() else cards_close() end          -- after the fact: the thumbnails are only made while the picker is open; and a close from here (Super+B) is not seen by the fact's handler
         end
