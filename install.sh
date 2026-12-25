@@ -1179,6 +1179,13 @@ elif [ -d "$dest/.git" ]; then
         if ! { g diff --quiet && g diff --cached --quiet; }; then
             g stash push --quiet -m "install.sh: your changes, set aside for an update" && stashed=true
         fi
+        # Snapshot user settings & optimizations before pulling (keeps newest 5 backups; never resets them).
+        bdir="$data/pleamar/sidr/backups/update-$(date +%Y%m%d-%H%M%S)"
+        mkdir -p "$bdir/sidr" "$bdir/hypr-state" "$bdir/hypr-conf" 2>/dev/null || true
+        cp -a "$data/pleamar/sidr"/*.json "$data/pleamar/sidr/super-tap" "$bdir/sidr/" 2>/dev/null || true
+        [ -d "${XDG_STATE_HOME:-$HOME/.local/state}/hypr" ] && cp -a "${XDG_STATE_HOME:-$HOME/.local/state}/hypr/." "$bdir/hypr-state/" 2>/dev/null || true
+        cp -a "$conf/hypr"/sidr_*.lua "$bdir/hypr-conf/" 2>/dev/null || true
+        ls -1dt "$data/pleamar/sidr"/backups/update-* 2>/dev/null | tail -n +6 | xargs -r rm -rf -- 2>/dev/null || true
         g pull --ff-only --quiet || warn "could not bring it up to date (left as it was)"
         if $stashed && ! g stash pop --quiet > /dev/null 2>&1; then
             warn "your changes in $dest do not fit the new version: it is left as it was, with your changes"
@@ -1897,7 +1904,12 @@ if have systemctl; then
 fi
 
 ui_done
-$refresh && exit 0
+$refresh && {
+    # Non-destructive sync: regenerate Hyprland Lua files from saved user choices without resetting any setting.
+    [ -x "$dest/bin/sidr-window-mode" ] && "$dest/bin/sidr-window-mode" sync >/dev/null 2>&1 || true
+    [ -x "$dest/bin/sidr-keybinds" ] && "$dest/bin/sidr-keybinds" sync >/dev/null 2>&1 || true
+    exit 0
+}
 # ── --test: run Sidr now, in place of the other shell, and nothing else changed ──
 if $trial; then
     if $dry; then

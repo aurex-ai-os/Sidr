@@ -411,13 +411,31 @@ exec pleamar --scene "$P" --no-hud >>"$L" 2>&1
                             local keep = [[
 cd "$1" || exit 1
 g=$(git rev-parse --git-dir) || exit 1
+data="${XDG_DATA_HOME:-$HOME/.local/share}/pleamar/sidr"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/hypr"
+conf="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
+# Snapshot user settings & optimizations before updating (keeps newest 5 backups; never touches or resets them).
+bdir="$data/backups/update-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$bdir/sidr" "$bdir/hypr-state" "$bdir/hypr-conf" 2>/dev/null || true
+cp -a "$data"/*.json "$data/super-tap" "$bdir/sidr/" 2>/dev/null || true
+[ -d "$state" ] && cp -a "$state/." "$bdir/hypr-state/" 2>/dev/null || true
+cp -a "$conf"/sidr_*.lua "$bdir/hypr-conf/" 2>/dev/null || true
+ls -1dt "$data"/backups/update-* 2>/dev/null | tail -n +6 | xargs -r rm -rf -- 2>/dev/null || true
 # The reset below throws away edits to tracked files: keep them as a patch first (git apply it to get them back).
-git diff --quiet HEAD 2> /dev/null || git diff HEAD > "$g/sidr-local-changes-$(date +%Y%m%d-%H%M%S).patch" 2> /dev/null
+saved_patch=""
+if ! git diff --quiet HEAD 2>/dev/null; then
+    saved_patch="$g/sidr-local-changes-$(date +%Y%m%d-%H%M%S).patch"
+    git diff HEAD > "$saved_patch" 2>/dev/null || saved_patch=""
+fi
 if [ -n "$2" ]; then git show @{u}:sidr.plm | sed -E "/^    surface \{/s/screens: [^;]*;/screens: $2;/" > "$g/keep-bar" || exit 1; fi
 if [ -n "$3" ]; then git show @{u}:lockscreen/lockscreen.plm | sed -E "/^        screens: /s/screens: .*/screens: $3/" > "$g/keep-lock" || exit 1; fi
 git reset --hard --quiet @{u} || exit 1
 [ -n "$2" ] && mv "$g/keep-bar" sidr.plm
 [ -n "$3" ] && mv "$g/keep-lock" lockscreen/lockscreen.plm
+# Re-sync generated Hyprland Lua files from the user's untouched saved choices (window-mode, custom-keybinds, super-tap).
+[ -x "$1/bin/sidr-window-mode" ] && "$1/bin/sidr-window-mode" sync >/dev/null 2>&1 || true
+[ -x "$1/bin/sidr-keybinds" ] && "$1/bin/sidr-keybinds" sync >/dev/null 2>&1 || true
+[ -n "$saved_patch" ] && [ -s "$saved_patch" ] && notify-send -a Sidr "Local repo edits backed up" "Saved to $saved_patch (user settings & optimizations untouched)" >/dev/null 2>&1 || true
 # The rest is left to a command of its own: the reset has just rewritten this logic, and the scene reads it again at once, which ends
 # whatever it was waiting for. Waiting here for the refresh and then restarting from here left the shell running unrestarted.
 setsid -f sh -c "$4" sh "$1" "$5" "$6" "$7" </dev/null >/dev/null 2>&1
@@ -427,6 +445,8 @@ exit 0]]
                             -- back, since only you can install those. Then the restart.
                             local after_pull = [[
 out=$(sh "$1/install.sh" --refresh 2>/dev/null)
+[ -x "$1/bin/sidr-window-mode" ] && "$1/bin/sidr-window-mode" sync >/dev/null 2>&1 || true
+[ -x "$1/bin/sidr-keybinds" ] && "$1/bin/sidr-keybinds" sync >/dev/null 2>&1 || true
 m=$(printf '%s\n' "$out" | sed -n 's/^.*sidr-missing: *//p' | head -n 1)
 case "$m" in
   ""|*[!A-Za-z0-9._+\ -]*) ;;

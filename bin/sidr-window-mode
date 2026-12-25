@@ -266,11 +266,15 @@ def main():
     if cmd == "get":
         print(get_mode())
         return 0
+    if cmd == "sync":
+        write_override_lua(get_mode())
+        print(get_mode())
+        return 0
     if cmd == "set" and len(args) >= 2:
         return set_mode(args[1])
     if cmd == "toggle":
         return set_mode("tiling" if get_mode() == "floating" else "floating")
-    sys.stderr.write("usage: sidr-window-mode [get | set floating|tiling | toggle]\n")
+    sys.stderr.write("usage: sidr-window-mode [get | sync | set floating|tiling | toggle]\n")
     return 2
 
 
