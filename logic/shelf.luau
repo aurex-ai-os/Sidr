@@ -107,6 +107,13 @@ return function(with_dirs)
     end
     on("drop:desk_drop", function(data)
         if type(data) ~= "string" or data == "" then return end
+        if fact.desk_tab == 7 and fact.nt_mode == 2 and desk_note_file_add then
+            for line in data:gmatch("[^\r\n]+") do
+                local l = line:gsub("^%s+", ""):gsub("%s+$", "")
+                if l ~= "" then desk_note_file_add(l) end
+            end
+            return
+        end
         local found = false
         for line in data:gmatch("[^\r\n]+") do
             local p = line:match("^file://(.*)$")

@@ -10,25 +10,26 @@ part DeskNotes {
         show: desk_tab == 7
         opacity: fd1
         move: 0, (1 - fd1) * 12 * du
-        //  Notes or Reminders: a switch under the title, always there (in an open note, either side goes back to the list)
+        //  Notes, Reminders, or Files: a switch under the title, always there (in an open note, any side goes back to the list)
         group {
             let nm.y = dsk_y0 + 84 * du
-            box { at: dsk_xc, nm.y; size: 200 * du, 28 * du; corner: 14 * du; color: ink; opacity: 8% }
-            box { at: dsk_xc + (nt_msel - 0.5) * 98 * du, nm.y; size: 94 * du, 22 * du; corner: 11 * du; color: mint; opacity: 32% }
-            repeat i in 0..2 {
-                DTC(pick(i, "Notes", "Reminders"), dsk_xc + (i - 0.5) * 98 * du, nm.y, 12, 600, ink, if(nt_mode == i, 1, 0.65), 92 * du)
-                zone box nt_mz.$i { at: dsk_xc + (i - 0.5) * 98 * du, nm.y; size: 98 * du, 28 * du; corner: 14 * du; cursor: pointer; role: tab; selected: nt_mode == i; label: pick(i, "Notes", "Reminders") }
+            box { at: dsk_xc, nm.y; size: 296 * du, 28 * du; corner: 14 * du; color: ink; opacity: 8% }
+            box { at: dsk_xc + (nt_msel - 1) * 96 * du, nm.y; size: 92 * du, 22 * du; corner: 11 * du; color: mint; opacity: 32% }
+            repeat i in 0..3 {
+                DTC(pick(i, "Notes", "Reminders", "Files"), dsk_xc + (i - 1) * 96 * du, nm.y, 12, 600, ink, if(nt_mode == i, 1, 0.65), 88 * du)
+                zone box nt_mz.$i { at: dsk_xc + (i - 1) * 96 * du, nm.y; size: 96 * du, 28 * du; corner: 14 * du; cursor: pointer; role: tab; selected: nt_mode == i; label: pick(i, "Notes", "Reminders", "Files") }
                 on press nt_mz.$i while note_sel >= 0 { emit note_back }
                 on press nt_mz.$i { nt_mode = i }
             }
         }
-        //  + : a new note in Notes (an open one is left for it), a new reminder in Reminders (its line, ready to type)
+        //  + : new note in Notes, focus reminder line in Reminders, browse & save any file in Files
         ellipse { at: nt.r - if(desk_strip, 40, 20) * du, dsk_y0 + 50 * du; radius: (10 + 1 * nt_top.hover - 1 * nt_top.pressed) * du; color: mint; opacity: 85% + 15% * nt_top.hover }
         box { at: nt.r - if(desk_strip, 40, 20) * du, dsk_y0 + 50 * du; size: 9 * du, 2 * du; corner: 1 * du; color: onmint }
         box { at: nt.r - if(desk_strip, 40, 20) * du, dsk_y0 + 50 * du; size: 2 * du, 9 * du; corner: 1 * du; color: onmint }
-        zone ellipse nt_top { at: nt.r - if(desk_strip, 40, 20) * du, dsk_y0 + 50 * du; radius: 13 * du; cursor: pointer; label: if(nt_mode == 0, "New note", "New reminder") }
+        zone ellipse nt_top { at: nt.r - if(desk_strip, 40, 20) * du, dsk_y0 + 50 * du; radius: 13 * du; cursor: pointer; label: pick(nt_mode, "New note", "New reminder", "Add file shortcut") }
         on press nt_top while nt_mode == 0 { emit note_new }
         on press nt_top while nt_mode == 1 { focus task_in; desk_kb = true }
+        on press nt_top while nt_mode == 2 { emit ntf_pick }
         //  in an open note: a back arrow where the app's icon is, to the list
         group {
             show: note_sel >= 0
@@ -46,6 +47,29 @@ part DeskNotes {
                 view: nt.w, 330 * du
                 gap: 0
                 for n in notes { NoteRow(n, open: note_open, del: note_del) }
+            }
+        }
+        //  Files tab: save, pin, and store shortcuts to any file type (or folder/link)
+        group {
+            show: note_sel < 0 and nt_mode == 2
+            let nf_y = dsk_y0 + 128 * du
+            DPlate(nt.l, nf_y - 18 * du, nt.w, 36 * du, 14 * du, 1, ntf_zone.hover)
+            input ntf_in { at: floor(nt.l + 14 * du + 0.5), floor(nf_y - 6.5 * du + 0.5); width: nt.w - 64 * du; size: 12.5; color: ink; family: "Space Grotesk"; placeholder: "Paste file path, or press + to browse…"; label: "File path to save as shortcut" }
+            zone box ntf_zone { from: nt.l, nf_y - 18 * du; size: nt.w - 42 * du, 36 * du; cursor: text }
+            on press ntf_zone { focus ntf_in; desk_kb = true }
+            on submit ntf_in { emit ntf_add }
+            //  Browse icon button inside the input bar
+            ellipse { at: nt.r - 22 * du, nf_y; radius: 12 * du; color: mint; opacity: 14% + 16% * ntf_brw.hover }
+            path { at: nt.r - 22 * du, nf_y; stroke: 1.45 * du; color: mint; move -5 * du, -3.2 * du; line -1.5 * du, -3.2 * du; line -0.4 * du, -1.6 * du; line 5 * du, -1.6 * du; line 5 * du, 3.6 * du; line -5 * du, 3.6 * du; close }
+            zone box ntf_brw { at: nt.r - 22 * du, nf_y; size: 28 * du, 32 * du; cursor: pointer; label: "Browse files" }
+            on press ntf_brw { emit ntf_pick }
+            DTC(ntf_msg, dsk_xc, dsk_y0 + 157 * du, 10.5, 500, mint, 0.9, nt.w)
+            DTC("No files pinned yet: + adds any file", dsk_xc, dsk_y0 + 258 * du, 12, 400, faint, if(ntf_n > 0, 0, 0.85), nt.w)
+            column ntf_col {
+                at: nt.l, dsk_y0 + 168 * du
+                view: nt.w, 286 * du
+                gap: 0
+                for f in nt_files { NoteFileRow(f, open: ntf_open, pin: ntf_pin, reveal: ntf_reveal, del: ntf_del) }
             }
         }
         //  a note

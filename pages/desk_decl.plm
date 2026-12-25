@@ -76,9 +76,20 @@ part DeskDecl {
     event memo_del ->
     fact note_n = 0
     fact note_sel = -1                                     // the note open, -1 the list
-    fact nt_mode = 0                                       // what Notes shows: 0 the notes, 1 Reminders (the to-do list)
+    fact nt_mode = 0                                       // what Notes shows: 0 Notes, 1 Reminders (to-do list), 2 Files (saved/pinned file shortcuts)
     prop nt_msel = 0 ~slide
     follow nt_msel = nt_mode
+    //  Notes > Files (logic/notes.luau, desk-files.json): save, pin & store shortcuts to any file type (or folder/link).
+    model nt_files max 40 { name: text; sub: text; path: text; tag: text; pinned: bool }
+    text ntf_in = ""
+    text ntf_msg = ""
+    fact ntf_n = 0
+    event ntf_add ->
+    event ntf_pick ->
+    event ntf_open ->
+    event ntf_pin ->
+    event ntf_reveal ->
+    event ntf_del ->
     event note_new ->
     event note_open ->
     event note_del ->
@@ -244,6 +255,38 @@ part DeskDecl {
         zone box del_z { at: 286 * du, 21 * du; size: 26 * du, 30 * du; cursor: pointer; label: "Delete this note" }
         on press touch { emit open(n.index) }
         on press del_z { emit del(n.index) }
+    }
+    //  One saved/pinned file shortcut in Notes > Files: badge, name, parent folder; click opens it, pin keeps it at top, folder reveals it, × removes shortcut only.
+    component NoteFileRow(f: record, open: event, pin: event, reveal: event, del: event) {
+        size: 308 * du, 48 * du
+        let pk = if(f.pinned, 1, 0)
+        zone box ntf_touch { from: 0, 0; size: 308 * du, 44 * du; corner: 13 * du; cursor: pointer; carries: "{f.path}"; label: "Open {f.name}" }
+        DPlate(0, 0, 308 * du, 44 * du, 13 * du, 1, ntf_touch.hover)
+        box { from: 0, 0; size: 308 * du, 44 * du; corner: 13 * du; stroke: 1.1 * du; color: mint; opacity: 32% * pk }
+        //  File type extension badge
+        box { at: 24 * du, 22 * du; size: 34 * du, 28 * du; corner: 9 * du; color: mix(ink, mint, pk); opacity: 12% + 14% * pk }
+        DTC(f.tag, 24 * du, 22 * du, 9.5, 700, mix(ink, mint, pk), 0.95, 32 * du)
+        //  Name + parent path
+        DTL(f.name, 48 * du, 15 * du, 13, 600, ink, 1, 174 * du)
+        DTL(f.sub, 48 * du, 30 * du, 10.5, 400, faint, 0.85, 174 * du)
+        //  Pin / Unpin toggle (kept at top)
+        ellipse { at: 240 * du, 22 * du; radius: 10.5 * du; color: mint; opacity: 18% * pk + 16% * pin_z.hover }
+        path { at: 240 * du, 22 * du; stroke: 1.4 * du; color: mix(ink, mint, max(pk, pin_z.hover)); opacity: 60% + 40% * max(pk, pin_z.hover); move -3.2 * du, -4 * du; line 3.2 * du, -4 * du; line 2.2 * du, 0.5 * du; line 4 * du, 1.5 * du; line -4 * du, 1.5 * du; line -2.2 * du, 0.5 * du; close }
+        line { from: 240 * du, 23.5 * du; to: 240 * du, 27 * du; width: 1.5 * du; color: mix(ink, mint, max(pk, pin_z.hover)); opacity: 60% + 40% * max(pk, pin_z.hover) }
+        zone box pin_z { at: 240 * du, 22 * du; size: 22 * du, 30 * du; cursor: pointer; label: "Pin or unpin shortcut" }
+        //  Reveal in Files
+        ellipse { at: 264 * du, 22 * du; radius: 10.5 * du; color: ink; opacity: 14% * rev_z.hover }
+        path { at: 264 * du, 22 * du; stroke: 1.35 * du; color: ink; opacity: 52% + 42% * rev_z.hover; move -4.8 * du, -3 * du; line -1.5 * du, -3 * du; line -0.5 * du, -1.6 * du; line 4.8 * du, -1.6 * du; line 4.8 * du, 3.6 * du; line -4.8 * du, 3.6 * du; close }
+        zone box rev_z { at: 264 * du, 22 * du; size: 22 * du, 30 * du; cursor: pointer; label: "Show in folder" }
+        //  Remove shortcut (keeps real file on disk)
+        ellipse { at: 288 * du, 22 * du; radius: 10.5 * du; color: alert; opacity: 6% + 22% * fdel_z.hover }
+        line { from: 284.5 * du, 18.5 * du; to: 291.5 * du, 25.5 * du; width: 1.5 * du; color: mix(ink, alert, fdel_z.hover); opacity: 55% + 45% * fdel_z.hover }
+        line { from: 291.5 * du, 18.5 * du; to: 284.5 * du, 25.5 * du; width: 1.5 * du; color: mix(ink, alert, fdel_z.hover); opacity: 55% + 45% * fdel_z.hover }
+        zone box fdel_z { at: 288 * du, 22 * du; size: 22 * du, 30 * du; cursor: pointer; label: "Remove shortcut" }
+        on press ntf_touch { emit open(f.index) }
+        on press pin_z { emit pin(f.index) }
+        on press rev_z { emit reveal(f.index) }
+        on press fdel_z { emit del(f.index) }
     }
     //  Peek, petted (Home's `hm_peek`, the player's, `hm_peek2`, the slideshow's, and `md_peek`, the Media tab's): three hearts float up, one every half second, and it purrs (a small shake). Springs relaunched by rules
     //  that only run while the pointer is on it, so nothing keeps the scene painting once it stops being petted.

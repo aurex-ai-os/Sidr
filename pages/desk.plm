@@ -821,7 +821,7 @@ part Desk {
                 group { scale: rs; pivot: floor(dsk_xc + 0.5), floor(dsk_y0 + dsk_h / 2 + 22 * du + 0.5); text "Let go to keep it" { at: floor(dsk_xc + 0.5), floor(dsk_y0 + dsk_h / 2 + 22 * du + 0.5); anchor: center; align: center; size: 16; weight: 700; color: mint; family: "Space Grotesk" } }
                 group { scale: rs; pivot: floor(dsk_xc + 0.5), floor(dsk_y0 + dsk_h / 2 + 44 * du + 0.5); text "it goes on your shelf" { at: floor(dsk_xc + 0.5), floor(dsk_y0 + dsk_h / 2 + 44 * du + 0.5); anchor: center; align: center; size: 12; color: ink; opacity: 70%; family: "Space Grotesk" } }
                 zone box desk_drop { at: dsk_xc, dsk_y0 + dsk_h / 2; size: dsk_w, dsk_h; active: drag.over > 0.5 }
-                on drop desk_drop { desk_tab = 1; shelf_flash: 1 ~0ms; shelf_flash: 0 after 250ms }
+                on drop desk_drop while not (desk_tab == 7 and nt_mode == 2) { desk_tab = 1; shelf_flash: 1 ~0ms; shelf_flash: 0 after 250ms }
             }
             }
         }

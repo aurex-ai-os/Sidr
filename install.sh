@@ -1276,6 +1276,7 @@ if [ -x "$dest/bin/sidr-clipimg" ] || $dry; then
     [ -x "$dest/bin/sidr-term" ] && run ln -sf "$dest/bin/sidr-term" "$HOME/.local/bin/sidr-term"
     # The keeper the autostart lines run each scene under: it starts a scene again when it stops (a crash on a monitor's wake).
     [ -x "$dest/bin/sidr-files" ] && run ln -sf "$dest/bin/sidr-files" "$HOME/.local/bin/sidr-files"
+    [ -x "$dest/bin/sidr-pick-file" ] && run ln -sf "$dest/bin/sidr-pick-file" "$HOME/.local/bin/sidr-pick-file"
     [ -x "$dest/bin/sidr-view" ] && run ln -sf "$dest/bin/sidr-view" "$HOME/.local/bin/sidr-view"             # View, the picture viewer (view/view.plm)
     [ -x "$dest/bin/sidr-keep" ] && run ln -sf "$dest/bin/sidr-keep" "$HOME/.local/bin/sidr-keep"
     [ -x "$dest/bin/sidr-themes" ] && run ln -sf "$dest/bin/sidr-themes" "$HOME/.local/bin/sidr-themes"       # the shell reads the theme files through it

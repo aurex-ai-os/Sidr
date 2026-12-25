@@ -210,4 +210,172 @@ return function()
         end)
     end)
 
+    -- ── Notes > Files: save, pin, and store shortcuts to ANY file type (or folder/link) in desk-files.json ──
+    local FMAX = 40
+    local files = {}                                      -- { path, name, tag, pinned, t }
+    local home_dir = ""
+    run("printenv", { "HOME" }, function(out, c) if c == 0 and out then home_dir = trim(out) end end)
+
+    local function f_unescape(u) return (u:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)) end
+    local function f_msg(s)
+        text.ntf_msg = s or ""
+        if s and s ~= "" then
+            local mine = s
+            after(3200, function() if text.ntf_msg == mine then text.ntf_msg = "" end end)
+        end
+    end
+    local function f_save()
+        local out = {}
+        for i, it in ipairs(files) do
+            out[i] = { path = it.path, name = it.name, tag = it.tag, pinned = it.pinned == true, t = it.t or 0 }
+        end
+        pcall(sys.call, "files.write", "desk-files.json", { files = out })
+    end
+    local function f_sort()
+        table.sort(files, function(a, b)
+            if (a.pinned == true) ~= (b.pinned == true) then return a.pinned == true end
+            return (a.t or 0) > (b.t or 0)
+        end)
+    end
+    local function f_sub(path)
+        if path:match("^https?://") then return tr("Web link") end
+        local dir = path:match("^(.*)/[^/]+/*$") or "/"
+        if home_dir ~= "" and dir == home_dir then return "~" end
+        if home_dir ~= "" and dir:sub(1, #home_dir + 1) == home_dir .. "/" then return "~" .. dir:sub(#home_dir + 1) end
+        return dir
+    end
+    local function f_render()
+        f_sort()
+        local rows = {}
+        for i, it in ipairs(files) do
+            rows[i] = {
+                name = it.name or it.path,
+                sub = f_sub(it.path or ""),
+                path = it.path or "",
+                tag = it.tag or "FILE",
+                pinned = it.pinned == true,
+            }
+        end
+        model.nt_files = rows
+        fact.ntf_n = #files
+    end
+    local function f_load()
+        files = {}
+        local ok, s = pcall(sys.ask, "files.read", "desk-files.json", "json")
+        if ok and type(s) == "table" and type(s.files) == "table" then
+            for _, it in ipairs(s.files) do
+                if type(it) == "table" and type(it.path) == "string" and it.path ~= "" and #files < FMAX then
+                    files[#files + 1] = {
+                        path = it.path,
+                        name = type(it.name) == "string" and it.name ~= "" and it.name or (it.path:match("([^/]+)/*$") or it.path),
+                        tag = type(it.tag) == "string" and it.tag ~= "" and it.tag or "FILE",
+                        pinned = it.pinned == true,
+                        t = tonumber(it.t) or 0,
+                    }
+                end
+            end
+        end
+        f_render()
+    end
+    local function f_norm(raw)
+        local p = trim(tostring(raw or ""))
+        if p == "" then return nil end
+        if (p:sub(1, 1) == '"' and p:sub(-1) == '"') or (p:sub(1, 1) == "'" and p:sub(-1) == "'") then
+            p = p:sub(2, -2)
+        end
+        if p:match("^file://") then p = f_unescape(p:gsub("^file://localhost", ""):gsub("^file://", "")) end
+        if p:sub(1, 2) == "~/" and home_dir ~= "" then p = home_dir .. p:sub(2) end
+        if p == "~" and home_dir ~= "" then p = home_dir end
+        return p ~= "" and p or nil
+    end
+    local function f_insert(p, tag)
+        for i, x in ipairs(files) do
+            if x.path == p then
+                x.t = os.time()
+                f_save()
+                f_render()
+                f_msg(tr("Already saved — moved to top"))
+                return true
+            end
+        end
+        if #files >= FMAX then
+            f_msg(trf("Shortcut list is full ({n}): remove one first", { n = FMAX }))
+            return false
+        end
+        local name = p:match("([^/]+)/*$") or p
+        if p:match("^https?://") then name = (p:gsub("^https?://", "")):sub(1, 44) end
+        table.insert(files, 1, { path = p, name = name, tag = tag, pinned = false, t = os.time() })
+        f_save()
+        f_render()
+        f_msg(tr("Saved shortcut"))
+        return true
+    end
+    function desk_note_file_add(raw)
+        local p = f_norm(raw)
+        if not p then return end
+        if p:match("^https?://") then f_insert(p, "URL") return end
+        run("test", { "-d", p }, function(_, dc)
+            if dc == 0 then f_insert(p, "DIR") return end
+            run("test", { "-e", p }, function(_, ec)
+                if ec ~= 0 then
+                    f_msg(tr("File not found — check the path"))
+                    return
+                end
+                local name = p:match("([^/]+)/*$") or p
+                local ext = name:match("%.(%w+)$")
+                f_insert(p, ext and ext:sub(1, 4):upper() or "FILE")
+            end)
+        end)
+    end
+
+    f_load()
+    table.insert(lang_hooks, f_render)
+    on("desk_shown", function() f_load() end)
+    on("ntf_add", function()
+        local raw = text.ntf_in or ""
+        if trim(raw) == "" then return end
+        desk_note_file_add(raw)
+        text.ntf_in = ""
+    end)
+    on("ntf_pick", function()
+        run("sidr-pick-file", {}, function(out, code)
+            if code == 3 then
+                f_msg(tr("Install kdialog or zenity, or paste a path above"))
+                return
+            end
+            if code ~= 0 or not out then return end
+            for line in out:gmatch("[^\r\n]+") do
+                if trim(line) ~= "" then desk_note_file_add(line) end
+            end
+        end)
+    end)
+    on("ntf_open", function(i)
+        local it = files[(tonumber(i) or -1) + 1]
+        if not it or not it.path then return end
+        run("gio", { "open", it.path }, function(_, code)
+            if code ~= 0 then f_msg(tr("Could not open shortcut (file moved?)")) end
+        end)
+    end)
+    on("ntf_pin", function(i)
+        local it = files[(tonumber(i) or -1) + 1]
+        if not it then return end
+        it.pinned = not (it.pinned == true)
+        it.t = os.time()
+        f_save()
+        f_render()
+        f_msg(it.pinned and tr("Pinned to top") or tr("Unpinned"))
+    end)
+    on("ntf_reveal", function(i)
+        local it = files[(tonumber(i) or -1) + 1]
+        if not it or not it.path or it.path:match("^https?://") then return end
+        exec_on_desktop('PATH="$HOME/.local/bin:$PATH" sidr-files --reveal ' .. "'" .. it.path:gsub("'", "'\\''") .. "'")
+    end)
+    on("ntf_del", function(i)
+        local idx = (tonumber(i) or -1) + 1
+        if not files[idx] then return end
+        table.remove(files, idx)
+        f_save()
+        f_render()
+        f_msg(tr("Removed shortcut"))
+    end)
 end

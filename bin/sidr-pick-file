@@ -1,0 +1,16 @@
+#!/usr/bin/env sh
+# sidr-pick-file — open a native multi-file chooser for Sidr (myPad Notes > Files tab).
+# Prints selected absolute file paths (one per line). Exits 3 if no chooser tool is installed.
+set -eu
+
+if command -v kdialog >/dev/null 2>&1; then
+    exec kdialog --getopenfilename "$HOME" "All Files (*)" --multiple --separate-output --title "Add files to myPad"
+elif command -v zenity >/dev/null 2>&1; then
+    exec zenity --file-selection --multiple --separator="
+" --title="Add files to myPad"
+elif command -v yad >/dev/null 2>&1; then
+    exec yad --file --multiple --separator="
+" --title="Add files to myPad"
+fi
+
+exit 3
