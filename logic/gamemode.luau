@@ -8,7 +8,7 @@
 -- AC only, on purpose: every one of these trades battery and heat for latency, so on battery it says no and changes nothing.
 -- The privileged half of Ryoku's version (deep idle states, WiFi power save) is left out: it needs root, and a polkit rule.
 return function()
-    local G = { on = false, prior = nil, dnd = false, comp = "wm" }
+    local G = { on = false, prior = nil, dnd = false, comp = "wm", tg = nil, tier = "normal", bypass = false, temp = 0 }
     -- Which compositor this is, asked once: Hyprland has its signature in the environment, niri its socket, and under pleamar-wm there is neither.
     -- What is on is also kept in a file (it was only in memory before: a restart of the shell or its logic while Game mode was on left the
     -- blur, animations and rounding off, Do Not Disturb on as if set by hand, and the profile on Performance, with the tile saying Off).
@@ -31,7 +31,56 @@ return function()
 
     local function show()
         fact.game_on = G.on
-        text.game_status = G.on and tr("On") or tr("Off")
+        if not G.on then
+            text.game_status = tr("Off")
+            return
+        end
+        if G.tier == "hot" then
+            text.game_status = tr("Thermal clamp") .. (G.temp > 0 and (" (" .. math.floor(G.temp + 0.5) .. "°C)") or "")
+        elseif G.tier == "warm" then
+            text.game_status = tr("Thermal guard") .. (G.temp > 0 and (" (" .. math.floor(G.temp + 0.5) .. "°C)") or "")
+        elseif G.bypass then
+            text.game_status = tr("AC power") .. (G.temp > 0 and (" · " .. math.floor(G.temp + 0.5) .. "°C") or "")
+        else
+            text.game_status = tr("On")
+        end
+    end
+    local function stop_tg()
+        if G.tg then kill(G.tg, "term"); G.tg = nil end
+        G.tier = "normal"
+        G.bypass = false
+        G.temp = 0
+        run("sidr-thermal-guard", { "restore" }, function() end)
+    end
+    local function start_tg()
+        stop_tg()
+        local mine
+        mine = spawn("sidr-thermal-guard", { "watch" },
+            function(line)
+                if G.tg ~= mine or not G.on or not line then return end
+                local ev = line:match('"event"%s*:%s*"([^"]*)"')
+                local t = tonumber(line:match('"temp"%s*:%s*([%d%.]+)'))
+                if t then G.temp = t end
+                if ev == "thermal" then
+                    local tier = line:match('"tier"%s*:%s*"([^"]*)"') or "normal"
+                    G.tier = tier
+                    if tier == "hot" then
+                        say(tr("Thermal Guard"), tr("Critical heat") .. " (" .. math.floor((G.temp or 90) + 0.5) .. "°C) — " .. tr("throttling to power-saver"))
+                    elseif tier == "warm" then
+                        say(tr("Thermal Guard"), tr("High temperature") .. " (" .. math.floor((G.temp or 82) + 0.5) .. "°C) — " .. tr("stepping down to balanced"))
+                    end
+                    show()
+                elseif ev == "bypass" then
+                    G.bypass = line:match('"active"%s*:%s*true') ~= nil
+                    show()
+                elseif ev == "tick" then
+                    show()
+                end
+            end,
+            function()
+                if G.tg == mine then G.tg = nil end
+            end)
+        G.tg = mine
     end
     local function say(title, body)
         pcall(run, "notify-send", { "-a", "Sidr", title, body }, function() end)
@@ -66,6 +115,7 @@ return function()
             G.dnd = game_fx.dnd_start()       -- notifications off, unless something was silencing them already
             cava_want()                       -- the visualiser stops listening (cava is stopped)
             run("sidr-awww", { "pause" }, function() end) -- pause live/GIF wallpaper for zero GPU contention
+            start_tg()                        -- enable AC-bypass under heavy load + anti-overheating thermal guard
             show()
             save()
             if G.comp == "hypr" then run("hyprctl", { "eval", ON }, function() end)
@@ -88,6 +138,7 @@ return function()
         game_fx.glass(false)
         if G.dnd then game_fx.dnd_stop(); G.dnd = false end
         cava_want()
+        stop_tg()
         run("sidr-awww", { "resume" }, function() end)
         show()
         if G.comp == "hypr" then run("hyprctl", { "reload" }, function() end)
@@ -107,6 +158,7 @@ return function()
         if type(was.prior) == "string" and was.prior:match("^[%w%-]+$") then
             run("powerprofilesctl", { "set", was.prior }, function() end)
         end
+        run("sidr-thermal-guard", { "restore" }, function() end)
         save()
     end
 

@@ -1278,6 +1278,7 @@ if [ -x "$dest/bin/sidr-clipimg" ] || $dry; then
     [ -x "$dest/bin/sidr-xfer" ] && run ln -sf "$dest/bin/sidr-xfer" "$HOME/.local/bin/sidr-xfer"
     [ -x "$dest/bin/sidr-nettraf" ] && run ln -sf "$dest/bin/sidr-nettraf" "$HOME/.local/bin/sidr-nettraf"       # Settings > Network: what is going through the connection, while that page shows
     [ -x "$dest/bin/sidr-battery" ] && run ln -sf "$dest/bin/sidr-battery" "$HOME/.local/bin/sidr-battery"       # the battery card: health, charge mode and limits
+    [ -x "$dest/bin/sidr-thermal-guard" ] && run ln -sf "$dest/bin/sidr-thermal-guard" "$HOME/.local/bin/sidr-thermal-guard"
     [ -x "$dest/bin/sidr-greeter" ] && run ln -sf "$dest/bin/sidr-greeter" "$HOME/.local/bin/sidr-greeter"       # Settings > Greeter: the login screen's picture or video, and its clock
     [ -x "$dest/bin/sidr-vpn-split" ] && run ln -sf "$dest/bin/sidr-vpn-split" "$HOME/.local/bin/sidr-vpn-split"       # Settings > Network: sites and apps that skip the VPN
     [ -x "$dest/bin/sidr-term" ] && run ln -sf "$dest/bin/sidr-term" "$HOME/.local/bin/sidr-term"
